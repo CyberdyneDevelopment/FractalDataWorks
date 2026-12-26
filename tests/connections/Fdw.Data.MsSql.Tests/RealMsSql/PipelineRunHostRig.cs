@@ -384,7 +384,7 @@ internal sealed class PipelineRunHostRig
         var factory = new Mock<IDataGatewayFactory>();
         factory.Setup(f => f.Create<IDataGateway>(It.IsAny<IGenericConfiguration>()))
             .Returns(() => GenericResult<IDataGateway>.Success(new DataGatewayService(
-                NullLoggerFactory.Instance, Mock.Of<IDataConnectionProvider>(), Mock.Of<IDataSetConfigurationProvider>(),
+                NullLoggerFactory.Instance, Mock.Of<IDataConnectionProvider>(), Mock.Of<IPlatformConnectionProvider>(), Mock.Of<IDataSetConfigurationProvider>(),
                 Mock.Of<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>(), Mock.Of<IConnectionLimitResolver>(), new ConnectionLimitCounterStore(), transformations,
                 dataStoreProvider: stores.Object, authenticationContextAccessor: accessor, configurationGateways: gateway)));
         return new MainDataGatewayProvider(factory.Object, new MainDataGatewayConfiguration());
@@ -445,7 +445,7 @@ internal sealed class PipelineRunHostRig
 
     private sealed class NoFailureReports : IPipelineFailureReports
     {
-        public Task Report(string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task Report(Guid pipelineId, string pipelineName, Guid executionId, Guid? tenantId, string? scheduleName, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class EndedHalfDoneRuns : IHalfDonePipelines

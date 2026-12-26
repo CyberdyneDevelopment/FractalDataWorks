@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,8 +31,8 @@ public sealed class PipelineRunHistory : IPipelineRunHistory
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
+    public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
         _pipelineRuns.OperationalConnection is { } connection
-            ? PipelineRunOutcomeReader.Page(_dataGateways.ByName(DataGatewayNames.Main), _tracker, _logger, connection, pipelineName, skip, take, cancellationToken)
+            ? PipelineRunOutcomeReader.Page(_dataGateways.ByName(DataGatewayNames.HostServices), _tracker, _logger, connection, tenantId, pipelineName, skip, take, cancellationToken)
             : Task.FromResult(GenericResult<IReadOnlyList<PipelineRunOutcome>>.Failure(PipelineFailureRuleLog.OperationalConnectionNotNamed(_logger, pipelineName)));
 }

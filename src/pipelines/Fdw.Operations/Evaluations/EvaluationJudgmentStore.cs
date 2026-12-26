@@ -52,7 +52,7 @@ internal sealed class EvaluationJudgmentStore : IEvaluationJudgments, IEvaluatio
     }
 
     // Resolved at the call, not held: the gateway is scoped and this store may outlive the scope it was made in.
-    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.Main);
+    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     private DataStoreTarget Target => new(_dataStoreName!, PathName, ContainerName);
 

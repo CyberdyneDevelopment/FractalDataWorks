@@ -9,6 +9,8 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Notifications.Configuration;
+using Fdw.Services.Notifications.Results;
+using Fdw.Tests.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -25,10 +27,12 @@ namespace Fdw.Services.Notifications.Tests;
 public sealed class NotificationRuleDescriptionsTests
 {
     private static readonly Guid First = Guid.Parse("00000000-0000-0000-0000-0000000007b1");
+    private static readonly Guid Tenant = Guid.Parse("0a000000-0000-7000-8000-000000000001");
     private static readonly Guid Second = Guid.Parse("00000000-0000-0000-0000-0000000007b2");
 
     private readonly Mock<IDescriptionWriter> _writer = new(MockBehavior.Strict);
     private readonly Mock<IDescriptionReader> _reader = new(MockBehavior.Strict);
+    private readonly NotificationChannelRows _rows = new();
 
     private NotificationRuleConfigurationProvider Provider()
         => new(
@@ -36,7 +40,15 @@ public sealed class NotificationRuleDescriptionsTests
             _writer.Object, _reader.Object, new Mock<IDescriptionQueries>(MockBehavior.Strict).Object);
 
     private static NotificationRuleImplementationConfiguration Record(Guid id, string name, string? text = null)
-        => new() { Id = id, Name = name, Description = text };
+        => new() { Id = id, Name = name, Description = text, NotificationServiceName = "mailbox" };
+
+    // The unit of a save of the first rule, whose tenant is one and whose channel belongs to another or the same.
+    private async Task<ConfigurationWriteScope> Unit(Guid channelTenant)
+    {
+        _rows.Holder(First, Tenant);
+        _rows.Channel("mailbox", channelTenant);
+        return await _rows.Unit(TestContext.Current.CancellationToken);
+    }
 
     // The reader answers with the texts it holds, put on each record through the provider's own Id and fill delegates.
     private void TheReaderHolds<T>(Dictionary<Guid, string> texts)
@@ -89,7 +101,8 @@ public sealed class NotificationRuleDescriptionsTests
             .Setup(w => w.Describe("NotificationRule", "Text", First, "FailedRuns", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
 
-        var written = await Provider().Written(Record(First, "FailedRuns", text), null!, TestContext.Current.CancellationToken);
+        await using var unit = await Unit(Tenant);
+        var written = await Provider().Written(Record(First, "FailedRuns", text), unit, TestContext.Current.CancellationToken);
 
         written.IsSuccess.ShouldBeTrue();
         _writer.VerifyAll();
@@ -103,10 +116,22 @@ public sealed class NotificationRuleDescriptionsTests
             .Setup(w => w.Describe("NotificationRule", "Text", First, "FailedRuns", "Tells the on-call list when a run fails", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
 
-        var written = await Provider().Written(Record(First, "FailedRuns", "Tells the on-call list when a run fails"), null!, TestContext.Current.CancellationToken);
+        await using var unit = await Unit(Tenant);
+        var written = await Provider().Written(Record(First, "FailedRuns", "Tells the on-call list when a run fails"), unit, TestContext.Current.CancellationToken);
 
         written.IsFailure.ShouldBeTrue();
         written.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
+    }
+
+    // The strict writer stands in for the description, so a refused rule writes none (FDW-10864).
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ARuleOnAChannelOfAnotherTenantFailsTheSaveSoItsUnitRollsBack()
+    {
+        await using var unit = await Unit(Guid.NewGuid());
+        var written = await Provider().Written(Record(First, "FailedRuns"), unit, TestContext.Current.CancellationToken);
+
+        written.Code.ShouldBe(NotificationResultCodes.ByName("ChannelNotInTenant"));
     }
 
     [Fact]

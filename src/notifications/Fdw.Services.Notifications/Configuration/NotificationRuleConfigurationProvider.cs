@@ -8,6 +8,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Notifications.Configuration;
 
@@ -16,6 +17,7 @@ namespace Fdw.Services.Notifications.Configuration;
 /// A rule's <c>Description</c> is not a column of <c>notify.NotificationRule</c> (FDW-7203, a group of FDW-6208): it is a row of the descriptions table under the
 /// description type <c>NotificationRule</c>, written in the unit of the rule's save, filled once for every set of composed rules, joined to its row in every page of
 /// domain records this provider reads (FDW-8145), and removed with the rule. A list search finds a rule by its name and its description.
+/// A rule is saved only with a channel that its tenant has or the platform shares.
 /// </remarks>
 public sealed class NotificationRuleConfigurationProvider
     : DomainConfigurationProviderBase<INotificationRuleImplementationConfiguration, NotificationRuleDomainConfiguration>,
@@ -31,6 +33,8 @@ public sealed class NotificationRuleConfigurationProvider
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
+    private readonly DataStoreTarget _target;
+    private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="NotificationRuleConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -55,6 +59,8 @@ public sealed class NotificationRuleConfigurationProvider
         _writer = writer;
         _reader = reader;
         _queries = queries;
+        _target = new DataStoreTarget(dataStoreName, pathName, containerName);
+        _logger = logger ?? NullLogger<NotificationRuleConfigurationProvider>.Instance;
     }
 
     /// <inheritdoc />
@@ -73,9 +79,16 @@ public sealed class NotificationRuleConfigurationProvider
     public void SetOwnText(NotificationRuleDomainConfiguration record, string text) => record.Description = text;
 
     /// <inheritdoc />
-    /// <remarks>A rule saved with no text removes the one it had; nothing invents one.</remarks>
-    public Task<IGenericResult> Written(INotificationRuleImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+    /// <remarks>
+    /// A rule whose tenant cannot use its channel is refused, and the unit rolls back. A rule saved with no text removes the one it had; nothing invents one.
+    /// </remarks>
+    public async Task<IGenericResult> Written(INotificationRuleImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        var usable = await NotificationChannelChoice.Check(unit, _target, record.Id, [record.NotificationServiceName], _logger, cancellationToken).ConfigureAwait(false);
+        return usable.IsFailure
+            ? usable
+            : await _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     /// <remarks>A rule with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>

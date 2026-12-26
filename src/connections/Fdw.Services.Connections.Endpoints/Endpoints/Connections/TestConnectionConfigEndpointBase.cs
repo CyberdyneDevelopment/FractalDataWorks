@@ -9,6 +9,7 @@ using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Endpoints.Logging;
 using Fdw.Services.Settings;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Web.RestEndpoints.Security;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Connections.Results;
@@ -69,6 +70,7 @@ public abstract class TestConnectionConfigEndpointBase : Endpoint<CreateConnecti
             Name = req.Name,
             Success = tested.IsSuccess,
             Message = tested.IsSuccess ? "Connection successful" : Reason(tested),
+            Code = tested.IsSuccess ? null : ResultHttpStatusMapper.Map(tested, HttpContext).Response.Extensions["code"] as string,
         };
 
         if (response.Success)

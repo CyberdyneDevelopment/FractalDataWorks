@@ -27,6 +27,32 @@ public sealed class ExecuteDdlFailureStatusTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
+    public async Task ARefusalCarriesItsCodeBesideItsText()
+    {
+        var refusal = DataServiceResultCodes.ByName("DataStoreNameRequired");
+        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Failure(refusal)));
+
+        await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
+
+        endpoint.Response.Code.ShouldBe(refusal.Code);
+        endpoint.Response.Message.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task ASuccessCarriesNoCode()
+    {
+        var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Success()));
+
+        await endpoint.HandleAsync(Request(), TestContext.Current.CancellationToken);
+
+        endpoint.Response.Code.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
     public async Task AFailureForSomethingThatIsNotThereAnswers404()
     {
         var endpoint = Factory.Create<Probe>(new Outcome(GenericResult.Failure(

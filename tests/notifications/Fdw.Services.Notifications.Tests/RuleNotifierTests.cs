@@ -18,6 +18,9 @@ namespace Fdw.Services.Notifications.Tests;
 /// </summary>
 public sealed class RuleNotifierTests
 {
+    private static readonly Guid RuleId = Guid.Parse("00000000-0000-0000-0000-0000000007c2");
+    private static readonly Guid Tenant = Guid.Parse("0a000000-0000-7000-8000-000000000001");
+
     private readonly Mock<INotificationRuleConfigurationProvider> _rules = new();
     private readonly Mock<INotificationServiceProvider> _services = new();
     private readonly Mock<INotificationService> _channel = new();
@@ -27,6 +30,7 @@ public sealed class RuleNotifierTests
 
     private static NotificationRuleImplementationConfiguration Rule(string severity = "Info", bool enabled = true, Guid? pipeline = null) => new()
     {
+        Id = RuleId,
         Name = "ops-alerts",
         IsEnabled = enabled,
         NotificationServiceName = "console-channel",
@@ -45,9 +49,12 @@ public sealed class RuleNotifierTests
         CorrelationId = "run-1"
     };
 
-    private void RuleExists(NotificationRuleImplementationConfiguration rule) =>
+    private void RuleExists(NotificationRuleImplementationConfiguration rule)
+    {
+        _rules.Setup(r => r.TenantOf(RuleId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
         _rules.Setup(r => r.Get("ops-alerts", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<INotificationRuleImplementationConfiguration>.Success(rule));
+    }
 
     private void RuleMissing() =>
         _rules.Setup(r => r.Get("ops-alerts", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
@@ -55,7 +62,7 @@ public sealed class RuleNotifierTests
 
     private void ChannelResolves(bool sends = true)
     {
-        _services.Setup(s => s.Get("console-channel", It.IsAny<CancellationToken>()))
+        _services.Setup(s => s.GetInTenant("console-channel", Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IPlatformNotification>.Success(_channel.Object));
         _channel.Setup(c => c.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
             .Callback<INotificationRequest, CancellationToken>((request, _) => _sent.Add(request))
@@ -232,7 +239,7 @@ public sealed class RuleNotifierTests
     {
         // Arrange
         RuleExists(Rule());
-        _services.Setup(s => s.Get("console-channel", It.IsAny<CancellationToken>()))
+        _services.Setup(s => s.GetInTenant("console-channel", Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IPlatformNotification>.Failure(new GenericMessage("no such channel")));
 
         // Act
@@ -289,6 +296,25 @@ public sealed class RuleNotifierTests
         Payload = new NotificationPayload(type, new Dictionary<string, string> { ["text"] = "hello" }),
     };
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARuleWhoseTenantCannotBeReadFailsAndAsksForNoChannel()
+    {
+        // Arrange
+        RuleExists(Rule());
+        ChannelResolves();
+        _rules.Setup(r => r.TenantOf(RuleId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("the store refused the query")));
+
+        // Act
+        var result = await Sut().Notify(Notification(), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("the store refused the query");
+        _services.VerifyNoOtherCalls();
+    }
+
     private (Mock<IPayloadNotificationService> Service, List<INotificationRequest> Words, List<IPayloadNotificationRequest> Payloads) ChannelThatHandles(params string[] types)
     {
         var service = new Mock<IPayloadNotificationService>();
@@ -301,7 +327,7 @@ public sealed class RuleNotifierTests
         service.Setup(s => s.SendPayload(It.IsAny<IPayloadNotificationRequest>(), It.IsAny<CancellationToken>()))
             .Callback<IPayloadNotificationRequest, CancellationToken>((request, _) => payloads.Add(request))
             .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
-        _services.Setup(s => s.Get("console-channel", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(service.Object));
+        _services.Setup(s => s.GetInTenant("console-channel", Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(service.Object));
         return (service, words, payloads);
     }
 

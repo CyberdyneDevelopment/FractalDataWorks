@@ -176,7 +176,7 @@ public sealed class DataStoreConfigurationProvider
     // The connection a store names is a citation, not a foreign key (FDW-8397): conn.Connection holds its Id unique among current rows only, so the database no longer refuses a
     // store that names a connection that was never there, and this does, for every caller of the provider's save. A retired connection is let through, as the key let it through:
     // a store whose connection was retired still reads and still saves. An Id nothing holds, and the empty Id, are refused; a check that cannot be made fails the write.
-    // A connection granted for a purpose is refused as well (FDW-10801).
+    // A connection granted for a purpose is refused as well (FDW-10801), and the connection of the platform's own rows for any store but the platform's (FDW-10819).
     // An abstract store (FDW-8723) cites no connection, so there is nothing to check; a store of any other type that states none is refused.
     private async Task<IGenericResult> RefuseUnfitConnection(IDataStoreImplementationConfiguration record, CancellationToken cancellationToken)
     {
@@ -187,9 +187,13 @@ public sealed class DataStoreConfigurationProvider
         var cited = await _cited.Value.StateOf(ConnectionCitation, connectionId, cancellationToken).ConfigureAwait(false);
         if (cited.IsFailure) return cited;
 
-        return cited.Value == CitedStates.Absent
-            ? GenericResult.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(_logger, record.Name, connectionId))
-            : await _purposes.Value.Admit(connectionId, cancellationToken).ConfigureAwait(false);
+        if (cited.Value == CitedStates.Absent)
+            return GenericResult.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(_logger, record.Name, connectionId));
+
+        var purpose = await _purposes.Value.Admit(connectionId, cancellationToken).ConfigureAwait(false);
+        return purpose.IsFailure
+            ? purpose
+            : await _purposes.Value.AdmitOwnData(connectionId, record.Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

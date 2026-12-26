@@ -30,6 +30,7 @@ namespace Fdw.Services.Data;
 internal sealed class DataGatewayFactory : IDataGatewayFactory
 {
     private readonly IDataConnectionProvider _connectionProvider;
+    private readonly IPlatformConnectionProvider _platformConnections;
     private readonly IDataSetConfigurationProvider _dataSetProvider;
     private readonly IDomainConfigurationProvider<IDataStoreImplementationConfiguration> _dataStoreConfigProvider;
     private readonly IFrameworkAuthorizationService? _authorizationService;
@@ -50,6 +51,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
     /// <summary>Initializes a new instance of the <see cref="DataGatewayFactory"/> class.</summary>
     public DataGatewayFactory(
         IDataConnectionProvider connectionProvider,
+        IPlatformConnectionProvider platformConnections,
         IDataSetConfigurationProvider dataSetProvider,
         IDomainConfigurationProvider<IDataStoreImplementationConfiguration> dataStoreConfigProvider,
         IConnectionLimitResolver limitResolver,
@@ -69,6 +71,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
         IGraphDataSetRunner? graphRunner = null)
     {
         _connectionProvider = connectionProvider;
+        _platformConnections = platformConnections;
         _dataSetProvider = dataSetProvider;
         _dataStoreConfigProvider = dataStoreConfigProvider;
         _limitResolver = limitResolver;
@@ -91,6 +94,7 @@ internal sealed class DataGatewayFactory : IDataGatewayFactory
         => new(
             _loggerFactory,
             _connectionProvider,
+            _platformConnections,
             _dataSetProvider,
             _dataStoreConfigProvider,
             _limitResolver,

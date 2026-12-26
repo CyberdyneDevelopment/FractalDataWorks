@@ -139,7 +139,7 @@ public sealed class DeclaredStoreRunTrackingTests
             caller,
             DeclaredStoreDoubles.Tree(new DataStoreTarget(Operations, "ops", "ExecutionItem"), new DataStoreTarget(Operations, "ops", "ExecutionEvent")))));
         var gateways = DeclaredStoreDoubles.Provider(
-            DeclaredStoreDoubles.DataGateway(etl: false, _storedConnections.Object, stores.Object, configurationGateways.Object, caller));
+            DeclaredStoreDoubles.DataGateway(etl: false, _storedConnections.Object, stores.Object, configurationGateways.Object, caller, Mock.Of<IPlatformConnectionProvider>(MockBehavior.Strict)));
         var scopes = new Mock<IExecutionTenantScopes>();
         scopes.Setup(s => s.ToReadItems(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>())).ReturnsAsync(reach);
         scopes.Setup(s => s.ToChangeItems(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>())).ReturnsAsync(reach);

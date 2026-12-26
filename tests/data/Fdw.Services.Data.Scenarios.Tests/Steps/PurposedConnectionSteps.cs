@@ -9,7 +9,7 @@ namespace Fdw.Services.Data.Scenarios.Tests.Steps;
 [Binding]
 internal sealed class PurposedConnectionSteps
 {
-    private const string Persons =
+    internal const string Persons =
         "(a person who may write data stores|the tenant administrator|a data engineer of the global tenant|a data engineer|the platform administrator)";
 
     private readonly ScenarioState _state;
@@ -77,7 +77,7 @@ internal sealed class PurposedConnectionSteps
 
     private static void Expect(int status, Answer answer) => answer.Status.ShouldBe(status, answer.Body);
 
-    private static Permission Person(string words) => words switch
+    internal static Permission Person(string words) => words switch
     {
         "a person who may write data stores" => Permission.Promote,
         "the tenant administrator" => Permission.TenantAdministrator,

@@ -5,7 +5,7 @@ using Fdw.Results;
 
 namespace Fdw.Services.Connections.Abstractions;
 
-/// <summary>Refuses a connection granted for a purpose where data is read or written in general (FDW-10801).</summary>
+/// <summary>Refuses a connection granted for a purpose (FDW-10801), or one that serves the platform's own rows (FDW-10819), where data is read or written in general.</summary>
 public interface IConnectionPurposeGate
 {
     /// <summary>Checks that the host's schema declares what the gate reads. A host asks it once, at start.</summary>
@@ -23,6 +23,19 @@ public interface IConnectionPurposeGate
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>As by name; Success when no current connection has the identity, as there is none to open.</returns>
     Task<IGenericResult> Admit(Guid connectionId, CancellationToken cancellationToken = default);
+
+    /// <summary>Says whether a connection serves a data store the platform keeps its own rows in (FDW-10819).</summary>
+    /// <param name="connectionId">The connection's identity.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Whether it does, or the failure of the read.</returns>
+    Task<IGenericResult<bool>> HoldsPlatformRows(Guid connectionId, CancellationToken cancellationToken = default);
+
+    /// <summary>Admits or refuses a connection for data that is not the platform's (FDW-10819).</summary>
+    /// <param name="connectionId">The connection's identity.</param>
+    /// <param name="dataStoreId">The data store that is saved with the connection, admitted when it is the platform's own; null when a connection is opened.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, the coded failure <c>ConnectionHoldsPlatformRows</c>, or the failure of the read.</returns>
+    Task<IGenericResult> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default);
 
     /// <summary>Admits or refuses another name for a connection: a grant holds the name, so a connection that serves a purpose keeps it.</summary>
     /// <param name="connectionName">The name the connection has.</param>

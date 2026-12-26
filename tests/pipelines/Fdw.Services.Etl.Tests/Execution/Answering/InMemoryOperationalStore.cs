@@ -157,6 +157,9 @@ internal sealed class InMemoryOperationalStore
         if (@operator == "Equal")
             return Equals(held, wanted);
 
+        if (@operator == "In")
+            return wanted is System.Collections.IEnumerable items && items.Cast<object?>().Any(item => Equals(item, held));
+
         var order = ((IComparable)(held ?? throw new InvalidOperationException("A value to compare is missing."))).CompareTo(wanted);
         return @operator switch
         {

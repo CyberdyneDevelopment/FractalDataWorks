@@ -44,7 +44,7 @@ internal sealed class EvaluationStoresAcrossHostsSteps
 
     private sealed class Configurations(GraphPipelineConfiguration pipeline) : IPipelineFailureConfigurations
     {
-        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(string pipelineName, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(pipeline));
 
         public Task<IGenericResult> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
@@ -53,7 +53,7 @@ internal sealed class EvaluationStoresAcrossHostsSteps
 
     private sealed class History(Func<IReadOnlyList<PipelineRunOutcome>> newestFirst) : IPipelineRunHistory
     {
-        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
             Task.FromResult<IGenericResult<IReadOnlyList<PipelineRunOutcome>>>(
                 GenericResult<IReadOnlyList<PipelineRunOutcome>>.Success([.. newestFirst().Skip(skip).Take(take)]));
     }

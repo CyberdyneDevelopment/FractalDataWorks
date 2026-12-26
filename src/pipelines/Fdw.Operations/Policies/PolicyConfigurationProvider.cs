@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
@@ -9,14 +10,16 @@ using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
+using Fdw.Services.Notifications;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Operations.Policies;
 
 /// <summary>
 /// The policy domain (FDW-9493): <c>workflow.Policy</c>. Each policy type's option registers the provider of its own table under its name. A policy's description is kept in the
 /// descriptions table under the type <c>Policy</c>, written in the unit of the policy's write and filled on every read. A list search finds a policy by its name and its
-/// description, as the other domain lists do (FDW-8146).
+/// description, as the other domain lists do (FDW-8146). An Alert policy is saved only with channels that its tenant has or the platform shares.
 /// </summary>
 public sealed class PolicyConfigurationProvider
     : DomainConfigurationProviderBase<IPolicyImplementationConfiguration>,
@@ -31,6 +34,8 @@ public sealed class PolicyConfigurationProvider
     private readonly IDescriptionWriter _writer;
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
+    private readonly DataStoreTarget _target;
+    private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PolicyConfigurationProvider"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -55,6 +60,8 @@ public sealed class PolicyConfigurationProvider
         _writer = writer;
         _reader = reader;
         _queries = queries;
+        _target = new DataStoreTarget(dataStoreName, pathName, containerName);
+        _logger = logger ?? NullLogger<PolicyConfigurationProvider>.Instance;
     }
 
     /// <inheritdoc/>
@@ -70,8 +77,21 @@ public sealed class PolicyConfigurationProvider
     public IDescriptionQueries Descriptions => _queries;
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Written(IPolicyImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
+    /// <remarks>An Alert policy with a level whose channel the policy's tenant cannot use is refused, and the unit rolls back.</remarks>
+    public async Task<IGenericResult> Written(IPolicyImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        if (record is IAlertPolicyConfiguration alert)
+        {
+            var usable = await NotificationChannelChoice.Check(
+                unit, _target, record.Id, [.. alert.Levels.Select(level => level.NotificationChannel)], _logger, cancellationToken).ConfigureAwait(false);
+            if (usable.IsFailure)
+            {
+                return usable;
+            }
+        }
+
+        return await _writer.Describe(DescriptionType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc/>
     public Task<IGenericResult> Read(IReadOnlyList<IPolicyImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)

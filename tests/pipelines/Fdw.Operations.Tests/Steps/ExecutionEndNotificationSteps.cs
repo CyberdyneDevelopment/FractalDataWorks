@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Operations.Data;
@@ -26,10 +29,19 @@ namespace Fdw.Operations.Tests.Steps;
 /// <summary>
 /// The steps of ExecutionEndNotifications.feature: the real <see cref="ExecutionTrackingService"/> acting for the system over a mocked gateway that holds
 /// one running item, with mocked notification rules and channels (FDW-9639). They replace the xUnit cases of ExecutionTrackingServiceNotificationTests.
+/// The rules are those of every tenant, as the system reads them, and the read keeps the ones its filter selects.
 /// </summary>
 [Binding]
 internal sealed class ExecutionEndNotificationSteps
 {
+    private static readonly Guid Tenant = Guid.Parse("0a000000-0000-7000-8000-000000000001");
+    private static readonly Guid AnotherTenant = Guid.Parse("0a000000-0000-7000-8000-000000000002");
+
+    private static readonly Guid Pipeline = Guid.Parse("0b000000-0000-7000-8000-000000000001");
+    private static readonly Guid Schedule = Guid.Parse("0c000000-0000-7000-8000-000000000001");
+
+    private readonly List<(Guid Tenant, INotificationRuleImplementationConfiguration Rule)> _stored = [];
+    private readonly List<ExecutionItem> _items = [];
     private readonly Mock<IDataGateway> _gateway = new();
     private readonly Mock<INotificationServiceProvider> _channels = new();
     private readonly Mock<INotificationRuleConfigurationProvider> _rules = new();
@@ -42,26 +54,88 @@ internal sealed class ExecutionEndNotificationSteps
     public void TheRunningWorkflow() => Holds(null);
 
     [Given("the running workflow, a child of another item")]
-    public void TheRunningChildWorkflow() => Holds(Guid.NewGuid());
+    public void TheRunningChildWorkflow()
+    {
+        var parent = Guid.NewGuid();
+        Holds(parent);
+        _item!.RootExecutionItemId = parent;
+    }
+
+    [Given("the running workflow, which states no tenant")]
+    public void TheRunningWorkflowWithoutATenant()
+    {
+        Holds(null);
+        _item!.TenantId = Guid.Empty;
+    }
+
+    [Given("the running run of the pipeline, started by hand")]
+    public void ARunStartedByHand() => HoldsRun(null);
+
+    [Given("the running run of the pipeline, started by a fire of the schedule")]
+    public void ARunStartedByAFire()
+    {
+        var fire = new ExecutionItem
+        {
+            Id = Guid.NewGuid(), ItemType = "ScheduleFire", Name = "Nightly", State = "Completed", SubjectId = Schedule, TenantId = Tenant,
+        };
+        fire.RootExecutionItemId = fire.Id;
+        HoldsRun(fire.Id);
+        _items.Add(fire);
+    }
+
+    [Given("the running run of the pipeline, started by a fire that cannot be read")]
+    public void ARunStartedByAFireThatCannotBeRead() => HoldsRun(Guid.NewGuid());
+
+    [Given("the enabled rule {string} for {string} sends on {string} at the severity {string}")]
+    public void ALimitedRule(string name, string subject, string service, string severity)
+    {
+        var rule = CatchAll(name, service, severity);
+        switch (subject)
+        {
+            case "the pipeline": rule.PipelineId = Pipeline; break;
+            case "another pipeline": rule.PipelineId = Guid.NewGuid(); break;
+            case "the schedule": rule.ScheduleId = Schedule; break;
+            case "another schedule": rule.ScheduleId = Guid.NewGuid(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(subject), subject, "The scenarios have no such subject.");
+        }
+
+        Rule(Tenant, rule);
+    }
 
     [Given("the enabled catch-all rule {string} sends on {string} at the severity {string}")]
-    public void AnEnabledCatchAllRule(string name, string service, string severity)
-        => Rules(new NotificationRuleImplementationConfiguration
-        {
-            Name = name, IsEnabled = true, NotificationServiceName = service, NotificationServiceType = "Console", Severity = severity,
-            PipelineId = null, WorkflowId = null, ScheduleId = null,
-        });
+    public void AnEnabledCatchAllRule(string name, string service, string severity) => Rule(Tenant, CatchAll(name, service, severity));
+
+    [Given("the enabled catch-all rule {string} of {string} sends on {string} at the severity {string}")]
+    public void AnEnabledCatchAllRuleOf(string name, string owner, string service, string severity)
+        => Rule(Owner(owner), CatchAll(name, service, severity));
+
+    private static Guid Owner(string owner) => owner switch
+    {
+        "the execution's tenant" => Tenant,
+        "another tenant" => AnotherTenant,
+        "the global tenant" => PlatformTenants.GlobalTenant,
+        "the default tenant" => PlatformTenants.DefaultTenant,
+        _ => throw new ArgumentOutOfRangeException(nameof(owner), owner, "The scenarios have no such tenant."),
+    };
+
+    [Given("the enabled rule {string} of another tenant for this workflow sends on {string} at the severity {string}")]
+    public void ARuleOfAnotherTenantForThisWorkflow(string name, string service, string severity)
+    {
+        var rule = CatchAll(name, service, severity);
+        rule.WorkflowId = _item!.RootExecutionItemId;
+        Rule(AnotherTenant, rule);
+    }
 
     [Given("the disabled rule {string} sends on {string} at the severity {string}")]
     public void ADisabledRule(string name, string service, string severity)
-        => Rules(new NotificationRuleImplementationConfiguration
+        => Rule(Tenant, new NotificationRuleImplementationConfiguration
         {
             Name = name, IsEnabled = false, NotificationServiceName = service, NotificationServiceType = "Console", Severity = severity,
         });
 
     [Given("the enabled rule {string} for another workflow sends on {string} at the severity {string}")]
     public void ARuleForAnotherWorkflow(string name, string service, string severity)
-        => Rules(new NotificationRuleImplementationConfiguration
+        => Rule(Tenant, new NotificationRuleImplementationConfiguration
         {
             Name = name, IsEnabled = true, NotificationServiceName = service, NotificationServiceType = "Console", Severity = severity, WorkflowId = Guid.NewGuid(),
         });
@@ -97,7 +171,14 @@ internal sealed class ExecutionEndNotificationSteps
     public void TheCompletionSucceeds() => Assert.True(_answer!.IsSuccess, _answer.CurrentMessage);
 
     [Then("the channel {string} was asked for once")]
-    public void TheChannelWasAskedForOnce(string service) => _channels.Verify(p => p.Get(service, It.IsAny<CancellationToken>()), Times.Once);
+    public void TheChannelWasAskedForOnce(string service) => _channels.Verify(p => p.GetInTenant(service, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+
+    [Then("the channel {string} was never asked for")]
+    public void TheChannelWasNeverAskedFor(string service) => _channels.Verify(p => p.GetInTenant(service, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+
+    [Then("the channel {string} was asked for in {string}")]
+    public void TheChannelWasAskedForIn(string service, string owner)
+        => _channels.Verify(p => p.GetInTenant(service, Owner(owner), It.IsAny<CancellationToken>()), Times.Once);
 
     [Then("one notification was sent on the channel type {string}")]
     public void OneNotificationWasSent(string channelType)
@@ -108,7 +189,7 @@ internal sealed class ExecutionEndNotificationSteps
 
     [Then("the notification rules were never read")]
     public void TheRulesWereNeverRead()
-        => _rules.Verify(p => p.Get(ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        => _rules.Verify(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
 
     private static IAuthenticationContextAccessor SystemContext()
     {
@@ -118,12 +199,46 @@ internal sealed class ExecutionEndNotificationSteps
     }
 
     private void Channel(string service)
-        => _channels.Setup(p => p.Get(service, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(_channel.Object));
+        => _channels.Setup(p => p.GetInTenant(service, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(_channel.Object));
 
-    private void Rules(params NotificationRuleImplementationConfiguration[] rules)
-        => _rules
-            .Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<NotificationRuleImplementationConfiguration>>.Success(rules));
+    private static NotificationRuleImplementationConfiguration CatchAll(string name, string service, string severity) => new()
+    {
+        Name = name, IsEnabled = true, NotificationServiceName = service, NotificationServiceType = "Console", Severity = severity,
+        PipelineId = null, WorkflowId = null, ScheduleId = null,
+    };
+
+    private void Rule(Guid tenant, NotificationRuleImplementationConfiguration rule)
+    {
+        rule.Id = Guid.NewGuid();
+        _stored.Add((tenant, rule));
+        _rules.Setup(p => p.TenantOf(rule.Id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(tenant));
+        _rules
+            .Setup(p => p.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) =>
+                GenericResult<ConfigurationPage<INotificationRuleImplementationConfiguration>>.Success(new ConfigurationPage<INotificationRuleImplementationConfiguration>(
+                    query.Skip, query.Take, false, _ => _stored.Where(stored => Selects(query, stored.Tenant)).Select(stored => stored.Rule).ToAsyncEnumerable())));
+    }
+
+    // Whether the query selects a rule of the tenant; one that asks for no tenant selects the rules of all.
+    private static bool Selects(DomainQuery query, Guid tenant)
+        => query.Filter?.Root is not { } root || FilterNodeKinds.Matches(root, condition =>
+        {
+            Assert.Equal("TenantId", condition.PropertyName);
+            return Assert.IsAssignableFrom<FilterOperatorBase>(condition.Operator).Matches(tenant, condition.Value);
+        });
+
+    private void HoldsRun(Guid? fire)
+    {
+        Holds(fire);
+        _item!.ItemType = "Job";
+        _item.SubjectId = Pipeline;
+    }
+
+    // The items a read by Id finds.
+    private List<ExecutionItem> Read(IDataCommand command)
+        => Assert.IsType<FilterCondition>(Assert.IsType<QueryCommand<ExecutionItem>>(command).Filter?.Root) is { PropertyName: "Id", Value: Guid id }
+            ? _items.Where(item => item.Id == id).ToList()
+            : throw new InvalidOperationException("The end of an execution reads its items by Id.");
 
     // The item the completion reads (once in Complete, once in its state change), the updates it writes and the events it numbers.
     private void Holds(Guid? parent)
@@ -132,11 +247,12 @@ internal sealed class ExecutionEndNotificationSteps
         _item = new ExecutionItem
         {
             Id = id, ParentExecutionItemId = parent, RootExecutionItemId = id, ItemType = "Workflow", Name = "Test Workflow", State = "Running",
-            CorrelationId = "corr-123", StartedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            CorrelationId = "corr-123", StartedAt = DateTimeOffset.UtcNow.AddMinutes(-1), TenantId = Tenant,
         };
+        _items.Add(_item);
         _gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ExecutionItem>>.Success([_item]));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<ExecutionItem>>.Success(Read(command)));
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<int>.Success(1));

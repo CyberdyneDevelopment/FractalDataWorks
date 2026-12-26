@@ -23,6 +23,7 @@ internal sealed class PipelineDisablingSteps
 {
     private static readonly Guid Run = new("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly DateTimeOffset Now = new(2026, 11, 4, 18, 0, 0, TimeSpan.Zero);
+    private static readonly Guid PipelineId = Guid.NewGuid();
     private const string Reason = "consecutiveFailures >= 3";
 
     private readonly Mock<IPipelineDisableRecord> _record = new();
@@ -42,8 +43,8 @@ internal sealed class PipelineDisablingSteps
 
         public GraphPipelineConfiguration? Saved { get; private set; }
 
-        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(string pipelineName, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(Stored));
+        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(Stored?.Id == pipelineId ? Stored : null));
 
         public Task<IGenericResult> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default)
         {
@@ -69,16 +70,16 @@ internal sealed class PipelineDisablingSteps
     private async Task Fire(string pipeline, Guid? run, IReadOnlyDictionary<string, object?> values) =>
         _result = await new PipelineDisabler(_configurations, _record.Object, new FixedTime(Now)).Disable(
             new PolicyFiring<IEvaluationSubject>(new PipelineRun(
-                Guid.NewGuid(), pipeline, Guid.NewGuid(), run, DateTimeOffset.UnixEpoch, "Failed", null, null, null, null, null, null, null, null, string.Empty), "Runs", 1, values, Reason),
+                PipelineId, pipeline, Guid.NewGuid(), run, DateTimeOffset.UnixEpoch, "Failed", null, null, null, null, null, null, null, null, string.Empty), "Runs", 1, values, Reason),
             TestContext.Current.CancellationToken);
 
     private IGenericResult Result() => Assert.IsAssignableFrom<IGenericResult>(_result);
 
     [Given("the enabled pipeline {string}")]
-    public void TheEnabledPipeline(string name) => _configurations.Stored = new GraphPipelineConfiguration { Name = name, IsEnabled = true };
+    public void TheEnabledPipeline(string name) => _configurations.Stored = new GraphPipelineConfiguration { Id = PipelineId, Name = name, IsEnabled = true };
 
     [Given("the disabled pipeline {string}")]
-    public void TheDisabledPipeline(string name) => _configurations.Stored = new GraphPipelineConfiguration { Name = name, IsEnabled = false };
+    public void TheDisabledPipeline(string name) => _configurations.Stored = new GraphPipelineConfiguration { Id = PipelineId, Name = name, IsEnabled = false };
 
     [Given("the run's record refuses the write")]
     public void TheRecordRefuses() => _recordRefuses = true;

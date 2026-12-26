@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -295,14 +296,16 @@ public sealed class SharedDataStoreLoadTests
 
         public ConfigurationGatewayDataStoreProvider Provider()
         {
-            var broken = new DataStoreImplementationConfiguration { Name = BrokenStore };
+            var broken = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = BrokenStore };
             var configuration = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
+            var names = new ConcurrentDictionary<Guid, string>();
             configuration
                 .Setup(p => p.Get(It.IsAny<CancellationToken>()))
                 .Returns(async () =>
                 {
                     // Taken before the read, as the caller of this call.
                     var row = Row(_seen.TryGetValue(_person, out var own) ? own : Store);
+                    names[row.Id] = row.Name;
                     await ReadStoreRows();
                     return GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
                         _withAStoreThatCannotBeBuilt ? [row, broken] : [row]);
@@ -315,8 +318,17 @@ public sealed class SharedDataStoreLoadTests
                     return GenericResult<IDataStoreImplementationConfiguration>.Success(Row(name));
                 });
 
+            // The load of all stores reads each listed row again by its Id.
             configuration
-                .Setup(p => p.Get(BrokenStore, It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Guid id, CancellationToken _) =>
+                {
+                    await ReadStoreRows();
+                    return GenericResult<IDataStoreImplementationConfiguration>.Success(Row(names[id]));
+                });
+
+            configuration
+                .Setup(p => p.Get(broken.Id, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(broken));
 
             var selector = new Mock<IDataStoreBuilderSelector>();
@@ -337,7 +349,7 @@ public sealed class SharedDataStoreLoadTests
 
         private static DataStoreImplementationConfiguration Row(string name) => new()
         {
-            Name = name,
+            Id = Guid.NewGuid(), Name = name,
             Paths = [new DataPathConfiguration { Name = "chat", Containers = [new DataContainerConfiguration { Name = "Message" }] }],
         };
 

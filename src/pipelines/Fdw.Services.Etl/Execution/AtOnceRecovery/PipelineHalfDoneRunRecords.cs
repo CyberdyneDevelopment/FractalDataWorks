@@ -55,7 +55,7 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
             if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
                 return GenericResult<HalfDoneRunRow?>.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger));
 
-            var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main);
+            var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices);
             var rows = await gateway.Execute<IEnumerable<EtlPipelineExecutionRecord>>(
                 Query.From<EtlPipelineExecutionRecord>(store, PathName, ContainerName).Where("Id", executionId).Build(), cancellationToken).ConfigureAwait(false);
             if (rows.IsFailure || rows.Value is null)
@@ -101,7 +101,7 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
             var (state, code, message) = read.Value is { } stop
                 ? (stop.Outcome.ClosesIn, stop.Outcome.Name, stop.Reason)
                 : (ExecutionStateTypes.Interrupted, ResultCode, reason);
-            var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main);
+            var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices);
             var updated = await gateway.Execute<int>(
                 Update.In<ExecutionUpdateRecord>(ContainerName).DataStore(store).Path(PathName).Where("Id", executionId)
                     .Value(new ExecutionUpdateRecord { Status = state.Name, CompletedAt = DateTimeOffset.UtcNow, ErrorMessage = message }),

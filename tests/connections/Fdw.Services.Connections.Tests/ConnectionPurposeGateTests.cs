@@ -7,6 +7,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.Abstractions;
@@ -141,6 +142,76 @@ public sealed class ConnectionPurposeGateTests
         }
     }
 
+    // FDW-10819
+    [Theory]
+    [InlineData("the platform's store on it", true)]
+    [InlineData("the platform's store on another", false)]
+    [InlineData("a tenant's store of the name on it beside the platform's", false)]
+    [InlineData("a tenant's store of the name on it alone", true)]
+    [InlineData("no store of the name", false)]
+    [Trait("Priority", "P0")]
+    public async Task AConnectionHoldsThePlatformsRowsWhenAStoreOfThePlatformIsOnIt(string stores, bool holds)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture
+        {
+            Names = [new ConnectionNameConfiguration { Id = ConnectionId, Name = "Operations" }],
+            Operational = ["OpsDb"],
+            Declares = ["data.DataStore"],
+            Stores = stores switch
+            {
+                "the platform's store on it" => [Store(PlatformTenants.DefaultTenant, ConnectionId)],
+                "the platform's store on another" => [Store(PlatformTenants.DefaultTenant, Guid.CreateVersion7())],
+                "a tenant's store of the name on it beside the platform's" => [Store(PlatformTenants.GlobalTenant, Guid.CreateVersion7()), Store(Guid.CreateVersion7(), ConnectionId)],
+                "a tenant's store of the name on it alone" => [Store(Guid.CreateVersion7(), ConnectionId)],
+                _ => [],
+            },
+        };
+
+        var answer = await fixture.Gate.HoldsPlatformRows(ConnectionId, token);
+        var admitted = await fixture.Gate.AdmitOwnData(ConnectionId, null, token);
+
+        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
+        answer.Value.ShouldBe(holds);
+        admitted.IsSuccess.ShouldBe(!holds, admitted.CurrentMessage);
+        fixture.ReadAs.ShouldAllBe(reader => reader != null && reader.IsSystemContext);
+        if (holds)
+        {
+            admitted.Code.ShouldNotBeNull().Name.ShouldBe("ConnectionHoldsPlatformRows");
+            admitted.CurrentMessage.ShouldNotBeNull().ShouldContain("'Operations'");
+        }
+    }
+
+    // FDW-10819
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ThePlatformsOwnStoreIsSavedOnItsConnectionAndNoOther()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var own = Store(PlatformTenants.DefaultTenant, ConnectionId);
+        var fixture = new Fixture { Operational = ["OpsDb"], Declares = ["data.DataStore"], Stores = [own] };
+
+        (await fixture.Gate.AdmitOwnData(ConnectionId, own.Id, token)).IsSuccess.ShouldBeTrue();
+        (await fixture.Gate.AdmitOwnData(ConnectionId, Guid.CreateVersion7(), token)).IsFailure.ShouldBeTrue();
+    }
+
+    // FDW-10819
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Priority", "P0")]
+    public async Task AReadOfThePlatformsStoresThatFailsRefusesTheConnection(bool namesFail)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture { Operational = namesFail ? null : ["OpsDb"], Declares = ["data.DataStore"], Fails = !namesFail };
+
+        (await fixture.Gate.HoldsPlatformRows(ConnectionId, token)).IsFailure.ShouldBeTrue();
+        (await fixture.Gate.AdmitOwnData(ConnectionId, null, token)).IsFailure.ShouldBeTrue();
+    }
+
+    private static DataStoreConnectionConfiguration Store(Guid tenantId, Guid connectionId)
+        => new() { Id = Guid.CreateVersion7(), Name = "OpsDb", TenantId = tenantId, ConnectionId = connectionId };
+
     private sealed class Fixture
     {
         public Fixture()
@@ -149,10 +220,19 @@ public sealed class ConnectionPurposeGateTests
             var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
             Answers(gateway, () => Grants);
             Answers(gateway, () => Names);
-            gateway.SetupGet(g => g.DataStores).Returns(() => [Store()]);
+            Answers(gateway, () => Stores);
+            gateway.SetupGet(g => g.DataStores).Returns(() => [Declaration()]);
+            var part = new Mock<IOperationalStores>();
+            part.Setup(p => p.Names(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            {
+                ReadAs.Add(Accessor.Current);
+                return Operational is { } names
+                    ? GenericResult<IReadOnlyList<string>>.Success(names)
+                    : GenericResult<IReadOnlyList<string>>.Failure(new GenericMessage("the names are not read"));
+            });
             var gateways = new Mock<IConfigurationGatewayProvider>();
             gateways.Setup(provider => provider.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
-            Gate = new ConnectionPurposeGate(gateways.Object, "PlatformConfiguration", Declared.Object, Accessor, NullLogger<ConnectionPurposeGate>.Instance);
+            Gate = new ConnectionPurposeGate(gateways.Object, "PlatformConfiguration", Declared.Object, [part.Object], Accessor, NullLogger<ConnectionPurposeGate>.Instance);
         }
 
         public ConnectionPurposeGate Gate { get; }
@@ -169,11 +249,15 @@ public sealed class ConnectionPurposeGateTests
 
         public IReadOnlyList<ConnectionNameConfiguration> Names { get; init; } = [];
 
+        public IReadOnlyList<DataStoreConnectionConfiguration> Stores { get; init; } = [];
+
+        public IReadOnlyList<string>? Operational { get; init; } = [];
+
         public bool Fails { get; init; }
 
         public IReadOnlyList<string> Declares { get; init; } = [];
 
-        private IDataStore Store()
+        private IDataStore Declaration()
         {
             var paths = Declares.Select(declared =>
             {

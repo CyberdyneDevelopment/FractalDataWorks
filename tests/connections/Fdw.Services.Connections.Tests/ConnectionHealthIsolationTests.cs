@@ -49,7 +49,7 @@ public sealed class ConnectionHealthIsolationTests
         var working = Connection("Working");
 
         // Both the worker and the health check read the rows alone, and each builds the connections it
-        // checks by Id (the worker) or by name (the health check), which reads them whole (FDW-970).
+        // checks by Id, which reads them whole (FDW-970, FDW-10875).
         var configurations = new Mock<IConnectionConfigurationProvider>();
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
@@ -65,12 +65,6 @@ public sealed class ConnectionHealthIsolationTests
             .ReturnsAsync(GenericResult<IGenericConnection>.Success(brokenConnection));
         connections
             .Setup(p => p.Get(working.Object.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(workingConnection));
-        connections
-            .Setup(p => p.Get("Broken", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(brokenConnection));
-        connections
-            .Setup(p => p.Get("Working", It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IGenericConnection>.Success(workingConnection));
 
         var health = new Mock<IConnectionHealthService>();
@@ -166,5 +160,21 @@ public sealed class ConnectionHealthIsolationTests
         // The description is served anonymously as health history (FDW-1098): no connection's name, and no probe's error.
         result.Value.Description.ShouldNotContain("Broken");
         result.Value.Description.ShouldNotContain("no base address");
+    }
+
+    // FDW-10875: the check sees every tenant's connections, and a name is unique only within a tenant.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task HealthCheckReportsTwoConnectionsOfOneNameEachByItsOwnState()
+    {
+        var (services, broken, working, _) = TwoConnections();
+        broken.SetupGet(c => c.Name).Returns(working.Object.Name);
+
+        var result = await new ConnectionsHealthCheckable(NullLogger<ConnectionsHealthCheckable>.Instance)
+            .CheckHealth(services, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value!.Description.ShouldBe("2 connection(s) checked: 1 healthy, 0 degraded, 1 unhealthy");
     }
 }

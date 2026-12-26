@@ -32,6 +32,7 @@ internal sealed class ScheduleEventSteps
         foreach (var row in table.Rows)
         {
             var schedule = new Mock<IScheduleImplementationConfiguration>();
+            schedule.SetupGet(s => s.Id).Returns(Guid.NewGuid());
             schedule.SetupGet(s => s.Name).Returns(row["name"]);
             schedule.SetupGet(s => s.ScheduleType).Returns(row["kind"]);
             schedule.SetupGet(s => s.IsEnabled).Returns(string.Equals(row["enabled"], "yes", StringComparison.Ordinal));
@@ -46,7 +47,9 @@ internal sealed class ScheduleEventSteps
         var reason = new Mock<IGenericMessage>();
         reason.SetupGet(m => m.Code).Returns(code);
         reason.SetupGet(m => m.Message).Returns($"{name} cannot be fired");
-        _engine.Setup(e => e.TriggerSchedule(name, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(reason.Object));
+        // Work the key out before the Setup: a method call left inside the Setup argument is not matched against the call, so the refusal was ignored and every schedule fired (FDW-10876).
+        var key = ScheduleKeys.Of(_schedules.Single(s => string.Equals(s.Name, name, StringComparison.Ordinal)));
+        _engine.Setup(e => e.TriggerSchedule(key, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(reason.Object));
     }
 
     [When("the event {string} is raised")]
@@ -62,6 +65,14 @@ internal sealed class ScheduleEventSteps
     [Then("the schedules fired are {string}")]
     public void TheSchedulesFiredAre(string names) =>
         Answer.Fired.ShouldBe(names.Split(',', StringSplitOptions.TrimEntries), ignoreOrder: false);
+
+    [Then("the engine was asked for each of the {int} schedules by its Id")]
+    public void TheEngineWasAskedById(int count)
+    {
+        _schedules.Count.ShouldBe(count);
+        foreach (var schedule in _schedules)
+            _engine.Verify(e => e.TriggerSchedule(schedule.Id.ToString("D"), It.IsAny<CancellationToken>()), Times.Once);
+    }
 
     [Then("no schedule is fired")]
     public void NoScheduleIsFired()

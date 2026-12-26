@@ -428,7 +428,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         var store = _pipelineRuns.OperationalConnection;
         return string.IsNullOrWhiteSpace(store)
             ? GenericResult<(IDataGateway Gateway, string Store)>.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger))
-            : GenericResult<(IDataGateway Gateway, string Store)>.Success((services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main), store));
+            : GenericResult<(IDataGateway Gateway, string Store)>.Success((services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices), store));
     }
 
     // A run accepted a second time (one approved after it was held for approval) already has its row: the row's request is rewritten.

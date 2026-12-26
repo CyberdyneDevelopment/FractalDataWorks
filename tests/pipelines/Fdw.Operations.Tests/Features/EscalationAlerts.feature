@@ -69,6 +69,29 @@ Feature: An evaluation that fires opens one alert on its Alert policy, and the p
     And the alerts are advanced to 4 minutes after the start
     Then 0 levels are sent
 
+  @FDW-10864
+  Scenario: A level is sent through the channel of its policy's tenant when another tenant has one of the same name
+    Given the escalation priority setting is "High"
+    And the policy "Ops" belongs to "our tenant"
+    And "our tenant" has the channel of the levels
+    And "another tenant" has the channel of the levels
+    When the evaluation "FailedRuns" fires on the policy "Ops"
+    And the alerts are advanced to 10 minutes after the start
+    Then 1 level is sent
+    And the channel of "our tenant" was sent 1 message
+    And the channel of "another tenant" was sent 0 messages
+
+  @FDW-10864
+  Scenario: A level whose channel only another tenant has is not sent, and not recorded as sent
+    Given the escalation priority setting is "High"
+    And the policy "Ops" belongs to "our tenant"
+    And "another tenant" has the channel of the levels
+    When the evaluation "FailedRuns" fires on the policy "Ops"
+    And the alerts are advanced to 10 minutes after the start
+    Then 0 levels are sent
+    And the alert is at level 0
+    And the channel of "another tenant" was sent 0 messages
+
   Scenario: An open alert on a policy that was switched off is not advanced, and the pass reads only the enabled policies
     Given the escalation priority setting is "High"
     When the evaluation "FailedRuns" fires on the policy "Ops"

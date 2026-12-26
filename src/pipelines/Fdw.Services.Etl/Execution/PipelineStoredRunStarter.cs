@@ -109,7 +109,7 @@ internal sealed class PipelineStoredRunStarter
             if (host.IsFailure)
                 return host.ToNewResult<IReadOnlyList<StoredRun>>();
 
-            var pass = new Reading(services, services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.Main), store, liveFor);
+            var pass = new Reading(services, services.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices), store, liveFor);
             var rows = await pass.Gateway.Execute<IEnumerable<EtlPipelineRunRequestRecord>>(
                 Query.From<EtlPipelineRunRequestRecord>(store, PathName, RequestContainer).Where("HostId", host.Value).Build(), cancellationToken).ConfigureAwait(false);
             if (rows.IsFailure || rows.Value is null)

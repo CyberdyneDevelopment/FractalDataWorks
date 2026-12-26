@@ -61,6 +61,7 @@ public sealed class GraphDataSetCallerGateTests
         return new DataGatewayService(
             NullLoggerFactory.Instance,
             new Mock<IDataConnectionProvider>().Object,
+            new Mock<IPlatformConnectionProvider>().Object,
             dataSets,
             new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>().Object,
             new Mock<IConnectionLimitResolver>().Object,

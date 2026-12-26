@@ -17,6 +17,7 @@ public static class PipelineFailureHistory
 
     /// <summary>Counts the failures.</summary>
     /// <param name="history">Reads the pipeline's runs.</param>
+    /// <param name="tenantId">The tenant whose runs are counted.</param>
     /// <param name="pipelineName">The pipeline.</param>
     /// <param name="notBefore">Runs that ended before this are not looked at; null looks at every run.</param>
     /// <param name="countFailed">Whether a run that failed counts (FDW-9496: the evaluation states Failed).</param>
@@ -24,13 +25,13 @@ public static class PipelineFailureHistory
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The count; the failure when the history cannot be read.</returns>
     public static async Task<IGenericResult<PipelineFailureCount>> Count(
-        IPipelineRunHistory history, string pipelineName, DateTimeOffset? notBefore, bool countFailed, bool countTimedOut, CancellationToken cancellationToken = default)
+        IPipelineRunHistory history, Guid tenantId, string pipelineName, DateTimeOffset? notBefore, bool countFailed, bool countTimedOut, CancellationToken cancellationToken = default)
     {
         var runs = new List<PipelineRunOutcome>();
         var skip = 0;
         while (true)
         {
-            var page = await history.Page(pipelineName, skip, PageSize, cancellationToken).ConfigureAwait(false);
+            var page = await history.Page(tenantId, pipelineName, skip, PageSize, cancellationToken).ConfigureAwait(false);
             if (page.IsFailure || page.Value is null)
             {
                 return page.ToNewResult<PipelineFailureCount>();

@@ -19,8 +19,7 @@ namespace Fdw.Services.Data.Tests.UnrecordedContainers;
 internal sealed class UnrecordedStores
 {
     private readonly Dictionary<string, Func<DataStoreImplementationConfiguration>> _caller = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Func<DataStoreImplementationConfiguration>> _system = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Guid> _gone = new(StringComparer.Ordinal);
+    private readonly List<SystemStore> _system = [];
 
     public UnrecordedStores(TestAccessor accessor)
     {
@@ -29,6 +28,9 @@ internal sealed class UnrecordedStores
         Provider
             .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync((string name, int _, ChildNarrowing narrowing, ConfigurationReadOptions _, CancellationToken _) => Read(name, narrowing));
+        Provider
+            .Setup(p => p.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, int _, ChildNarrowing narrowing, ConfigurationReadOptions _, CancellationToken _) => ReadListed(id, narrowing));
         Provider
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => AllForTheSystem());
@@ -51,11 +53,13 @@ internal sealed class UnrecordedStores
     public void CallerSees(string name, Guid connectionId, params (string Path, string PathValue, string[] Containers)[] paths)
         => _caller[name] = () => Store(name, connectionId, paths);
 
+    /// <summary>A store the system sees. Two calls with one name are two tenants' stores of that name.</summary>
     public void SystemSees(string name, Guid connectionId, params (string Path, string PathValue, string[] Containers)[] paths)
-        => _system[name] = () => Store(name, connectionId, paths);
+        => _system.Add(new SystemStore(Guid.NewGuid(), () => Store(name, connectionId, paths), IsGone: false));
 
     /// <summary>A store the system's list holds but that is gone when the system reads it: the read answers the provider's not-found, in the Missing category.</summary>
-    public void SystemFindsGone(string name, Guid connectionId) => _gone[name] = connectionId;
+    public void SystemFindsGone(string name, Guid connectionId)
+        => _system.Add(new SystemStore(Guid.NewGuid(), () => Store(name, connectionId), IsGone: true));
 
     public static DataStoreImplementationConfiguration Store(string name, Guid connectionId, params (string Path, string PathValue, string[] Containers)[] paths) => new()
     {
@@ -70,39 +74,45 @@ internal sealed class UnrecordedStores
     };
 
     private IGenericResult<IDataStoreImplementationConfiguration> Read(string name, ChildNarrowing narrowing)
-    {
-        var system = Accessor.Current is { IsSystemContext: true };
-        if (system)
-        {
-            SystemReads++;
-            return _gone.ContainsKey(name)
-                ? GenericResult<IDataStoreImplementationConfiguration>.Failure(
-                    DefaultConfigurationProviderLog.ConfigurationNotFound(NullLogger.Instance, nameof(DataStoreImplementationConfiguration), name))
-                : Narrowed(_system, name, narrowing);
-        }
+        => CallerAnswer ?? (_caller.TryGetValue(name, out var make)
+            ? Narrowed(make(), narrowing)
+            : GenericResult<IDataStoreImplementationConfiguration>.Success(default!));
 
-        return CallerAnswer ?? Narrowed(_caller, name, narrowing);
+    // A listed store, which only the system reads.
+    private IGenericResult<IDataStoreImplementationConfiguration> ReadListed(Guid id, ChildNarrowing narrowing)
+    {
+        SystemReadAsSystem &= Accessor.Current is { IsSystemContext: true };
+        SystemReads++;
+        var listed = _system.Single(store => store.Id == id);
+        return listed.IsGone
+            ? GenericResult<IDataStoreImplementationConfiguration>.Failure(
+                DefaultConfigurationProviderLog.ConfigurationNotFound(NullLogger.Instance, nameof(DataStoreImplementationConfiguration), id.ToString()))
+            : Narrowed(listed.Row(), narrowing);
     }
 
     private IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>> AllForTheSystem()
     {
         SystemReadAsSystem &= Accessor.Current is { IsSystemContext: true };
         return ListAnswer ?? GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
-            [.. _system.Values.Select(store => (IDataStoreImplementationConfiguration)store()),
-             .. _gone.Select(gone => (IDataStoreImplementationConfiguration)Store(gone.Key, gone.Value))]);
+            [.. _system.Select(store => (IDataStoreImplementationConfiguration)store.Row())]);
     }
 
     // A read narrowed on container names keeps the paths and only the containers of those names, compared as the database's usual collation does.
-    private static IGenericResult<IDataStoreImplementationConfiguration> Narrowed(
-        Dictionary<string, Func<DataStoreImplementationConfiguration>> stores, string name, ChildNarrowing narrowing)
+    private static IGenericResult<IDataStoreImplementationConfiguration> Narrowed(DataStoreImplementationConfiguration store, ChildNarrowing narrowing)
     {
-        if (!stores.TryGetValue(name, out var make))
-            return GenericResult<IDataStoreImplementationConfiguration>.Success(default!);
-
-        var store = make();
         foreach (var path in store.Paths)
             path.Containers = [.. path.Containers.Where(container => narrowing.Values.Contains(container.Name, StringComparer.OrdinalIgnoreCase))];
 
         return GenericResult<IDataStoreImplementationConfiguration>.Success(store);
+    }
+
+    private sealed record SystemStore(Guid Id, Func<DataStoreImplementationConfiguration> Make, bool IsGone)
+    {
+        public DataStoreImplementationConfiguration Row()
+        {
+            var row = Make();
+            row.Id = Id;
+            return row;
+        }
     }
 }

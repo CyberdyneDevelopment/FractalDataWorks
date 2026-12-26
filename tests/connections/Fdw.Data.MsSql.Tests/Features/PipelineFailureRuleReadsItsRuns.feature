@@ -32,6 +32,15 @@ Feature: The failure rule reads what a pipeline's runs recorded
     When the failure rule reads the runs
     Then 0 of the runs count as failures
 
+  @FDW-10835
+  Scenario: Two tenants with a pipeline of the same name
+    Given a run that failed with the code "ETL-20001"
+    And a run of another tenant's pipeline of the same name that failed with the code "ETL-90001"
+    When the failure rule reads the runs
+    Then 1 of the runs count as failures
+    And the last run is read with the category "Validation", the code "ETL-20001" and its connection
+    And for the other tenant only its own runs are read
+
   Scenario: The record of a disable
     Given a run that failed with the code "ETL-20001"
     And a run that failed with the code "ETL-90001"

@@ -108,11 +108,13 @@ public abstract class ExecuteDdlEndpointBase : Endpoint<ExecuteDdlRequest, Execu
             }
             else
             {
+                var (statusCode, problem) = ResultHttpStatusMapper.Map(result, HttpContext);
                 await Send.ResponseAsync(new ExecuteDdlResponse
                 {
                     Success = false,
-                    Message = result.FailureReason().Message
-                }, ResultHttpStatusMapper.Map(result, HttpContext).StatusCode, ct).ConfigureAwait(false);
+                    Message = result.FailureReason().Message,
+                    Code = problem.Extensions["code"] as string,
+                }, statusCode, ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)

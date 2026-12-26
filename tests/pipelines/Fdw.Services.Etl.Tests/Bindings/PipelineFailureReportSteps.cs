@@ -65,8 +65,8 @@ internal sealed class PipelineFailureReportSteps
 
     private sealed class Configurations(GraphPipelineConfiguration pipeline) : IPipelineFailureConfigurations
     {
-        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(string pipelineName, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(pipeline));
+        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(pipeline.Id == pipelineId ? pipeline : null));
 
         public Task<IGenericResult> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
             Task.FromResult(GenericResult.Failure(new GenericMessage("a report never disables a pipeline itself")));
@@ -74,8 +74,8 @@ internal sealed class PipelineFailureReportSteps
 
     private sealed class History(IReadOnlyList<PipelineRunOutcome> newestFirst) : IPipelineRunHistory
     {
-        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<PipelineRunOutcome>>>(GenericResult<IReadOnlyList<PipelineRunOutcome>>.Success([.. newestFirst.Skip(skip).Take(take)]));
+        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyList<PipelineRunOutcome>>>(GenericResult<IReadOnlyList<PipelineRunOutcome>>.Success(tenantId == Tenant ? [.. newestFirst.Skip(skip).Take(take)] : []));
     }
 
     // The policy every rule of these scenarios fires: a DisablePipeline policy that acts when fired, and fails to when a scenario says so.
@@ -153,7 +153,7 @@ internal sealed class PipelineFailureReportSteps
     {
         var pipelines = new Configurations(Assert.IsType<GraphPipelineConfiguration>(_pipeline));
         _result = await new PipelineFailureReporter(pipelines, _tracker.Object, _runner.Evaluations(_policies, pipelines, new History(_runs)), new FixedTime(Now))
-            .Report(Assert.IsType<GraphPipelineConfiguration>(_pipeline).Name, Run, tenant, null, TestContext.Current.CancellationToken);
+            .Report(PipelineId, Assert.IsType<GraphPipelineConfiguration>(_pipeline).Name, Run, tenant, null, TestContext.Current.CancellationToken);
     }
 
     [Then("the report succeeds")]

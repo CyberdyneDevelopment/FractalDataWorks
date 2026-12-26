@@ -74,6 +74,8 @@ public partial class MessagingServiceTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<IMessagingConfigurationProvider>(sp => sp.GetRequiredService<MessagingConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IMessagingImplementationConfiguration>>(
                 sp => sp.GetRequiredService<IMessagingConfigurationProvider>());
+            builder.Services.AddSingleton<IOperationalStores>(sp =>
+                new MessagingOperationalStores(sp.GetRequiredService<IConfigurationGatewayProvider>(), MessagingServiceTypes.ConfigurationConnection));
 
             return GenericResult<IHostApplicationBuilder>.Success(builder);
         });

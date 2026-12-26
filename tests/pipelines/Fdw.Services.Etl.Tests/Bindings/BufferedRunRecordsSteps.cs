@@ -31,6 +31,7 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
 {
     private static readonly Guid Run = Guid.Parse("96390000-0000-0000-0000-000000000001");
     private static readonly Guid Child = Guid.Parse("96390000-0000-0000-0000-000000000002");
+    private static readonly Guid Pipeline = Guid.Parse("96390000-0000-0000-0000-000000000003");
     private static readonly Guid Tenant = Guid.Parse("96390000-0000-0000-0000-0000000000aa");
     private static readonly BufferedWriterOptions Options = new(FullQueueRules.Wait, 16, TimeSpan.FromSeconds(10));
 
@@ -103,7 +104,7 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
     [When("the run's failure report is queued and the run's scope drains its writers")]
     public async Task TheReportIsQueued()
     {
-        await Scope.GetRequiredService<IPipelineFailureReports>().Report("Chat", Run, Tenant, null, TestContext.Current.CancellationToken);
+        await Scope.GetRequiredService<IPipelineFailureReports>().Report(Pipeline, "Chat", Run, Tenant, null, TestContext.Current.CancellationToken);
         await TheScopeDrains();
     }
 
@@ -167,7 +168,7 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
     private IPipelineFailureConfigurations Configurations()
     {
         var configurations = new Mock<IPipelineFailureConfigurations>();
-        configurations.Setup(c => c.Read("Chat", It.IsAny<CancellationToken>()))
+        configurations.Setup(c => c.Read(Pipeline, It.IsAny<CancellationToken>()))
             .Callback(() => _ledger.Note("report read"))
             .ReturnsAsync(GenericResult<Fdw.Services.Etl.Graphs.GraphPipelineConfiguration?>.Success(null));
         return configurations.Object;

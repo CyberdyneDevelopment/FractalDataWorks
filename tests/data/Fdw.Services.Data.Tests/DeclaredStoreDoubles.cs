@@ -72,7 +72,8 @@ internal static class DeclaredStoreDoubles
 
     /// <summary>The main data gateway, or the ETL one.</summary>
     public static IDataGateway DataGateway(
-        bool etl, IDataConnectionProvider connections, IDataStoreProvider stores, IConfigurationGatewayProvider gateways, IAuthenticationContextAccessor caller)
+        bool etl, IDataConnectionProvider connections, IDataStoreProvider stores, IConfigurationGatewayProvider gateways, IAuthenticationContextAccessor caller,
+        IPlatformConnectionProvider platformConnections)
     {
         var dataSets = new Mock<IDataSetConfigurationProvider>().Object;
         var storeRows = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>().Object;
@@ -85,10 +86,10 @@ internal static class DeclaredStoreDoubles
 
         return etl
             ? new EtlDataGateway(
-                NullLoggerFactory.Instance, connections, dataSets, storeRows, limits, new ConnectionLimitCounterStore(), transformations,
+                NullLoggerFactory.Instance, connections, platformConnections, dataSets, storeRows, limits, new ConnectionLimitCounterStore(), transformations,
                 dataStoreProvider: stores, authenticationContextAccessor: caller, configurationGateways: gateways)
             : new DataGatewayService(
-                NullLoggerFactory.Instance, connections, dataSets, storeRows, limits, new ConnectionLimitCounterStore(), transformations,
+                NullLoggerFactory.Instance, connections, platformConnections, dataSets, storeRows, limits, new ConnectionLimitCounterStore(), transformations,
                 dataStoreProvider: stores, authenticationContextAccessor: caller, configurationGateways: gateways);
     }
 

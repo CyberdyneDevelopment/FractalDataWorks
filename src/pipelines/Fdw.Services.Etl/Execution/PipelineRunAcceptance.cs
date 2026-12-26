@@ -178,7 +178,7 @@ internal sealed class PipelineRunAcceptance : IPipelineRunAcceptance
             : GenericResult.Success();
     }
 
-    private IDataGateway Gateway => _gateways.ByName(DataGatewayNames.Main);
+    private IDataGateway Gateway => _gateways.ByName(DataGatewayNames.HostServices);
 
     private IGenericResult<PipelineRunAccepted> Accepted(PipelineExecutionRequest request) =>
         GenericResult<PipelineRunAccepted>.Success(new PipelineRunAccepted(request.ExecutionId, request, () => _inHand.LetGo(request.ExecutionId)));

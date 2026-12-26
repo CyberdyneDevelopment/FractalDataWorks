@@ -221,7 +221,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             if (request.TestRowsPerSource is null)
             {
                 await services.GetRequiredService<IPipelineFailureReports>()
-                    .Report(request.PipelineName, request.ExecutionId, request.TenantId, request.ScheduleName, CancellationToken.None).ConfigureAwait(false);
+                    .Report(request.PipelineId, request.PipelineName, request.ExecutionId, request.TenantId, request.ScheduleName, CancellationToken.None).ConfigureAwait(false);
                 await Drain(recording).ConfigureAwait(false);
             }
         }
@@ -533,7 +533,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         }
 
         return await PipelineWatermarks.Read(
-            dataGateways.ByName(DataGatewayNames.Main), _pipelineRuns.OperationalConnection, request.PipelineId, tenantId, request.PipelineName, _logger, stoppingToken)
+            dataGateways.ByName(DataGatewayNames.HostServices), _pipelineRuns.OperationalConnection, request.PipelineId, tenantId, request.PipelineName, _logger, stoppingToken)
             .ConfigureAwait(false);
     }
 
@@ -553,7 +553,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         }
 
         return await PipelineWatermarks.Record(
-            dataGateways.ByName(DataGatewayNames.Main), _pipelineRuns.OperationalConnection, existing, request.PipelineId, tenantId, startedAt, request.ExecutionId,
+            dataGateways.ByName(DataGatewayNames.HostServices), _pipelineRuns.OperationalConnection, existing, request.PipelineId, tenantId, startedAt, request.ExecutionId,
             request.PipelineName, _logger, stoppingToken).ConfigureAwait(false);
     }
 

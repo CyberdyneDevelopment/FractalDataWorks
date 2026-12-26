@@ -330,6 +330,7 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     ConnectionTypes.ConfigurationConnection,
                     sp.GetRequiredService<IDeclaredDocumentRecordConnectionProvider>(),
+                    sp.GetServices<IOperationalStores>(),
                     sp.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(),
                     sp.GetService<ILogger<ConnectionPurposeGate>>()));
             builder.Services.TryAddScoped<Fdw.Operations.Abstractions.Evaluations.IConnectionDisabler>(sp =>
@@ -362,6 +363,8 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                 (IDocumentRecordConnectionProvider)sp.GetRequiredService<IConnectionProvider>());
             builder.Services.TryAddSingleton<IAdministeredConnectionProvider>(sp =>
                 (IAdministeredConnectionProvider)sp.GetRequiredService<IConnectionProvider>());
+            builder.Services.TryAddSingleton<IPlatformConnectionProvider>(sp =>
+                (IPlatformConnectionProvider)sp.GetRequiredService<IConnectionProvider>());
 
             builder.Services.TryAddSingleton<IServiceConnectionProvider, ServiceConnectionProvider>();
 

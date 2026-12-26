@@ -86,6 +86,20 @@ public sealed class UnrecordedContainerJudgmentTests
         standing.Refusal.ShouldBe("container 'orders' in path 'tmp' of data store 'Feeds' is not visible to the caller");
     }
 
+    // FDW-10875: the system's list holds two tenants' stores of one name; each is looked into.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ATableRecordedInAnotherTenantsStoreOfTheSameNameIsHidden()
+    {
+        _stores.CallerSees("Feeds", Connection, ("tmp", "staging", []));
+        _stores.SystemSees("Feeds", Connection, ("tmp", "staging", []));
+        _stores.SystemSees("Feeds", Connection, ("tmp", "staging", ["orders"]));
+
+        Standing(await Judge()).MayLookUp.ShouldBeFalse();
+        _stores.SystemReads.ShouldBe(2);
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]

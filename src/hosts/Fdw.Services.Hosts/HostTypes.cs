@@ -148,6 +148,7 @@ public partial class HostTypes : ServiceTypeCollectionBase<
         }
 
         builder.Services.AddSingleton<IHostPipelineRuns>(read);
+        builder.Services.AddSingleton<IOperationalStores>(new HostOperationalStores(read));
         return GenericResult<IHostApplicationBuilder>.Success(builder);
     }
 }

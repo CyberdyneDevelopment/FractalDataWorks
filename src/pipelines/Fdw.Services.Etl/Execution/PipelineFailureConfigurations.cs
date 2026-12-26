@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -18,9 +19,9 @@ public sealed class PipelineFailureConfigurations : IPipelineFailureConfiguratio
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<GraphPipelineConfiguration?>> Read(string pipelineName, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default)
     {
-        var read = await _pipelines.Get(pipelineName, cancellationToken).ConfigureAwait(false);
+        var read = await _pipelines.Get(pipelineId, cancellationToken).ConfigureAwait(false);
         return read.IsFailure
             ? read.ToNewResult<GraphPipelineConfiguration?>()
             : GenericResult<GraphPipelineConfiguration?>.Success(read.Value as GraphPipelineConfiguration);

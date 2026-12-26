@@ -16,6 +16,16 @@ Feature: Raising a schedule event
     Then the schedules fired are "Load customers, Load orders"
     And no schedule is reported as not fired
 
+  @FDW-10876
+  Scenario: Two tenants' schedules of one name are both fired, each by its Id
+    Given these schedules:
+      | name        | kind  | enabled | event         |
+      | Load orders | Event | yes     | files-arrived |
+      | Load orders | Event | yes     | files-arrived |
+    When the event "files-arrived" is raised
+    Then the schedules fired are "Load orders, Load orders"
+    And the engine was asked for each of the 2 schedules by its Id
+
   Scenario: An event name is matched exactly, letter case counted
     Given these schedules:
       | name        | kind  | enabled | event         |

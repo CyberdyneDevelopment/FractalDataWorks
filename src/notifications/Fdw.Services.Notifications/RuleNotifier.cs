@@ -66,7 +66,7 @@ public sealed class RuleNotifier : IRuleNotifier
             return GenericResult.Success();
         }
 
-        return await NotificationRuleDelivery.Deliver(_services, rule, notification, _logger, cancellationToken).ConfigureAwait(false);
+        return await NotificationRuleDelivery.Deliver(_services, _rules, rule, notification, _logger, cancellationToken).ConfigureAwait(false);
     }
 
     // A failed read is passed up with its own code; only a rule that is not there answers RuleNotFound (FDW-8952).

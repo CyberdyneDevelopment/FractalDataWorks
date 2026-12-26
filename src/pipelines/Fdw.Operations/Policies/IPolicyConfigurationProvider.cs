@@ -1,4 +1,8 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Policies;
+using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 
@@ -9,4 +13,9 @@ public interface IPolicyConfigurationProvider
     : IDomainConfigurationProvider<IPolicyImplementationConfiguration>,
       IDomainMemberPageProvider<IPolicyImplementationConfiguration>
 {
+    /// <summary>Reads the tenant a policy belongs to.</summary>
+    /// <param name="id">The policy's durable Id.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The tenant; a failure when the policy or its tenant cannot be read.</returns>
+    Task<IGenericResult<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default);
 }

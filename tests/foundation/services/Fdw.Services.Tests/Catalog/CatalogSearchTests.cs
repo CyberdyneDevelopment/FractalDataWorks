@@ -389,11 +389,12 @@ public class CatalogSearchTests
     [Trait("Priority", "P1")]
     public async Task AStoreThatCannotBeReadIsNamedInTheAnswerOfTheSearch()
     {
+        var row = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "SalesDb" };
         var configuration = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
         configuration.Setup(p => p.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
-                [new DataStoreImplementationConfiguration { Name = "SalesDb" }]));
-        configuration.Setup(p => p.Get("SalesDb", It.IsAny<CancellationToken>()))
+                [row]));
+        configuration.Setup(p => p.Get(row.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("a description is missing a part")));
         var stores = new ConfigurationGatewayDataStoreProvider(
             NullLogger<ConfigurationGatewayDataStoreProvider>.Instance,

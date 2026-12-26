@@ -22,8 +22,8 @@ namespace Fdw.Operations.Escalation;
 /// </summary>
 /// <remarks>
 /// Nothing is assumed. A policy that is missing, not enabled or without a level within its maximum is a failure naming it; a level is sent only through the notification service
-/// it names and with the priority the setting <see cref="SettingDefinitions.EscalationNotificationPriority"/> states, and a level that cannot be sent is not recorded as sent, so
-/// the next pass sends it again.
+/// of its policy's tenant, or one the platform shares, and with the priority the setting <see cref="SettingDefinitions.EscalationNotificationPriority"/> states, and a level that
+/// cannot be sent is not recorded as sent, so the next pass sends it again.
 /// </remarks>
 public sealed class EscalationAlerts : IEscalationAlerts
 {
@@ -319,10 +319,15 @@ public sealed class EscalationAlerts : IEscalationAlerts
             return GenericResult.Failure(EscalationAlertLog.PrioritySettingMissing(_logger, row.Id, step.Level, SettingDefinitions.EscalationNotificationPriority, priorityName));
         }
 
-        var served = await _notifications.Get(level.NotificationChannel, cancellationToken).ConfigureAwait(false);
-        if (!served.IsSuccess || served.Value is not INotificationService service)
+        var channel = await Channel(row.PolicyId, level.NotificationChannel, cancellationToken).ConfigureAwait(false);
+        if (channel.IsFailure)
         {
-            return GenericResult.Failure(EscalationAlertLog.LevelNotSent(_logger, row.Id, step.Level, policy.Name, level.NotificationChannel, "no notification service has that name"));
+            return GenericResult.Failure(EscalationAlertLog.LevelNotSent(_logger, row.Id, step.Level, policy.Name, level.NotificationChannel, channel.CurrentMessage));
+        }
+
+        if (channel.Value is not INotificationService service)
+        {
+            return GenericResult.Failure(EscalationAlertLog.LevelNotSent(_logger, row.Id, step.Level, policy.Name, level.NotificationChannel, "it is not a notification service"));
         }
 
         var sent = await service.Send(
@@ -338,6 +343,15 @@ public sealed class EscalationAlerts : IEscalationAlerts
 
         EscalationAlertLog.LevelSent(_logger, row.Id, step.Level, policy.Name, level.NotificationChannel);
         return GenericResult.Success();
+    }
+
+    // The channel of a name within the policy's own tenant. The pass acts as the system, which reads the channels of every tenant.
+    private async Task<IGenericResult<IPlatformNotification>> Channel(Guid policyId, string name, CancellationToken cancellationToken)
+    {
+        var owner = await _policies.TenantOf(policyId, cancellationToken).ConfigureAwait(false);
+        return owner.IsFailure
+            ? owner.ToNewResult<IPlatformNotification>()
+            : await _notifications.GetInTenant(name, owner.Value, cancellationToken).ConfigureAwait(false);
     }
 
     // The alert, when the caller's tenant reaches it; an alert of another tenant answers as one that does not exist.

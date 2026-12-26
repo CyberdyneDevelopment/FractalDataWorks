@@ -15,4 +15,6 @@ public sealed class TestConnectionClientResponse
     public bool Success { get; set; }
     /// <summary>Gets or sets the result message.</summary>
     public string Message { get; set; } = string.Empty;
+    /// <summary>Gets or sets the code of the failure, empty when it succeeded.</summary>
+    public string? Code { get; set; }
 }

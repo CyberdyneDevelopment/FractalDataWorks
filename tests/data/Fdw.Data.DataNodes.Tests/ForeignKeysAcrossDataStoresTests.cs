@@ -204,7 +204,7 @@ public sealed class ForeignKeysAcrossDataStoresTests
             .Setup(p => p.Get("Sales", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(sales));
         configurations
-            .Setup(p => p.Get("Reference", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(reference.Id, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(reference));
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
@@ -231,21 +231,26 @@ public sealed class ForeignKeysAcrossDataStoresTests
             Id = Guid.NewGuid(), Name = "Orders", TypeId = "Endpoint", Fields = [new DataContainerFieldConfiguration { Id = Guid.NewGuid(), Name = "Id", Ordinal = 0 }],
         });
         var reference = Store("Reference", Connection, "ref", Region());
+        var listed = Store("Gone", Connection, "gone", Region(Guid.NewGuid()));
         var configurations = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
-                [sales, Store("Gone", Connection, "gone", Region(Guid.NewGuid())), reference]));
-        foreach (var (name, answer) in new[]
+            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([sales, listed, reference]));
+
+        // The store asked for is read by its name, the others of the connection by their Ids.
+        configurations.Setup(p => p.Get("Sales", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(sales));
+        configurations
+            .Setup(p => p.Get("Sales", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(sales));
+        foreach (var (id, answer) in new[]
                  {
-                     ("Sales", GenericResult<IDataStoreImplementationConfiguration>.Success(sales)),
-                     ("Reference", GenericResult<IDataStoreImplementationConfiguration>.Success(reference)),
-                     ("Gone", gone),
+                     (reference.Id, GenericResult<IDataStoreImplementationConfiguration>.Success(reference)),
+                     (listed.Id, gone),
                  })
         {
-            configurations.Setup(p => p.Get(name, It.IsAny<CancellationToken>())).ReturnsAsync(answer);
+            configurations.Setup(p => p.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(answer);
             configurations
-                .Setup(p => p.Get(name, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(id, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(answer);
         }
 
@@ -280,6 +285,58 @@ public sealed class ForeignKeysAcrossDataStoresTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         result.Value.ShouldBeAssignableTo<ISiblingDataStores>().ShouldNotBeNull().Siblings.Select(store => store.Name).ShouldBe(["Reference"]);
+    }
+
+    // FDW-10875: a caller can see two stores of one name, its own and the platform's. Each is read by its Id; a read by the name is refused.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TwoOtherDataStoresOfTheConnectionWithOneNameAreBothRead(bool whole)
+    {
+        var sales = Store("Sales", Connection, "sales", new DataContainerConfiguration
+        {
+            Id = Guid.NewGuid(), Name = "Orders", TypeId = "Endpoint", Fields = [new DataContainerFieldConfiguration { Id = Guid.NewGuid(), Name = "Id", Ordinal = 0 }],
+        });
+        IDataStoreImplementationConfiguration[] namesakes = [Store("Reference", Connection, "ref", Region()), Store("Reference", Connection, "own", Region(Guid.NewGuid()))];
+        var configurations = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>(MockBehavior.Strict);
+        configurations.Setup(p => p.Get("Sales", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(sales));
+        configurations
+            .Setup(p => p.Get("Sales", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(sales));
+        configurations
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([sales, .. namesakes]));
+        foreach (var namesake in namesakes)
+        {
+            configurations
+                .Setup(p => p.Get(namesake.Id, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(namesake));
+            configurations
+                .Setup(p => p.Get(namesake.Id, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(namesake));
+        }
+
+        var selector = new Mock<IDataStoreBuilderSelector>();
+        selector
+            .Setup(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
+            .Returns(() => GenericResult<IDataStoreBuilder>.Success(new GenericDataStoreBuilder(FormatTypes.NotFound)));
+        var provider = new ConfiguredDataStoreProvider(null, configurations.Object, selector.Object);
+
+        if (whole)
+        {
+            var store = await provider.Get("Sales", TestContext.Current.CancellationToken);
+            store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
+        }
+        else
+        {
+            var container = await provider.Get("Sales", "sales", "Orders", ["Region"], TestContext.Current.CancellationToken);
+            container.IsSuccess.ShouldBeTrue(container.CurrentMessage);
+        }
+
+        foreach (var namesake in namesakes)
+            configurations.Invocations.Count(call => call.Arguments[0] is Guid id && id == namesake.Id).ShouldBe(1);
     }
 
     [Fact]

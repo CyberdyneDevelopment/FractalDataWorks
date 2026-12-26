@@ -322,6 +322,18 @@ public static partial class OperationsLog
     public static partial IGenericMessage NotificationRulesLoadFailed(ILogger logger, Guid executionItemId);
 
     /// <summary>
+    /// Logs when an ended item has no tenant, so only the platform's notification rules cover it.
+    /// </summary>
+    [MessageLogging(EventId = 91037, Level = LogLevel.Error, Message = "Execution item '{executionItemId}' ended without a tenant; only the platform's notification rules are sent it")]
+    public static partial IGenericMessage NotificationTenantAbsent(ILogger logger, Guid executionItemId);
+
+    /// <summary>
+    /// Logs when the fire that started an ended run cannot be read, so no rule limited to a schedule covers the run.
+    /// </summary>
+    [MessageLogging(EventId = 71060, Level = LogLevel.Warning, Message = "The schedule fire '{fireItemId}' that started execution item '{executionItemId}' could not be read; the notification rules limited to a schedule are not sent its end")]
+    public static partial IGenericMessage NotificationScheduleUnread(ILogger logger, Guid executionItemId, Guid fireItemId);
+
+    /// <summary>
     /// Logs when a rule references a notification channel that cannot be resolved.
     /// </summary>
     [MessageLogging(EventId = 31004, Level = LogLevel.Warning, Message = "Notification rule '{ruleName}' references unresolved channel '{channelName}'; skipping rule")]

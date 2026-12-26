@@ -28,25 +28,34 @@ public static class PipelineRunOutcomeReader
 
     private static DataStoreTarget Target(string connection) => new(connection, "etl", "PipelineExecution");
 
-    /// <summary>Reads one page of the pipeline's runs.</summary>
+    /// <summary>Reads one page of the pipeline's runs in one tenant: another tenant may have a pipeline of the same name.</summary>
     /// <param name="gateway">The gateway that reads the operational store.</param>
     /// <param name="tracker">The execution tracker whose events carry the failure kinds.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="connection">The operational connection name.</param>
+    /// <param name="tenantId">The tenant whose runs are read.</param>
     /// <param name="pipelineName">The pipeline.</param>
     /// <param name="skip">How many of the newest runs to skip.</param>
     /// <param name="take">How many runs to read.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The runs, newest first; empty when there are no more.</returns>
     public static async Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(
-        IDataGateway gateway, IExecutionTracker tracker, ILogger logger, string connection, string pipelineName, int skip, int take, CancellationToken cancellationToken = default)
+        IDataGateway gateway, IExecutionTracker tracker, ILogger logger, string connection, Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default)
     {
         var read = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
             new QueryCommand<Dictionary<string, object?>>
             {
                 Filter = new FilterExpression
                 {
-                    Root = new FilterCondition { PropertyName = "PipelineName", Operator = FilterOperators.ByName("Equal"), Value = pipelineName },
+                    Root = new FilterGroup
+                    {
+                        Operator = LogicalOperator.And,
+                        Nodes =
+                        [
+                            new FilterCondition { PropertyName = "TenantId", Operator = FilterOperators.ByName("Equal"), Value = tenantId },
+                            new FilterCondition { PropertyName = "PipelineName", Operator = FilterOperators.ByName("Equal"), Value = pipelineName },
+                        ],
+                    },
                 },
                 Ordering = new OrderingExpression
                 {

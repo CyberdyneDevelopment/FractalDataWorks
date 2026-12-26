@@ -67,6 +67,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
 {
     private readonly ILogger<EtlDataGateway> _logger;
     private readonly IDataConnectionProvider _connectionProvider;
+    private readonly IPlatformConnectionProvider _platformConnections;
     private readonly IDataSetConfigurationProvider _dataSetProvider;
     private readonly IDomainConfigurationProvider<IDataStoreImplementationConfiguration> _dataStoreConfigProvider;
     private readonly IDataStoreProvider? _dataStoreProvider;
@@ -97,6 +98,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     /// </summary>
     /// <param name="loggerFactory">The logger factory for creating loggers.</param>
     /// <param name="connectionProvider">The data connection provider.</param>
+    /// <param name="platformConnections">The connections of the platform's own services (FDW-10819).</param>
     /// <param name="dataSetProvider">The dataset configuration provider for federated queries (lazy to break circular DI).</param>
     /// <param name="dataStoreConfigProvider">The DataStore configuration provider (dual-source).</param>
     /// <param name="limitResolver">Resolves the effective outbound limits for a connection.</param>
@@ -130,6 +132,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
     public EtlDataGateway(
         ILoggerFactory? loggerFactory,
         IDataConnectionProvider connectionProvider,
+        IPlatformConnectionProvider platformConnections,
         IDataSetConfigurationProvider dataSetProvider,
         IDomainConfigurationProvider<IDataStoreImplementationConfiguration> dataStoreConfigProvider,
         IConnectionLimitResolver limitResolver,
@@ -152,6 +155,7 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
         _logger = factory.CreateLogger<EtlDataGateway>();
 
         _connectionProvider = connectionProvider;
+        _platformConnections = platformConnections;
         _dataSetProvider = dataSetProvider;
         _dataStoreConfigProvider = dataStoreConfigProvider;
         _limitResolver = limitResolver;
@@ -190,8 +194,9 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
         if (hostDeclared.Value)
             return await BeginOnHostStore(connectionName, cancellationToken).ConfigureAwait(false);
 
-        var connectionResult = await _connectionProvider.Get<IDataConnection>(connectionName, cancellationToken)
-            .ConfigureAwait(false);
+        var connectionResult = await (_servesHostServices
+            ? _platformConnections.Get(connectionName, cancellationToken)
+            : _connectionProvider.Get<IDataConnection>(connectionName, cancellationToken)).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value == null)
         {
             return ConnectionFailures.Caused<IDataGatewayTransaction>(
@@ -503,7 +508,11 @@ public sealed partial class EtlDataGateway : IEtlDataGateway, IPushdownPlanningG
         if (connectionId.IsFailure)
             return connectionId.ToNewResult<(Guid, IDataConnection)>();
 
-        var connectionResult = await _connectionProvider.Get(connectionId.Value, cancellationToken).ConfigureAwait(false);
+        // The store the platform keeps its own rows in is open to the platform's services alone (FDW-10819). A data set's sources never come here: they take
+        // their connections from the general provider, whoever reads the data set.
+        var connectionResult = await (_servesHostServices
+            ? _platformConnections.Get(connectionId.Value, cancellationToken)
+            : _connectionProvider.Get(connectionId.Value, cancellationToken)).ConfigureAwait(false);
         if (!connectionResult.IsSuccess || connectionResult.Value == null)
         {
             var reason = connectionResult.NoValueReason().Message;

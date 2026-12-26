@@ -147,6 +147,115 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A configuration read that finds nothing is kept, and a server setting turns that off (FDW-9956, FDW 1.9.0).** `ConfigurationGateway` kept a read only when it found something, so a lookup that rightly finds nothing (a tenant with no value of its own for a setting, a store or connection with no rows of a child kind) went to the database on every call: on one host, about 256,000 reads in 18 minutes, about 91% of them empty (`settings.TenantSetting` by name, `catalog.Description`, `data.DataContainerPagingSetting`, `data.DataPathPolicy`, `data.FileTypeHandlerOverride`, `data.DataStoreWorkingPath`, `conn.ConnectionDisabled`, `conn.MsSqlConnectionProperty`, `conn.MsSqlConnectionLimit`). An empty read is now kept as any read is, and a write to a table it read drops it here and in the other hosts, so a row written later is seen at once. The caller's session context decides through the new `KeepsEmptyReads` (see Breaking): the MsSql deny principal, which a request reads as before its own context is set, keeps no empty answer. Whether a host keeps them is the server setting `KeepEmptyConfigurationReads` (yes or no), read once at host start; not set, what the host declares in `ConfigurationGatewayTypes.KeepEmptyReads` applies (kept). This also makes the description language read of every description fill (`DescriptionService.Language`, which asks for the tenant's own `DescriptionLanguage` row by name) a cache read after the first.
 - **A setting whose name has a dot can be written, and a refused value or name answers 400 (FDW-9956, FDW 1.9.0).** The server, tenant and role setting validators held the name to `IsValidName`, which refuses a dot, so `Documents.PreviewMaxRows` or `Model.X.ContextTokens` could not be written. They now use `SettingNameRules.IsValidSettingName` (`Fdw.Services.Settings.Validation`): segments joined by single dots, the first starting with a letter, each of letters, numbers, underscores or hyphens; `IsValidName` is unchanged for every other configuration. `InheritedSettings` answered every refused write with `SETTINGS-72901` (502); a write the setting's validation refuses now answers the new `SETTINGS-22902` (400) with the validation's reason, and a store failure keeps `SETTINGS-72901`.
 
+## [1.12.2] - 2026-12-26
+
+### Breaking
+
+- **Breaking for code that constructs `AnswerPolicies` itself (FDW 1.12.2, FDW-10891).** The constructor takes an `IAuthenticationContextAccessor` after the gateways.
+
+- **Breaking for your own scheduling engine or execution handler (FDW 1.12.2, FDW-10876).** The `scheduleId` that `IFrameworkSchedulingService` and `IGenericScheduledExecutionHandler` are given is the schedule's Id as text and no longer its name. `ScheduleKeys.Of` writes it and `ScheduleKeys.TryRead` reads it.
+
+- **Breaking for your own implementation of `IDomainConfigurationProvider<T>` (FDW 1.12.2, FDW-10875).** The interface has a narrowed read by Id, `Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct)`, beside the one by name. A provider derived from `DomainConfigurationProviderBase` has it already.
+
+- **Breaking for code that implements or calls these types itself (FDW 1.12.2, FDW-10864).** `INotificationConfigurationProvider` and `INotificationServiceProvider` have `GetInTenant`. `INotificationRuleConfigurationProvider`, `IPolicyConfigurationProvider` and `IEscalationService` have `TenantOf`; a provider derived from `DomainConfigurationProviderBase` has it already. `NotificationRuleDelivery.Deliver` takes the rule provider after the notification provider.
+
+- **Breaking for your own implementation of `INotificationRuleConfigurationProvider` (FDW 1.12.2, FDW-10852).** The interface extends `IDomainMemberPageProvider<INotificationRuleImplementationConfiguration>`. A provider derived from `DomainConfigurationProviderBase` has the member already.
+
+- **Breaking for code that implements or calls these types itself (FDW 1.12.2, FDW-10835).** `IPipelineRunHistory.Page`, `PipelineRunOutcomeReader.Page` and `PipelineFailureHistory.Count` take the tenant's Id before the pipeline's name. `IPipelineFailureConfigurations.Read` takes the pipeline's Id in place of its name, and `PipelineFailureReporter.Report` takes the Id before the name.
+
+- **Breaking for code that constructs or implements these types itself (FDW 1.12.2, FDW-10819).** `ConnectionPurposeGate` takes the `IOperationalStores` of the host, and `IConnectionPurposeGate` has `HoldsPlatformRows` and `AdmitOwnData`. `DataGatewayService`, `EtlDataGateway` and `EtlGatewayService` take an `IPlatformConnectionProvider` after the connection provider; the registration of the connection domain registers it. **A service of your own that reads or writes the store of the runs or of the messages** asks for the data gateway `DataGatewayNames.HostServices`; through `DataGatewayNames.Main` it is refused. Such a service decides itself which rows the caller reaches.
+
+### Upgrade
+
+- **Give your own data a connection of its own before the hosts start (FDW 1.12.2, FDW-10819).** A data store on the connection the platform keeps its runs or messages on (`OpsDb` in the seeds) is refused after the upgrade, with the data sets, pipelines, stored scripts and lookup transformations on it (`Connections-120004`). `scripts/migrations/PurposedConnections-Uses.sql` lists them when you add the label of that connection to `Declared`, such as `Declared="DocumentRecordsDb,OpsDb"`. The platform's own data store is listed too and stays as it is. For each other one, store a connection of its own and move the data store to it. If you skip this step, those reads, writes and runs fail with that answer; no row is changed.
+
+- **Look for notification rules and Alert policies on a channel their tenant cannot use, before the hosts start (FDW 1.12.2, FDW-10864).** After the upgrade they send nothing, and a save of one is refused until it has a channel of its tenant or a shared one. Run this on ConfigurationDb; it only reads. For each row, store a channel of that name in the tenant, or change the rule or the level to a channel the tenant has.
+
+  ```sql
+  EXEC sys.sp_set_session_context @key = N'System', @value = N'1';
+  SELECT 'rule' AS Kind, r.TenantId, r.Name, NULL AS [Level], r.NotificationServiceName AS Channel
+  FROM notify.NotificationRule r
+  WHERE r.IsCurrent = 1 AND r.IsDeleted = 0
+    AND NOT EXISTS (SELECT 1 FROM notify.Notification n
+                    WHERE n.IsCurrent = 1 AND n.IsDeleted = 0 AND n.Name = r.NotificationServiceName
+                      AND n.TenantId IN (r.TenantId, 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+  UNION ALL
+  SELECT 'level', p.TenantId, p.Name, l.[Level], l.NotificationChannel
+  FROM workflow.Policy p
+  JOIN workflow.AlertPolicyConfiguration a ON a.PolicyRowId = p.RowId AND a.IsCurrent = 1 AND a.IsDeleted = 0
+  JOIN workflow.AlertPolicyLevel l ON l.AlertPolicyConfigurationRowId = a.RowId AND l.IsCurrent = 1 AND l.IsDeleted = 0
+  WHERE p.IsCurrent = 1 AND p.IsDeleted = 0
+    AND NOT EXISTS (SELECT 1 FROM notify.Notification n
+                    WHERE n.IsCurrent = 1 AND n.IsDeleted = 0 AND n.Name = l.NotificationChannel
+                      AND n.TenantId IN (p.TenantId, 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE'))
+  ORDER BY 1, 2, 3, 4;
+  EXEC sys.sp_set_session_context @key = N'System', @value = NULL;
+  ```
+
+- **Rules that were silent start to send (FDW 1.12.2, FDW-10865).** An enabled notification rule limited to a pipeline or a schedule sent nothing before. After the upgrade it sends at the end of each run it covers. Before the hosts start, look at these rules and disable the ones you do not want: `GET /notifications/rules` lists them.
+
+- **On FDW 1.12.1 and older, look for data stores that share a name before you restart a host (FDW-10875).** A name is unique within a tenant, and a host of those versions does not start while two tenants have a data store of the same name. Run this in ConfigurationDb with a login that sees the rows of every tenant, such as the one that publishes the database:
+
+  ```sql
+  SELECT [Name], COUNT(DISTINCT TenantId) AS Tenants
+  FROM data.DataStore
+  WHERE IsCurrent = 1 AND IsDeleted = 0
+  GROUP BY [Name]
+  HAVING COUNT(DISTINCT TenantId) > 1;
+  ```
+
+  Rename one of each pair before the restart. From FDW 1.12.2 the host starts with both, and there is nothing to do.
+
+- **On FDW 1.12.1 and older, look for schedules that share a name (FDW-10876).** A schedule's name is unique within a tenant. When two tenants have a schedule of the same name, neither of the two fires on those versions. Run this in ConfigurationDb with a login that sees the rows of every tenant, such as the one that publishes the database:
+
+  ```sql
+  SELECT [Name], COUNT(DISTINCT TenantId) AS Tenants
+  FROM sched.Schedule
+  WHERE IsCurrent = 1 AND IsDeleted = 0
+  GROUP BY [Name]
+  HAVING COUNT(DISTINCT TenantId) > 1;
+  ```
+
+  Rename one of each pair; the scheduler takes the new name within a minute. From FDW 1.12.2 both fire, and there is nothing to do.
+
+- **Take FDW 1.12.2 and reference-servicetypes 1.12.2 together on a host that fires schedules (FDW-10876).** Both hold a schedule in the engine under its Id. With only one of them, a fire asked for now is refused with `REFQUARTZ-30001`.
+
+- **A Quartz store that outlives the scheduler can hold jobs under schedule names (FDW-10876).** The hosts of the reference apps keep their jobs in memory and have none. With a persistent store of your own, the first pass of the scheduler removes those jobs and stores each enabled schedule under its Id. A job under a name that comes due before that pass runs nothing (`REFQUARTZ-60011`), and the schedule's missed-fire rule then covers that time.
+
+- **Look for answer policies that share a name (FDW 1.12.2, FDW-10891).** Run this in ConfigurationDb with a login that sees the rows of every tenant, such as the one that publishes the database:
+
+  ```sql
+  SELECT [Name], COUNT(DISTINCT TenantId) AS Tenants
+  FROM pipe.AnswerPolicy
+  WHERE IsCurrent = 1 AND IsDeleted = 0
+  GROUP BY [Name]
+  HAVING COUNT(DISTINCT TenantId) > 1;
+  ```
+
+  From FDW 1.12.2 a tenant's own policy is taken before a shared one, and a name that both shared tenants (global and default) hold is refused for a tenant with none of its own. Earlier seeds wrote the policy `ToolCalls` to both shared tenants; the next step corrects that.
+
+- **Run the ConfigurationDb seed of 1.12.2 (FDW-10891).** `76-seed-answer-policy.sql` writes the shared policy `ToolCalls` to the global tenant only. On a database an earlier version filled, it also retires the default tenant's `ToolCalls` once the global tenant has one, but only a row that is still as the seed wrote it (3600 seconds, no calls of its own). A row you changed stays, and the seed prints that; retire or rename it yourself, or a tenant with none of its own is refused. A second run changes nothing.
+
+### Fixed
+
+- **A refused `execute-ddl` and a failed connection test also answer with the message code (FDW 1.12.2, FDW-10899).** The field `code` is added beside `success` and `message`; it is empty when the request succeeded. Before, the answer had the text only.
+
+- **An answer policy read by name is the acting tenant's own, else the platform's shared one (FDW 1.12.2, FDW-10891).** Before, the first current policy of that name was taken. The tenant's own policy comes first now, then one of the shared tenants. A name that more than one shared policy holds is refused (`ConfigurationNameAmbiguous`), and so is a read with no acting tenant (`ANSWERPOLICY-21454`). The calls and the grant check read the policy found by its Id. `AnswerPolicyRecord` has a `TenantId`; the database does not change.
+
+- **Two tenants' schedules of the same name both fire (FDW 1.12.2, FDW-10876).** The scheduling engine is asked for a schedule by its Id. Before, both had one job under the name, and neither fired. The history, the logs of a fire and the run keep the name.
+
+- **A host starts when two tenants have a data store of the same name (FDW 1.12.2, FDW-10875).** The load at the start reads each listed store by its Id; before, it read it by its name and the start ended with `ConfigurationNameAmbiguous`. Four other reads of a listed record do the same now: the list of all data stores, the other data stores of a connection, the check of a table no data store records, and the connection health check, which reported such a connection unhealthy.
+
+- **A notification rule limited to a pipeline or a schedule is sent the end of its runs (FDW 1.12.2, FDW-10865).** Such a rule was never sent anything: the run was compared with the parameters `PipelineId` and `ScheduleId`, which nothing writes. It is now compared with the pipeline it runs and with the schedule whose fire started it. A run a schedule did not start is not sent to a rule limited to a schedule.
+
+- **A notification rule and a level of an Alert policy use the channels of their own tenant (FDW 1.12.2, FDW-10864).** The channel is looked up by name in the tenant of the rule or the policy: the tenant's own one first, then one the platform shares (the global or the default tenant). A rule or a policy of the platform uses the platform's channels only. Before, a send in the background looked in every tenant, and a name that two tenants had was sent nowhere. When there is no such channel, nothing is sent and the log has `ChannelNotInTenant` (`NOTIFICATION-21006`). A save of such a rule or policy is refused with the same code (400).
+
+- **The end of a run is sent to the notification rules of its tenant and of the platform (FDW 1.12.2, FDW-10852).** Only these rules are read, also when a rule states a pipeline, a workflow or a schedule. A rule of the global or the default tenant covers the runs of every tenant, as before. An item that ends without a tenant is sent to the platform's rules only and logs `NotificationTenantAbsent`.
+
+- **The failure rule judges a pipeline by the runs of its own tenant (FDW 1.12.2, FDW-10835).** When two tenants had a pipeline of the same name, the count of failures in a row read the runs of both, and the rule could not find its pipeline by that name at the end of a run (`ConfigurationNameAmbiguous` in the log), so nothing was judged. The runs are now read by tenant and pipeline, and the pipeline by its Id.
+
+- **The connection of the platform's own rows is refused to everybody but the platform's services (FDW 1.12.2, FDW-10819).** The connection of the data store that keeps the runs (the host's `PipelineRuns` row) or the messages (`msg.MessagingConfiguration`) answers `ConnectionHoldsPlatformRows` (`Connections-120004`, 409) when another data store is saved on it and when a data store, data set, pipeline or schema route uses it. No role changes that. The platform's services, the connection test and the health monitor use the connection as before, and a maintenance pipeline of the global tenant still maintains the store; a script on it is refused. The check goes by the stored connection, not by the database behind it. A host whose `configurationSchema.json` does not declare `msg.MessagingConfiguration` checks the store of the runs alone.
+
 ## [1.12.1] - 2026-12-26
 
 ### Breaking

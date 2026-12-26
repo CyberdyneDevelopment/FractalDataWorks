@@ -25,7 +25,7 @@ public abstract class GetEvaluationRunCountsEndpointBase : EndpointWithoutReques
 
     // Why resolved here rather than injected: the gateway is scoped and this is not, so holding one
     // would be a captive dependency. The provider is asked when a call is actually being made.
-    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.Main);
+    private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Initializes a new instance of the <see cref="GetEvaluationRunCountsEndpointBase"/> class.</summary>
     protected GetEvaluationRunCountsEndpointBase(ILogger logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
