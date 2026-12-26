@@ -1238,6 +1238,14 @@ public static partial class DefaultConfigurationProviderLog
         Message = "{domainType} lists '{field}', which {implementationType} does not carry")]
     public static partial IGenericMessage ListFieldNotOnImplementation(ILogger logger, string domainType, string implementationType, string field);
 
+    /// <summary>Reports a write of a member with no tenant, in a domain whose record holds its tenant (FDW-10677).</summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="implementationType">The member's type.</param>
+    /// <param name="name">The member's name.</param>
+    [MessageLogging(EventId = 60013, Level = LogLevel.Error,
+        Message = "{implementationType} '{name}' has no tenant, so it was not written")]
+    public static partial IGenericMessage TenantNotStated(ILogger logger, string implementationType, string name);
+
     /// <summary>
     /// Logs a domain refusing an implementation whose child lists have no save command (FDW-8295, FDW-8308): a save of their parent, and a read of
     /// it with its children, would fail on each with SERVICES-61001.

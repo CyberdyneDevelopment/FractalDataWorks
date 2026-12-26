@@ -13,6 +13,9 @@ public sealed class OwnedWorkspaceChangeSteps(OwnedWorkspaceWorld world)
     [Given("a workspace that owns a container of a shared data store")]
     public void AWorkspaceThatOwnsAContainer() => world.Recorded.ShouldBeEmpty();
 
+    [Given("the host does not have the type of the item the workspace owns")]
+    public void TheHostDoesNotHaveTheType() => world.OwnedType = "RetiredThing";
+
     [Given("the setting for changes by non-members is {string}")]
     public void TheSettingIs(string value) => world.Setting = value;
 

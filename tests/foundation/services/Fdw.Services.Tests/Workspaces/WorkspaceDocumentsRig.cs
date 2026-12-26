@@ -8,6 +8,7 @@ using Fdw.Documents.Abstractions;
 using Fdw.Documents.Abstractions.Capabilities;
 using Fdw.Documents.Abstractions.Commands;
 using Fdw.Documents.Records.Abstractions;
+using Fdw.Documents.Records.Abstractions.Commands;
 using Fdw.Documents.Records.Abstractions.Definitions;
 using Fdw.Documents.Records.Abstractions.Links;
 using Fdw.Documents.Records.Abstractions.Results;
@@ -231,19 +232,27 @@ internal sealed class WorkspaceDocumentsRig
         }
     }
 
+    /// <summary>The links, refused as the real store refuses them: by the first problem of the command it would send.</summary>
     internal sealed class InMemoryLinks(OrganizationState state, List<string> written) : IDocumentLinks
     {
         public List<IDocumentLink> Rows { get; } = [];
 
         public Task<IGenericResult<IReadOnlyList<IDocumentLink>>> From(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<IDocumentLink>>.Success([.. Rows.Where(row => row.DocumentId == documentId)]));
+            Task.FromResult(new ListLinksFromCommand(organizationId, documentId).FirstProblem() is { } problem
+                ? Refused<IReadOnlyList<IDocumentLink>>("ListLinksFrom", problem)
+                : GenericResult<IReadOnlyList<IDocumentLink>>.Success([.. Rows.Where(row => row.DocumentId == documentId)]));
 
         public Task<IGenericResult<IReadOnlyList<IDocumentLink>>> To(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<IDocumentLink>>.Success(
-                [.. Rows.Where(row => string.Equals(row.TargetKind, targetKind, StringComparison.OrdinalIgnoreCase) && row.TargetId == targetId)]));
+            Task.FromResult(new ListLinksToCommand(organizationId, targetKind, targetId).FirstProblem() is { } problem
+                ? Refused<IReadOnlyList<IDocumentLink>>("ListLinksTo", problem)
+                : GenericResult<IReadOnlyList<IDocumentLink>>.Success(
+                    [.. Rows.Where(row => string.Equals(row.TargetKind, targetKind, StringComparison.OrdinalIgnoreCase) && row.TargetId == targetId)]));
 
         public Task<IGenericResult<long>> Add(Guid organizationId, IDocumentLink link, long expectedRevision, CancellationToken cancellationToken = default)
         {
+            if (new AddDocumentLinkCommand(organizationId, link, expectedRevision).FirstProblem() is { } problem)
+                return Task.FromResult(Refused<long>("AddDocumentLink", problem));
+
             if (expectedRevision != state.Revision)
                 return Task.FromResult(Conflict(organizationId, state.Revision, expectedRevision));
 
@@ -299,6 +308,12 @@ internal sealed class WorkspaceDocumentsRig
                     DocumentRecordResultCodes.ByName("DocumentDefinitionNotFound"),
                     ResultDetails.Create("Kind", typeof(T).Name, "DefinitionId", definitionId, "TenantId", tenantId)));
     }
+
+    private static IGenericResult<T> Refused<T>(string command, string reason) =>
+        GenericResult.Failure(
+                DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"),
+                ResultDetails.Create("Command", command, "Reason", reason, "OrganizationId", OrganizationId))
+            .ToNewResult<T>();
 
     private static IGenericResult NotFound(Guid organizationId, Guid id) =>
         GenericResult.Failure(DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), ResultDetails.Create("OrganizationId", organizationId, "Entity", "DocumentRecord", "Id", id));

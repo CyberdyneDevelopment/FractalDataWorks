@@ -41,13 +41,9 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
     protected override string GetResourceName(CreateWorkspaceRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateWorkspaceRequest request, CancellationToken ct)
-    {
-        var result = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return result.IsFailure
-            ? result.ToNewResult<bool>()
-            : GenericResult<bool>.Success(result.Value is not null);
-    }
+    /// <remarks>The write refuses a name the tenant already has (409). A read by name here would find other tenants' workspaces too (FDW-10677).</remarks>
+    protected override Task<IGenericResult<bool>> CheckExists(CreateWorkspaceRequest request, CancellationToken ct)
+        => Task.FromResult(GenericResult<bool>.Success(false));
 
     /// <summary>
     /// Rejects a Status, Visibility or JoinPolicy that is not a registered option.
@@ -125,6 +121,7 @@ public abstract class CreateWorkspaceEndpointBase : CrudCreateEndpointBase<Creat
         config.AutoApproveRole = request.AutoApproveRole;
         config.StandInSeed = request.StandInSeed;
         config.OrganizationId = organization.Value;
+        config.TenantId = caller.ActiveTenantId;
 
         var filled = await FromTemplate(request, config, caller.ActiveTenantId, ct).ConfigureAwait(false);
         if (filled.IsFailure) return filled.ToNewResult<WorkspaceDetailResponse>();

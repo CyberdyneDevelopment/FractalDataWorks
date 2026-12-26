@@ -100,6 +100,7 @@ public sealed class DefaultWorkspaceOfOrganization : ICreatedWith<NewOrganizatio
         workspace.Visibility = VisibilityPrivate;
         workspace.JoinPolicy = JoinPolicyClosed;
         workspace.OrganizationId = organizationId;
+        workspace.TenantId = organization.TenantId;
         return GenericResult<NewWorkspace>.Success(new NewWorkspace(workspace));
     }
 }

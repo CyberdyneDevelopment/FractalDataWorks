@@ -158,7 +158,7 @@ public abstract class AnswerWorkspaceNoteEndpointBase : CrudUpdateEndpointBase<A
         // answered it and when, and the record of the first answer would be lost.
         var answered = request.Answered.GetValueOrDefault();
         if (answered == note.IsAnswered)
-            return await _projector.One(request.Name, _current, note, ct).ConfigureAwait(false);
+            return await _projector.One(existing.WorkspaceName, _current, note, ct).ConfigureAwait(false);
 
         // The note is saved as a copy, never changed where it was read: the instance read may be one the provider holds, and a change made before the write would be
         // seen by every other request as the state of a write that may still be refused.
@@ -167,7 +167,7 @@ public abstract class AnswerWorkspaceNoteEndpointBase : CrudUpdateEndpointBase<A
         if (saved.IsFailure) return saved.ToNewResult<WorkspaceNoteResponse>();
 
         WorkspaceNoteLog.NoteAnswerChanged(Logger, request.Name, note.Id, answered, userId);
-        return await _projector.One(request.Name, _current, moved, ct).ConfigureAwait(false);
+        return await _projector.One(existing.WorkspaceName, _current, moved, ct).ConfigureAwait(false);
     }
 
     // The note as read with only its answered state moved. Reopening clears who answered and when, so a question never carries the record of an answer it no longer has.

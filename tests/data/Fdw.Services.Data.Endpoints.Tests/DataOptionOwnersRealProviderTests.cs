@@ -57,15 +57,15 @@ public sealed class DataOptionOwnersRealProviderTests
     private static OrganizationDomainConfiguration Organization(Guid id, string name, string slug, Guid? tenant = null)
         => new() { Id = id, Name = name, TenantId = tenant ?? Tenant, Slug = slug, IsActive = true };
 
-    private static RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration> Workspaces()
+    private static RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, WorkspaceDomainConfiguration> Workspaces()
     {
-        var store = RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration>.Empty(
+        var store = RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, WorkspaceDomainConfiguration>.Empty(
             gateways => new WorkspaceConfigurationProvider(
-                NullLogger<WorkspaceConfigurationProvider>.Instance, gateways, RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, DomainConfiguration>.StoreName, "workspace", "Workspace",
+                NullLogger<WorkspaceConfigurationProvider>.Instance, gateways, RealProviderStore<WorkspaceConfigurationProvider, IWorkspaceImplementationConfiguration, WorkspaceDomainConfiguration>.StoreName, "workspace", "Workspace",
                 Mock.Of<IDescriptionWriter>(), NoDescriptions()),
             "Workspaces");
-        store.Holds(new DomainConfiguration { Id = Scouting, Name = "Scouting" }, new WorkspaceConfiguration { Id = Scouting, Name = "Scouting" });
-        store.Holds(new DomainConfiguration { Id = Hidden, Name = "Secret" }, new WorkspaceConfiguration { Id = Hidden, Name = "Secret" });
+        store.Holds(new WorkspaceDomainConfiguration { Id = Scouting, Name = "Scouting" }, new WorkspaceConfiguration { Id = Scouting, Name = "Scouting" });
+        store.Holds(new WorkspaceDomainConfiguration { Id = Hidden, Name = "Secret" }, new WorkspaceConfiguration { Id = Hidden, Name = "Secret" });
         return store;
     }
 

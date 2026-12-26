@@ -35,17 +35,16 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// <returns>The condition.</returns>
     internal IFilterNode Identified(Guid id) => Equal(_commands.IdColumnName, id);
 
-    /// <summary>The condition of a member with a name, or with a slug where the domain record has one.</summary>
-    /// <param name="nameOrSlug">The name or slug.</param>
+    /// <summary>The condition of a member a text finds: the same members as <see cref="DomainConfigurationCommand{TDomain}.Find"/>.</summary>
+    /// <param name="nameOrSlug">The name, slug or id.</param>
     /// <returns>The condition.</returns>
     internal IFilterNode NamedOrSlugged(string nameOrSlug)
-        => typeof(ISluggedDomainConfiguration).IsAssignableFrom(typeof(TDomain))
-            ? new FilterGroup
-            {
-                Operator = LogicalOperator.Or,
-                Nodes = [Equal(_commands.NameColumnName, nameOrSlug), Equal(nameof(ISluggedDomainConfiguration.Slug), nameOrSlug)],
-            }
-            : Equal(_commands.NameColumnName, nameOrSlug);
+    {
+        List<IFilterNode> found = [Equal(_commands.NameColumnName, nameOrSlug)];
+        if (DomainConfigurationCommand<TDomain>.HasSlug) found.Add(Equal(nameof(ISluggedDomainConfiguration.Slug), nameOrSlug));
+        if (DomainConfigurationCommand<TDomain>.IdIn(nameOrSlug) is { } id) found.Add(Identified(id));
+        return found.Count == 1 ? found[0] : new FilterGroup { Operator = LogicalOperator.Or, Nodes = found };
+    }
 
     /// <summary>Writes a member in a unit of its own that is held to a scope.</summary>
     /// <param name="bounds">The scope.</param>
