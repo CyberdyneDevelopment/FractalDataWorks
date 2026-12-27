@@ -61,7 +61,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var searched = await ConfigurationListSearching.Searched(filtered, this, typeof(TDomain).Name, ImplementationSearchNodes, _logger, ct).ConfigureAwait(false);
         if (searched.IsFailure || searched.Value is not { } asked) return searched.ToNewResult<ConfigurationQueriedRows<TDomain>>();
 
-        var rows = await ListRows(store, _commands.Get(DataStoreName, PathName, asked, keyFields), joinsText, query.Take, ct).ConfigureAwait(false);
+        var rows = await ListRows(store, _commands.Get(DataStoreName, PathName, asked, keyFields, store.SystemContextTenant), joinsText, query.Take, ct).ConfigureAwait(false);
         if (rows.IsFailure || rows.Value is not { } found) return rows.ToNewResult<ConfigurationQueriedRows<TDomain>>();
 
         return found.Rows is { } listed

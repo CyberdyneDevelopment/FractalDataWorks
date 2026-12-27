@@ -73,22 +73,33 @@ public sealed class RunGrants : IRunGrants
 
         var row = new RunGrantRecord { PersonId = person, ExpiresAt = expiresAt };
 
-        // Why the permissions are written first: the grant is read through its own row, so a grant whose permissions did not all get written is never found, and a permission row without a grant is never read.
-        foreach (var permission in allowed)
+        var written = await Written(row, [.. allowed.Select(permission => new RunGrantPermissionRecord { GrantId = row.Id, Permission = permission })], cancellationToken).ConfigureAwait(false);
+        return written.IsFailure
+            ? GenericResult<RunGrant>.Failure(RunGrantLog.NotWritten(_logger, row.Id, written.CurrentMessage))
+            : GenericResult<RunGrant>.Success(Of(row, allowed));
+    }
+
+    // The grant and all its permissions in one transaction: a write that fails leaves nothing, and the other processes are told of the change once, after the commit. The rows are plain inserts, because
+    // the grant is new: it replaces no version of anything.
+    private async Task<IGenericResult> Written(RunGrantRecord row, IReadOnlyList<RunGrantPermissionRecord> permissions, CancellationToken cancellationToken)
+    {
+        var begun = await Gateway().BeginTransaction(PlatformConnection.Name, cancellationToken).ConfigureAwait(false);
+        if (begun.IsFailure || begun.Value is not { } transaction)
         {
-            var written = await Gateway().Execute<ConfigurationWriteResult>(
-                new ConfigurationSaveCommand<RunGrantPermissionRecord>(new RunGrantPermissionRecord { GrantId = row.Id, Permission = permission }, replacesCurrent: true), PermissionTarget, cancellationToken)
-                .ConfigureAwait(false);
-            if (written.IsFailure)
-            {
-                return GenericResult<RunGrant>.Failure(RunGrantLog.NotWritten(_logger, row.Id, written.CurrentMessage));
-            }
+            return begun;
         }
 
-        var saved = await Gateway().Execute<ConfigurationWriteResult>(new ConfigurationSaveCommand<RunGrantRecord>(row, replacesCurrent: true), GrantTarget, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure
-            ? GenericResult<RunGrant>.Failure(RunGrantLog.NotWritten(_logger, row.Id, saved.CurrentMessage))
-            : GenericResult<RunGrant>.Success(Of(row, allowed));
+        await using (transaction.ConfigureAwait(false))
+        {
+            var allowed = await transaction.Execute<int>(new InsertCommand<RunGrantPermissionRecord>(permissions), PermissionTarget, cancellationToken).ConfigureAwait(false);
+            if (allowed.IsFailure)
+            {
+                return allowed;
+            }
+
+            var granted = await transaction.Execute<int>(new InsertCommand<RunGrantRecord>([row]), GrantTarget, cancellationToken).ConfigureAwait(false);
+            return granted.IsFailure ? granted : await transaction.Commit(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />

@@ -70,11 +70,25 @@ public sealed class PipelineRunClaiming(
     /// <returns>The hold, to be disposed when the run ends, or the failure that refuses the run.</returns>
     public async Task<IGenericResult<PipelineRunClaimHold>> Acquire(PipelineExecutionRequest request, CancellationToken cancellationToken = default)
     {
-        var limits = await PipelineRunLimits.Read(settings, request.TenantId, _logger, cancellationToken).ConfigureAwait(false);
+        var pipeline = await pipelines.Get(request.PipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        return await Acquire(request, pipeline, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Claims what a run needs with the pipeline, and the limits when they are given, that its start has read already.</summary>
+    /// <param name="request">The run.</param>
+    /// <param name="pipeline">The read of its pipeline.</param>
+    /// <param name="known">The limits read for the run, or <see langword="null"/> to read them.</param>
+    /// <param name="cancellationToken">Cancels the wait, as for the other form.</param>
+    /// <returns>The hold, or the failure that refuses the run.</returns>
+    internal async Task<IGenericResult<PipelineRunClaimHold>> Acquire(
+        PipelineExecutionRequest request, IGenericResult<IPipelineImplementationConfiguration> pipeline, PipelineRunLimitValues? known, CancellationToken cancellationToken)
+    {
+        var limits = known is { } given
+            ? GenericResult<PipelineRunLimitValues>.Success(given)
+            : await PipelineRunLimits.Read(settings, request.TenantId, _logger, cancellationToken).ConfigureAwait(false);
         if (limits.IsFailure || limits.Value is not { } read)
             return limits.ToNewResult<PipelineRunClaimHold>();
 
-        var pipeline = await pipelines.Get(request.PipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         var configuration = pipeline.IsSuccess ? pipeline.Value : null;
         var claim = PipelineRunClaims.For(request, configuration, read, _logger);
         if (claim.IsFailure || claim.Value is not { } worked)

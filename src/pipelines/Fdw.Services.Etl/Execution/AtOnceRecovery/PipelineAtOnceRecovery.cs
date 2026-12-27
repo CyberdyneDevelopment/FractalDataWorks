@@ -20,8 +20,8 @@ namespace Fdw.Services.Etl.Execution.AtOnceRecovery;
 /// procedure for the lapsed rows of nobody's in particular.
 /// </summary>
 /// <remarks>
-/// A lapsed claim of a run that is not an open at-once run (a queued run, whose stored request the queue's own recovery takes up, or a run already ended) is left as it is. A run whose pipeline or rule
-/// cannot be read is left open and named at every sweep until it can be judged: no rule is assumed for it (a lapsed row is deleted, so the sweeps remember it in memory; a host that restarts forgets it,
+/// A lapsed claim of a run that is not an open at-once run (a queued run, whose stored request the queue's own recovery takes up, or a run already ended) is left as it is. A run that holds no
+/// pipeline Id, or whose pipeline is gone, ends: no later sweep could judge it (FDW-10862). A run whose pipeline or rule cannot be read is left open and named at every sweep until it can be judged: no rule is assumed for it (a lapsed row is deleted, so the sweeps remember it in memory; a host that restarts forgets it,
 /// which is the known limit of this recovery). A run that holds no claim row at all has no lease to lapse and ends with its parent.
 /// </remarks>
 internal sealed class PipelineAtOnceRecovery : IPipelineLapsedClaims
@@ -117,22 +117,32 @@ internal sealed class PipelineAtOnceRecovery : IPipelineLapsedClaims
             return AtOnceRunEnds.NotOpenAtOnce;
         }
 
-        var found = await _pipelines.RuleOf(tenantId, row.PipelineName, cancellationToken).ConfigureAwait(false);
+        if (row.PipelineId is not { } pipelineId)
+            return await End(tenantId, executionId, PipelineAtOnceRecoveryLog.RunHasNoPipelineId(_logger, executionId, row.PipelineName).Message, cancellationToken).ConfigureAwait(false);
+
+        var found = await _pipelines.RuleOf(tenantId, pipelineId, cancellationToken).ConfigureAwait(false);
         if (found.IsFailure)
         {
             _ = PipelineAtOnceRecoveryLog.PipelineNotReadable(_logger, executionId, row.PipelineName, found.CurrentMessage);
             return AtOnceRunEnds.Unjudged;
         }
 
+        if (found.Value is not { } pipeline)
+            return await End(tenantId, executionId, PipelineAtOnceRecoveryLog.PipelineGone(_logger, executionId, row.PipelineName, pipelineId).Message, cancellationToken).ConfigureAwait(false);
+
         // End is the only rule in 1.6.0, so a rule that is an option ends the run; the next option has its own branch here.
-        var rule = found.Value ?? string.Empty;
+        var rule = pipeline.HalfDoneRule ?? string.Empty;
         if (string.IsNullOrWhiteSpace(rule) || ReferenceEquals(HalfDoneRules.ByName(rule), HalfDoneRules.NotFound))
         {
             _ = PipelineAtOnceRecoveryLog.RuleNotUsable(_logger, executionId, row.PipelineName, rule);
             return AtOnceRunEnds.Unjudged;
         }
 
-        var reason = PipelineAtOnceRecoveryLog.RunEndedHalfDone(_logger, executionId, row.PipelineName, rule).Message;
+        return await End(tenantId, executionId, PipelineAtOnceRecoveryLog.RunEndedHalfDone(_logger, executionId, row.PipelineName, rule).Message, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IAtOnceRunEnd> End(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken)
+    {
         var closed = await _records.Close(tenantId, executionId, reason, cancellationToken).ConfigureAwait(false);
         if (closed.IsFailure)
         {

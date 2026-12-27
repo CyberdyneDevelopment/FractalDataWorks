@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Options;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
 using Fdw.Services.Data.Clients.Models;
@@ -142,7 +143,7 @@ public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEn
 
     private async Task<IGenericResult<IReadOnlyList<Guid>>> ViewableWorkspaceIds(CancellationToken cancellationToken)
     {
-        var workspaces = await _workspaces.Get(cancellationToken).ConfigureAwait(false);
+        var workspaces = await _workspaces.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!workspaces.IsSuccess || workspaces.Value is null)
             return workspaces.ToNewResult<IReadOnlyList<Guid>>();
 

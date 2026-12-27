@@ -63,6 +63,15 @@ public sealed class OwnedWorkspaceRoutes(
     public ApproveRoute Approving() =>
         Factory.Create<ApproveRoute>(context, workspaces, access, accessor, NullLogger<ApproveWorkspaceMembershipRequestEndpointBase>.Instance);
 
+    public DenyRoute Denying() =>
+        Factory.Create<DenyRoute>(context, workspaces, access, accessor, NullLogger<DenyWorkspaceMembershipRequestEndpointBase>.Instance);
+
+    public AskRoute Asking() =>
+        Factory.Create<AskRoute>(context, NullLogger<RequestWorkspaceMembershipEndpointBase>.Instance, workspaces, accessor, access);
+
+    public RequestsRoute ListingRequests() =>
+        Factory.Create<RequestsRoute>(context, NullLogger<ListWorkspaceMembershipRequestsEndpointBase>.Instance, workspaces, access);
+
     public sealed class AssignRoute(IDataStoreItemOwnership ownership)
         : AssignDataStoreItemOwnerEndpointBase<AssignDataStoreItemOwnerRequest>(ownership)
     {
@@ -158,4 +167,25 @@ public sealed class OwnedWorkspaceRoutes(
         IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, IAuthenticationContextAccessor accessor,
         Microsoft.Extensions.Logging.ILogger<ApproveWorkspaceMembershipRequestEndpointBase> logger)
         : ApproveWorkspaceMembershipRequestEndpointBase(workspaces, access, accessor, logger);
+
+    public sealed class DenyRoute(
+        IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, IAuthenticationContextAccessor accessor,
+        Microsoft.Extensions.Logging.ILogger<DenyWorkspaceMembershipRequestEndpointBase> logger)
+        : DenyWorkspaceMembershipRequestEndpointBase(workspaces, access, accessor, logger);
+
+    public sealed class AskRoute(
+        Microsoft.Extensions.Logging.ILogger<RequestWorkspaceMembershipEndpointBase> logger, IWorkspaceConfigurationProvider workspaces,
+        IAuthenticationContextAccessor accessor, IWorkspaceAccessPolicy access)
+        : RequestWorkspaceMembershipEndpointBase(logger, workspaces, accessor, access)
+    {
+        public Task<IGenericResult<WorkspaceMembershipRequestDto>> Ask(RequestWorkspaceMembershipRequest request, CancellationToken ct) => Create(request, ct);
+    }
+
+    public sealed class RequestsRoute(
+        Microsoft.Extensions.Logging.ILogger<ListWorkspaceMembershipRequestsEndpointBase> logger, IWorkspaceConfigurationProvider workspaces,
+        IWorkspaceAccessPolicy access)
+        : ListWorkspaceMembershipRequestsEndpointBase(logger, workspaces, access)
+    {
+        public Task<IGenericResult<List<WorkspaceMembershipRequestDto>>> Requests(WorkspaceNameRequest request, CancellationToken ct) => LoadItems(request, ct);
+    }
 }

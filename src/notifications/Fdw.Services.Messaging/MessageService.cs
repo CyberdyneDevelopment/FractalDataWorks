@@ -8,6 +8,7 @@ using Fdw.Data;
 using Fdw.Messages;
 using Fdw.Operations.Execution;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Messaging.Abstractions;
@@ -89,7 +90,8 @@ public sealed class MessageService : IMessageService, IAlertSource
     private async Task<IGenericResult<(string DataStoreName, string PathName)>> ResolveLocation(
         CancellationToken cancellationToken)
     {
-        var messaging = await _messaging.Get(MessagingServiceName, cancellationToken).ConfigureAwait(false);
+        // Record-only: dispatch uses the messaging data store and path, not the description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var messaging = await _messaging.Get(MessagingServiceName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!messaging.IsSuccess)
             return messaging.ToNewResult<(string, string)>();
 

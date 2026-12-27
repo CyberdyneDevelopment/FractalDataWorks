@@ -654,7 +654,7 @@ public sealed class DataStoreOwnerOverrideTests
                 });
 
             var roles = new Mock<IRoleConfigurationProvider>(MockBehavior.Strict);
-            roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
+            roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .Callback(() => Reads.Add("roles"))
                 .ReturnsAsync(rolesFail
                     ? GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Failure(DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "roles"))

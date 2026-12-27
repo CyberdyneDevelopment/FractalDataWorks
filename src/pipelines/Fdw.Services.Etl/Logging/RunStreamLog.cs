@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
 /// MessageLogging for the pieces a run gives its person (FDW-6140). A reader who is not the person and not in the audience is refused (4); a store that is not named or a setting that is not set is a host that is
-/// wrong (6); a piece that cannot be written or read is a dependency that failed (7). EventId range: 40850 to 40852, 60854, 60855, 60857, 70853, 70854 and 70856 (a warning).
+/// wrong (6); a piece that cannot be written or read is a dependency that failed (7). EventId range: 40850 to 40852, 60854, 60855, 60857, 70853, 70854, 70856 and 70858 (warnings), 70857, 70859 to 70861.
 /// </summary>
 [MessageLoggingTypeCode("PIPERUNSTREAM")]
 public static partial class RunStreamLog
@@ -53,6 +53,41 @@ public static partial class RunStreamLog
         Message = "The piece {pieceId} of run {executionId} was kept and was not pushed to the person: {reason}",
         ClientMessage = "A piece of the run was kept and not pushed")]
     public static partial IGenericMessage NotPushed(ILogger logger, Guid pieceId, Guid executionId, string? reason);
+
+    /// <summary>Logs a run that ended while its pieces still waited to be written.</summary>
+    [MessageLogging(EventId = 70857, Level = LogLevel.Error,
+        Message = "The pieces the run made were not all written within {seconds} seconds",
+        ClientMessage = "The pieces of the run could not be written in time")]
+    public static partial IGenericMessage NotSettled(ILogger logger, double seconds);
+
+    /// <summary>Logs a piece that could not be written and what the host answered.</summary>
+    [MessageLogging(EventId = 70858, Level = LogLevel.Warning,
+        Message = "A piece of kind {kind} of run {executionId} could not be written at attempt {attempt}, and the host answered {answer}",
+        ClientMessage = "A piece of the run could not be written")]
+    public static partial IGenericMessage FailureAnswered(ILogger logger, string kind, Guid executionId, int attempt, string answer);
+
+    /// <summary>Logs a run the host stops because a piece could not be written.</summary>
+    [MessageLogging(EventId = 70859, Level = LogLevel.Error,
+        Message = "A piece of kind {kind} of run {executionId} could not be written, and the host stops the run",
+        ClientMessage = "The run was stopped because a piece of it could not be written")]
+    public static partial IGenericMessage FailureStopsRun(ILogger logger, string kind, Guid executionId);
+
+    /// <summary>Logs a run that stops because the host gave no answer for a piece that could not be written.</summary>
+    [MessageLogging(EventId = 70860, Level = LogLevel.Error,
+        Message = "A piece of kind {kind} of run {executionId} could not be written, and the host gave no answer, so the run stops: {reason}",
+        ClientMessage = "The run was stopped because a piece of it could not be written")]
+    public static partial IGenericMessage FailureNotAnswered(ILogger logger, string kind, Guid executionId, string? reason);
+
+    /// <summary>Logs a write of a piece that threw, which stops the run.</summary>
+    [MessageLogging(EventId = 70861, Level = LogLevel.Error,
+        Message = "The write of a piece of kind {kind} of run {executionId} threw, so the run stops",
+        ClientMessage = "The run was stopped because a piece of it could not be written")]
+    public static partial IGenericMessage WriteThrew(ILogger logger, Exception exception, string kind, Guid executionId);
+
+    /// <summary>Logs an audience that could not say who follows a run, so a piece went to nobody because of it.</summary>
+    [MessageLogging(EventId = 70862, Level = LogLevel.Warning,
+        Message = "Who else follows run chain {claimRootId} could not be read, so a piece of it is sent to nobody that audience would have named: {reason}")]
+    public static partial IGenericMessage AudienceNotRead(ILogger logger, Guid claimRootId, string? reason);
 
     /// <summary>Logs the pieces of a run chain that could not be read.</summary>
     [MessageLogging(EventId = 70854, Level = LogLevel.Error,

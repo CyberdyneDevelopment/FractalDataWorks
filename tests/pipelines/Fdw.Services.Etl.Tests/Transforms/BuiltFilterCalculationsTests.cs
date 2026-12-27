@@ -9,6 +9,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Fluency;
 using Fdw.Services.Calculations.Abstractions.Trees;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Transforms;
 using Fdw.Services.Settings;
@@ -51,6 +52,13 @@ public sealed class BuiltFilterCalculationsTests
     private static BuiltFilterCalculations Calculations(params ITransformationImplementationConfiguration[] known)
     {
         var provider = new Mock<ITransformationConfigurationProvider>();
+        // A run states WithoutFilledMembers now (FDW-10803); answer those overloads with the setups below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
+        provider
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(id, ct));
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string name, CancellationToken _) =>
@@ -194,6 +202,13 @@ public sealed class BuiltFilterCalculationsTests
     public async Task ACalculationWhoseReadFailsReturnsTheReadsOwnCodeAndNotNotFound()
     {
         var provider = new Mock<ITransformationConfigurationProvider>();
+        // A run states WithoutFilledMembers now (FDW-10803); answer those overloads with the setups below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
+        provider
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(id, ct));
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
@@ -218,6 +233,13 @@ public sealed class BuiltFilterCalculationsTests
             ComputeTransformationId = yesterday.Id,
         };
         var provider = new Mock<ITransformationConfigurationProvider>();
+        // A run states WithoutFilledMembers now (FDW-10803); answer those overloads with the setups below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
+        provider
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(id, ct));
         provider
             .Setup(p => p.Get(yesterday.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(yesterday));

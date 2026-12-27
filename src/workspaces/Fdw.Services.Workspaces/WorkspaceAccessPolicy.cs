@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Workspaces.Abstractions;
@@ -380,7 +381,8 @@ public sealed class WorkspaceAccessPolicy : IWorkspaceAccessPolicy
         // Read through Get rather than GetAllRoles: GetAllRoles answers an unreadable store with an
         // empty list, which here would read as "this caller holds no roles" and deny for the wrong
         // reason. The refusal is the same either way; what the operator is told is not.
-        var all = await _roles.Get(cancellationToken).ConfigureAwait(false);
+        // The role rows alone, without their descriptions: a broken one says nothing about who the caller is (FDW-10803).
+        var all = await _roles.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (all.IsFailure || all.Value is null)
             return all.ToNewResult<IReadOnlyCollection<Guid>>();
 

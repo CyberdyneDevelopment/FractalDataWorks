@@ -16,6 +16,7 @@ using Fdw.Web.RestEndpoints.Logging;
 using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Data.DataStores;
+using Fdw.Services.Multitenancy.Abstractions;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -82,6 +83,9 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
             updated.ClassificationId = classificationId;
         }
 
+        var shown = await StateShown(updated, request, ct).ConfigureAwait(false);
+        if (shown.IsFailure) return shown.ToNewResult<DataStoreDetailResponse>();
+
         // The response names the connection the store is now on. A PATCH that leaves the connection alone
         // carries no name, so the request cannot say; the store can. Read before the save so a connection
         // that cannot be read refuses the request, rather than answering after the change is already stored.
@@ -111,7 +115,25 @@ public abstract class UpdateDataStoreEndpointBase<TConfig> : CrudUpdateEndpointB
         var detail = MapToDetail(updated, request);
         detail.WorkingPaths = DataStoreWorkingPaths.Of(updated);
         detail.ConnectionName = connectionName.Value;
-        return GenericResult<DataStoreDetailResponse>.Success(detail);
+        return await DataStoreVisibility.Answered(_dataStoreProvider, detail, updated.VisibilityGroupId, ct).ConfigureAwait(false);
+    }
+
+    // Whether lineage maps draw the store, and the organizations it is narrowed to, each left alone when the request leaves it out. The organizations are the store's tenant's.
+    private async Task<IGenericResult> StateShown(TConfig updated, UpdateDataStoreRequest request, CancellationToken ct)
+    {
+        if (request.ShowInLineage is { } showInLineage)
+            updated.ShowInLineage = showInLineage;
+
+        if (request.VisibleToOrganizations is not { } organizations) return GenericResult.Success();
+
+        var owner = await _dataStoreProvider.TenantOf(updated.Id, ct).ConfigureAwait(false);
+        if (owner.IsFailure) return owner;
+
+        var narrowed = await DataStoreVisibility.GroupFor(_dataStoreProvider, Resolve<IOrganizationConfigurationProvider>(), updated.Name, owner.Value, organizations, Logger, ct).ConfigureAwait(false);
+        if (narrowed.IsFailure) return narrowed;
+
+        updated.VisibilityGroupId = narrowed.Value;
+        return GenericResult.Success();
     }
 
     /// <summary>Reads the name of the connection the store references.</summary>

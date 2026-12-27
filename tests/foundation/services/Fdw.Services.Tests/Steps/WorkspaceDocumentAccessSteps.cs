@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Configuration;
@@ -95,7 +96,7 @@ internal sealed class WorkspaceDocumentAccessSteps
         accessor.SetupGet(a => a.Current).Returns(caller.Object);
 
         var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         return new WorkspaceAccessPolicy(accessor.Object, roles.Object, dataSets.Object);

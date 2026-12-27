@@ -15,6 +15,17 @@ namespace Fdw.Operations.Abstractions.Evaluations;
 public interface IEvaluations<TSubject>
     where TSubject : IEvaluationSubject
 {
+    /// <summary>
+    /// Says which of many subjects have an evaluation attached, in one read, for a caller that has many to judge: it judges the others against none
+    /// (<see cref="Judge(TSubject, IReadOnlyList{Evaluation{TSubject}}, CancellationToken)"/>) and asks the store nothing more for them.
+    /// </summary>
+    /// <param name="attachedAt">The kind the subjects are.</param>
+    /// <param name="subjectIds">The subjects.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The subjects that may have an evaluation attached; an implementation that cannot tell answers all of them.</returns>
+    Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+        IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default);
+
     /// <summary>Judges the subject against every enabled evaluation attached where it is.</summary>
     /// <param name="subject">The subject, with its facts.</param>
     /// <param name="cancellationToken">Cancels the call.</param>

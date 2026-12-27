@@ -925,6 +925,28 @@ public sealed class RecursiveCascadeSaveTests
         domain.Asked.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("Root", true, false)]
+    [InlineData("Renamed", true, true)]
+    [InlineData("New", false, true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TheNameGateIsAskedOnlyWhenTheWriteGivesTheMemberAName(string name, bool isStored, bool asks)
+    {
+        var stored = new DomainConfiguration { Id = Guid.NewGuid(), Name = "Root", Domain = "TestRoot", Implementation = "Default" };
+        var gateway = new RecordingGateway { StoredRow = stored, FiltersByKey = true };
+        var domain = new TestNameGatedRootDomainProvider(GatewayProviderFor(gateway), admits: false);
+        domain.Register("Default", ImplementationProvider(gateway));
+
+        var result = await domain.Save(
+            new TestRootConfiguration { Id = isStored ? stored.Id : Guid.NewGuid() }, "TestRoot", "Default", name, TestContext.Current.CancellationToken);
+
+        domain.Asked.Count.ShouldBe(asks ? 1 : 0);
+        result.IsFailure.ShouldBe(asks, result.CurrentMessage);
+        gateway.Transaction.Committed.ShouldBe(!asks);
+        gateway.SavedConfigs.OfType<TestRootConfiguration>().Count().ShouldBe(asks ? 0 : 1);
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
@@ -1657,6 +1679,31 @@ public sealed class RecursiveCascadeSaveTests
         }
     }
 
+    public sealed class TestNameGatedRootDomainProvider
+        : DomainConfigurationProviderBase<ITestRootImplementationConfiguration>,
+          IConfigurationNameGate<ITestRootImplementationConfiguration>
+    {
+        private readonly bool _admits;
+
+        public TestNameGatedRootDomainProvider(IConfigurationGatewayProvider gatewayProvider, bool admits)
+            : base(
+                NullLogger<DomainConfigurationProviderBase<ITestRootImplementationConfiguration>>.Instance,
+                gatewayProvider,
+                "PlatformConfiguration",
+                "pipe",
+                "TestRootDomain")
+            => _admits = admits;
+
+        public List<string> Asked { get; } = [];
+
+        public Task<IGenericResult> AdmitsName(
+            ITestRootImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        {
+            Asked.Add(name);
+            return Task.FromResult(_admits ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the name is taken")));
+        }
+    }
+
     private sealed class RecordingPlacement : IConfigurationPlacement
     {
         public List<PlacementRequest> Placed { get; } = [];
@@ -1774,6 +1821,9 @@ public sealed class RecursiveCascadeSaveTests
         // The domain container owns the implementation container through the Foreign key the
         // implementation declares against the domain's Physical key, as the DDL would.
         public IReadOnlyList<IDataStore> DataStores { get; init; } = [TestRootStore()];
+
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
 
         /// <summary>The rows each container's retire answers, and the version a write of the root replaces, by container (FDW-8006).</summary>
         public Dictionary<string, List<Dictionary<string, object?>>> RetiredRows { get; init; } = new(StringComparer.Ordinal);
@@ -2073,6 +2123,9 @@ public sealed class RecursiveCascadeSaveTests
 
         /// <summary>The schema tree the gateway reaches; a write needs the domain container in it, and a read test that answers rows alone leaves it empty.</summary>
         public IReadOnlyList<IDataStore> DataStores { get; init; } = [];
+
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
 
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);

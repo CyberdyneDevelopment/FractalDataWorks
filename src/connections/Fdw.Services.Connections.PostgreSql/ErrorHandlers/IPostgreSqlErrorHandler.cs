@@ -5,10 +5,10 @@ using Npgsql;
 
 namespace Fdw.Services.Connections.PostgreSql.ErrorHandlers;
 
-/// <summary>The message for one kind of row that PostgreSQL refuses, found by its SQLSTATE.</summary>
+/// <summary>The message for one kind of error of PostgreSQL, found by its SQLSTATE or the class of it.</summary>
 public interface IPostgreSqlErrorHandler : ITypeOption<int, PostgreSqlErrorHandlerBase>
 {
-    /// <summary>Gets the SQLSTATE of the error.</summary>
+    /// <summary>Gets the SQLSTATE of the error, or its class: the first two characters.</summary>
     string SqlState { get; }
 
     /// <summary>Creates the coded message for the error and logs it.</summary>

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Logging;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,7 @@ internal sealed class StoredRunsAtStart
     private readonly IServiceScopeFactory _scopes;
     private readonly ISlotRole _role;
     private readonly ILogger _logger;
+    private IReadOnlyList<InterruptedRun> _cutOff = [];
 
     /// <summary>Initializes a new instance of the <see cref="StoredRunsAtStart"/> class.</summary>
     /// <param name="requests">The store the runs were kept in.</param>
@@ -97,7 +99,46 @@ internal sealed class StoredRunsAtStart
                 _logger, request.ExecutionId, request.PipelineName, request.HeldUntil is { } until ? "held until " + until.ToString("O", CultureInfo.InvariantCulture) : "waiting for its turn");
         }
 
-        var again = await new PipelineCutOffRuns(_requests, _scopes, _logger).StartAgain(recovery.Value.Interrupted, stoppingToken).ConfigureAwait(false);
-        return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Success([.. again, .. recovery.Value.Requests]);
+        _cutOff = recovery.Value.Interrupted;
+        return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Success([.. await StartCutOffRuns(stoppingToken).ConfigureAwait(false), .. recovery.Value.Requests]);
+    }
+
+    /// <summary>Gets whether cut-off runs wait for their restart limit to be read.</summary>
+    public bool HasCutOffRunsLeft => _cutOff.Count > 0;
+
+    /// <summary>Looks again at the cut-off runs whose restart limit could not be read (FDW-10818), on the live copy only.</summary>
+    /// <param name="stoppingToken">The host's stopping token.</param>
+    /// <returns>The runs to start.</returns>
+    public async Task<IReadOnlyList<PipelineExecutionRequest>> LookAgain(CancellationToken stoppingToken = default)
+    {
+        var mayRun = _role.BackgroundWorkMayRun();
+        if (mayRun is { IsSuccess: true, Value: true })
+        {
+            return await StartCutOffRuns(stoppingToken).ConfigureAwait(false);
+        }
+
+        if (mayRun.IsFailure)
+        {
+            SlotRoleLog.PassSkippedRoleUnknown(_logger, nameof(StoredRunsAtStart));
+        }
+        else
+        {
+            SlotRoleLog.PassSkippedStandby(_logger, nameof(StoredRunsAtStart));
+        }
+
+        return [];
+    }
+
+    // The runs stay for the next pass while their limit cannot be read.
+    private async Task<IReadOnlyList<PipelineExecutionRequest>> StartCutOffRuns(CancellationToken stoppingToken)
+    {
+        var again = await new PipelineCutOffRuns(_requests, _scopes, _logger).StartAgain(_cutOff, stoppingToken).ConfigureAwait(false);
+        if (again.IsFailure || again.Value is not { } started)
+        {
+            return [];
+        }
+
+        _cutOff = [];
+        return started;
     }
 }

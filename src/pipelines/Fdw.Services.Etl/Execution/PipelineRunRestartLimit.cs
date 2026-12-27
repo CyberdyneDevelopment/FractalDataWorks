@@ -30,12 +30,24 @@ public static class PipelineRunRestartLimit
     /// <returns>The number of times, zero or more; a failure naming the setting when it is not set or is negative.</returns>
     public static async Task<IGenericResult<int>> Read(IEffectiveSettingsProvider settings, ILogger logger, CancellationToken cancellationToken = default)
     {
-        var read = await settings.Read<int>(SettingDefinitions.MaxPipelineRunRestarts, null, null, cancellationToken).ConfigureAwait(false);
+        var read = await ReadStated(settings, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } stated)
             return read.ToNewResult<int>();
 
-        return stated.TryGetValue(out var limit) && limit >= 0
+        return stated.TryGetValue(out var limit)
             ? GenericResult<int>.Success(limit)
             : GenericResult<int>.Failure(PipelineRunRecoveryLog.RestartLimitMissing(logger, SettingDefinitions.MaxPipelineRunRestarts));
+    }
+
+    /// <summary>Reads the limit, with a setting that is not set apart from a failed read (FDW-10818).</summary>
+    /// <param name="settings">The settings, read for the host.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The limit; nothing stated when the setting is not set or is negative; the failure of the read.</returns>
+    internal static async Task<IGenericResult<StatedSetting<int>>> ReadStated(IEffectiveSettingsProvider settings, CancellationToken cancellationToken = default)
+    {
+        var read = await settings.Read<int>(SettingDefinitions.MaxPipelineRunRestarts, null, null, cancellationToken).ConfigureAwait(false);
+        return read.IsSuccess && read.Value is { } stated && stated.TryGetValue(out var limit) && limit < 0
+            ? GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing)
+            : read;
     }
 }

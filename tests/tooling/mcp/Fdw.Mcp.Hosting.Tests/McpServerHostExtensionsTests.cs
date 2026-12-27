@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Fdw.Mcp.Hosting.SampleTools;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Server;
 using Shouldly;
 using Xunit;
 
@@ -44,5 +45,18 @@ public class McpServerHostExtensionsTests
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.ShouldNotBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "CoreFramework")]
+    public void AddFdwMcpServerRegistersTheToolsOfDeclaredClasses()
+    {
+        var services = new ServiceCollection();
+        services.AddFdwMcpServer().IsSuccess.ShouldBeTrue();
+
+        using var provider = services.BuildServiceProvider();
+
+        provider.GetServices<McpServerTool>().Select(tool => tool.ProtocolTool.Name).ShouldContain("sample_echo");
     }
 }

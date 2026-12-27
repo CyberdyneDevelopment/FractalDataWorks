@@ -20,6 +20,10 @@ namespace Fdw.Services.Abstractions;
 /// and a session that sees every tenant's rows (the system context) sees a tenant's row of the same name beside the platform's, so it refuses as ambiguous or takes the tenant's.
 /// This read selects by the row's owner, from <see cref="PlatformTenants"/>, and never by a list of names; a tenant's row is neither read nor counted.
 /// </para>
+/// <para>
+/// The member comes back without what another domain supplies, such as its description: the platform reads what a member does, never what describes it, and a broken
+/// description must not hide where a host reaches another service (FDW-10803). Such a member is not saved back.
+/// </para>
 /// </remarks>
 public interface IPlatformOwnedReader<TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration

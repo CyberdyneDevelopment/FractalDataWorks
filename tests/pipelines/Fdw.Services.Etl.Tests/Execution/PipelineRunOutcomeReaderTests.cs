@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
+using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
@@ -20,7 +21,7 @@ namespace Fdw.Services.Etl.Tests.Execution;
 
 /// <summary>
 /// The reader of a pipeline's run outcomes for the failure rule (FDW-3864): a success ends the count, a failure counts unless its recorded kind says transient, a failure
-/// with no recorded kind counts as unclassified, and runs that are not finished are left out.
+/// with no recorded kind counts as unclassified, and runs that did not succeed, fail or time out are never asked for (FDW-10851).
 /// </summary>
 public sealed class PipelineRunOutcomeReaderTests
 {
@@ -31,7 +32,9 @@ public sealed class PipelineRunOutcomeReaderTests
     {
         ["Id"] = id,
         ["Status"] = status,
-        ["StartedAt"] = Done.AddMinutes(-1),
+        ["TenantId"] = Tenant,
+        ["PipelineName"] = "Orders",
+        ["StartedAt"] = (completed ?? Done).AddMinutes(-1),
         ["CompletedAt"] = completed,
     };
 
@@ -41,6 +44,35 @@ public sealed class PipelineRunOutcomeReaderTests
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<QueryCommand<Dictionary<string, object?>>>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
         return gateway;
+    }
+
+    // The run table: a read is answered with the rows its filter matches, newest first, in the page it asks for.
+    private static Mock<IDataGateway> Store(IReadOnlyList<Dictionary<string, object?>> rows)
+    {
+        var gateway = new Mock<IDataGateway>();
+        gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<QueryCommand<Dictionary<string, object?>>>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
+            {
+                var query = (QueryCommand<Dictionary<string, object?>>)command;
+                var paging = query.Paging.ShouldNotBeNull();
+                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([.. rows
+                    .Where(row => FilterNodeKinds.Matches(query.Filter!.Root!, condition => ((FilterOperatorBase)condition.Operator).Matches(row[condition.PropertyName], condition.Value)))
+                    .OrderByDescending(row => (DateTimeOffset)row["StartedAt"]!)
+                    .Skip(paging.Skip)
+                    .Take(paging.Take!.Value)]);
+            });
+        return gateway;
+    }
+
+    // The history the count reads: the reader over the run table, with a tracker that recorded no kind for any run.
+    private sealed class History(Mock<IDataGateway> store) : IPipelineRunHistory
+    {
+        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default)
+        {
+            var tracker = new Mock<IExecutionTracker>();
+            tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
+            return PipelineRunOutcomeReader.Page(store.Object, tracker.Object, NullLogger.Instance, "Ops", tenantId, pipelineName, skip, take, cancellationToken);
+        }
     }
 
     private static IExecutionEvent Kind(bool transient, string category, string code, bool refused = false)
@@ -75,7 +107,7 @@ public sealed class PipelineRunOutcomeReaderTests
         var asked = gateway.Invocations.ShouldHaveSingleItem().Arguments[0].ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>();
         var terms = asked.Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
         terms.Operator.ShouldBe(LogicalOperator.And);
-        terms.Nodes.Cast<FilterCondition>().Select(term => (term.PropertyName, term.Value)).ShouldBe([("TenantId", (object?)Tenant), ("PipelineName", "Orders")]);
+        terms.Nodes.Cast<FilterCondition>().Take(2).Select(term => (term.PropertyName, term.Value)).ShouldBe([("TenantId", (object?)Tenant), ("PipelineName", "Orders")]);
     }
 
     [Fact]
@@ -158,9 +190,28 @@ public sealed class PipelineRunOutcomeReaderTests
     [InlineData("Pending")]
     public async Task ARunThatIsNotFinishedOrWasCutOffIsLeftOut(string status)
     {
-        var read = await Read(Gateway(Row(Guid.NewGuid(), status, null)), new Mock<IExecutionTracker>());
+        var read = await Read(Store([Row(Guid.NewGuid(), status, null)]), new Mock<IExecutionTracker>());
 
         read.Value.ShouldNotBeNull().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    [InlineData("Cancelled")]
+    [InlineData("Interrupted")]
+    [InlineData("Running")]
+    public async Task FailuresOnBothSidesOfTwentyRunsThatDidNotCountAreCountedTogether(string between)
+    {
+        string[] newestFirst = ["Failed", .. Enumerable.Repeat(between, 20), "Failed", "Failed", "Succeeded", "Failed"];
+
+        var counted = await PipelineFailureHistory.Count(
+            new History(Store([.. newestFirst.Select((status, age) => Row(Guid.NewGuid(), status, Done.AddMinutes(-age)))])),
+            Tenant, "Orders", null, true, true, TestContext.Current.CancellationToken);
+
+        var count = counted.Value.ShouldNotBeNull();
+        count.Count.ShouldBe(3);
+        count.Ended.ShouldBeTrue();
     }
 
     [Fact]

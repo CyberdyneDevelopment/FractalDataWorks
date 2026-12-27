@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Abstractions;
 
@@ -21,7 +22,8 @@ public sealed class PipelineFailureConfigurations : IPipelineFailureConfiguratio
     /// <inheritdoc />
     public async Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default)
     {
-        var read = await _pipelines.Get(pipelineId, cancellationToken).ConfigureAwait(false);
+        // Record-only: disabling a pipeline reads the row, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var read = await _pipelines.Get(pipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         return read.IsFailure
             ? read.ToNewResult<GraphPipelineConfiguration?>()
             : GenericResult<GraphPipelineConfiguration?>.Success(read.Value as GraphPipelineConfiguration);

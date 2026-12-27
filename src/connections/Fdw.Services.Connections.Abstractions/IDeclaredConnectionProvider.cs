@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -15,6 +16,9 @@ namespace Fdw.Services.Connections.Abstractions;
 /// </remarks>
 public interface IDeclaredConnectionProvider
 {
+    /// <summary>Gets the configurations of the connections the host declares.</summary>
+    IReadOnlyList<IConnectionImplementationConfiguration> Declared { get; }
+
     /// <summary>Builds the declared connection named <paramref name="connectionName"/>.</summary>
     /// <param name="connectionName">The connection's name in <c>configurationSchema.json</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

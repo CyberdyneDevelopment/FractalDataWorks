@@ -67,7 +67,7 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
             var item = await scope.ServiceProvider.GetRequiredService<IExecutionTracker>().GetItem(executionId, cancellationToken).ConfigureAwait(false);
             return item.IsFailure || item.Value is null
                 ? item.ToNewResult<HalfDoneRunRow?>()
-                : GenericResult<HalfDoneRunRow?>.Success(new HalfDoneRunRow(row.Id, row.PipelineName, row.RunMode, !item.Value.State.IsTerminal));
+                : GenericResult<HalfDoneRunRow?>.Success(new HalfDoneRunRow(row.Id, row.PipelineName, item.Value.SubjectId, row.RunMode, !item.Value.State.IsTerminal));
         }
     }
 

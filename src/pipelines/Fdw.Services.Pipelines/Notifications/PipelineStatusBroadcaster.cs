@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -21,6 +22,7 @@ public sealed class PipelineStatusBroadcaster
     : SignalRBroadcaster<PipelineStatusHub, IPipelineStatusHubClient>, IPipelineStatusBroadcaster
 {
     private readonly ILogger<PipelineStatusBroadcaster> _logger;
+    private readonly TimeProvider _time;
     private readonly int _broadcastHz;
 
     private readonly ConcurrentDictionary<string, long> _lastBroadcastTick = new(StringComparer.Ordinal);
@@ -32,12 +34,17 @@ public sealed class PipelineStatusBroadcaster
     /// The coalescing rate is the pipeline hub's declared <see cref="PipelineHubOption.BroadcastHz"/>, or a host's override of it (FDW-3956);
     /// nothing in this class assumes one. A rate that is missing or not positive stops the broadcaster from being built, naming the key.
     /// </remarks>
+    /// <param name="hubContext">The context of the pipeline hub.</param>
+    /// <param name="time">The clock of the coalescing window and of each update's timestamp.</param>
+    /// <param name="logger">The logger.</param>
     /// <exception cref="InvalidOperationException">The hub declares no positive rate and no host overrides it.</exception>
     public PipelineStatusBroadcaster(
         IHubContext<PipelineStatusHub, IPipelineStatusHubClient> hubContext,
+        TimeProvider time,
         ILogger<PipelineStatusBroadcaster>? logger = null)
         : base(hubContext, logger ?? NullLogger<PipelineStatusBroadcaster>.Instance)
     {
+        _time = time;
         _logger = logger ?? NullLogger<PipelineStatusBroadcaster>.Instance;
         if (!ServiceTypeDefaults.TryResolve(new PipelineHubOption(), PipelineHubOption.BroadcastHz, out var declared) || declared is not int hz || hz <= 0)
         {
@@ -61,7 +68,7 @@ public sealed class PipelineStatusBroadcaster
             ExecutionId = executionId,
             Status = status,
             Message = message,
-            Timestamp = DateTime.UtcNow
+            Timestamp = _time.GetUtcNow().UtcDateTime
         };
 
         return BroadcastToGroups(
@@ -91,7 +98,7 @@ public sealed class PipelineStatusBroadcaster
             RecordsLoaded = recordsLoaded,
             RecordsFailed = recordsFailed,
             ProgressPercentage = progressPercentage,
-            Timestamp = DateTime.UtcNow
+            Timestamp = _time.GetUtcNow().UtcDateTime
         };
 
         return BroadcastToGroups(
@@ -129,9 +136,19 @@ public sealed class PipelineStatusBroadcaster
     /// <inheritdoc/>
     public Task BroadcastRunPiece(PipelineRunPieceUpdate piece, CancellationToken cancellationToken = default)
         => BroadcastToGroups(
-            piece,
+            new PipelineRunPieceUpdate
+            {
+                ClaimRootId = piece.ClaimRootId,
+                PersonId = piece.PersonId,
+                Sequence = piece.Sequence,
+                ExecutionId = piece.ExecutionId,
+                Kind = piece.Kind,
+                StepName = piece.StepName,
+                Text = piece.Text,
+                CreatedAt = piece.CreatedAt,
+            },
             (client, evt) => client.OnRunPiece(evt),
-            HubScopes.User(piece.PersonId.ToString("D")));
+            [.. piece.Followers.Prepend(piece.PersonId).Distinct().Select(person => HubScopes.User(person.ToString("D")))]);
 
     /// <inheritdoc/>
     public Task BroadcastComponents(PipelineComponentsUpdate update, Guid? orgId = null, CancellationToken cancellationToken = default)
@@ -178,7 +195,7 @@ public sealed class PipelineStatusBroadcaster
             RecordsDiscarded = recordsDiscarded,
             RecordsHeld = recordsHeld,
             SampleBufferAtCapacity = sampleBufferAtCapacity,
-            Timestamp = DateTime.UtcNow
+            Timestamp = _time.GetUtcNow().UtcDateTime
         };
 
         return BroadcastToGroups(
@@ -210,7 +227,7 @@ public sealed class PipelineStatusBroadcaster
             SourceTaskId = sourceTaskId,
             TargetTaskId = targetTaskId,
             RecordsFlowed = recordsFlowed,
-            Timestamp = DateTime.UtcNow
+            Timestamp = _time.GetUtcNow().UtcDateTime
         };
 
         return BroadcastToGroups(
@@ -249,14 +266,14 @@ public sealed class PipelineStatusBroadcaster
     {
         if (_broadcastHz <= 0) return false;
         var intervalTicks = TimeSpan.FromMilliseconds(1000.0 / _broadcastHz).Ticks;
-        var now = DateTime.UtcNow.Ticks;
+        var now = _time.GetUtcNow().Ticks;
         if (!_lastBroadcastTick.TryGetValue(key, out var last)) return false;
         return (now - last) < intervalTicks;
     }
 
     private void RecordBroadcast(string key)
     {
-        _lastBroadcastTick[key] = DateTime.UtcNow.Ticks;
+        _lastBroadcastTick[key] = _time.GetUtcNow().Ticks;
     }
 
     private static bool IsTerminalStatus(string status)

@@ -8,7 +8,9 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 
@@ -79,6 +81,12 @@ public abstract class DenyWorkspaceMembershipRequestEndpointBase : Endpoint<Deny
         if (lookup.IsFailure) { await SendError(lookup, ct).ConfigureAwait(false); return; }
 
         var found = lookup.Value!;
+        // Read before the save: names that cannot be read refuse the answer with nothing changed (FDW-10655).
+        var names = await WorkspacePeople.OfRequests(
+            [found], reviewedByUserId,
+            Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
+        if (names.IsFailure) { await SendError(names, ct).ConfigureAwait(false); return; }
+
         found.Status = "Declined";
         found.ReviewedByUserId = reviewedByUserId;
         found.ReviewedAt = DateTimeOffset.UtcNow;
@@ -89,7 +97,7 @@ public abstract class DenyWorkspaceMembershipRequestEndpointBase : Endpoint<Deny
             workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) { await SendError(saved, ct).ConfigureAwait(false); return; }
 
-        await Send.OkAsync(WorkspaceMembershipRequestDtos.From(found), ct).ConfigureAwait(false);
+        await Send.OkAsync(WorkspaceMembershipRequestDtos.From(found, names.Value!), ct).ConfigureAwait(false);
     }
 
     private async Task SendError(IGenericResult result, CancellationToken ct)

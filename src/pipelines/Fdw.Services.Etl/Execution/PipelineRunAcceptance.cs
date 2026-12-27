@@ -264,7 +264,7 @@ internal sealed class PipelineRunAcceptance : IPipelineRunAcceptance
 
         return await unit.Execute<int>(
             Insert.Into<EtlPipelineRunRequestRecord>(RequestContainer).DataStore(rows.Store).Path(PathName)
-                .Value(new EtlPipelineRunRequestRecord { ExecutionId = rows.Request.ExecutionId, TenantId = tenantId, Request = rows.Text, HeldUntil = rows.Request.HeldUntil, HostId = rows.HostId }),
+                .Value(new EtlPipelineRunRequestRecord { ExecutionId = rows.Request.ExecutionId, TenantId = tenantId, PersonId = rows.Request.PersonId, Request = rows.Text, HeldUntil = rows.Request.HeldUntil, HostId = rows.HostId }),
             cancellationToken).ConfigureAwait(false);
     }
 

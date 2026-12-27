@@ -74,10 +74,7 @@ public sealed class NotificationLists : INotificationLists
 
         var described = await _reader.Fill(DescriptionType, DescriptionSubType, foundLists, list => list.Id, (list, text) => list.Description = text, cancellationToken).ConfigureAwait(false);
         if (described.IsFailure)
-        {
-            return GenericResult<IReadOnlyList<NotificationListSummaryDto>>.Failure(
-                NotificationListLog.ReadFailed(_logger, "The notification lists' descriptions", described.CurrentMessage));
-        }
+            return described.ToNewResult<IReadOnlyList<NotificationListSummaryDto>>();
 
         var members = await Current<NotificationListMemberConfiguration>(resolved, MemberTable, cancellationToken).ConfigureAwait(false);
         if (members.IsFailure || members.Value is not { } foundMembers)

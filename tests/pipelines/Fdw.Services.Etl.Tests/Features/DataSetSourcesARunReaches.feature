@@ -70,3 +70,14 @@ Feature: What the start of a run judges for the sources of a data set it reads o
     And the lookup of the connection "FeedsDb" breaks
     When a run that reads the data set "Orders" is started
     Then the run's start fails with "the lookup broke" and is not a refusal
+
+  @FDW-10803
+  Scenario: A run that writes a data set reaches its start on a server that states no DescriptionLanguage
+    # The start reads the data set record-only (WithoutFilledMembers), so it does not resolve the description text and does not
+    # need a DescriptionLanguage. A read that filled member text would fail here; the run reaching its start proves the read is lean.
+    Given the data set "Orders" has one source, "Main", that states the data store "Feeds" and no connection
+    And the run acts with roles that carry "datasets:write", "datastores:write" and "connections:write"
+    And the connection "FeedsDb" is visible to the caller
+    And the server states no DescriptionLanguage, so a read that fills member text fails
+    When a run that writes the data set "Orders" is started
+    Then the run may start

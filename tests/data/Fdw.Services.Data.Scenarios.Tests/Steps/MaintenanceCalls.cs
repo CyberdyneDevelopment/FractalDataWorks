@@ -54,7 +54,7 @@ internal static class MaintenanceCalls
         return [.. children.RootElement.EnumerateArray().Select(Record)];
     }
 
-    // How many rows of a kind the two maintenance tables hold, read through the view the fixture declares.
+    // How many rows of a kind the two maintenance tables hold, read from the table that the fixture's triggers keep equal to them.
     internal static async Task<int> Rows(ScenarioState state, string kind, CancellationToken cancellationToken)
     {
         var answer = await state.SendAsAsync(

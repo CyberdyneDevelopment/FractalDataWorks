@@ -74,6 +74,7 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
     private readonly IFrameworkAuthorizationService? _authorizationService;
 
     private readonly IAuthenticationContextAccessor? _authenticationContextAccessor;
+    private readonly ISystemRoleConfiguration? _systemRoles;
     private readonly IConfigurationGatewayProvider? _configurationGateways;
 
     private readonly IConnectionConfigurationProvider? _connectionConfigProvider;
@@ -128,6 +129,7 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
     /// <c>GraphDataSetRunnerMissing</c>; every other kind of data set is read as before.
     /// </param>
     /// <param name="joinPolicy">How this server's joins in memory match text (FDW-8053); a join in memory run without it is refused.</param>
+    /// <param name="systemRoles">The host's system roles, which a path policy that admits platform administrators reads; without them nobody is one (<see cref="ContainerReads"/>).</param>
     public DataGatewayService(
         ILoggerFactory? loggerFactory,
         IDataConnectionProvider connectionProvider,
@@ -146,9 +148,11 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
         IConfigurationGatewayProvider? configurationGateways = null,
         IGraphDataSetRunner? graphRunner = null,
         FederationSettings? federation = null,
-        Fdw.Data.Abstractions.IInMemoryJoinPolicy? joinPolicy = null)
+        Fdw.Data.Abstractions.IInMemoryJoinPolicy? joinPolicy = null,
+        ISystemRoleConfiguration? systemRoles = null)
     {
         _joinPolicy = joinPolicy;
+        _systemRoles = systemRoles;
         _federation = federation;
         var factory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = factory.CreateLogger<DataGatewayService>();
@@ -209,6 +213,10 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
                 DataGatewayLogger.TransactionNotSupported(_logger, connectionName));
         }
 
+        var prepared = await UserSessionKeys.Prepare(_authenticationContextAccessor?.Current, cancellationToken).ConfigureAwait(false);
+        if (prepared.IsFailure)
+            return prepared.ToNewResult<IDataGatewayTransaction>();
+
         var txnResult = await transactional.BeginTransaction(cancellationToken).ConfigureAwait(false);
         if (!txnResult.IsSuccess || txnResult.Value == null)
         {
@@ -220,7 +228,7 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
         IDataGatewayTransaction scope = new DataGatewayTransaction(
             txnResult.Value,
             connectionName,
-            (address, token) => ResolveContainerResult(address, [], token),
+            (command, address, token) => ResolveInUnit(command, address, token),
             _logger);
 
         return GenericResult<IDataGatewayTransaction>.Success(scope);
@@ -298,10 +306,14 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
 
     private async Task<IGenericResult<T>> ExecuteWithCache<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken)
     {
+        // Before the partition: what the host adds to the caller's session decides what they may see, so it is part of it.
+        var prepared = await UserSessionKeys.Prepare(_authenticationContextAccessor?.Current, cancellationToken).ConfigureAwait(false);
+        if (prepared.IsFailure)
+            return prepared.ToNewResult<T>();
+
         bool isQuery = command is IQueryCommand;
 
-        // A claim (FDW-9487) holds the rows it reads for its unit of work, so it is read every time and never answered from the cache.
-        bool cacheEnabled = CacheEnabled && CachePolicy.IsEnabled(command) && isQuery && command is not IQueryCommand { ClaimsRows: true };
+        bool cacheEnabled = AnswersFromCache(command);
 
         string? cacheKey = null;
         var cacheCeiling = TimeSpan.MaxValue;
@@ -311,13 +323,14 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
             if (!connectionTypeResult.IsSuccess || connectionTypeResult.Value is null)
                 return connectionTypeResult.ToNewResult<T>();
 
-            var partition = connectionTypeResult.Value.CachePartition(_authenticationContextAccessor?.Current);
-            cacheCeiling = connectionTypeResult.Value.MaxCacheDuration(_authenticationContextAccessor?.Current);
+            var caller = _authenticationContextAccessor?.Current;
+            var partition = connectionTypeResult.Value.CachePartition(caller);
+            cacheCeiling = connectionTypeResult.Value.MaxCacheDuration(caller);
 
             try
             {
                 cacheKey = string.Concat(
-                    partition, "|",
+                    partition, "|", ReaderPartition.Of(caller), "|",
                     CacheKeyBuilder.ComputeCacheKey(command, target), ":", typeof(T).FullName);
             }
             catch (Exception ex)
@@ -372,6 +385,10 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
     }
 
     private bool CacheEnabled => _cache is not null && _options is not null && _options.EnableCache;
+
+    // A claim (FDW-9487) holds the rows it reads for its unit of work, so it is read every time and never answered from the cache.
+    private bool AnswersFromCache(IDataCommand command)
+        => CacheEnabled && command is IQueryCommand { ClaimsRows: false } && CachePolicy.IsEnabled(command);
 
     private void ApplyCacheOutcome<T>(
         IDataCommand command,
@@ -430,6 +447,9 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
         var dataContainer = containerResult.Value;
         if (dataContainer is null)
             return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(DataGatewayLogger.ContainerNotFound(_logger, target.Container));
+
+        if (ContainerReads.Refusal(command, dataContainer, _authenticationContextAccessor?.Current, _systemRoles, _logger) is { } readRefusal)
+            return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(readRefusal);
 
         if (PrivilegedReads.Refusal(command, target.Container, dataContainer.Schema, _authenticationContextAccessor?.Current, _options?.PrivilegedReadPermission, _logger) is { } privilegedRefusal)
             return GenericResult<(IDataContainer, IDataConnection, Guid)>.Failure(privilegedRefusal);
@@ -869,6 +889,16 @@ public sealed partial class DataGatewayService : IDataGateway, IPushdownPlanning
         }
 
         return GenericResult.Success();
+    }
+
+    // The container a command of a unit of work names, after the same check of who may read it as a command outside one gets.
+    private async Task<IGenericResult<IDataContainer>> ResolveInUnit(IDataCommand command, DataStoreTarget target, CancellationToken ct)
+    {
+        var resolved = await ResolveContainerResult(target, ContainersJoined.By(command, target.Container), ct).ConfigureAwait(false);
+        return resolved is { IsSuccess: true, Value: { } container }
+            && ContainerReads.Refusal(command, container, _authenticationContextAccessor?.Current, _systemRoles, _logger) is { } refusal
+                ? GenericResult<IDataContainer>.Failure(refusal)
+                : resolved;
     }
 
     private async Task<IGenericResult<IDataContainer>> ResolveContainerResult(DataStoreTarget target, IReadOnlyCollection<string> joined, CancellationToken ct)

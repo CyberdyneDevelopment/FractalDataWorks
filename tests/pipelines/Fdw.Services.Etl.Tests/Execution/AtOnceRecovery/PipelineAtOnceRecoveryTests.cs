@@ -23,7 +23,7 @@ namespace Fdw.Services.Etl.Tests.Execution.AtOnceRecovery;
 /// <summary>
 /// FDW-6986, slice 4 of FDW-6141: a run carried out at once whose durable claim lapsed is half-done, and ends as its pipeline's half-done rule says (End: Interrupted, never runs again). The claim
 /// lease is the only test: a run another live instance is carrying on renews its claim, so its row never lapses and is never seen here; a queued run, a run already ended and a run with no record are
-/// left as they are; a run whose pipeline or rule cannot be judged is left open and named at every sweep, and no rule is assumed for it.
+/// left as they are; a run that holds no pipeline Id or whose pipeline is gone ends (FDW-10862); a run whose pipeline or rule cannot be judged is left open and named at every sweep, and no rule is assumed for it.
 /// </summary>
 public sealed class PipelineAtOnceRecoveryTests
 {
@@ -62,15 +62,15 @@ public sealed class PipelineAtOnceRecoveryTests
 
         public bool Unreadable { get; set; }
 
-        public Task<IGenericResult<string?>> RuleOf(Guid tenantId, string pipelineName, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<string?>>(Unreadable
-                ? GenericResult<string?>.Failure(PipelineAtOnceRecoveryLog.PipelineNotReadable(NullLogger.Instance, Run, pipelineName, "no such pipeline"))
-                : GenericResult<string?>.Success(Rule));
+        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<HalfDonePipeline?>>(Unreadable
+                ? GenericResult<HalfDonePipeline?>.Failure(PipelineAtOnceRecoveryLog.PipelineNotReadable(NullLogger.Instance, Run, "Chat", "the store is away"))
+                : GenericResult<HalfDonePipeline?>.Success(pipelineId == Pipeline ? new HalfDonePipeline(Rule) : null));
     }
 
     private static PipelineRunLapsedClaim Lapsed(Guid id) => new(id, Tenant, Pipeline, "FdwReference.Etl.Server", null, "Claimed");
 
-    private static HalfDoneRunRow OpenAtOnce(Guid id) => new(id, "Chat", "AtOnce", true);
+    private static HalfDoneRunRow OpenAtOnce(Guid id) => new(id, "Chat", Pipeline, "AtOnce", true);
 
     private static PipelineAtOnceRecovery Recovery(Records records, Pipelines pipelines) => new(records, pipelines, NullLogger<PipelineAtOnceRecovery>.Instance);
 
@@ -139,7 +139,7 @@ public sealed class PipelineAtOnceRecoveryTests
     public async Task AQueuedRunARunAlreadyEndedAndARunOfNoModeAreLeftAsTheyAre(string? runMode, bool open)
     {
         var records = new Records();
-        records.Rows[Run] = new HalfDoneRunRow(Run, "Chat", runMode, open);
+        records.Rows[Run] = new HalfDoneRunRow(Run, "Chat", Pipeline, runMode, open);
         var sut = Recovery(records, new Pipelines());
 
         sut.Seen([Lapsed(Run)]);
@@ -188,6 +188,26 @@ public sealed class PipelineAtOnceRecoveryTests
         await sut.Settle(TestContext.Current.CancellationToken);
 
         records.Closed.ShouldHaveSingleItem().Id.ShouldBe(Run);
+        sut.Pending.ShouldBe(0);
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    [InlineData(null, "holds no pipeline Id")]
+    [InlineData("55555555-0000-0000-0000-000000000005", "no pipeline has the Id 55555555-0000-0000-0000-000000000005")]
+    public async Task ARunWithoutAPipelineEndsAndItsRecordHasTheCause(string? pipeline, string cause)
+    {
+        var records = new Records();
+        records.Rows[Run] = new HalfDoneRunRow(Run, "Chat", pipeline is null ? null : Guid.Parse(pipeline), "AtOnce", true);
+        var sut = Recovery(records, new Pipelines());
+
+        sut.Seen([Lapsed(Run)]);
+        await sut.Settle(TestContext.Current.CancellationToken);
+
+        var closed = records.Closed.ShouldHaveSingleItem();
+        closed.Id.ShouldBe(Run);
+        closed.Reason.ShouldContain(cause);
         sut.Pending.ShouldBe(0);
     }
 
@@ -283,7 +303,7 @@ public sealed class PipelineAtOnceRecoveryTests
     public async Task TheStopOfAQueuedRunOrOfARunAlreadyEndedClosesNothingHere(string runMode, bool open)
     {
         var records = new Records();
-        records.Rows[Run] = new HalfDoneRunRow(Run, "Chat", runMode, open);
+        records.Rows[Run] = new HalfDoneRunRow(Run, "Chat", Pipeline, runMode, open);
         var sut = Recovery(records, new Pipelines());
 
         var ended = await sut.EndStoppedRun(Tenant, Run, TestContext.Current.CancellationToken);
@@ -395,7 +415,7 @@ public sealed class PipelineAtOnceRecoveryTests
     public async Task AtTheStopAQueuedRunKeepsWhatItHadItsRecordsAreClosedAndItsRowIsLeftToTheNextStart()
     {
         var world = new StopWorld();
-        world.Records.Rows[Run] = new HalfDoneRunRow(Run, "Chat", "Queued", true);
+        world.Records.Rows[Run] = new HalfDoneRunRow(Run, "Chat", Pipeline, "Queued", true);
 
         var ended = await world.Stop();
 

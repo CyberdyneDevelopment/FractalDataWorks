@@ -13,7 +13,7 @@ public abstract class PostgreSqlErrorHandlerBase : TypeOptionBase<PostgreSqlErro
 {
     /// <summary>Initializes a new instance of the <see cref="PostgreSqlErrorHandlerBase"/> class.</summary>
     /// <param name="name">The name of the handler.</param>
-    /// <param name="sqlState">The SQLSTATE of the error.</param>
+    /// <param name="sqlState">The SQLSTATE of the error, or its class: the first two characters.</param>
     protected PostgreSqlErrorHandlerBase(string name, string sqlState)
         : base(name)
     {

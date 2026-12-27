@@ -55,6 +55,9 @@ public sealed class DeclaredConnectionProvider : IDeclaredConnectionProvider, ID
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<IConnectionImplementationConfiguration> Declared => [.. _schema.Connections];
+
+    /// <inheritdoc />
     public async Task<IGenericResult<IDataConnection>> Get(string connectionName, CancellationToken cancellationToken = default)
     {
         var created = await Open(connectionName, cancellationToken).ConfigureAwait(false);

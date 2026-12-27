@@ -40,7 +40,7 @@ internal sealed class DataStoreItemLinkTargetsSteps
     public async Task TheTargetIsChecked(string kind, string item)
     {
         var stores = new Mock<IDataStoreConfigurationProvider>();
-        stores.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.IsAny<CancellationToken>()))
+        stores.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _readFails
                 ? GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Failure(
                     DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"), ResultDetails.Create("command", "Get", "reason", "unreadable"))

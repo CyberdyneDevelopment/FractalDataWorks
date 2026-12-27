@@ -47,6 +47,25 @@ internal static class ServerSettingStore
         return settings;
     }
 
+    /// <summary>Makes a mock answer the read of several settings together: the rows of the names asked for.</summary>
+    /// <param name="settings">The mock.</param>
+    /// <param name="rows">Every row the server holds, or the failure of the read.</param>
+    public static void AnswersTogether(
+        this Mock<IServerSettingConfigurationProvider> settings, Func<IGenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>> rows) =>
+        settings.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) =>
+            {
+                var held = rows();
+                if (held.IsFailure)
+                    return held.ToNewResult<ConfigurationPage<IServerSettingImplementationConfiguration>>();
+
+                var asked = ((FilterCondition)query.Filter!.Root!).Value;
+                var names = (asked is IEnumerable<object?> many ? many : [asked]).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+                IServerSettingImplementationConfiguration[] found = [.. held.Value!.Where(row => names.Contains(row.Name))];
+                return GenericResult<ConfigurationPage<IServerSettingImplementationConfiguration>>.Success(
+                    new ConfigurationPage<IServerSettingImplementationConfiguration>(0, int.MaxValue, false, _ => found.ToAsyncEnumerable()));
+            });
+
     /// <summary>The setting's member row.</summary>
     /// <param name="value">The value it states.</param>
     /// <param name="active">Whether the row is active.</param>

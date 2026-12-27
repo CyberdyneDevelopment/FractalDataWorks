@@ -9,11 +9,10 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Users;
-using Fdw.Services.Workspaces.Abstractions;
 
 namespace Fdw.Services.Workspaces.Endpoints;
 
-/// <summary>Fills the names of a workspace's owner and members (FDW-10585).</summary>
+/// <summary>The names of the people of a workspace and of the requests to join it (FDW-10585, FDW-10655).</summary>
 internal static class WorkspacePeople
 {
     /// <summary>Fills the names in the detail of a workspace.</summary>
@@ -30,24 +29,59 @@ internal static class WorkspacePeople
         IConfigurationGatewayProvider gateways,
         CancellationToken cancellationToken)
     {
-        var people = await Names(
-            users, [detail.OwnerUserId, .. SubjectsOf(detail, WorkspaceSubjectTypes.User)], gateways.KeyChunkSize, cancellationToken).ConfigureAwait(false);
-        if (people.IsFailure) return people;
+        var names = await Read(
+            [detail.OwnerUserId, .. detail.Members.Where(member => !WorkspaceSubjectNames.IsRole(member.SubjectType)).Select(member => member.SubjectId)],
+            [.. detail.Members.Where(member => WorkspaceSubjectNames.IsRole(member.SubjectType)).Select(member => member.SubjectId)],
+            users, roles, gateways, cancellationToken).ConfigureAwait(false);
+        if (names.IsFailure) return names;
 
-        var groups = await Names(roles, [.. SubjectsOf(detail, WorkspaceSubjectTypes.Role)], gateways.KeyChunkSize, cancellationToken).ConfigureAwait(false);
-        if (groups.IsFailure) return groups;
-
-        detail.OwnerName = people.Value!.GetValueOrDefault(detail.OwnerUserId);
+        detail.OwnerName = names.Value!.OfUser(detail.OwnerUserId);
         foreach (var member in detail.Members)
-            member.Name = (Is(member, WorkspaceSubjectTypes.Role) ? groups.Value! : people.Value!).GetValueOrDefault(member.SubjectId);
+            member.Name = names.Value.OfSubject(member.SubjectType, member.SubjectId);
 
         return GenericResult.Success();
     }
 
-    private static bool Is(WorkspaceMemberDto member, IWorkspaceSubjectType type) => ReferenceEquals(WorkspaceSubjectTypes.ByName(member.SubjectType), type);
+    /// <summary>Reads the names in requests to join (FDW-10655).</summary>
+    /// <param name="requests">The requests.</param>
+    /// <param name="reviewer">The user who reviews them now; null when nobody does.</param>
+    /// <param name="users">The users.</param>
+    /// <param name="roles">The roles.</param>
+    /// <param name="gateways">The configuration gateways, whose key limit bounds one read.</param>
+    /// <param name="cancellationToken">A token to cancel the reads.</param>
+    /// <returns>The names of who asked, whom each request is for and who reviewed it; the failure of a read that failed.</returns>
+    internal static Task<IGenericResult<WorkspaceSubjectNames>> OfRequests(
+        IReadOnlyCollection<WorkspaceMembershipRequestConfiguration> requests,
+        Guid? reviewer,
+        IUserConfigurationProvider users,
+        IRoleConfigurationProvider roles,
+        IConfigurationGatewayProvider gateways,
+        CancellationToken cancellationToken)
+        => Read(
+            [
+                .. requests.Select(request => request.RequestedByUserId),
+                .. requests.Where(request => !WorkspaceSubjectNames.IsRole(request.SubjectType)).Select(request => request.SubjectId),
+                .. requests.Select(request => request.ReviewedByUserId).Append(reviewer).OfType<Guid>(),
+            ],
+            [.. requests.Where(request => WorkspaceSubjectNames.IsRole(request.SubjectType)).Select(request => request.SubjectId)],
+            users, roles, gateways, cancellationToken);
 
-    private static IEnumerable<Guid> SubjectsOf(WorkspaceDetailResponse detail, IWorkspaceSubjectType type)
-        => detail.Members.Where(member => Is(member, type)).Select(member => member.SubjectId);
+    private static async Task<IGenericResult<WorkspaceSubjectNames>> Read(
+        IReadOnlyCollection<Guid> userIds,
+        IReadOnlyCollection<Guid> roleIds,
+        IUserConfigurationProvider users,
+        IRoleConfigurationProvider roles,
+        IConfigurationGatewayProvider gateways,
+        CancellationToken cancellationToken)
+    {
+        var people = await Names(users, userIds, gateways.KeyChunkSize, cancellationToken).ConfigureAwait(false);
+        if (people.IsFailure) return people.ToNewResult<WorkspaceSubjectNames>();
+
+        var groups = await Names(roles, roleIds, gateways.KeyChunkSize, cancellationToken).ConfigureAwait(false);
+        return groups.IsFailure
+            ? groups.ToNewResult<WorkspaceSubjectNames>()
+            : GenericResult<WorkspaceSubjectNames>.Success(new WorkspaceSubjectNames(people.Value!, groups.Value!));
+    }
 
     // One query for each full chunk of ids. A record with an empty name is left out, so its name is null.
     private static async Task<IGenericResult<Dictionary<Guid, string>>> Names<TDomain>(

@@ -18,6 +18,7 @@ using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Results;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -125,6 +126,44 @@ public class AuthenticationFlowAdministrationTests
         result.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("PermissionHeldByNoRole"));
         result.CodeChain.ShouldNotContain(AuthenticationResultCodes.ByName("ChangeLocksOutAdministrator"));
         result.Messages.Select(m => m.Code).ShouldContain("AUTHENTICATION-91308");
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AListingWhoseFlowReadFailsAnswersWithTheCodeOfTheReadFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { RowsFail = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.Get(TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result, "AUTHENTICATION-91261");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AChangeWhoseFlowReadFailsAnswersWithTheCodeOfTheReadFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { RowsFail = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.SetEnabled("PasswordLogin", isEnabled: false, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result, "AUTHENTICATION-91261");
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task ALimitWhoseRoleGrantReadFailsAnswersWithTheCodeOfTheReadFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { GrantsFail = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result, "AUTHENTICATION-91307");
         harness.Saved.ShouldBeNull();
     }
 
@@ -382,6 +421,14 @@ public class AuthenticationFlowAdministrationTests
 
     // ---------------------------------------------------------------- doubles and builders
 
+    private static void ShouldCarryTheReadsCodeFirst(IGenericResult result, string ownMessage)
+    {
+        var read = ServicesResultCodes.ByName("ConfigurationNotFound");
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBe(read);
+        result.Messages.Select(m => m.Code).ShouldBe([read.Code, ownMessage]);
+    }
+
     private static string Gate(string permission) => JsonSerializer.Serialize(new { RequiredPermission = permission });
 
     private static AuthenticationFlowImplementationConfiguration Row(
@@ -432,6 +479,12 @@ public class AuthenticationFlowAdministrationTests
         /// <summary>The name of the result code the read of the administrator's permissions fails with; null for a read that succeeds.</summary>
         public string? HeldFails { get; init; }
 
+        /// <summary>The name of the result code the read of the flow rows fails with; null for a read that succeeds.</summary>
+        public string? RowsFail { get; init; }
+
+        /// <summary>The name of the result code the read of the role grants fails with; null for a read that succeeds.</summary>
+        public string? GrantsFail { get; init; }
+
         public Mock<IAuthenticationFlowProvider> Flows { get; } = new();
 
         /// <summary>The descriptions the reader holds, by the Id of the flow: the flow provider never fills a text, so the administration reads it.</summary>
@@ -458,11 +511,15 @@ public class AuthenticationFlowAdministrationTests
         {
             var configuration = new Mock<IAuthenticationFlowConfigurationProvider>();
             configuration.Setup(c => c.Get(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Success(_rows));
+                .ReturnsAsync(() => RowsFail is null
+                    ? GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Success(_rows)
+                    : GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Failure(ServicesResultCodes.ByName(RowsFail)));
             // The listing reads every flow its search selects through the provider's one query (FDW-8147); the stand-in answers every row it holds.
             configuration.Setup(c => c.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<ConfigurationPage<IAuthenticationFlowImplementationConfiguration>>.Success(
-                    new ConfigurationPage<IAuthenticationFlowImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream(_rows))));
+                .ReturnsAsync(() => RowsFail is null
+                    ? GenericResult<ConfigurationPage<IAuthenticationFlowImplementationConfiguration>>.Success(
+                        new ConfigurationPage<IAuthenticationFlowImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream(_rows)))
+                    : GenericResult<ConfigurationPage<IAuthenticationFlowImplementationConfiguration>>.Failure(ServicesResultCodes.ByName(RowsFail)));
             configuration.Setup(c => c.Update(
                     It.IsAny<AuthenticationFlowImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback<AuthenticationFlowImplementationConfiguration, string, string, string, CancellationToken>((saved, _, _, _, _) => Saved = saved)
@@ -480,14 +537,15 @@ public class AuthenticationFlowAdministrationTests
                 }));
 
             var permissions = new Mock<IPermissionConfigurationProvider>();
-            permissions.Setup(p => p.Get(It.IsAny<CancellationToken>()))
+            permissions.Setup(p => p.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IReadOnlyList<IPermissionImplementationConfiguration>>.Success(
                     [Permission(PasswordId, Password), Permission(EntraId, Entra)]));
 
             var grants = new Mock<IRolePermissionConfigurationProvider>();
             grants.Setup(g => g.Get(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Success(
-                    [.. CarriedByARole.Select(Grant)]));
+                .ReturnsAsync(() => GrantsFail is null
+                    ? GenericResult<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Success([.. CarriedByARole.Select(Grant)])
+                    : GenericResult<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Failure(ServicesResultCodes.ByName(GrantsFail)));
 
             var tenants = new Mock<ITenantResolver>();
             tenants.Setup(t => t.TenantFor(AdminId, It.IsAny<CancellationToken>()))

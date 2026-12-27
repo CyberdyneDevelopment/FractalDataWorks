@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
@@ -73,11 +74,26 @@ public abstract class ListServerSettingsEndpointBase : CrudListEndpointBase<Serv
             })
             .ToList();
 
-        // The provider never fills a description on load; one read of the descriptions answers the whole list, and a read that fails fails the route (no text stands in).
+        // The provider never fills a description on load; one read of the descriptions answers the whole list. A read that fails leaves the descriptions empty: with no search
+        // the list still answers, carrying the notice that says the descriptions could not be read, so the console shows the settings when the server states no description
+        // language (FDW-10803); a search over descriptions keeps failing at the read above, because that search cannot be done without the language.
         var filled = await _reader.Fill(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, items, item => item.Id, (item, text) => item.Description = text, ct).ConfigureAwait(false);
         if (filled.IsFailure)
         {
-            return filled.ToNewResult<List<ServerSettingSummaryDto>>();
+            // A cancelled request passes up as cancelled, not as a list with a notice: nothing stands in for a cancellation.
+            ct.ThrowIfCancellationRequested();
+
+            // A search keeps failing: the read above was given the same Search.Search, so a search asked (Search.Search is not null, which a blank or absent q is not)
+            // already did what it could; it cannot be answered with a notice. No search reaches the notice below.
+            if (Search.Search is not null)
+            {
+                return filled.ToNewResult<List<ServerSettingSummaryDto>>();
+            }
+
+            var cause = filled.FailureReason();
+            return GenericResult<List<ServerSettingSummaryDto>>.Success(
+                items,
+                new ListNoticeMessage(((IClientMessage)SettingsEndpointLog.DescriptionsNotReadForList(Logger, cause.Message)).ClientText, cause.Code));
         }
 
         return GenericResult<List<ServerSettingSummaryDto>>.Success(items);

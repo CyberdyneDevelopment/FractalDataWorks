@@ -133,6 +133,48 @@ public sealed class ConnectionProviderPurposeTests
         fixture.Built.ShouldBeEmpty();
     }
 
+    // FDW-10829
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AConnectionForGeneralUseKeepsItsSessionsInItsDatabaseHoweverItIsAskedFor()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture();
+        ConnectionProvider general = fixture.Provider;
+        IDataConnectionProvider data = fixture.Provider;
+        var ordinary = fixture.Configurations.Single(c => c.Id == OrdinaryId);
+
+        (await general.Get("ordinary", token)).IsSuccess.ShouldBeTrue();
+        (await general.Get(OrdinaryId, token)).IsSuccess.ShouldBeTrue();
+        (await fixture.Provider.Get(ordinary, token)).IsSuccess.ShouldBeTrue();
+        (await data.Get("ordinary", token)).IsSuccess.ShouldBeTrue();
+        (await data.Get(OrdinaryId, token)).IsSuccess.ShouldBeTrue();
+        (await data.Get<IDataConnection>("ordinary", token)).IsSuccess.ShouldBeTrue();
+        fixture.Limited.Count.ShouldBe(6);
+
+        fixture.Configurations.RemoveAll(c => c.Id != OrdinaryId);
+        (await fixture.Provider.Get(token)).IsSuccess.ShouldBeTrue();
+        fixture.Limited.Count.ShouldBe(7);
+    }
+
+    // FDW-10829
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AConnectionForAPurposeAnAdministratorOrThePlatformIsNotLimited()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var fixture = new Fixture();
+        IDocumentConnectionProvider documents = fixture.Provider;
+        IAdministeredConnectionProvider administered = fixture.Provider;
+        IPlatformConnectionProvider platform = fixture.Provider;
+
+        (await documents.Get("records", token)).IsSuccess.ShouldBeTrue();
+        (await administered.Get("ordinary", token)).IsSuccess.ShouldBeTrue();
+        (await platform.Get("operations", token)).IsSuccess.ShouldBeTrue();
+
+        fixture.Limited.ShouldBeEmpty();
+    }
+
     private static void Refused(IGenericResult result)
     {
         result.IsFailure.ShouldBeTrue();
@@ -168,6 +210,9 @@ public sealed class ConnectionProviderPurposeTests
                     Built.Add(configuration.Name);
                     var connection = new Mock<IDocumentConnection>();
                     connection.As<IDataConnection>();
+                    connection.As<ISessionLimitedConnection>()
+                        .Setup(c => c.KeepSessionsInOwnDatabase(It.IsAny<Func<CancellationToken, Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>>>>()))
+                        .Callback(() => Limited.Add(configuration.Name));
                     return GenericResult<IGenericConnection>.Success(connection.Object);
                 });
 
@@ -183,6 +228,8 @@ public sealed class ConnectionProviderPurposeTests
         public List<IConnectionImplementationConfiguration> Configurations { get; }
 
         public List<string> Built { get; } = [];
+
+        public List<string> Limited { get; } = [];
 
         private static IConnectionImplementationConfiguration Configuration(Guid id, string name)
         {

@@ -42,6 +42,18 @@ public static partial class SettingsEndpointLog
         ClientMessage = "The value was stored. The record of setting '{settingName}' is switched off, so the value is not in force; send isActive true to make it active.")]
     public static partial IGenericMessage ValueNotInForce(ILogger logger, string settingName);
 
+    /// <summary>Logs that a server setting was stored and its description could not be read for the answer (FDW-10803).</summary>
+    [MessageLogging(EventId = 11011, Level = LogLevel.Warning,
+        Message = "Server setting '{settingName}': its description could not be read for the answer: {reason}",
+        ClientMessage = "The description could not be read for setting '{settingName}', so this answer has none.")]
+    public static partial IGenericMessage DescriptionNotRead(ILogger logger, string settingName, string reason);
+
+    /// <summary>Logs that the server settings were listed and their descriptions could not be read for the answer (FDW-10803).</summary>
+    [MessageLogging(EventId = 11012, Level = LogLevel.Warning,
+        Message = "The server settings were listed; their descriptions could not be read for the answer: {reason}",
+        ClientMessage = "The descriptions could not be read, so this list shows none.")]
+    public static partial IGenericMessage DescriptionsNotReadForList(ILogger logger, string reason);
+
     /// <summary>Logs when a tenant setting is created.</summary>
     [MessageLogging(EventId = 11005, Level = LogLevel.Information,
         Message = "Created tenant setting '{settingName}' for tenant '{tenantId}'")]

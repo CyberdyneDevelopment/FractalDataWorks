@@ -169,6 +169,7 @@ public abstract class ListDataStoresEndpointBase
             IsAbstract = DataStoreTypes.ByName(item.Implementation).IsAbstract,
             Description = item.Description,
             ClassificationId = item.ClassificationId,
+            ShowInLineage = item.ShowInLineage,
             LastDiscoveredAt = item.LastDiscoveredAt,
             CreatedAt = item.CreatedAt,
         }));

@@ -37,6 +37,9 @@ public class DataStoreSummaryResponse : ResourceSummary
     /// </summary>
     public int ClassificationId { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether lineage maps draw the data store.</summary>
+    public bool ShowInLineage { get; set; }
+
     /// <summary>Gets or sets the last time the DataStore schema was refreshed.</summary>
     public DateTimeOffset? LastDiscoveredAt { get; set; }
 

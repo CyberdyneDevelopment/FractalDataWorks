@@ -54,21 +54,6 @@ internal static class DataSetQueryHelper
         }
     };
 
-    /// <summary>Builds filter for a specific dataset by name + active.</summary>
-    internal static FilterExpression ByNameFilter(string name) => new()
-    {
-        Root = new FilterGroup
-        {
-            Operator = LogicalOperator.And,
-            Nodes =
-            [
-                new FilterCondition { PropertyName = nameof(IDataSetImplementationConfiguration.Name), Operator = EqualOperator, Value = name },
-                new FilterCondition { PropertyName = nameof(IDataSetImplementationConfiguration.IsCurrent), Operator = EqualOperator, Value = true },
-                new FilterCondition { PropertyName = nameof(IDataSetImplementationConfiguration.IsDeleted), Operator = EqualOperator, Value = false }
-            ]
-        }
-    };
-
     /// <summary>Builds filter for child records by parent FK + active.</summary>
     internal static FilterExpression ByParentIdFilter(string fkPropertyName, Guid domainConfigurationId) => new()
     {

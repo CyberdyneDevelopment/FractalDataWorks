@@ -21,6 +21,12 @@ public sealed class EtlPipelineRunRequestRecord
     /// <summary>Gets or sets the run's tenant.</summary>
     public Guid TenantId { get; set; }
 
+    /// <summary>
+    /// Gets or sets the person the run acts as, whose words the request can hold; null for a run that acts as no person. The request states the person too: the
+    /// column is there so that the database can keep the row to that person.
+    /// </summary>
+    public Guid? PersonId { get; set; }
+
     /// <summary>Gets or sets the request as text: the pipeline, the trigger source, the roles and each parameter value with its type.</summary>
     public string Request { get; set; } = string.Empty;
 

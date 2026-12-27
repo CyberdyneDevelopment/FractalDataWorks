@@ -126,11 +126,11 @@ public static class SettingDefinitions
 
     /// <summary>
     /// The notification channel a set-password link is emailed through (FDW-941).
-    /// DataType: String. Required to email a link.
+    /// DataType: String.
     /// </summary>
     /// <remarks>
-    /// It names an email channel, because the recipient is the user's email address. Without it a link is
-    /// still created and returned to share; only the email is refused.
+    /// An email channel, because the recipient is the user's email address. Not set: a link is
+    /// still created and returned to share, no email is sent, and the answer gives the reason.
     /// </remarks>
     public const string PasswordLinkNotificationChannel = "PasswordLinkNotificationChannel";
 
@@ -205,7 +205,7 @@ public static class SettingDefinitions
     /// How often the console reads the run queue again while the queue tab is open, in seconds (FDW-3382). DataType: Int32. Must be positive.
     /// </summary>
     /// <remarks>
-    /// Required, with no number assumed: while the setting is not set, or is not positive, the run queue answers no refresh interval and the tab does not read again
+    /// Not set or not positive: the run queue answers no refresh interval and the tab does not read again
     /// by itself (its Read again button still works). A tenant may set its own value; the answer carries the value that applies to the caller.
     /// </remarks>
     public const string LiveViewRefreshSeconds = "LiveViewRefreshSeconds";
@@ -254,9 +254,9 @@ public static class SettingDefinitions
     /// Whether a host that serves no real-time hub relays its pipeline events to the host that does (FDW-3773). DataType: Boolean.
     /// </summary>
     /// <remarks>
-    /// Required on a host that serves no hub: an absent value is logged as a missing setting and the host publishes nothing, and no
-    /// value is assumed. False means the host publishes no pipeline events and says so once. A host that serves the hub broadcasts
-    /// through SignalR and does not read it. It is read each time an event is sent, so a change takes effect without a restart.
+    /// Not set: a host that serves no hub publishes no pipeline events and logs the missing setting once, and the list of the run queue is refused.
+    /// False: the host publishes no pipeline events and logs it once. A host that serves the hub broadcasts
+    /// through SignalR and does not read it to send an event. It is read each time an event is sent, so a change takes effect without a restart.
     /// </remarks>
     public const string PipelineEventRelayEnabled = "PipelineEventRelayEnabled";
 
@@ -385,7 +385,7 @@ public static class SettingDefinitions
     /// How often, in seconds, the ETL host publishes the components of the runs in flight (FDW-3778). DataType: Int32. Must be positive.
     /// </summary>
     /// <remarks>
-    /// Required: when the setting is absent or not positive the host logs it once and publishes no components, and no number is assumed.
+    /// Not set or not positive: the host publishes no components and logs it once.
     /// It is read once, at host start; a change takes effect at the next start. A run's list is sent only when it changed since the last
     /// one sent.
     /// </remarks>
@@ -422,8 +422,7 @@ public static class SettingDefinitions
     /// How often, in seconds, a host looks at its open escalation alerts and sends the levels that have fallen due (FDW-3863). DataType: Int32. Must be positive.
     /// </summary>
     /// <remarks>
-    /// Required on a host that runs the escalation timer: it is read when the host starts, and a value that is absent or not positive keeps the timer from starting and says so,
-    /// with no number assumed.
+    /// Read when the host starts. Not set or not positive: the escalation timer does not start, and the host logs it.
     /// </remarks>
     public const string EscalationAdvanceIntervalSeconds = "EscalationAdvanceIntervalSeconds";
 
@@ -431,8 +430,7 @@ public static class SettingDefinitions
     /// The notification priority an escalation level is sent with, the name of a notification priority such as Normal, High or Critical (FDW-3863). DataType: String.
     /// </summary>
     /// <remarks>
-    /// Required where a level is sent: a value that is not set or names no priority keeps the level from being sent, says so naming the setting, and is tried again on the next pass.
-    /// No priority is assumed. It is read for the alert's tenant.
+    /// Not set, or not the name of a priority: the level is not sent, the host logs the setting, and the next pass tries again. It is read for the alert's tenant.
     /// </remarks>
     public const string EscalationNotificationPriority = "EscalationNotificationPriority";
 
@@ -440,7 +438,7 @@ public static class SettingDefinitions
     /// How many times the ETL host starts the same pipeline run again after the host stopped while it ran (FDW-3236). DataType: Int32. Zero or more.
     /// </summary>
     /// <remarks>
-    /// Required, with no number assumed: while the setting is not set, the host starts no cut-off run again. It closes each, and the records under it, as Interrupted, naming the setting (FDW-3787).
+    /// Not set or negative: the host starts no cut-off run again. It closes each, and the records under it, as Interrupted, with the setting in the reason (FDW-3787).
     /// Read when the host starts. Zero is a number someone sets and means a cut-off run is never started again.
     /// </remarks>
     public const string MaxPipelineRunRestarts = "MaxPipelineRunRestarts";
@@ -458,6 +456,12 @@ public static class SettingDefinitions
     /// How long the ETL host keeps the pieces a run gave its person (FDW-6140), in seconds. Required, with no number assumed: while it is absent or not positive no piece is written. Older pieces are removed as the next step starts.
     /// </summary>
     public const string RunStreamRetentionSeconds = "RunStreamRetentionSeconds";
+
+    /// <summary>
+    /// How long a run grant is kept after it ended or was revoked, in seconds. DataType: Int32. While it is absent or not positive no grant is removed. Set it longer than the longest run: a run that still names a
+    /// removed grant is told that the grant does not exist, not that it ended.
+    /// </summary>
+    public const string RunGrantRetentionSeconds = "RunGrantRetentionSeconds";
 
     /// <summary>The most pieces of a run one read of its stream answers (FDW-6140). Required, with no number assumed: while it is absent or not positive the stream is not read.</summary>
     public const string RunStreamPageSize = "RunStreamPageSize";
@@ -622,34 +626,34 @@ public static class SettingDefinitions
     /// <summary>
     /// The data store that holds the one options table the option-row routes read and write (FDW-5664). DataType: String.
     /// </summary>
-    /// <remarks>Required, with no default: while it is not set, every option-row route answers a refusal naming it.</remarks>
+    /// <remarks>Not set: every option-row route is refused with this setting in the message.</remarks>
     public const string DataOptionsDataStore = "DataOptionsDataStore";
 
     /// <summary>The path, in <see cref="DataOptionsDataStore"/>, of the options table (FDW-5664). DataType: String.</summary>
-    /// <remarks>Required, with no default, like <see cref="DataOptionsDataStore"/>.</remarks>
+    /// <remarks>Not set: every option-row route is refused with this setting in the message.</remarks>
     public const string DataOptionsPath = "DataOptionsPath";
 
     /// <summary>The container that is the options table (FDW-5664). DataType: String.</summary>
-    /// <remarks>Required, with no default, like <see cref="DataOptionsDataStore"/>.</remarks>
+    /// <remarks>Not set: every option-row route is refused with this setting in the message.</remarks>
     public const string DataOptionsContainer = "DataOptionsContainer";
 
     /// <summary>
     /// The data store that holds the data configuration rule tables (FDW-6345, FDW-6543). DataType: String. Not the one <see cref="DataOptionsDataStore"/> names: that is
     /// the option row service's own table, released before the rules, so the rule service has settings of its own.
     /// </summary>
-    /// <remarks>Required, with no default: while it is not set, every rule route answers a refusal naming it.</remarks>
+    /// <remarks>Not set: every rule route is refused with this setting in the message.</remarks>
     public const string DataConfigurationRuleDataStore = "DataConfigurationRuleDataStore";
 
     /// <summary>The path, in <see cref="DataConfigurationRuleDataStore"/>, of the data configuration rule tables (FDW-6543). DataType: String.</summary>
-    /// <remarks>Required, with no default, like <see cref="DataConfigurationRuleDataStore"/>.</remarks>
+    /// <remarks>Not set: every rule route is refused with this setting in the message.</remarks>
     public const string DataConfigurationRulePath = "DataConfigurationRulePath";
 
     /// <summary>The container that is the data configuration rule table (FDW-6543). DataType: String.</summary>
-    /// <remarks>Required, with no default, like <see cref="DataConfigurationRuleDataStore"/>.</remarks>
+    /// <remarks>Not set: every rule route is refused with this setting in the message.</remarks>
     public const string DataConfigurationRuleContainer = "DataConfigurationRuleContainer";
 
     /// <summary>The container that is the data configuration rule value table, in the data store and path of <see cref="DataConfigurationRuleContainer"/> (FDW-6543). DataType: String.</summary>
-    /// <remarks>Required, with no default, like <see cref="DataConfigurationRuleDataStore"/>.</remarks>
+    /// <remarks>Not set: every rule route is refused with this setting in the message.</remarks>
     public const string DataConfigurationRuleValueContainer = "DataConfigurationRuleValueContainer";
 
     /// <summary>
@@ -710,7 +714,7 @@ public static class SettingDefinitions
     /// A list of entries separated by commas, each <c>scheme://host:port</c> with the port stated and the scheme the call uses (http, https, smtp), for example
     /// <c>https://site.api.espn.com:443</c> or <c>http://127.0.0.1:5060</c>. An entry states one address, or is <c>*</c>, which allows every address,
     /// internal ones included (FDW-9896); no entry states a class of addresses ("loopback", a range). A server row states it for the server and only a platform administrator writes it; no tenant or role value is read.
-    /// Required, with no default: while it is not set, or lists nothing, the host calls no address a caller states, and the refusal is the coded
+    /// Not set, or an empty list: the host calls no address a caller states, and the refusal is the coded
     /// <c>OutboundAddressNotAllowed</c>. A name that is listed is allowed whatever it resolves to; a name that is not listed is refused even when it
     /// resolves to an address inside the host's network.
     /// </remarks>
@@ -723,15 +727,15 @@ public static class SettingDefinitions
     /// A list of domain names separated by commas, for example <c>example.com,corp.example.org</c>. An entry states one domain exactly: no entry
     /// states a class of domains (a wildcard, a subdomain of a listed one). A recipient is an address of the form local-part@domain and is allowed
     /// when its domain is listed, whatever case it is written in. A server row states it for the server and only a platform administrator writes it;
-    /// no tenant or role value is read. Required, with no default: while it is not set, or lists nothing, the host sends to no recipient a caller
-    /// states, and the refusal is the coded <c>RecipientDomainNotAllowed</c>.
+    /// no tenant or role value is read. Not set, or an empty list: the host sends to no recipient a caller states, and the refusal is the coded
+    /// <c>RecipientDomainNotAllowed</c>.
     /// </remarks>
     public const string AllowedRecipientDomains = "AllowedRecipientDomains";
 
     private static readonly Dictionary<string, SettingDefinition> KnownSettings =
         new Dictionary<string, SettingDefinition>(StringComparer.OrdinalIgnoreCase)
         {
-            [MaxPaginationSize] = new("Int32", "The largest page a paginated list endpoint returns."),
+            [MaxPaginationSize] = new("Int32", "The largest page a paginated list endpoint returns.") { Required = true },
             [GlobalWorkloadReachesEveryTenant] = new("Boolean", "Whether a global tenant token without the global tenant claim, whose principal is a global member, reaches every tenant's execution items. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
             [GlobalRunReachesSystemTenant] = new("Boolean", "Whether a run of the global tenant also reads the system tenant's execution items. Not set: the value the host or the service type declares applies (false).") { PlatformAdministratorOnly = true },
             [ManualTriggerRecordsTenantOf] = new("String", "Which tenant a person's manual trigger of a pipeline records its run in: Caller (the tenant the person acts in) or Pipeline (the tenant the pipeline belongs to). Not set: the value the host or the service type declares applies (Caller).") { PlatformAdministratorOnly = true, AllowedValues = [.. RunTenantChoices.All().Select(choice => choice.Name).Order(StringComparer.Ordinal)] },
@@ -745,32 +749,32 @@ public static class SettingDefinitions
             [DataConfigurationRulePath] = new("String", "The path of the data configuration rule tables in their data store. Not set: every rule route refuses and names this setting."),
             [DataConfigurationRuleContainer] = new("String", "The container that is the data configuration rule table. Not set: every rule route refuses and names this setting."),
             [DataConfigurationRuleValueContainer] = new("String", "The container that is the data configuration rule value table, in the data store and path of the rule table. Not set: every rule route refuses and names this setting."),
-            [DataOptionOwnerReadSize] = new("Int32", "How many organizations the data option owner picker reads in one page of the organization domain. Not set, or below one: the owner picker's organization list refuses and names this setting."),
-            [TagOwnerReadSize] = new("Int32", "How many organizations the tag owners list reads in one page of the organization domain. Not set, or below one: the tag owners list refuses and names this setting."),
-            [DefaultPaginationSize] = new("Int32", "The page a paginated list endpoint returns when the request names no take."),
-            [ApiKeyMaxPaginationSize] = new("Int32", "The largest page a caller authenticated with an API key may ask for; 0 means no limit."),
-            [ApiKeyDefaultPaginationSize] = new("Int32", "The page a caller authenticated with an API key gets when the request names no take; 0 means no limit, every row is returned."),
-            [MaxCalculatedFilterRows] = new("Int32", "The most rows a data query may read to filter or sort on a calculated field in memory."),
-            [MaxCalculationResults] = new("Int32", "The most results one calculation array may define."),
-            [MaxCalculationNodes] = new("Int32", "The most nodes one calculation array may have across all its formulas."),
-            [MaxCalculationDepth] = new("Int32", "The deepest nesting one formula of a calculation array may have."),
-            [MaxSetOutputRows] = new("Int32", "The most rows one table output of a calculation set may hold."),
-            [MaxSetLookupRows] = new("Int32", "The most rows a lookup table of a calculation set may hold."),
-            [ConnectionCredentialSecretManager] = new("String", "The secret manager connection credentials are stored in."),
-            [PasswordLinkLifetimeMinutes] = new("Int32", "How long a set-password link works after an administrator creates it, in minutes."),
-            [PasswordLinkUrl] = new("String", "The console page a set-password link opens; the token follows as #token=."),
+            [DataOptionOwnerReadSize] = new("Int32", "How many organizations the data option owner picker reads in one page of the organization domain. Not set, or below one: the owner picker's organization list refuses and names this setting.") { Required = true },
+            [TagOwnerReadSize] = new("Int32", "How many organizations the tag owners list reads in one page of the organization domain. Not set, or below one: the tag owners list refuses and names this setting.") { Required = true },
+            [DefaultPaginationSize] = new("Int32", "The page a paginated list endpoint returns when the request names no take.") { Required = true },
+            [ApiKeyMaxPaginationSize] = new("Int32", "The largest page a caller authenticated with an API key may ask for; 0 means no limit.") { Required = true },
+            [ApiKeyDefaultPaginationSize] = new("Int32", "The page a caller authenticated with an API key gets when the request names no take; 0 means no limit, every row is returned.") { Required = true },
+            [MaxCalculatedFilterRows] = new("Int32", "The most rows a data query may read to filter or sort on a calculated field in memory.") { Required = true },
+            [MaxCalculationResults] = new("Int32", "The most results one calculation array may define.") { Required = true },
+            [MaxCalculationNodes] = new("Int32", "The most nodes one calculation array may have across all its formulas.") { Required = true },
+            [MaxCalculationDepth] = new("Int32", "The deepest nesting one formula of a calculation array may have.") { Required = true },
+            [MaxSetOutputRows] = new("Int32", "The most rows one table output of a calculation set may hold.") { Required = true },
+            [MaxSetLookupRows] = new("Int32", "The most rows a lookup table of a calculation set may hold.") { Required = true },
+            [ConnectionCredentialSecretManager] = new("String", "The secret manager connection credentials are stored in.") { Required = true },
+            [PasswordLinkLifetimeMinutes] = new("Int32", "How long a set-password link works after an administrator creates it, in minutes.") { Required = true },
+            [PasswordLinkUrl] = new("String", "The console page a set-password link opens; the token follows as #token=.") { Required = true },
             [PasswordLinkNotificationChannel] = new("String", "The notification channel a set-password link is emailed through."),
             [MaxConcurrentQueries] = new("Int32", "Maximum number of concurrent queries allowed per tenant."),
-            [MaxConcurrentPipelineRunsPerServer] = new("Int32", "The most pipeline runs in flight on the whole ETL host at once."),
-            [MaxConcurrentPipelineRunsPerTenant] = new("Int32", "The most pipeline runs in flight for one tenant at once; a tenant may override the server's value."),
-            [MaxQueuedPipelineTriggers] = new("Int32", "The most pipeline triggers the ETL host holds before it starts them; a trigger past that is dropped. Read at host start."),
-            [InteractiveMaxRunSecondsCeiling] = new("Int32", "The most seconds an Interactive pipeline may state as its time limit; a pipeline that states more is refused, and the run is never started with a lower limit. Not set: an at-once run is refused and names this setting."),
-            [InteractiveMaxStepsCeiling] = new("Int32", "The most steps an Interactive pipeline may state as its step limit; a pipeline that states more is refused, and the run is never started with a lower limit. Not set: an at-once run is refused and names this setting."),
-            [MaxPipelineChainDepth] = new("Int32", "The most pipeline runs one run may chain, the first included: a run, the pipeline it starts, the pipeline that one starts, and so on; a start that would make the chain longer is refused. Not set: a start under another run is refused and names this setting."),
-            [MaxContainerDepth] = new("Int32", "The most levels a pipeline's components that hold other components (containers, loops) may nest; a graph nested deeper is refused when it is saved. Not set: a save of a graph that nests components is refused and names this setting."),
-            [LineageLinePipelines] = new("Int32", "The most pipelines one line of the lineage groups names; the line still counts all of them."),
-            [DataSetStatusWindowHours] = new("Int32", "How many hours a completed run of a pipeline that writes a data set counts as recent: inside it the data set is Current, outside it Idle. Not set: the data set list stops and names this setting."),
-            [DescriptionLanguage] = new("String", "The language tag the descriptions of today are written in, such as en-US. The text copied into the descriptions table is stored under it, and a read or search that names no language uses it. Not set: the descriptions service refuses the call and names this setting."),
+            [MaxConcurrentPipelineRunsPerServer] = new("Int32", "The most pipeline runs in flight on the whole ETL host at once.") { Required = true },
+            [MaxConcurrentPipelineRunsPerTenant] = new("Int32", "The most pipeline runs in flight for one tenant at once; a tenant may override the server's value.") { Required = true },
+            [MaxQueuedPipelineTriggers] = new("Int32", "The most pipeline triggers the ETL host holds before it starts them; a trigger past that is dropped. Read at host start.") { Required = true },
+            [InteractiveMaxRunSecondsCeiling] = new("Int32", "The most seconds an Interactive pipeline may state as its time limit; a pipeline that states more is refused, and the run is never started with a lower limit. Not set: an at-once run is refused and names this setting.") { Required = true },
+            [InteractiveMaxStepsCeiling] = new("Int32", "The most steps an Interactive pipeline may state as its step limit; a pipeline that states more is refused, and the run is never started with a lower limit. Not set: an at-once run is refused and names this setting.") { Required = true },
+            [MaxPipelineChainDepth] = new("Int32", "The most pipeline runs one run may chain, the first included: a run, the pipeline it starts, the pipeline that one starts, and so on; a start that would make the chain longer is refused. Not set: a start under another run is refused and names this setting.") { Required = true },
+            [MaxContainerDepth] = new("Int32", "The most levels a pipeline's components that hold other components (containers, loops) may nest; a graph nested deeper is refused when it is saved. Not set: a save of a graph that nests components is refused and names this setting.") { Required = true },
+            [LineageLinePipelines] = new("Int32", "The most pipelines one line of the lineage groups names; the line still counts all of them.") { Required = true },
+            [DataSetStatusWindowHours] = new("Int32", "How many hours a completed run of a pipeline that writes a data set counts as recent: inside it the data set is Current, outside it Idle. Not set: the data set list stops and names this setting.") { Required = true },
+            [DescriptionLanguage] = new("String", "The language tag the descriptions of today are written in, such as en-US. The text copied into the descriptions table is stored under it, and a read or search that names no language uses it. Not set: the descriptions service refuses the call and names this setting.") { Required = true },
             [UiFeedbackQuestionAnswerers] = new("String", "Who can answer a question left on a screen: a JSON array of { routePrefix, permission }; the longest prefix that matches the route wins, and the permission's holders are told of the question and may open and answer it. Not set, or no prefix matches: only the comment readers are told."),
             [LiveViewRefreshSeconds] =new("Int32", "How often, in seconds, the console reads the run queue again while the queue tab is open. Not set: the tab does not read again by itself."),
             [PipelineEventRelayEnabled] = new("Boolean", "Whether a host that serves no real-time hub relays its pipeline events to the host that does."),
@@ -786,24 +790,25 @@ public static class SettingDefinitions
             [EscalationAlertsRefreshSeconds] = new("Int32", "How often, in seconds, the console reads the escalation alerts again while the alerts page is open. Not set: the page does not read again by itself."),
             [EscalationAdvanceIntervalSeconds] = new("Int32", "How often, in seconds, the host looks at its open escalation alerts and sends the levels that have fallen due. Not set: the host does not start the escalation timer and says so."),
             [EscalationNotificationPriority] = new("String", "The notification priority an escalation level is sent with: the name of a notification priority such as Normal, High or Critical. Not set, or naming no priority: the level is not sent, and the next pass tries again."),
-            [PipelineStopGraceSeconds] = new("Int32", "How long, in seconds, a stopping ETL host lets the pipeline runs in flight go on before it stops them and marks each Interrupted. Not set or not positive: the host does not start. Read at host start. The service unit's stop timeout must be longer than twice this."),
+            [PipelineStopGraceSeconds] = new("Int32", "How long, in seconds, a stopping ETL host lets the pipeline runs in flight go on before it stops them and marks each Interrupted. Not set or not positive: the host does not start. Read at host start. The service unit's stop timeout must be longer than twice this.") { Required = true },
             [PipelineChildStopWaitSeconds] = new("Int32", "How long, in seconds, a pipeline run that is cancelled, times out or is stopped waits for the runs it started to end before it ends without them; shorter than PipelineStopGraceSeconds. Not set or not positive: the run does not wait, and the host says so."),
-            [PipelineRunClaimLeaseSeconds] = new("Int32", "How long, in seconds, the claim of a pipeline run is leased before it lapses unless its holder renews it. Not set or not positive: the claim service does not start."),
-            [PipelineRunClaimRenewalSeconds] = new("Int32", "How often, in seconds, the holder of a pipeline run's claim renews it; less than the lease. Not set or not usable: the claim service does not start."),
+            [PipelineRunClaimLeaseSeconds] = new("Int32", "How long, in seconds, the claim of a pipeline run is leased before it lapses unless its holder renews it. Not set or not positive: the claim service does not start.") { Required = true },
+            [PipelineRunClaimRenewalSeconds] = new("Int32", "How often, in seconds, the holder of a pipeline run's claim renews it; less than the lease. Not set or not usable: the claim service does not start.") { Required = true },
             [PipelineRunSlotTakeoverSeconds] = new("Int32", "How long, in seconds, a copy of an A/B slot app is live before it takes over the pipeline runs the other copy accepted and did not start; longer than a swap takes to bring its databases up to date. Not set or not positive: no run is taken over, and the host says so."),
-            [PipelineRunClaimWaitingPollSeconds] = new("Int32", "How often, in seconds, a pipeline run that waits for its claim asks again. Not set or not positive: the claim service does not start."),
-            [PipelineRunClaimLockTimeoutMilliseconds] = new("Int32", "How long, in milliseconds, a call of a claim procedure waits for the claim lock before it fails. Not set or negative: the claim service does not start."),
-            [RunStreamRetentionSeconds] = new("Int32", "How long the ETL host keeps the pieces a run gave the person it is for, in seconds. Older pieces are removed as the next step starts. Required: a piece is not written while it is not set."),
-            [RunStreamPageSize] = new("Int32", "The most pieces of a run one read of its stream answers; a client that asks fewer gets fewer and asks again from the last sequence it received. Required: the stream is not read while it is not set."),
-            [PipelineTriggerKeyRetentionSeconds] = new("Int32", "How long the ETL host remembers the key of a scheduled fire, in seconds. A retry of the same fire within that time gets the run the first call started instead of a second run; a fire older than it is refused as expired. Required: a scheduled fire is refused while it is not set."),
-            [MaxPipelineRunRestarts] = new("Int32", "How many times the ETL host starts the same pipeline run again after the host stopped while it ran. Not set: a cut-off run is left Interrupted and not started again; 0 does the same. Read at host start."),
+            [PipelineRunClaimWaitingPollSeconds] = new("Int32", "How often, in seconds, a pipeline run that waits for its claim asks again. Not set or not positive: the claim service does not start.") { Required = true },
+            [PipelineRunClaimLockTimeoutMilliseconds] = new("Int32", "How long, in milliseconds, a call of a claim procedure waits for the claim lock before it fails. Not set or negative: the claim service does not start.") { Required = true },
+            [RunStreamRetentionSeconds] = new("Int32", "How long the ETL host keeps the pieces a run gave the person it is for, in seconds. Older pieces are removed as the next step starts. Required: a piece is not written while it is not set.") { Required = true },
+            [RunGrantRetentionSeconds] = new("Int32", "How long a run grant and its permissions are kept after the grant ended or was revoked, in seconds; longer than the longest run. A grant that a schedule, or an answer request still waiting, names is kept however old it is. Not set or not positive: no grant is removed."),
+            [RunStreamPageSize] = new("Int32", "The most pieces of a run one read of its stream answers; a client that asks fewer gets fewer and asks again from the last sequence it received. Required: the stream is not read while it is not set.") { Required = true },
+            [PipelineTriggerKeyRetentionSeconds] = new("Int32", "How long the ETL host remembers the key of a scheduled fire, in seconds. A retry of the same fire within that time gets the run the first call started instead of a second run; a fire older than it is refused as expired. Required: a scheduled fire is refused while it is not set.") { Required = true },
+            [MaxPipelineRunRestarts] = new("Int32", "How many times the ETL host starts the same pipeline run again after the host stopped while it ran. Not set: a cut-off run is left Interrupted and not started again; 0 does the same. Read at host start; when it cannot be read then, the cut-off runs are left as they are and it is read again every PipelineRunClaimRenewalSeconds."),
             [PipelineComponentsPublishSeconds] = new("Int32", "How often, in seconds, the ETL host publishes the components of the runs in flight; read at host start."),
             [PipelineUnmatchedKeySample] = new("Int32", "How many keys that matched no row an update or delete destination's report carries; 0 carries only the count. Not set: the default the graph pipeline type declares applies. Read at the start of each run."),
             [PipelineCommittedReportSeconds] = new("Int32", "How often, in seconds, a pipeline destination writes the rows it has committed to the run's record; 0 writes after every commit. The first commit, a target emptied and the final figure are always written at once. Not set: the default the graph pipeline type declares applies. Read at the start of each run."),
-            [ResetWatchIntervalSeconds] = new("Int32", "How often, in seconds, a host looks at its configuration databases to see whether one was reset; the host then empties its result cache. Read at host start."),
+            [ResetWatchIntervalSeconds] = new("Int32", "How often, in seconds, a host looks at its configuration databases to see whether one was reset; the host then empties its result cache. Read at host start.") { Required = true },
             [CacheChangePollIntervalSeconds] = new("Int32", "How often, in seconds, a host with a result cache looks at the configuration changes the other hosts published, and drops them from its cache. Not set: the interval the host declares applies. Not positive: a host with a cache does not start. Read at host start."),
             [KeepEmptyConfigurationReads] = new("Boolean", "Whether a host keeps a configuration read that found nothing in its result cache. Not set: what the host declares applies (kept). Read at host start."),
-            [WebMcpToolSchemaMaxDepth] = new("Int32", "How many lists and objects the request of a WebMCP tool may nest. A tool whose request nests deeper, or reaches itself, is not offered to agents. Required: a host that serves WebMCP does not start without it. Read at host start."),
+            [WebMcpToolSchemaMaxDepth] = new("Int32", "How many lists and objects the request of a WebMCP tool may nest. A tool whose request nests deeper, or reaches itself, is not offered to agents. Required: a host that serves WebMCP does not start without it. Read at host start.") { Required = true },
             [MaxPreviewRows] = new("Int32", "Maximum number of rows returned by data preview endpoints."),
             [DefaultTimeoutMs] = new("Int32", "Default timeout in milliseconds for data operations."),
             [EnableLineageTracking] = new("Boolean", "Whether data lineage tracking is enabled."),

@@ -12,7 +12,7 @@ namespace Fdw.Services.Connections.MsSql;
 
 /// <summary>
 /// No usable principal: sets <c>UserId</c> to the reserved
-/// <see cref="AuthConstants.NoAccessPrincipalId"/> and nothing else.
+/// <see cref="AuthConstants.NoAccessPrincipalId"/> and closes every other key (<see cref="ClosedSessionKeys"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -103,7 +103,8 @@ public sealed class DenySessionContext() : MsSqlSessionContextBase("Deny")
         var userId = string.Concat(parameterPrefix, "userId");
 
         return new SessionContextStatement(
-            $"EXEC sp_set_session_context @key = N'UserId', @value = @{userId}, @read_only = 1;",
+            $"EXEC sp_set_session_context @key = N'UserId', @value = @{userId}, @read_only = 1;"
+                + ClosedSessionKeys.TenantId + ClosedSessionKeys.System + ClosedSessionKeys.TenantRun,
             new List<SessionContextParameter>
             {
                 new(userId, SqlDbType.UniqueIdentifier, plan.UserId!.Value),

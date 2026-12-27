@@ -101,8 +101,9 @@ public static class FieldTransformChains
         ILogger logger,
         CancellationToken cancellationToken)
     {
+        // Record-only: a chain uses the transformation's operations, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
         // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
-        var read = (await transformations.Get(step.TransformationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+        var read = (await transformations.Get(step.TransformationId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
             () => GenericResult<ITransformationImplementationConfiguration>.Failure(
                 FieldChainLog.TransformationMissing(logger, component, mapping.TargetField, step.TransformationId)));
         if (read.IsFailure)

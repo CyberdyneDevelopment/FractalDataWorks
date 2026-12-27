@@ -171,6 +171,12 @@ internal sealed class RunRequestWriteSteps(RunRequestStoreScenario scenario)
     public void TheRequestRowStatesThisHost()
         => Assert.Equal(RunRequestStoreScenario.ThisHost, Assert.Single(Assert.Single(scenario.CallsOf<InsertCommand<EtlPipelineRunRequestRecord>>()).Data).HostId);
 
+    [Then("the one request row inserted states the person {string}")]
+    public void TheRequestRowStatesThePerson(string person) => Assert.Equal(Guid.Parse(person), InsertedRow().PersonId);
+
+    [Then("the one request row inserted states no person")]
+    public void TheRequestRowStatesNoPerson() => Assert.Null(InsertedRow().PersonId);
+
     [Then("the Host row of this host was read once")]
     public void TheHostRowWasReadOnce() => scenario.Hosts.Verify(h => h.Get(scenario.HostName, It.IsAny<CancellationToken>()), Times.Once);
 
@@ -186,4 +192,6 @@ internal sealed class RunRequestWriteSteps(RunRequestStoreScenario scenario)
     [Then("the run request store deleted the row of the run {string} only")]
     public void DeletedTheRowOf(string run)
         => RunRequestStoreScenario.OnlyCondition(Assert.Single(scenario.CallsOf<DeleteCommand>()).Filter, "ExecutionId", scenario.IdOf(run));
+
+    private EtlPipelineRunRequestRecord InsertedRow() => Assert.Single(Assert.Single(scenario.CallsOf<InsertCommand<EtlPipelineRunRequestRecord>>()).Data);
 }

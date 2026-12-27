@@ -189,6 +189,9 @@ public sealed class AggregateWriteCascadeTests
         /// <inheritdoc/>
         public IReadOnlyList<IDataStore> DataStores { get; init; } = [];
 
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
+
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);
 

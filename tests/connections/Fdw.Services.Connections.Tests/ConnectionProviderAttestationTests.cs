@@ -102,14 +102,14 @@ public sealed class ConnectionProviderAttestationTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "SecretReference")]
-    public async Task AConnectionThatNamesNoSecretKeyNeedsNoStamp()
+    public async Task AConnectionThatNamesNoSecretKeyNeedsNoStampAndIsRefusedForTheSecretItLacks()
     {
         var fixture = new Fixture(Row("keyless", NoSecret, statedBy: null));
 
         var result = await fixture.Provider.Get("keyless", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        fixture.Built.ShouldBe(["keyless"]);
+        result.Code!.Name.ShouldBe("CredentialNotSet");
+        fixture.Built.ShouldBeEmpty();
     }
 
     [Fact]

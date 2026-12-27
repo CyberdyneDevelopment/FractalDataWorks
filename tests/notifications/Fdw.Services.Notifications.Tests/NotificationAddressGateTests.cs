@@ -24,7 +24,7 @@ public sealed class NotificationAddressGateTests
 {
     private static readonly Uri Teams = new("https://contoso.webhook.office.com/webhookb2/abc");
     private static readonly Uri MailServer = new("smtp://mail.example.com:587");
-    private static readonly Uri Internal = new("http://10.20.30.40:8080/api");
+    private static readonly Uri Internal = new("http://10.20.30.41:8080/api");
 
     private static (Mock<INotificationType> Type, INotificationImplementationConfiguration Channel) Calling(IGenericResult<IReadOnlyList<Uri>> answer)
     {

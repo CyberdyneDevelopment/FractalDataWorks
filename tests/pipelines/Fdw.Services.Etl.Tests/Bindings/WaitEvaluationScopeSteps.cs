@@ -48,6 +48,10 @@ internal sealed class WaitEvaluationScopeSteps
     // Records the tenant the ambient accessor holds at the moment each call is made, and which instance made it.
     private sealed class Probe(IAuthenticationContextAccessor accessor, Calls calls) : IEvaluations<RunQueue>
     {
+        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+            IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+
         private readonly int _instance = calls.NextInstance();
 
         private void Record(string call)

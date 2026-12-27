@@ -173,20 +173,12 @@ Feature: A list that reads every row finds a thing by its descriptions
     Examples:
       | list                 |
       | tags                 |
+      | notification lists   |
       | server settings      |
       | themes               |
       | authentication flows |
       | organization roles   |
       | evaluations          |
-
-  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): GET /notifications/lists answers 502 NOTIFICATION-71030 for a broken description, not Descriptions-91400.
-  # It came from the outline "A description with a part missing fails the list that shows it" above, as its row 'notification lists', and has the outline's steps with that value written in, so that it can carry the tag
-  # (a tag on an Examples row is no trait). It goes back into that outline as a row when FDW-8144's fix lands.
-  @broken-parts @known-limit-FDW-8144
-  Scenario: A description with a part missing fails the list that shows it: notification lists
-    Given the broken fixture thing of the "notification lists" list
-    When the person searches the "notification lists" list for the stored name of its fixture thing
-    Then the answer carries the code Descriptions-91400
 
   @broken-parts
   Scenario Outline: A list that shows no description is not failed by a broken one
@@ -198,16 +190,7 @@ Feature: A list that reads every row finds a thing by its descriptions
     Examples:
       | list        |
       | schedules   |
-
-  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 23:58 CST 12-06): the annotations list answers [] for the fixture annotation; the rig or the route is not yet read.
-  # It came from the outline "A list that shows no description is not failed by a broken one" above, as its row 'annotations', and has the outline's steps with that value written in, so that it can carry the tag
-  # (a tag on an Examples row is no trait). It goes back into that outline as a row when FDW-8144's fix lands.
-  @broken-parts @known-limit-FDW-8144
-  Scenario: A list that shows no description is not failed by a broken one: annotations
-    Given the broken fixture thing of the "annotations" list
-    When the person searches the "annotations" list for the stored name of its fixture thing
-    Then the domain list holds the fixture thing
-    And the answer carries no code Descriptions-91400
+      | annotations |
 
   # A table that cannot be read is the store's own failure, with the store's code, and not a failure of the list's own (FDW-8484).
   # Fixture/hold-organization-roles-lock.sql holds the table while this runs. The code is the first failure message the store gives: the connection's command timeout, MSSQL-81010
@@ -220,10 +203,7 @@ Feature: A list that reads every row finds a thing by its descriptions
     And the answer carries the code MSSQL-81010
     And the answer carries no code AUTHORIZATION-72750
 
-  # Known limit of 1.8.1 (FDW-8144, Release-Supervisor's ruling of 00:12 CST 12-07): the README's step for this window switches DescriptionLanguage off, and from then
-  # on every server-setting PATCH answers 500 (Descriptions-61400), this Background's search reach step and the PATCH that would switch it back on included,
-  # and the next start fails (DATA-91017). Every row fails the same way, so the outline carries the tag. It cannot pass on 1.8.1 as written; it is untagged when FDW-8144's fix lands.
-  @no-language @known-limit-FDW-8144
+  @no-language
   Scenario Outline: With no description language, a search of descriptions fails
     Given a host that states no description language
     And the fixture thing of the "<list>" list
@@ -242,6 +222,19 @@ Feature: A list that reads every row finds a thing by its descriptions
       | organization roles   |
       | evaluations          |
       | annotations          |
+
+  @FDW-10803 @language-put-back
+  Scenario: With no description language, a server setting is read with a notice, the language is put back, and the setting then shows its description and is found by it
+    Given a host that states no description language
+    And the fixture thing of the "server settings" list
+    When the person reads the fixture server setting
+    Then the answer carries a notice
+    When the person puts the description language back
+    Then the answer status is 200
+    When the person reads the fixture server setting
+    Then the answer shows a description
+    When the person searches the "server settings" list for a word of its fixture thing's description
+    Then the domain list holds the fixture thing
 
   @categories
   Scenario: A category is found with every category above it, which is answered as not found

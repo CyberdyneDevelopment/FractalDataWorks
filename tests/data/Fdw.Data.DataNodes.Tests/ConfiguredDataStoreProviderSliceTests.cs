@@ -103,6 +103,23 @@ public sealed class ConfiguredDataStoreProviderSliceTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Performance")]
+    public async Task AChainOfContainersIsFollowedOneKeyFarAndReadsNoOtherStore()
+    {
+        Answers("A", StoreHolding("A", pointsAt: "B"));
+        Answers(KeyIdOf("B").ToString(), StoreHolding("B", pointsAt: "C"));
+
+        var result = await CreateSut().Get("Rig", "dsperf", "A", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value!.Keys.Single(key => key.KeyName == "FK_A").ReferencedContainer!.Name.ShouldBe("B");
+        _configurations.Verify(p => p.Get(It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        _configurations.Verify(
+            p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Performance")]
     public async Task AContainerThatPointsAtNoOtherIsReadOnce()
     {
         Answers("A", StoreHolding("A", pointsAt: null));

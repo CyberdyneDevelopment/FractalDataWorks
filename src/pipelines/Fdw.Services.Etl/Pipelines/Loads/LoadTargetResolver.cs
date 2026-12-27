@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
@@ -54,7 +55,8 @@ public sealed class LoadTargetResolver
         if (_dataSets is null || _dataStores is null)
             return GenericResult<LoadTarget>.Failure(PipelineRunLog.LoadServiceMissing(_logger, owner, "data set and data store providers"));
 
-        var set = await _dataSets.Get(dataSetName, cancellationToken).ConfigureAwait(false);
+        // Record-only: a load reads the data set's one source, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var set = await _dataSets.Get(dataSetName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (set.IsFailure)
             return set.ToNewResult<LoadTarget>();
 
@@ -147,7 +149,8 @@ public sealed class LoadTargetResolver
         if (_dataSets is null || _dataStores is null)
             return GenericResult<LoadTarget>.Failure(PipelineRunLog.LoadServiceMissing(_logger, owner, "data set and data store providers"));
 
-        var set = await _dataSets.Get(dataSetName, cancellationToken).ConfigureAwait(false);
+        // Record-only: a load reads the data set's one source, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var set = await _dataSets.Get(dataSetName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (set.IsFailure)
             return set.ToNewResult<LoadTarget>();
 

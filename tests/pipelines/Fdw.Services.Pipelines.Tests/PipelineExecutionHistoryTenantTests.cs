@@ -73,18 +73,6 @@ public sealed class PipelineExecutionHistoryTenantTests
     }
 
     [Fact]
-    public async Task The_pipelines_running_are_those_of_the_callers_tenant()
-    {
-        var forB = await PipelineExecutionHistory.RunningPipelines(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), TestContext.Current.CancellationToken);
-        var forA = await PipelineExecutionHistory.RunningPipelines(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantA), TestContext.Current.CancellationToken);
-
-        forB.IsSuccess.ShouldBeTrue();
-        forB.Value!.Count.ShouldBe(0);
-        forA.IsSuccess.ShouldBeTrue();
-        forA.Value!.Order(StringComparer.OrdinalIgnoreCase).ShouldBe(["Billing", "Orders"]);
-    }
-
-    [Fact]
     public async Task A_run_of_another_tenant_read_by_its_id_is_no_run_at_all()
     {
         var ofOther = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), OrdersOfA.Id, TestContext.Current.CancellationToken);
@@ -180,11 +168,8 @@ public sealed class PipelineExecutionHistoryTenantTests
             .Returns<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) =>
             {
                 var query = (QueryCommand<Dictionary<string, object?>>)command;
-                var held = Store.Where(run => Holds(query.Filter?.Root, run)).ToList();
-                IEnumerable<Dictionary<string, object?>> answer = query.Aggregation!.GroupByFields.Count == 0
-                    ? [new Dictionary<string, object?> { ["Total"] = held.Count }]
-                    : held.GroupBy(run => run.PipelineName).Select(group => new Dictionary<string, object?> { ["PipelineName"] = group.Key, ["Total"] = group.Count() });
-                return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(answer.ToList()));
+                return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                    [new Dictionary<string, object?> { ["Total"] = Store.Count(run => Holds(query.Filter?.Root, run)) }]));
             });
         return gateway.Object;
     }

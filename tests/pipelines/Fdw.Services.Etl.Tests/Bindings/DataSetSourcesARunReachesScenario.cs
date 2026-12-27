@@ -59,6 +59,17 @@ internal sealed class DataSetSourcesARunReachesScenario
     /// <summary>Gets the data sets the scenario states, by name, so a later step can add to one (FDW-8269).</summary>
     public Dictionary<string, IDataSetImplementationConfiguration> DataSetsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public DataSetSourcesARunReachesScenario()
+    {
+        // PipelineRunAuthority's record-only reads answer from the by-name/by-id setup the steps hold (FDW-10803).
+        DataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => DataSets.Object.Get(name, ct));
+        Connections
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => Connections.Object.Get(id, ct));
+    }
+
     /// <summary>Gets the id of the connection named <paramref name="name"/>, the same one each time the scenario asks.</summary>
     /// <param name="name">The connection's name.</param>
     /// <returns>Its id.</returns>

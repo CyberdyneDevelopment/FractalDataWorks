@@ -1,8 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Fdw.Abstractions;
 using Fdw.Collections;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Abstractions;
@@ -165,7 +167,7 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
             // exists. A store that does not build stops the host here, with one set of coded messages per store, each carrying the refusal of its own builder:
             // the file names the store, so a host that started without it would be running on a fallback (FDW-6433).
             var declaredStores = ConfigurationGateway.BuildFromSchema(schema, schemaLogger);
-            if (declaredStores.IsFailure)
+            if (declaredStores.IsFailure || declaredStores.Value is not { } declaredTree)
                 return declaredStores.ToNewResult<IHostApplicationBuilder>();
 
             // The host's own declaration of which connection plays which role, recorded now, before anything reads a
@@ -226,7 +228,7 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
 
             builder.Services.TryAddSingleton(sp =>
                 new ConfigurationGatewayProvider(
-                    connectionName => Build(sp, connectionName, loggerFactory, schemaSecretManagers, serverTierCache, serverTierOptions),
+                    connectionName => Build(sp, connectionName, loggerFactory, schemaSecretManagers, serverTierCache, serverTierOptions, (schema, declaredTree)),
                     sp.GetService<ILogger<ConfigurationGatewayProvider>>()));
             builder.Services.TryAddSingleton<IConfigurationGatewayProvider>(sp => sp.GetRequiredService<ConfigurationGatewayProvider>());
             builder.Services.TryAddSingleton<IDatabaseGenerationCatalog>(sp => sp.GetRequiredService<ConfigurationGatewayProvider>());
@@ -333,13 +335,21 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
     /// <summary>The connection this framework's own configuration is read through.</summary>
     private static string ServerTierConnectionName => ServerConnection.Name;
 
+    // Every gateway holds the one tree the registration built (FDW-6433): it says which stores the host declares and nothing of the gateway, and is not changed once built. So the first
+    // requests of a host, which ask for a gateway at the same time, build no tree. Only a host that put another schema in the container builds one, from that schema.
+    internal static IGenericResult<IReadOnlyList<IDataStore>> TreeOf(ConfigurationSchema schema, (ConfigurationSchema Schema, IReadOnlyList<IDataStore> Stores) registered, ILogger logger) =>
+        ReferenceEquals(schema, registered.Schema)
+            ? GenericResult<IReadOnlyList<IDataStore>>.Success(registered.Stores)
+            : ConfigurationGateway.BuildFromSchema(schema, logger);
+
     private static IGenericResult<IConfigurationGateway> Build(
         System.IServiceProvider services,
         string connectionName,
         ILoggerFactory? loggerFactory,
         ISecretManagerProvider secretManagers,
         DataGatewayResultCache serverTierCache,
-        MainDataGatewayConfiguration serverTierOptions)
+        MainDataGatewayConfiguration serverTierOptions,
+        (ConfigurationSchema Schema, IReadOnlyList<IDataStore> Stores) registered)
     {
         var log = loggerFactory?.CreateLogger<ConfigurationGatewayTypes>()
             ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ConfigurationGatewayTypes>.Instance;
@@ -375,8 +385,7 @@ public partial class ConfigurationGatewayTypes : ServiceTypeCollectionBase<
         if (provider.IsFailure || provider.Value is not { } connectionProvider)
             return provider.ToNewResult<IConfigurationGateway>();
 
-        // The declared tree is built here, not on first read: a gateway whose declared stores do not build does not exist (FDW-6433).
-        var declaredTree = ConfigurationGateway.BuildFromSchema(schema, log);
+        var declaredTree = TreeOf(schema, registered, log);
         if (declaredTree.IsFailure || declaredTree.Value is not { } declaredStores)
             return declaredTree.ToNewResult<IConfigurationGateway>();
 

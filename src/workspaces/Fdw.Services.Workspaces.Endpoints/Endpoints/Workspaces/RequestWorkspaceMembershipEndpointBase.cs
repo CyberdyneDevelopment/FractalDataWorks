@@ -9,7 +9,9 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.Crud;
@@ -151,6 +153,12 @@ public abstract class RequestWorkspaceMembershipEndpointBase
         var now = DateTimeOffset.UtcNow;
         var membershipRequest = BuildRequestRow(request, workspace.Value.Id, requestedByUserId, autoApproved, now);
 
+        // Read before the save: names that cannot be read refuse the request with nothing changed (FDW-10655).
+        var names = await WorkspacePeople.OfRequests(
+            [membershipRequest], null,
+            Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
+        if (names.IsFailure) return names.ToNewResult<WorkspaceMembershipRequestDto>();
+
         // The request, and the membership an auto-approval grants, are children of the workspace
         // aggregate: one save writes both under the workspace's current row.
         workspace.Value.MembershipRequests.Add(membershipRequest);
@@ -161,7 +169,7 @@ public abstract class RequestWorkspaceMembershipEndpointBase
             workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<WorkspaceMembershipRequestDto>();
 
-        return GenericResult<WorkspaceMembershipRequestDto>.Success(WorkspaceMembershipRequestDtos.From(membershipRequest));
+        return GenericResult<WorkspaceMembershipRequestDto>.Success(WorkspaceMembershipRequestDtos.From(membershipRequest, names.Value!));
     }
 
     // Stored before AutoApproveRole was validated on write, a row may still lack a usable one: refused

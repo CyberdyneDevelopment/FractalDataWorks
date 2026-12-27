@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
@@ -126,8 +128,12 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
             ":", plan.IsSystem ? "1" : "0",
             ":", plan.IsTenantRun ? "1" : "0",
             ":", plan.UserId.ToString(),
-            ":", plan.TenantId.ToString());
+            ":", plan.TenantId.ToString(),
+            string.Concat(plan.HostKeys.Select(key => string.Concat(":", key.Name, "=", Digest(key.Value)))));
     }
+
+    // A value may be thousands of characters long, and the partition is part of every cache key of the caller.
+    private static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     /// <summary>
     /// Gets the SQL and parameters that write exactly this session context's <c>SESSION_CONTEXT</c> keys.

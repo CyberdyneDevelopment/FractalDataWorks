@@ -7,7 +7,9 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 
@@ -72,10 +74,12 @@ public abstract class ListWorkspaceMembershipRequestsEndpointBase
         }
 
         // The requests are children of the workspace aggregate, composed by the same read.
-        var requests = workspace.Value.MembershipRequests
-            .Select(WorkspaceMembershipRequestDtos.From)
-            .ToList();
-
-        return GenericResult<List<WorkspaceMembershipRequestDto>>.Success(requests);
+        var names = await WorkspacePeople.OfRequests(
+            [.. workspace.Value.MembershipRequests], null,
+            Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
+        return names.IsFailure
+            ? names.ToNewResult<List<WorkspaceMembershipRequestDto>>()
+            : GenericResult<List<WorkspaceMembershipRequestDto>>.Success(
+                [.. workspace.Value.MembershipRequests.Select(stored => WorkspaceMembershipRequestDtos.From(stored, names.Value!))]);
     }
 }

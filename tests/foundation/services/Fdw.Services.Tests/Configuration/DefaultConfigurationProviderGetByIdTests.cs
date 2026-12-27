@@ -236,6 +236,9 @@ public class DefaultConfigurationProviderGetByIdTests
         public IReadOnlyList<IDataStore> DataStores { get; init; } = [];
 
         /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
+
+        /// <inheritdoc/>
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
         {
             LastCommand = command;

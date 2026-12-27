@@ -29,6 +29,8 @@ public sealed class RunGrantsTests
     private readonly List<RunGrantPermissionRecord> _permissions = [];
     private readonly List<IDataCommand> _writes = [];
     private bool _readFails;
+    private bool _grantRowFails;
+    private int _commits;
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
@@ -51,15 +53,7 @@ public sealed class RunGrantsTests
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
             {
                 _writes.Add(command);
-                if (command is ConfigurationSaveCommand<RunGrantRecord> grant && grant.Data is { } grantRow)
-                {
-                    _grants.Add(grantRow);
-                }
-                else if (command is ConfigurationSaveCommand<RunGrantPermissionRecord> permission && permission.Data is { } permissionRow)
-                {
-                    _permissions.Add(permissionRow);
-                }
-                else if (command is ConfigurationRetireCommand retire)
+                if (command is ConfigurationRetireCommand retire)
                 {
                     foreach (var row in _grants.Where(row => row.Id.Equals(retire.KeyValues[0])))
                     {
@@ -69,6 +63,27 @@ public sealed class RunGrantsTests
 
                 return GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
             });
+        // The transaction a grant is written in: what it wrote is there after its commit and not before.
+        gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+        {
+            var pending = new List<IDataCommand>();
+            var transaction = new Mock<IDataGatewayTransaction>();
+            transaction.Setup(t => t.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
+                {
+                    _writes.Add(command);
+                    pending.Add(command);
+                    return _grantRowFails && command is InsertCommand<RunGrantRecord> ? GenericResult<int>.Failure(new GenericMessage("the store is down")) : GenericResult<int>.Success(1);
+                });
+            transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
+            {
+                _commits++;
+                _permissions.AddRange(pending.OfType<InsertCommand<RunGrantPermissionRecord>>().SelectMany(insert => insert.Data));
+                _grants.AddRange(pending.OfType<InsertCommand<RunGrantRecord>>().SelectMany(insert => insert.Data));
+                return GenericResult.Success();
+            });
+            return GenericResult<IDataGatewayTransaction>.Success(transaction.Object);
+        });
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
 
@@ -129,16 +144,44 @@ public sealed class RunGrantsTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Behavior")]
-    public async Task IssuingWritesEachPermissionOnceAndThenTheGrantThroughTheConfigurationSavePath()
+    public async Task IssuingWritesEachPermissionOnceAndTheGrantInOneTransaction()
     {
         var issued = await Sut().Issue(["pipelines:execute", "PIPELINES:EXECUTE", " data:read "], Now.AddDays(1), TestContext.Current.CancellationToken);
 
         issued.IsSuccess.ShouldBeTrue(issued.CurrentMessage);
         issued.Value.ShouldNotBeNull().Permissions.ShouldBe(["pipelines:execute", "data:read"]);
-        _writes.Count.ShouldBe(3);
-        _writes[0].ShouldBeOfType<ConfigurationSaveCommand<RunGrantPermissionRecord>>();
-        _writes[1].ShouldBeOfType<ConfigurationSaveCommand<RunGrantPermissionRecord>>();
-        _writes[2].ShouldBeOfType<ConfigurationSaveCommand<RunGrantRecord>>();
+        _writes.Count.ShouldBe(2);
+        _writes[0].ShouldBeOfType<InsertCommand<RunGrantPermissionRecord>>().Data.Select(row => row.Permission).ShouldBe(["pipelines:execute", "data:read"]);
+        _writes[1].ShouldBeOfType<InsertCommand<RunGrantRecord>>().Data.ShouldHaveSingleItem().Id.ShouldBe(issued.Value.Id);
+        _commits.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(260)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Performance")]
+    public async Task AGrantTakesTheSameCommandsHoweverManyPermissionsItAllows(int permissions)
+    {
+        var issued = await Sut().Issue([.. Enumerable.Range(0, permissions).Select(number => $"area{number}:read")], Now.AddDays(1), TestContext.Current.CancellationToken);
+
+        issued.IsSuccess.ShouldBeTrue(issued.CurrentMessage);
+        _writes.Count.ShouldBe(2);
+        _permissions.Count.ShouldBe(permissions);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AWriteThatFailsLeavesNothingOfTheGrant()
+    {
+        _grantRowFails = true;
+
+        (await Sut().Issue(["pipelines:execute"], Now.AddDays(1), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+
+        _commits.ShouldBe(0);
+        _grants.ShouldBeEmpty();
+        _permissions.ShouldBeEmpty();
     }
 
     [Fact]

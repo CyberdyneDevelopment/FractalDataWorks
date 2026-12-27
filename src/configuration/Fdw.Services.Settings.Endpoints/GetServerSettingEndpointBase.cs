@@ -68,12 +68,11 @@ public abstract class GetServerSettingEndpointBase : CrudGetEndpointBase<Setting
             IsActive = setting.IsActive
         };
 
-        // The provider never fills a description on load; one read answers this setting, and a read that fails fails the route (no text stands in).
-        var filled = await _reader.Fill<ServerSettingDetailDto>(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, [detail], item => item.Id, (item, text) => item.Description = text, ct).ConfigureAwait(false);
-        if (filled.IsFailure)
-        {
-            return filled.ToNewResult<ServerSettingDetailDto?>();
-        }
+        // The provider never fills a description on load; one read answers this setting. A read that fails leaves the description empty and the answer carries the
+        // notice that says so, read the one way the update route reads it (FDW-10803): someone who repairs the language reads this setting first, so the read route
+        // cannot refuse the setting when the language is not set.
+        if (await ServerSettingDescription.FillOrNotice(_reader, Logger, detail, setting.Name, ct).ConfigureAwait(false) is { } notice)
+            detail.Notice = notice;
 
         return GenericResult<ServerSettingDetailDto?>.Success(detail);
     }

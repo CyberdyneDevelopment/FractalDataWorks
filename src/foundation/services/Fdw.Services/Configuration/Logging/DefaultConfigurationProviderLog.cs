@@ -69,6 +69,18 @@ public static partial class DefaultConfigurationProviderLog
         ClientMessage = "The name '{name}' is already carried by another {typeName}")]
     public static partial IGenericMessage NameHeldByAnotherMember(ILogger logger, string typeName, string name, Guid recordId);
 
+    /// <summary>Logs a write that would give two shared rows one name (FDW-10905).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="tableName">The domain table.</param>
+    /// <param name="name">The name.</param>
+    /// <param name="otherId">The Id of the shared row that has the name.</param>
+    /// <param name="otherTenantId">The tenant of that row.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 41064, Level = LogLevel.Warning,
+        Message = "{tableName} '{name}' is not saved: every tenant reads the row {otherId} of tenant {otherTenantId}, which has the same name",
+        ClientMessage = "The name '{name}' is taken by {tableName} {otherId} of tenant {otherTenantId}, which every tenant reads. Rename or delete that one first, or use another name.")]
+    public static partial IGenericMessage NameHeldBySharedRow(ILogger logger, string tableName, string name, Guid otherId, Guid otherTenantId);
+
     /// <summary>Logs that a delete named a row the provider does not hold. The delete fails; a row that is not there is not deleted.</summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="typeName">The implementation contract this provider composes.</param>

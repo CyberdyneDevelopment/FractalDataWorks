@@ -9,6 +9,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -117,7 +118,7 @@ public abstract class ListDataSetWorkspacesEndpointBase
         var dataSetId = await VisibleDataSetId(dataSetName, ct).ConfigureAwait(false);
         if (dataSetId.IsFailure) return dataSetId.ToNewResult<DataSetWorkspacesResponse>();
 
-        var all = await _workspaces.Get(ct).ConfigureAwait(false);
+        var all = await _workspaces.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (all.IsFailure) return all.ToNewResult<DataSetWorkspacesResponse>();
         if (all.Value is not { } candidates)
         {

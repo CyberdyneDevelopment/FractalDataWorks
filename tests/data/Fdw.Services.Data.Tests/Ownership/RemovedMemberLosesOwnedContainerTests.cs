@@ -88,7 +88,7 @@ public sealed class RemovedMemberLosesOwnedContainerTests
         accessor.SetupProperty(a => a.Current, caller.Object);
 
         var roles = new Mock<IRoleConfigurationProvider>(MockBehavior.Strict);
-        roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
         var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>(MockBehavior.Strict).Object);
 

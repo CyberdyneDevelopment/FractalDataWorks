@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace Fdw.Services.Connections.PostgreSql.Tests;
 
-/// <summary>A row PostgreSQL refuses has the answer it has on SQL Server, and never the retryable 502 of a failed service (FDW-10612).</summary>
+/// <summary>A row or a statement PostgreSQL refuses has the answer it has on SQL Server, and never the retryable 502 of a failed service (FDW-10612, FDW-10661).</summary>
 public sealed class PostgreSqlErrorHandlersTests
 {
     private static readonly IGenericMessage General = GenericMessage.Create(MessageSeverity.Error, "the caller's own", "PGSQL-71001", "test");
@@ -24,9 +24,16 @@ public sealed class PostgreSqlErrorHandlersTests
     [InlineData("23503", "PGSQL-40002", 409)]
     [InlineData("23502", "PGSQL-90000", 500)]
     [InlineData("23514", "PGSQL-90001", 500)]
+    [InlineData("23001", "PGSQL-40002", 409)]
+    [InlineData("42P01", "PGSQL-30000", 404)]
+    [InlineData("42501", "PGSQL-69002", 500)]
+    [InlineData("42601", "PGSQL-22007", 400)]
+    [InlineData("22012", "PGSQL-22007", 400)]
+    [InlineData("23P01", "PGSQL-22007", 400)]
+    [InlineData("P0001", "PGSQL-22007", 400)]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void ARefusedRowHasItsOwnCodeAndIsNotRetried(string sqlState, string code, int status)
+    public void ARefusedRowOrStatementHasItsOwnCodeAndIsNotRetried(string sqlState, string code, int status)
     {
         var message = MessageOf(Error(sqlState, "a text in any language"));
 
@@ -45,8 +52,9 @@ public sealed class PostgreSqlErrorHandlersTests
         => MessageOf(Error(sqlState, text)).Message.ShouldContain(expected);
 
     [Theory]
-    [InlineData("42P01")]
-    [InlineData("42601")]
+    [InlineData("40P01")]
+    [InlineData("53300")]
+    [InlineData("55P03")]
     [InlineData("57P01")]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -30,19 +31,38 @@ internal static class SettingRecords
     internal static async Task<IGenericResult> RequireNone(
         IDomainRecordProvider<DomainConfiguration> records, string recordName, ILogger logger, CancellationToken cancellationToken)
     {
-        var read = await records.Get(Named(recordName), cancellationToken).ConfigureAwait(false);
+        var found = await Existing(records, [recordName], cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure || found.Value is not { } names)
+        {
+            return found;
+        }
+
+        return names.Count > 0 ? GenericResult.Failure(SettingsLog.SettingRecordWithoutValue(logger, recordName)) : GenericResult.Success();
+    }
+
+    /// <summary>Reads which of many record names exist, in one read.</summary>
+    /// <param name="records">The records of one level's settings.</param>
+    /// <param name="recordNames">The names; none reads nothing.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The names a record has, compared without case; or the read's own failure.</returns>
+    internal static async Task<IGenericResult<IReadOnlySet<string>>> Existing(
+        IDomainRecordProvider<DomainConfiguration> records, IReadOnlyList<string> recordNames, CancellationToken cancellationToken)
+    {
+        if (recordNames.Count == 0)
+        {
+            return GenericResult<IReadOnlySet<string>>.Success(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+        }
+
+        var read = await records.Get(new DomainQuery(Named(recordNames), null, 0, recordNames.Count, false, null), cancellationToken).ConfigureAwait(false);
         if (read.IsFailure || read.Value is not { } page)
         {
-            return read.ToNewResult<bool>();
+            return read.ToNewResult<IReadOnlySet<string>>();
         }
 
         var found = await page.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (page.Outcome.IsFailure)
-        {
-            return page.Outcome;
-        }
-
-        return found.Count > 0 ? GenericResult.Failure(SettingsLog.SettingRecordWithoutValue(logger, recordName)) : GenericResult.Success();
+        return page.Outcome.IsFailure
+            ? page.Outcome.ToNewResult<IReadOnlySet<string>>()
+            : GenericResult<IReadOnlySet<string>>.Success(found.Select(record => record.Name).ToHashSet(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>Reads the members of one level whose current value row meets every condition, and composes only those (FDW-10475).</summary>
@@ -82,6 +102,17 @@ internal static class SettingRecords
             return page.Outcome.ToNewResult<IReadOnlyList<TRow>>();
         }
 
+        // All of them in one read, whatever their number. A read that fails is made again member by member, which names the member and keeps its failure.
+        if (found.Count > 0 && members is IDomainMemberPageProvider<TRow> pages)
+        {
+            var together = await pages.ReadEvery([.. found.Select(record => record.Id)], null, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, cancellationToken)
+                .ConfigureAwait(false);
+            if (together.IsSuccess)
+            {
+                return together;
+            }
+        }
+
         List<TRow> held = [];
         foreach (var record in found)
         {
@@ -107,20 +138,18 @@ internal static class SettingRecords
     internal static FilterCondition Equal(string field, object value)
         => new() { PropertyName = field, Operator = FilterOperators.ByName("Equal"), Value = value };
 
-    // The records that carry the name: current rows only, which is what a domain query reads.
-    private static DomainQuery Named(string recordName) => new(
-        new FilterExpression
-        {
-            Root = new FilterCondition
+    /// <summary>A filter for the records that carry one of the names.</summary>
+    /// <param name="recordNames">The names; at least one.</param>
+    /// <returns>The filter.</returns>
+    internal static FilterExpression Named(IReadOnlyList<string> recordNames) => new()
+    {
+        Root = recordNames.Count == 1
+            ? Equal(nameof(DomainConfiguration.Name), recordNames[0])
+            : new FilterCondition
             {
                 PropertyName = nameof(DomainConfiguration.Name),
-                Operator = FilterOperators.ByName("Equal"),
-                Value = recordName,
+                Operator = FilterOperators.ByName("In"),
+                Value = recordNames.Cast<object?>().ToList(),
             },
-        },
-        null,
-        0,
-        1,
-        false,
-        null);
+    };
 }

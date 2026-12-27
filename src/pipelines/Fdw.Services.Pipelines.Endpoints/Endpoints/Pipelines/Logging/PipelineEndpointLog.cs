@@ -103,20 +103,8 @@ public static partial class PipelineEndpointLog
     [MessageLogging(EventId = 61071, Level = LogLevel.Error, Message = "The count over etl.PipelineExecution returned no number")]
     public static partial IGenericMessage HistoryCountReturnedNoNumber(ILogger logger);
 
-    /// <summary>Logs a read of the running pipelines that returned no result (FDW-8711).</summary>
-    [MessageLogging(EventId = 61073, Level = LogLevel.Error, Message = "The read of the pipelines with a run stored as Running in etl.PipelineExecution returned no result")]
-    public static partial IGenericMessage RunningPipelinesReturnedNoResult(ILogger logger);
-
-    /// <summary>Logs a status read whose platform store answered no gateway (FDW-8711).</summary>
-    [MessageLogging(EventId = 61074, Level = LogLevel.Error, Message = "The pipeline status is read while connection '{connection}' answers no configuration gateway; it must be declared in the host's configurationSchema.json")]
-    public static partial IGenericMessage StatusGatewayMissing(ILogger logger, string connection);
-
-    /// <summary>Logs a read of etl.Pipeline for the status that returned no result (FDW-8711).</summary>
-    [MessageLogging(EventId = 61075, Level = LogLevel.Error, Message = "The read of the pipelines in etl.Pipeline for their status returned no result")]
-    public static partial IGenericMessage StatusPipelinesReturnedNoResult(ILogger logger);
-
     /// <summary>Logs the status of the pipelines being read, with how many run now (FDW-8711).</summary>
-    [MessageLogging(EventId = 11007, Level = LogLevel.Trace, Message = "The status of {pipelines} pipeline(s) is read; {running} of them have a run stored as Running")]
+    [MessageLogging(EventId = 11007, Level = LogLevel.Trace, Message = "The status of {pipelines} pipeline(s) is read; {running} of them have a run in the state Running")]
     public static partial IGenericMessage StatusRead(ILogger logger, int pipelines, int running);
 
     /// <summary>Error: a pipeline made from a template needs a name; an empty name is refused.</summary>

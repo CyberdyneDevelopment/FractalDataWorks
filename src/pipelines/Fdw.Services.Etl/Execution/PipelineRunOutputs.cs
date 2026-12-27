@@ -46,7 +46,7 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Record(Guid executionId, Guid tenantId, IReadOnlyList<PipelineOutputValue> outputs, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult> Record(Guid executionId, Guid tenantId, Guid? personId, IReadOnlyList<PipelineOutputValue> outputs, CancellationToken cancellationToken = default)
     {
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
@@ -65,7 +65,7 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
         {
             var inserted = await gateway.Execute<int>(
                 Insert.Into<EtlPipelineRunOutputRecord>(ContainerName).DataStore(store).Path(PathName)
-                    .Value(new EtlPipelineRunOutputRecord { ExecutionId = executionId, TenantId = tenantId, Name = output.Name, DataType = output.DataType, ValueText = output.Text }),
+                    .Value(new EtlPipelineRunOutputRecord { ExecutionId = executionId, TenantId = tenantId, PersonId = personId, Name = output.Name, DataType = output.DataType, ValueText = output.Text }),
                 cancellationToken).ConfigureAwait(false);
             if (inserted.IsFailure)
             {

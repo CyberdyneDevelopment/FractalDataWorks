@@ -39,20 +39,21 @@ public sealed class TenantRunSessionContextTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void ATenantRunSetsItsPrincipalItsTenantAndTheTenantRunKey()
+    public void ATenantRunSetsItsPrincipalItsTenantAndTheTenantRunKeyAndClosesTheSystemKey()
     {
         var statement = MsSqlSessionContextTypes.For(Run()).Statement(SessionContextPlan.ForTenantRun(PipelineId, TenantId), string.Empty);
 
         statement.Sql.ShouldBe(
             "EXEC sp_set_session_context @key = N'UserId', @value = @userId, @read_only = 1;"
             + " EXEC sp_set_session_context @key = N'TenantId', @value = @tenantId, @read_only = 1;"
-            + " EXEC sp_set_session_context @key = N'TenantRun', @value = N'1', @read_only = 1;");
+            + " EXEC sp_set_session_context @key = N'TenantRun', @value = N'1', @read_only = 1;"
+            + " EXEC sp_set_session_context @key = N'System', @value = N'0', @read_only = 1;");
         statement.Parameters.ShouldBe(
         [
             new SessionContextParameter("userId", SqlDbType.UniqueIdentifier, PipelineId),
             new SessionContextParameter("tenantId", SqlDbType.UniqueIdentifier, TenantId),
         ]);
-        statement.Sql.ShouldNotContain("System");
+        statement.Sql.ShouldNotContain("N'System', @value = N'1'");
         statement.Sql.ShouldNotContain("CanReadSecrets");
     }
 

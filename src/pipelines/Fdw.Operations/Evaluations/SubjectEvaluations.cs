@@ -299,6 +299,16 @@ internal sealed class SubjectEvaluations<TSubject> : IEvaluations<TSubject>
         return GenericResult<IReadOnlyList<Evaluation<TSubject>>>.Success(attached);
     }
 
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+        IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    {
+        var read = await _attached.Among(attachedAt, subjectIds, cancellationToken).ConfigureAwait(false);
+        return read.IsFailure
+            ? GenericResult<IReadOnlyCollection<Guid>>.Failure(EvaluationLog.EvaluationsNotRead(_logger, attachedAt.Name, $"{subjectIds.Count} subjects", read.CurrentMessage))
+            : read;
+    }
+
     // Builds one stored evaluation's evaluator, or leaves it out when its type judges another subject.
     private async Task<IGenericResult> Build(TSubject subject, IEvaluationImplementationConfiguration configuration, List<Evaluation<TSubject>> attached, CancellationToken cancellationToken)
     {

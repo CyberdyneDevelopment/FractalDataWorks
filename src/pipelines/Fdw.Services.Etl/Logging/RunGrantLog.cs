@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
 /// MessageLogging for the stored grants of runs (FDW-6144): the refusals of the grant service. Every refusal is logged and returned in the failure result, numbered in the category of what it says: a
-/// request that is not valid (2), a grant that does not exist (3) and a configuration row that cannot be read or written (7). EventId range: 21293, 21294, 21295, 31296, 71297 and 71298.
+/// request that is not valid (2), a grant that does not exist (3) and a configuration row that cannot be read or written (7). EventId range: 21293, 21294, 21295, 31296, 71297 to 71301.
 /// </summary>
 [MessageLoggingTypeCode("RUNGRANT")]
 public static partial class RunGrantLog
@@ -45,4 +45,19 @@ public static partial class RunGrantLog
     [MessageLogging(EventId = 71298, Level = LogLevel.Error,
         Message = "Run grant {grantId} could not be written or revoked: {reason}")]
     public static partial IGenericMessage NotWritten(ILogger logger, Guid grantId, string? reason);
+
+    /// <summary>Logs a pass of the clean-up: how many grants it removed.</summary>
+    [MessageLogging(EventId = 71299, Level = LogLevel.Information,
+        Message = "The clean-up of run grants removed {removed} of the {ended} grants that are past the time they are kept; the rest are still named by a schedule or an answer request")]
+    public static partial IGenericMessage EndedRemoved(ILogger logger, int removed, int ended);
+
+    /// <summary>Logs a pass of the clean-up that removed nothing because the time a grant is kept is not set.</summary>
+    [MessageLogging(EventId = 71300, Level = LogLevel.Debug,
+        Message = "Setting '{setting}' is not set to a positive number, so no ended run grant is removed")]
+    public static partial IGenericMessage RetentionNotSet(ILogger logger, string setting);
+
+    /// <summary>Logs a pass of the clean-up that stopped.</summary>
+    [MessageLogging(EventId = 71301, Level = LogLevel.Error,
+        Message = "The clean-up of run grants stopped: {what}: {reason}. The next pass tries again")]
+    public static partial IGenericMessage CleanupFailed(ILogger logger, string what, string? reason);
 }

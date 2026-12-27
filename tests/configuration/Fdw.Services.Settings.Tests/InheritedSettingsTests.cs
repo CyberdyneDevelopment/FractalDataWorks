@@ -7,6 +7,7 @@ using Fdw.Configuration;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
@@ -55,6 +56,8 @@ public sealed class InheritedSettingsTests
         _serverProvider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) =>
             GenericResult<IServerSettingImplementationConfiguration>.Success(
                 _server.FirstOrDefault(row => string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase))!));
+        // The rows of the names asked for, in one read, composed as the read of one name composes them.
+        _serverProvider.AnswersTogether(() => GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success([.. _server]));
         // No domain record of any name unless a test says there is one: a member read leaves out a record with no value row, so a setting that has no member is looked up as a record.
         _serverProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _tenantProvider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
@@ -293,6 +296,25 @@ public sealed class InheritedSettingsTests
         inForce.IsSuccess.ShouldBeTrue();
         inForce.Value!.Select(setting => (setting.Name, setting.Value)).ShouldBe([("MaxRows", "300"), ("MaxDepth", "8")]);
         _reader.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(100)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Performance")]
+    public async Task SettingsReadTogetherTakeTheSameReadsHoweverManyTheyAre(int settings)
+    {
+        string[] names = [.. Enumerable.Range(0, settings).Select(number => $"Setting{number}")];
+        foreach (var name in names.Skip(settings / 2))
+            Platform(name, "500");
+
+        var inForce = await Create().InForce(SettingScope.ForTenant(Tenant), names, TestContext.Current.CancellationToken);
+
+        inForce.IsSuccess.ShouldBeTrue(inForce.CurrentMessage);
+        inForce.Value!.Count.ShouldBe(settings - (settings / 2));
+        _serverProvider.Invocations.Count(call => call.Method.Name == "Get").ShouldBe(2, "the values of the settings, and the records without one");
+        _tenantProvider.Invocations.Count(call => call.Method.Name == "Get").ShouldBeLessThanOrEqualTo(2, "the rows of the tenant, and the records without one");
     }
 
     [Fact]

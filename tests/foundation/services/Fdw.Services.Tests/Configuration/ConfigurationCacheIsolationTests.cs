@@ -165,6 +165,23 @@ public sealed class ConfigurationCacheIsolationTests
         descriptions.Fills.ShouldBe(1);
     }
 
+    // FDW-10803: the load at a host's start shows no description, so one that cannot be read, or a server with no description language, does not stop the host.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Cascade")]
+    public async Task TheLoadOfTheDataStoresAtStartReadsNoDescription()
+    {
+        var descriptions = new HeldDescriptions();
+        var (domain, gateway) = DataStoreWith(descriptions);
+        using var services = new ServiceCollection().AddSingleton(domain).BuildServiceProvider();
+
+        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(services, NullLogger<ConfigurationGatewayDataStoreProvider>.Instance);
+
+        loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
+        gateway.RowReads.ShouldContain("DataContainer");
+        descriptions.Reads.ShouldBe(0);
+    }
+
     // FDW-10875: a store's name is unique within its tenant, and the load at a host's start sees every tenant's stores.
     [Fact]
     [Trait("Priority", "P0")]
@@ -173,7 +190,7 @@ public sealed class ConfigurationCacheIsolationTests
     {
         var (domain, gateway) = DataStoreWith(new HeldDescriptions(), Guid.NewGuid());
         using var services = new ServiceCollection().AddSingleton(domain).BuildServiceProvider();
-        var byName = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
+        var byName = await domain.Get("AuthDb", ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
         byName.IsFailure.ShouldBeTrue("two stores have the name, so a read by name is refused");
         gateway.RowReads.Clear();
 
@@ -397,6 +414,9 @@ public sealed class ConfigurationCacheIsolationTests
         /// <summary>Gets how many times the reader filled the implementation records of a read.</summary>
         public int Fills { get; private set; }
 
+        /// <summary>Gets how many reads of any kind went to the reader.</summary>
+        public int Reads => _reader.Invocations.Count;
+
         /// <summary>Gets how many writes went to the writer; it is strict, so the first one throws.</summary>
         public int Writes => _writer.Invocations.Count;
 
@@ -477,6 +497,9 @@ public sealed class ConfigurationCacheIsolationTests
         public void SeedRows(string container, params Dictionary<string, object?>[] rows) => _rows[container] = [.. rows];
 
         public IReadOnlyList<IDataStore> DataStores => _stores;
+
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
 
         public void Seed(Type rowType, params object[] rows) => _childrenByType[rowType] = rows.ToList();
 

@@ -198,9 +198,11 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
     {
         try
         {
+            IReadOnlyCollection<Guid>? attached = null;
             await foreach (var (number, subject) in _reports.Reader.ReadAllAsync(limit).ConfigureAwait(false))
             {
-                var judged = await Judge(evaluations, subject, limit).ConfigureAwait(false);
+                attached ??= await AttachedInTheRun(evaluations, subject, limit).ConfigureAwait(false);
+                var judged = await Judge(evaluations, subject, attached.Contains(subject.SubjectId), limit).ConfigureAwait(false);
                 if (_waiting.TryRemove(number, out _))
                 {
                     _findings?.Add(subject.Name, judged);
@@ -219,12 +221,30 @@ public sealed class RunEvaluationProgress : IFlowRunOutcomeProgress, IDisposable
         }
     }
 
+    // The components of the run that have an evaluation, read once with the first figure. When it cannot be read every component is asked about by itself, which says why it failed.
+    private async Task<IReadOnlyCollection<Guid>> AttachedInTheRun(IEvaluations<ComponentRun> evaluations, ComponentRun first, CancellationToken limit)
+    {
+        IReadOnlyCollection<Guid> all = [.. _componentIds.Values.Where(id => id != Guid.Empty).Distinct()];
+        try
+        {
+            var read = await evaluations.AttachedAmong(first.Kind, all, limit).ConfigureAwait(false);
+            return read is { IsSuccess: true, Value: { } attached } ? attached : all;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !limit.IsCancellationRequested)
+        {
+            RunEvaluationLog.ReportFailed(_logger, _pipelineName, ex.Message);
+            return all;
+        }
+    }
+
     // Judges one figure. A cancel by the limit is not caught here: it ends the consumer, and the figure stays waiting for Drain to say it was dropped.
-    private async Task<IGenericResult<EvaluationReport>> Judge(IEvaluations<ComponentRun> evaluations, ComponentRun subject, CancellationToken limit)
+    private async Task<IGenericResult<EvaluationReport>> Judge(IEvaluations<ComponentRun> evaluations, ComponentRun subject, bool isAttached, CancellationToken limit)
     {
         try
         {
-            var reported = await evaluations.Judge(subject, limit).ConfigureAwait(false);
+            var reported = isAttached
+                ? await evaluations.Judge(subject, limit).ConfigureAwait(false)
+                : await evaluations.Judge(subject, [], limit).ConfigureAwait(false);
             if (reported.IsFailure)
             {
                 RunEvaluationLog.ReportFailed(_logger, subject.Name, reported.FailureReason().Message);

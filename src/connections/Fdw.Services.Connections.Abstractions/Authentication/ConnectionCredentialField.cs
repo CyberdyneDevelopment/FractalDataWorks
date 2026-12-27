@@ -35,4 +35,7 @@ public sealed class ConnectionCredentialField
 
     /// <summary>Gets a value indicating whether the value is entered hidden.</summary>
     public bool Secret { get; }
+
+    /// <summary>Gets a value indicating whether a connection can open without this credential.</summary>
+    public bool Optional { get; init; }
 }

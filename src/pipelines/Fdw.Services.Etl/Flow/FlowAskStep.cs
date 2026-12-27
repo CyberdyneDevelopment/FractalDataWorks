@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.AnswerRequests;
+using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Graphs.Building;
 using Fdw.Services.Etl.Logging;
@@ -94,7 +95,7 @@ public sealed class FlowAskStep : IFlowDecision
         if (!judgment.Outcome.KeepsARequest)
             return Fire(context, true, false, GenericResult.Success());
 
-        var asked = await Ask(identity, person, iteration, made, judgment, grant.Value, cancellationToken).ConfigureAwait(false);
+        var asked = await Ask(context, identity, person, iteration, made, judgment, grant.Value, cancellationToken).ConfigureAwait(false);
         return Fire(context, false, asked.IsSuccess, asked);
     }
 
@@ -137,7 +138,7 @@ public sealed class FlowAskStep : IFlowDecision
 
     // Keeps the request and, when the person was not told, tells them. A request whose announcement failed stays open and listed to the person, and the step fails so the run says so.
     private async Task<IGenericResult> Ask(
-        FlowRunIdentity identity, Guid person, int iteration, Words words, AnswerPolicyJudgment judgment, Guid? grant, CancellationToken cancellationToken)
+        FlowStepContext context, FlowRunIdentity identity, Guid person, int iteration, Words words, AnswerPolicyJudgment judgment, Guid? grant, CancellationToken cancellationToken)
     {
         // A failed read is passed up with its own code; only a continuation that is not there answers ContinuationNotFound (FDW-8952).
         var continuation = (await _services.Pipelines.Get(_settings.ContinuationName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
@@ -154,6 +155,14 @@ public sealed class FlowAskStep : IFlowDecision
             (target as IDeclaresRunParameters)?.DeclaredRunParameters, [.. words.Arguments.Select(argument => argument.Key), _settings.AnswerParameterName], _logger);
         if (verified.IsFailure)
             return verified;
+
+        // The person sees what the run did before they are asked about it.
+        if (context.Stream is IQueuedRunStream pieces)
+        {
+            var settled = await pieces.Settled(identity.ExecutionId, cancellationToken).ConfigureAwait(false);
+            if (settled.IsFailure)
+                return settled;
+        }
 
         var kept = await _services.Requests.Ask(new AnswerRequestAsk
         {

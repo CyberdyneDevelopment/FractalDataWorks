@@ -18,7 +18,7 @@ namespace Fdw.Services.Etl.Execution;
 
 /// <summary>
 /// Reads how a pipeline's runs ended, newest first, for the failure rule (FDW-3864). A run that succeeded ends the count; a failed run counts unless the kind of its failure
-/// (the <c>run.failed</c> event of FDW-3862) says it is transient; a failed run that recorded no kind (one from before the kind was recorded) counts as unclassified and is logged; a run that is still running, was cancelled or was interrupted is passed over; a run that timed out is read as such, and whether it counts is the evaluation's to say (FDW-4278).
+/// (the <c>run.failed</c> event of FDW-3862) says it is transient; a failed run that recorded no kind (one from before the kind was recorded) counts as unclassified and is logged; a run that is still running, was cancelled or was interrupted is not asked for (FDW-10851); a run that timed out is read as such, and whether it counts is the evaluation's to say (FDW-4278).
 /// </summary>
 public static class PipelineRunOutcomeReader
 {
@@ -26,9 +26,12 @@ public static class PipelineRunOutcomeReader
     private const string FailedStatus = "Failed";
     private const string TimedOutStatus = "TimedOut";
 
+    // The runs that are asked of the store, so that an empty page means there are no more (FDW-10851).
+    private static readonly IReadOnlyList<object?> EndedStatuses = [SucceededStatus, FailedStatus, TimedOutStatus];
+
     private static DataStoreTarget Target(string connection) => new(connection, "etl", "PipelineExecution");
 
-    /// <summary>Reads one page of the pipeline's runs in one tenant: another tenant may have a pipeline of the same name.</summary>
+    /// <summary>Reads one page of the pipeline's runs that succeeded, failed or timed out, in one tenant: another tenant may have a pipeline of the same name.</summary>
     /// <param name="gateway">The gateway that reads the operational store.</param>
     /// <param name="tracker">The execution tracker whose events carry the failure kinds.</param>
     /// <param name="logger">The logger.</param>
@@ -54,6 +57,7 @@ public static class PipelineRunOutcomeReader
                         [
                             new FilterCondition { PropertyName = "TenantId", Operator = FilterOperators.ByName("Equal"), Value = tenantId },
                             new FilterCondition { PropertyName = "PipelineName", Operator = FilterOperators.ByName("Equal"), Value = pipelineName },
+                            new FilterCondition { PropertyName = "Status", Operator = FilterOperators.ByName("In"), Value = EndedStatuses },
                         ],
                     },
                 },
@@ -76,14 +80,7 @@ public static class PipelineRunOutcomeReader
         var outcomes = new List<PipelineRunOutcome>();
         foreach (var row in read.Value)
         {
-            if (Convert.ToString(row["Status"], CultureInfo.InvariantCulture) is not { } status
-                || (!string.Equals(status, SucceededStatus, StringComparison.Ordinal) && !string.Equals(status, FailedStatus, StringComparison.Ordinal)
-                    && !string.Equals(status, TimedOutStatus, StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            var outcome = await Outcome(tracker, logger, pipelineName, row, status, cancellationToken).ConfigureAwait(false);
+            var outcome = await Outcome(tracker, logger, pipelineName, row, (string)row["Status"]!, cancellationToken).ConfigureAwait(false);
             if (outcome.IsFailure || outcome.Value is null)
             {
                 return outcome.ToNewResult<IReadOnlyList<PipelineRunOutcome>>();

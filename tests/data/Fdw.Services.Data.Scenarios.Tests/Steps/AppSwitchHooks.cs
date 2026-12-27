@@ -4,7 +4,7 @@ using Reqnroll;
 
 namespace Fdw.Services.Data.Scenarios.Tests.Steps;
 
-/// <summary>After a switch scenario (FDW-10296), switches every app it asked for on again, whatever its outcome: the other scenarios of the feature use the same app.</summary>
+/// <summary>After a switch scenario (FDW-10296), switches every app it asked for on again, whatever its outcome: other scenarios use the same app.</summary>
 [Binding]
 internal sealed class AppSwitchHooks
 {

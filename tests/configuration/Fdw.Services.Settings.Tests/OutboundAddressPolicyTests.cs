@@ -106,12 +106,12 @@ public sealed class OutboundAddressPolicyTests
     [Trait("Priority", "P0")]
     [Trait("Category", "Settings.FDW9221")]
     [InlineData("https://statsapi.mlb.com/")]           // a host the list does not state
-    [InlineData("http://10.20.30.40/")]                 // an address literal inside a private network
+    [InlineData("http://10.20.30.40/")]                // an address literal inside the host's network
     [InlineData("http://169.254.169.254/")]             // a link-local address
     [InlineData("http://127.0.0.1:5061/")]              // the listed host on another port
     [InlineData("http://site.api.espn.com/")]           // the listed host on another scheme
     [InlineData("smtp://site.api.espn.com:443")]        // the listed host and port on a scheme the list does not state
-    [InlineData("https://build.intranet.example/")]     // a private name the list does not state
+    [InlineData("https://source.internal.example/")] // a name that resolves inside the host's network and is not listed
     public async Task AnAddressTheListDoesNotStateIsRefusedWhateverItResolvesTo(string address)
     {
         var allowed = await Listing("https://site.api.espn.com:443,http://127.0.0.1:5060").Check(new Uri(address), TestContext.Current.CancellationToken);

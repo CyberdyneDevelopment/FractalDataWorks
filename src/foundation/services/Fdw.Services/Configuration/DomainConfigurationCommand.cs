@@ -49,6 +49,11 @@ public sealed class DomainConfigurationCommand<TDomain> : ConfigurationCommandBa
     /// <param name="dataStoreName">The data store to read from.</param>
     /// <param name="pathName">The path within the data store.</param>
     /// <param name="text">The name, the slug or the id.</param>
+    /// <param name="systemTenant">
+    /// The tenant a system context carries, when the read runs under one, so this tenant-owned table is limited to that
+    /// tenant's own and the shared rows (<see cref="ConfigurationCommandBase{TConfig}.SystemTenantScope"/>, FDW-10867). Null
+    /// leaves the read as it was.
+    /// </param>
     /// <remarks>
     /// Two tenants may each have a member of one name, so the id is what tells them apart (FDW-10677).
     /// <para>
@@ -56,15 +61,15 @@ public sealed class DomainConfigurationCommand<TDomain> : ConfigurationCommandBa
     /// member's slug would land on that member.
     /// </para>
     /// </remarks>
-    public IDataCommand Find(string dataStoreName, string pathName, string text)
+    public IDataCommand Find(string dataStoreName, string pathName, string text, Guid? systemTenant = null)
     {
         var id = IdIn(text);
-        if (!HasSlug && id is null) return Get(dataStoreName, pathName, text);
+        if (!HasSlug && id is null) return Get(dataStoreName, pathName, text, asOf: null, systemTenant);
 
         var query = new QueryCommandBuilder<TDomain>(dataStoreName, pathName, TableName).BeginOrGroup().Where(NameColumn, text);
         if (HasSlug) query = query.Where(nameof(ISluggedDomainConfiguration.Slug), text);
         if (id is { } memberId) query = query.Where(IdColumn, memberId);
-        return ApplyVersionFilter(query.EndGroup(), asOf: null).Build().Command;
+        return ApplySystemTenantScope(ApplyVersionFilter(query.EndGroup(), asOf: null), systemTenant).Build().Command;
     }
 
     /// <summary>Gets a value indicating whether the domain's record carries a slug.</summary>

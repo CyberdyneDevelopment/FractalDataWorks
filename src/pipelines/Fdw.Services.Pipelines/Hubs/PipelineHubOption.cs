@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -56,6 +58,8 @@ public sealed class PipelineHubOption : RealTimeHubOptionBase
     /// <inheritdoc/>
     public override void RegisterServices(IServiceCollection services, ILoggerFactory? loggerFactory)
     {
+        services.TryAddSingleton(TimeProvider.System);
+
         // Why the routing broadcaster is the registered IPipelineStatusBroadcaster: this option loads into every
         // host, and only the host whose Host row says ServesRealTimeHubs can broadcast to the hub. Every other
         // host relays to it (FDW-3773). The SignalR broadcaster stays registered as its own type for the routing

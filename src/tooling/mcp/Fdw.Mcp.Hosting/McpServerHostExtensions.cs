@@ -55,7 +55,8 @@ public static class McpServerHostExtensions
         }
 
         var builder = services.AddMcpServer();
-        builder.WithTools(toolClasses, serializerOptions: null);
+        // Why the cast: a List<Type> binds to WithTools<TToolType>(TToolType target), which searches List<Type> and registers nothing.
+        builder.WithTools((IEnumerable<Type>)toolClasses, serializerOptions: null);
 
         McpHostingLog.CompositionComplete(resolvedLogger, toolClasses.Count);
 

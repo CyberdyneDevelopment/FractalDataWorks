@@ -4,11 +4,15 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Settings.Configuration;
 using Fdw.Services.Settings.Logging;
@@ -112,13 +116,10 @@ public sealed class InheritedSettings : IInheritedSettings
         }
 
         // A setting named that has no value row at a level it reaches is a broken record, which is no setting nobody stated (FDW-8119).
-        foreach (var name in settingNames)
+        var broken = await BrokenRecord(layers, settingNames, cancellationToken).ConfigureAwait(false);
+        if (broken.IsFailure)
         {
-            var broken = await BrokenRecord(layers, name, cancellationToken).ConfigureAwait(false);
-            if (broken.IsFailure)
-            {
-                return broken.ToNewResult<IReadOnlyList<EffectiveSetting>>();
-            }
+            return broken.ToNewResult<IReadOnlyList<EffectiveSetting>>();
         }
 
         return GenericResult<IReadOnlyList<EffectiveSetting>>.Success([.. settingNames.Select(name => Resolve(layers, name)).OfType<EffectiveSetting>()]);
@@ -214,32 +215,40 @@ public sealed class InheritedSettings : IInheritedSettings
 
     // A record of the setting at a level the scope reaches that has no value row: the member read leaves such a record out, so it would read as a setting nobody
     // stated. Asked only where no member row of the name was read, so a setting that is stated costs nothing (FDW-8119).
-    private async Task<IGenericResult> BrokenRecord(Layers layers, string settingName, CancellationToken cancellationToken)
+    private Task<IGenericResult> BrokenRecord(Layers layers, string settingName, CancellationToken cancellationToken) => BrokenRecord(layers, [settingName], cancellationToken);
+
+    // One read for each level, for all the names together. The first name that has a broken record is the one that is said, at the highest level it is broken at.
+    private async Task<IGenericResult> BrokenRecord(Layers layers, IReadOnlyCollection<string> settingNames, CancellationToken cancellationToken)
     {
-        if (!layers.Server.Any(row => Same(row.Name, settingName)))
+        var levels = new (IDomainRecordProvider<DomainConfiguration> Records, string? Owner, IEnumerable<string> Stated)[]
         {
-            var server = await SettingRecords.RequireNone(_server, settingName, _logger, cancellationToken).ConfigureAwait(false);
-            if (server.IsFailure)
+            (_server, null, layers.Server.Select(row => row.Name)),
+            (_tenants, OwnerOf(layers.TenantId), layers.Tenant.Select(row => row.SettingName)),
+            (_organizations, OwnerOf(layers.OrganizationId), layers.Organization.Select(row => row.SettingName)),
+        };
+        var broken = new List<(string RecordName, string SettingName)>();
+        foreach (var (records, owner, stated) in levels.Where(level => level.Owner is not null || ReferenceEquals(level.Records, _server)))
+        {
+            var held = stated.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = settingNames.Where(name => !held.Contains(name)).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(name => (RecordName: string.Concat(owner, name), SettingName: name)).ToList();
+            var existing = await SettingRecords.Existing(records, [.. missing.Select(name => name.RecordName)], cancellationToken).ConfigureAwait(false);
+            if (existing.IsFailure || existing.Value is not { } found)
             {
-                return server;
+                return existing;
             }
+
+            broken.AddRange(missing.Where(name => found.Contains(name.RecordName)));
         }
 
-        if (layers.TenantId is { } tenantId && !layers.Tenant.Any(row => Same(row.SettingName, settingName)))
-        {
-            var tenant = await SettingRecords.RequireNone(
-                _tenants, string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, cancellationToken).ConfigureAwait(false);
-            if (tenant.IsFailure)
-            {
-                return tenant;
-            }
-        }
-
-        return layers.OrganizationId is { } organizationId && !layers.Organization.Any(row => Same(row.SettingName, settingName))
-            ? await SettingRecords.RequireNone(
-                _organizations, string.Concat(organizationId.ToString("D", CultureInfo.InvariantCulture), "/", settingName), _logger, cancellationToken).ConfigureAwait(false)
+        // Why ordered by the setting: the levels were read one after another, and the answer names the first setting asked for that is broken.
+        return settingNames.Select(name => broken.FirstOrDefault(record => Same(record.SettingName, name)).RecordName).FirstOrDefault(name => name is not null) is { } first
+            ? GenericResult.Failure(SettingsLog.SettingRecordWithoutValue(_logger, first))
             : GenericResult.Success();
     }
+
+    // What the record names of an owner's settings start with (SettingRecords), or null for a scope that reaches no such owner.
+    private static string? OwnerOf(Guid? id) => id is { } owner ? string.Concat(owner.ToString("D", CultureInfo.InvariantCulture), "/") : null;
 
     private IGenericResult<EffectiveSetting> ViewOf(Layers layers, string settingName)
     {
@@ -337,13 +346,25 @@ public sealed class InheritedSettings : IInheritedSettings
         return GenericResult<Layers>.Success(Narrow(tenantId, scope.OrganizationId, server.Value, tenants.Value, organizations.Value));
     }
 
-    // Every platform row, or those of the named settings, each read by its name. A name with no row is left out, as it is from the whole list.
+    // Every platform row, or those of the named settings. A name with no row is left out, as it is from the whole list.
     private async Task<IGenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>> PlatformRows(
         IReadOnlyList<string>? settingNames, CancellationToken cancellationToken)
     {
         if (settingNames is null)
         {
             return await _server.Get(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (settingNames.Count == 0)
+        {
+            return GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success([]);
+        }
+
+        // All of them in one read, whatever their number (FDW-10475). A read that fails is made again name by name, which keeps the failure of the setting that has one.
+        var together = await _server.ReadEvery(SettingRecords.Named(settingNames), null, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
+        if (together.IsSuccess)
+        {
+            return together;
         }
 
         List<IServerSettingImplementationConfiguration> rows = [];

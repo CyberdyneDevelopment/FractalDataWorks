@@ -22,7 +22,7 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
 {
     private readonly IDataConnectionTransaction _connectionTransaction;
     private readonly string _connectionName;
-    private readonly Func<DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> _resolveContainer;
+    private readonly Func<IDataCommand, DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> _resolveContainer;
     private readonly ILogger _logger;
     private readonly Action<IReadOnlyList<string>>? _committed;
     private readonly HashSet<string> _writtenTags = new(StringComparer.Ordinal);
@@ -31,7 +31,7 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
     internal DataGatewayTransaction(
         IDataConnectionTransaction connectionTransaction,
         string connectionName,
-        Func<DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> resolveContainer,
+        Func<IDataCommand, DataStoreTarget, CancellationToken, Task<IGenericResult<IDataContainer>>> resolveContainer,
         ILogger logger,
         Action<IReadOnlyList<string>>? committed = null)
     {
@@ -60,7 +60,7 @@ internal sealed class DataGatewayTransaction : IDataGatewayTransaction
                 DataGatewayLogger.TransactionConnectionMismatch(_logger, _connectionName, target.DataStore));
         }
 
-        var containerResult = await _resolveContainer(target, cancellationToken).ConfigureAwait(false);
+        var containerResult = await _resolveContainer(command, target, cancellationToken).ConfigureAwait(false);
         if (!containerResult.IsSuccess)
             return containerResult.ToNewResult<T>();
         if (containerResult.Value is null)

@@ -29,6 +29,12 @@ public interface IDataStoreImplementationConfiguration : IImplementationConfigur
     /// </summary>
     int ClassificationId { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether lineage maps draw this store: stamped from the domain row, never persisted by the implementation.</summary>
+    bool ShowInLineage { get; set; }
+
+    /// <summary>Gets or sets the visibility group the store is narrowed to; null when every member of its tenant may see it. Stamped from the domain row.</summary>
+    Guid? VisibilityGroupId { get; set; }
+
     /// <summary>Gets or sets how writes are applied to this store.</summary>
     string? WriteMode { get; set; }
 

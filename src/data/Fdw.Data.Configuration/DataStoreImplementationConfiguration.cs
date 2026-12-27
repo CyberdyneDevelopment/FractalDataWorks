@@ -51,6 +51,12 @@ public sealed partial class DataStoreImplementationConfiguration : IDataStoreImp
     public int ClassificationId { get; set; } = DataClassifications.NotYetClassified.Id;
 
     /// <inheritdoc/>
+    public bool ShowInLineage { get; set; } = true;
+
+    /// <inheritdoc/>
+    public Guid? VisibilityGroupId { get; set; }
+
+    /// <inheritdoc/>
     public string? WriteMode { get; set; }
 
     /// <inheritdoc/>

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
@@ -38,6 +39,8 @@ internal sealed class PipelineRunPipelines
         var provider = new Mock<IEtlPipelineProvider>();
         provider.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IEtlPipeline>.Success(_pipelines[id]));
+        provider.Setup(p => p.Get(It.IsAny<IGenericConfiguration>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IGenericConfiguration read, CancellationToken _) => GenericResult<IEtlPipeline>.Success(_pipelines[read.Id]));
         return provider.Object;
     }
 
@@ -47,7 +50,8 @@ internal sealed class PipelineRunPipelines
     {
         var provider = new Mock<IPipelineConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(Mock.Of<IPipelineImplementationConfiguration>()));
+            .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) =>
+                GenericResult<IPipelineImplementationConfiguration>.Success(Mock.Of<IPipelineImplementationConfiguration>(pipeline => pipeline.Id == id)));
         return provider.Object;
     }
 

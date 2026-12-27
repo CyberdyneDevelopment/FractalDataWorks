@@ -147,6 +147,143 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A configuration read that finds nothing is kept, and a server setting turns that off (FDW-9956, FDW 1.9.0).** `ConfigurationGateway` kept a read only when it found something, so a lookup that rightly finds nothing (a tenant with no value of its own for a setting, a store or connection with no rows of a child kind) went to the database on every call: on one host, about 256,000 reads in 18 minutes, about 91% of them empty (`settings.TenantSetting` by name, `catalog.Description`, `data.DataContainerPagingSetting`, `data.DataPathPolicy`, `data.FileTypeHandlerOverride`, `data.DataStoreWorkingPath`, `conn.ConnectionDisabled`, `conn.MsSqlConnectionProperty`, `conn.MsSqlConnectionLimit`). An empty read is now kept as any read is, and a write to a table it read drops it here and in the other hosts, so a row written later is seen at once. The caller's session context decides through the new `KeepsEmptyReads` (see Breaking): the MsSql deny principal, which a request reads as before its own context is set, keeps no empty answer. Whether a host keeps them is the server setting `KeepEmptyConfigurationReads` (yes or no), read once at host start; not set, what the host declares in `ConfigurationGatewayTypes.KeepEmptyReads` applies (kept). This also makes the description language read of every description fill (`DescriptionService.Language`, which asks for the tenant's own `DescriptionLanguage` row by name) a cache read after the first.
 - **A setting whose name has a dot can be written, and a refused value or name answers 400 (FDW-9956, FDW 1.9.0).** The server, tenant and role setting validators held the name to `IsValidName`, which refuses a dot, so `Documents.PreviewMaxRows` or `Model.X.ContextTokens` could not be written. They now use `SettingNameRules.IsValidSettingName` (`Fdw.Services.Settings.Validation`): segments joined by single dots, the first starting with a letter, each of letters, numbers, underscores or hyphens; `IsValidName` is unchanged for every other configuration. `InheritedSettings` answered every refused write with `SETTINGS-72901` (502); a write the setting's validation refuses now answers the new `SETTINGS-22902` (400) with the validation's reason, and a store failure keeps `SETTINGS-72901`.
 
+## [1.13.0] - 2026-12-27
+
+### Upgrade
+
+- **Breaking for code that opens sessions itself (FDW 1.13.0, FDW-10829).** `IPooledConnectionSource.CreatePooledConnection()` is replaced by `OpenSession(CancellationToken)`, which returns an open `IPooledSession`; dispose the session, not its connection. `IDeclaredConnectionProvider` has a new member `Declared`, and `IConnectionPurposeGate` a new member `PlatformConnections`. A script connection of your own implements `ILimitsScripts`; without it the ETL gateway refuses scripts on it (`ETLGATEWAY-101417`). A connection type can implement `ISessionLimitedConnection`, which the connection provider calls on every connection it gives out for general use.
+
+- **A SQL Server connection keeps its sessions in its own database when its login reaches others (FDW 1.13.0, FDW-10829).** A statement on it that refers to another database is refused with `MSSQL-100829`, also through a view, synonym, procedure, trigger, function or linked server. A login that reaches its own database alone sees no change. Before the upgrade, list what refers to another database; run this in the database of each connection. It only reads, and it does not find names a procedure builds at run time:
+
+  ```sql
+  SELECT o.type_desc, SCHEMA_NAME(o.schema_id) AS [schema], o.name, d.referenced_server_name AS [server], d.referenced_database_name AS [database], d.referenced_entity_name AS [object]
+  FROM sys.sql_expression_dependencies d JOIN sys.objects o ON o.object_id = d.referencing_id
+  WHERE d.referenced_server_name IS NOT NULL OR (d.referenced_database_name IS NOT NULL AND d.referenced_database_name <> DB_NAME())
+  UNION ALL
+  SELECT 'SYNONYM', SCHEMA_NAME(schema_id), name, PARSENAME(base_object_name, 4), PARSENAME(base_object_name, 3), PARSENAME(base_object_name, 1)
+  FROM sys.synonyms
+  WHERE PARSENAME(base_object_name, 4) IS NOT NULL OR (PARSENAME(base_object_name, 3) IS NOT NULL AND PARSENAME(base_object_name, 3) <> DB_NAME())
+  ORDER BY 1, 2, 3;
+  ```
+
+  For what the query lists, make a connection and a data store on the other database. Or the operator of the host lists the connection's Id in `MsSql:ConnectionsThatMayReachOtherDatabases`, an array in the host's configuration that is empty until you fill it. A text in it that is not an Id stops the host (`MSSQL-60834`), and an Id no connection has is reported at start (`MSSQL-60836`). The list does not apply to a connection whose login reaches a database the platform keeps its rows in (`MSSQL-100832` in the log).
+
+  Before the upgrade, also list the user databases that let guest connect, which stay open to a limited session and so refuse a connection that must be limited (`MSSQL-100839`). `REVOKE CONNECT FROM guest` in each, unless a connection is meant to reach it:
+
+  ```sql
+  DECLARE @sql nvarchar(max);
+  SELECT @sql = STRING_AGG(CONVERT(nvarchar(max),
+      'SELECT ' + QUOTENAME(name, '''') + ' AS [database] FROM ' + QUOTENAME(name)
+      + '.sys.database_permissions p INNER JOIN ' + QUOTENAME(name)
+      + '.sys.database_principals u ON u.principal_id = p.grantee_principal_id'
+      + ' WHERE u.name = ''guest'' AND p.permission_name = ''CONNECT'' AND p.state IN (''G'', ''W'')'),
+      ' UNION ALL ') WITHIN GROUP (ORDER BY name)
+  FROM sys.databases
+  WHERE database_id > 4 AND state = 0;
+  IF @sql IS NOT NULL EXEC sys.sp_executesql @sql;
+  ```
+
+  `master`, `tempdb` and `msdb` stay open to every login through guest, which is SQL Server's own behaviour the limit does not change (it covers user databases), so keep no data, and no global temporary table (`##`), there.
+  - A connection whose login reaches other databases is refused when its own database is `TRUSTWORTHY` (`MSSQL-100830`), when the login has no user of its own there, such as one known only through a Windows group (`MSSQL-100831`), when a user database on the server lets guest connect, so a limited session could still open it (`MSSQL-100839`, the guest check above), or when the login may not list the server's databases to rule such a one out — a server that denies `VIEW ANY DATABASE` to the login or to `public` (`MSSQL-100840`); then grant the login `VIEW ANY DATABASE`, or list the connection's Id in the setting above.
+  - What a login reaches is read once and kept for `MsSql:SessionReachKeptSeconds`, 300 unless the host sets it. So a right you give the login on another database, or a `CONNECT` you grant guest in a user database, is seen after up to 300 seconds; until then its sessions are not limited.
+  - Give each connection a login of its own: `CREATE LOGIN nfl_data WITH PASSWORD = '<a new password>'; USE NflDb; CREATE USER nfl_data FOR LOGIN nfl_data; ALTER ROLE db_datareader ADD MEMBER nfl_data;`, and `db_datawriter` for a store that is written. Give it no user in another database and no server role.
+
+- **Breaking for scripts on PostgreSQL and SQLite (FDW 1.13.0, FDW-10829).** A PostgreSQL connection takes no script when its login is or can become a superuser or a member of `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files` (`PGSQL-100830`): give it a role without those. Each script now has a session of its own, so a temporary table or a setting of one script is not there for the next. A SQLite script can no longer use `ATTACH` or `VACUUM`.
+
+### Added
+
+- `SettingDefinition.Required`: a server setting the host cannot run without is declared required, for example `DescriptionLanguage`, `MaxPaginationSize` and `DefaultPaginationSize` (FDW-10803).
+
+- **A data store can be kept off the lineage maps (FDW-10789).** Create and update take `ShowInLineage`; the list and the detail answer it. A new store has it on, and an update that leaves it out keeps what is stored. Off, its rows, its pipelines and the access to it do not change. **Upgrade:** run `scripts/migrations/DataStore-ShowInLineage.sql` of the databases repository, then declare `ShowInLineage` last in the host's `DataStore` container. A host that declares it before the column is there fails every read of its data stores.
+
+- **A data store can be limited to some organizations of its tenant (FDW-10789).** Create and update take `VisibleToOrganizations`, a list of organization ids, and the detail answers it. Left out, a create limits nothing and an update keeps what is stored; an empty list lets the whole tenant see the store again. An organization that does not exist or belongs to another tenant is refused. Members of the listed organizations and people who act in the global tenant see and change the store. Nobody else does, and neither does a run that acts for a tenant and not for a person: a pipeline that runs that way cannot use the store. **Upgrade:** declare the container `VisibilityGroup` under the path `security` of the host's platform store (`RowId`, `GroupId`, `GroupType`, `OrgId`, `IsCurrent`, `IsDeleted`, `CreateDate`). Without it a request that lists organizations fails, and every other request works as before.
+
+- **A run can go on while the pieces of its stream are written, where the host answers for one that cannot be written.** Register an `IRunPieceFailures` (`Fdw.Services.Etl.Abstractions`). A graph run then writes its pieces from a queue, in order, and its steps do not wait for the store. When a piece cannot be written the host is asked, and answers with a `RunPieceAnswers` option: `CarryOn`, `TryAgain` or `Stop`. Before the run ends every piece is written or answered for. A host that registers none keeps today's behavior: a step waits for each piece, and one that is not kept fails it. Code of the host that writes pieces of a run through `IRunStream`, in any scope, joins the same queue.
+
+- **Breaking: people a host lets follow a run are given its pieces live.** `IRunAudience.Followers(tenantId, claimRootId, ct)` is new: add it to your own implementation, and answer an empty list to keep what a host does today. It is asked for each piece, so a person taken out gets no next one. When it fails, the piece goes to the run's person alone.
+
+- **Breaking: a piece can be for the run's person alone.** `IRunStream.WriteForPersonAlone` is new: add it to your own implementation. Nobody of the audience is given such a piece, live or on a later read, and it keeps its place in the sequence. **Upgrade, for a host that has an `IRunAudience` or writes private pieces:** add the column with `scripts/migrations/PipelineRunStream-ForPersonAlone.sql` of the databases repository, then declare `ForPersonAlone` last in the host's `PipelineRunStream` container. Without it a private piece is not written and the audience's reads fail. Any other host needs nothing.
+
+- **A host adds its own keys to the session of a connection that acts for a person.** Implement `IUserSessionKey` (`Fdw.Services.Connections.Abstractions`) and register it with `services.AddUserSessionKey<T>()` (`Fdw.Services.Connections`). The SQL Server session context sets it read-only beside `UserId` and `TenantId`, also when it is empty, and a cached answer is kept for each value. A value is read again after ten seconds. A value that cannot be read, is not plain ASCII or is longer than 8000 characters fails the command. **Upgrade, only for a host that adds a key and has its own SQL Server connection class:** call `UserSessionKeys.Prepare(caller, ct)` before the session context is planned, and return its failure; without it a connection opened outside the gateways throws.
+
+- **Ended run grants are removed: the setting `RunGrantRetentionSeconds`.** Once an hour, on a host that runs queued pipelines, grants that ended or were revoked longer ago than this go, with their permissions. A grant that a schedule or an open answer request names stays. While the setting states nothing, nothing is removed.
+
+- **`IEvaluations<TSubject>.AttachedAmong` says which of many subjects have an evaluation attached, in one read (breaking for your own implementations: add it, or answer every subject).** A run asks it once for all its components, in place of one read for each step.
+
+- **A request to join a workspace shows the names of its people (FDW-10655).** Listing, asking, approving and denying add `requestedByName`, `subjectName` and `reviewedByName`. A name is null when the account or role is not found or has no name, and `reviewedByName` when nobody has reviewed the request. No `users:read` is required.
+
+### Changed
+
+- A write that leaves a required server setting switched off, blank or removed is refused with `SETTINGS-22963` (400). Before, `PATCH /settings/server/DescriptionLanguage` with `isActive: false` was taken, every later change of a setting answered 500, and no host started (FDW-10803).
+
+- **A run reads and writes the store less often.** Its pipeline is read once and handed on to the parts of the start that need it, unless more than five seconds pass before the run starts. The last successful run is read only when the pipeline's configuration names it, and its row moves forward in one statement. Old pieces of a tenant are looked for once a minute and not at every step. The sequence of a piece comes back from its insert, so nothing is read to push it.
+
+- **A read of one data store follows its foreign keys one key far** and reads no container of a store that is not named. Before, a store whose tables reference another store's read that one too, and so on.
+
+- **Settings asked for by name are read together:** one read for each level, for one name and for a hundred. Before, each name was a read of its own at the platform level.
+
+- **A run grant is written in one transaction with one insert for its permissions.** Before, each permission was a write of its own, and a failure left the ones before it.
+
+- **The gateways of a host share the tree of its declared data stores.** Before, each of the first requests built its own.
+
+### Fixed
+
+- **A failed read of the sign-in flows or the role grants answers with its own code (FDW 1.13.0, FDW-10803).** The routes that list and change sign-in flows answered `AUTHENTICATION-91261` or `AUTHENTICATION-91307` alone; the code of the read now comes first, for example `Descriptions-61400` when no description language is set.
+
+- **The global and the default tenant can no longer have a workspace template of the same name (FDW 1.13.0, FDW-10905).** Every tenant reads the templates of both, and a tenant without a template of that name of its own was refused with `ConfigurationNameAmbiguous`. A create, a rename or a move that would make the second one is now refused from either side with `SERVICES-41064` (409), which gives the id and the tenant of the template that has the name. An ordinary tenant can still have its own template with the name of a shared one. A pair that exists already is not changed: rename or delete one of the two. A provider of your own can decide about names in the same place with the new `IConfigurationNameGate<T>`.
+
+- **A half-done run is judged by its own pipeline, and ends when that pipeline is gone (FDW 1.13.0, FDW-10862).** The recovery of a run carried out at once reads the run's pipeline by the Id on the run's execution item. Before, it read it by name, and a tenant's pipeline and a shared pipeline of one name left the run open at every sweep. A run that holds no pipeline Id, or whose pipeline is gone, now ends Interrupted with `PIPELINERECOVERY-60892` or `PIPELINERECOVERY-60893` as its reason; before, it stayed open. A run whose pipeline cannot be read, or has no usable half-done rule, stays open as before.
+
+- **A configuration read by name under a system context sees only its tenant's and the shared rows (FDW 1.13.0, FDW-10867).** When a system context carries a tenant, a read by name or by query of a tenant-owned or organization-owned configuration is limited to that tenant's own rows and the shared (global and default) rows; two rows of one name are refused as before. A read with no tenant, and a table that carries no tenant, are not narrowed. A delete by name under such a context reaches that tenant only.
+
+- **A connection keeps its secrets when its credentials cannot be read during an update (FDW-10869).** The update is refused with the reason and the secrets it had just stored are deleted. Before, every earlier secret counted as given up. No connection type we ship can get there; one of your own could.
+
+- **`GET /etl/pipelines/status` answers with the stored pipelines (FDW-10850).** The route read `etl.Pipeline`, a table that does not exist, and failed on a host with our schema. It now reads `pipe.Pipeline`, as the list of pipelines does. A pipeline is marked as executing by its Id: before, a caller who reached two tenants saw both pipelines of one name marked when one of them ran.
+
+- **The count of a pipeline's failures in a row passes over any number of cancelled runs (FDW-10851).** After 20 runs in a row that were cancelled, interrupted or still running, the count ended and older failures were left out, so the failure rule acted too late or never. The store is now asked only for runs that succeeded, failed or timed out.
+
+- **The failure rule judges a pipeline by the runs of its own tenant (FDW-10835).** When two tenants had a pipeline of the same name, the count of failures in a row read the runs of both, and the rule could not find its pipeline by that name at the end of a run (`ConfigurationNameAmbiguous` in the log), so nothing was judged. The runs are now read by tenant and pipeline, and the pipeline by its Id.
+
+- An ETL host that cannot read the setting `MaxPipelineRunRestarts` when it starts no longer closes the cut-off pipeline runs with the reason that the setting is not set. It logs `PIPELINERUN-72759` with the received failure, leaves the runs as they are and reads the setting again every `PipelineRunClaimRenewalSeconds`; the runs are then started again or closed as before (FDW-10818).
+
+- A host starts when the server has no description language or a stored description is broken: the start reads the data stores and the platform's own members without their descriptions (FDW-10803).
+
+- `PATCH /settings/server/{name}` always reads the stored setting, so it can put the description language back. When the description cannot be read for the answer, the setting is stored, the answer is 200 and its `notice` tells it (FDW-10803).
+
+- A broken description fails only the reads that show it. It no longer fails the check of a caller's roles and workspaces, the lists of tag owners, data option owners and a data set's workspaces, the links to a data store, the read of another data store on the same connection, the save of a pipeline graph that uses it, or a script or maintenance command of the ETL gateway on that data store. A route that shows a broken description still answers `Descriptions-91400` (FDW-10803).
+
+- `GET /notifications/lists` answers the description's own refusal, `Descriptions-91400` or `Descriptions-61400`, and not `NOTIFICATION-71030` (FDW-10803).
+
+- `GET /settings/server/{name}` answers the stored setting with the answer 200 and a `notice` when its description cannot be read for the answer, instead of 500, so the setting is shown and the description language can be put back when the server states none (FDW-10803).
+
+- `GET /settings/server` answers the settings with the answer 200 and a `notice` on the page when their descriptions cannot be read for the answer and there is no search, instead of 500. A search over descriptions still answers `Descriptions-61400`, because that search cannot be done without the description language (FDW-10803).
+
+- **A server composed with `AddFdwMcpServer` offers its tools (FDW-10703).** It registered none and answered that `tools/list` was not available, because the list of tool classes bound to the SDK's generic `WithTools` overload.
+
+- **PostgreSQL and SQLite: a failed statement has the category it has on SQL Server (FDW-10661).** On PostgreSQL a statement with a fault answered 502, retry, although it fails the same way every time. A missing table is now `PGSQL-30000` (404), a missing permission `PGSQL-69002` (500), and the other errors of the SQLSTATE classes 22, 23, 42 and P0 are `PGSQL-22007` (400). SQLSTATE 23001, which PostgreSQL 18 has for a foreign key with RESTRICT, is `PGSQL-40002` (409). Locks and errors of the server stay `PGSQL-71001`. On SQLite a statement with a fault, a missing table included, is `SQLITE-22007` (400), a lock is `SQLITE-81001` (503, retry) and a read-only database `SQLITE-69001` (500). **Upgrade:** the failures of `SqliteConnectionLog` had numbers in no category and answered 500. They keep their last four digits: 9740, 9748, 9751 and 9752 are now 7xxxx (502, retry), 9743, 9749 and 9753 are 6xxxx, 9744 and 9745 are 3xxxx, 9741 and 9742 are 2xxxx, and 9746 and 9747 are 9xxxx. Change code or a log filter that looks for an old number.
+
+- **SQLite: a refused row has a message of its own (FDW-10657).** Every error of the database was `SQLITE-9751`, a number in no result category. `SqliteErrorHandlers` finds the message by SQLite's extended result code: a duplicate key is `SQLITE-40001` and a foreign key `SQLITE-40002` (409), a NULL in a required column is `SQLITE-90000` and a CHECK `SQLITE-90001` (500). They are the answers SQL Server and PostgreSQL have, and none is retried. The message has the column or the constraint; SQLite does not tell which foreign key refused a row. A connection calls `SqliteErrorHandlers.FailureMessage` where it reports a failed command or commit; every other error keeps its message.
+
+### Breaking
+
+- **Breaking for your own implementation of `IConfigurationGateway` (FDW 1.13.0, FDW-10867).** The interface has a member `SystemContextTenant`, the tenant a system context carries or none. A gateway derived from `ConfigurationGateway` has it already.
+
+- **Breaking for code that implements or calls these types itself (FDW-10835).** `IPipelineRunHistory.Page`, `PipelineRunOutcomeReader.Page` and `PipelineFailureHistory.Count` take the tenant's Id before the pipeline's name. `IPipelineFailureConfigurations.Read` takes the pipeline's Id in place of its name, and `PipelineFailureReporter.Report` takes the Id before the name.
+
+- **Breaking for your own implementations of two data store interfaces (FDW-10789).** `IDataStoreImplementationConfiguration` has `ShowInLineage` and `VisibilityGroupId`, which are filled from the data store's row and never saved with the implementation. `IDataStoreConfigurationProvider` has `VisibilityGroupOf` and `OrganizationsSeeing`.
+
+- **`PipelineStatusBroadcaster` takes a `TimeProvider` after the hub context (FDW-10786, `Fdw.Services.Pipelines`).** The window between two updates and the time on each update come from it. The pipeline hub's registration adds `TimeProvider.System` when the host has registered no clock. **Upgrade:** code that constructs the broadcaster itself passes `TimeProvider.System`.
+
+- **Breaking: the data gateway refuses a read of a container the caller may not read.** `data.DataContainer.RequiredPermission` and the policies in `data.DataPathPolicy` were stored and never checked. Both data gateways, the standard one and the ETL one, now check them for a query, a text search and a vectorized command, in a unit of work too, and for every container the read joins, unions or tests for related rows. A caller without the permission is refused with `DATA-101000`; one a policy denies with `DATA-101031`; a read with no caller with `DATA-51031`; a policy name the host does not have admits nobody (`DATA-91051`). The system context is admitted, and a container that states no permission under a path that states no policy is read as before. Before you take this version, list the rows that state one: `SELECT Name, RequiredPermission FROM data.DataContainer WHERE RequiredPermission IS NOT NULL AND IsCurrent = 1 AND IsDeleted = 0` and the current rows of `data.DataPathPolicy`. Not checked: writes, a script a connection runs as it stands, and reads through a configuration gateway. `DataContainerConfiguration.RequiredPermission` is new. A cached answer is kept apart by the caller's permissions, roles and organization, so two credentials of one person with different permissions no longer share one; this holds for a privileged read too.
+
+- **Breaking: the first revision of an organization's documents states the tenant, and a document may state its person.** `StartOrganizationRevisionCommand` takes the tenant after the organization and has a problem when it states none, so a store can keep the row to its tenant. `IOrganizationRevisions.Start` is unchanged. A document that implements the new `IPersonDocumentRecord` states the person it belongs to (`PersonId`), and the store that saves it can write it for a row rule. A document that does not implement it leaves the stored person as it is.
+
+- **Breaking: a run's request row and its output rows state the person the run works for.** `EtlPipelineRunRequestRecord` and `EtlPipelineRunOutputRecord` have `PersonId` (null for a run that works for no person), so a row rule can keep a person's run parameters and outputs to that person. `IPipelineRunOutputs.Record` takes `Guid? personId` after the tenant. The databases need `PersonId UNIQUEIDENTIFIER NULL` on `etl.PipelineRunRequest` and `etl.PipelineRunOutput`. Add the columns and discover the containers again before a row rule reads them: a write leaves out a field its container does not have.
+
+- **Breaking for a connection that closes the session keys itself: a session that is not the system's states that it is not (SQL Server).** `DenySessionContext`, `ForUserSessionContext` and `TenantRunSessionContext` set `System` to `0`, read-only, and so are `TenantRun` for a session that is no tenant's run and `TenantId` for a caller in no tenant. A statement that a caller wrote and that runs in the session can no longer set one of them and read past the row rules. A connection of your own that sets one of these keys after the framework's statement fails with SQL Server error 15664, because a read-only key cannot be set twice: remove that step when you take this version.
+
+- **A connection is saved without credentials and refused when it is used (`CONNECTIONS-120001`, 409).** Creating or updating a connection with no `credentials` is accepted, and each credential reads back `isSet=false`; the save no longer answers `CredentialRequired`, which now refuses only an administrator who names where credentials are kept and leaves one unnamed. A stored connection whose authentication method requires a secret that has not been set is refused by `ConnectionProvider` before it is built, so nothing is sent to its target. `IConnectionType` gains `RequireCredentials`, which `ConnectionTypeBase` implements from what the kind already declares; a test double of `IConnectionType` states it. A kind with a credential it can open without declares it with `ConnectionCredentialField.Optional`.
+
 ## [1.12.2] - 2026-12-26
 
 ### Breaking

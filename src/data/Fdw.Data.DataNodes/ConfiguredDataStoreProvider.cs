@@ -243,7 +243,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         // The other stores of the connection are read for what this store's slice cannot answer: the containers the command also reads, which may be theirs, and the
         // containers its keys reference that it does not hold (FDW-9967).
         var beyond = joinedContainers.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.Ordinal).ToList();
-        var unheldKeys = UnheldReferences(slice.Value!);
+        var unheldKeys = UnheldReferences(slice.Value!, named);
         IReadOnlyList<IDataStoreImplementationConfiguration> siblings = [];
         if (beyond.Count > 0 || unheldKeys.Count > 0)
         {
@@ -265,12 +265,16 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         return path.Value.Container(containerName);
     }
 
-    // The ids of the keys the slice's foreign keys reference and no container of the slice holds (FDW-9984): the key says the container, so nothing else is stated.
-    private static List<string> UnheldReferences(IDataStoreImplementationConfiguration slice)
+    // The ids of the keys the named containers' foreign keys reference and no container of the slice holds (FDW-9984): the key says the container, so nothing else is stated.
+    // Why the named containers only: the build resolves the keys of those alone (DeclareSlice). A container that is in the slice because one of them references it is not followed further, or
+    // one container of a chain would read every other store of the connection for a key nobody resolves.
+    private static List<string> UnheldReferences(IDataStoreImplementationConfiguration slice, IReadOnlyCollection<string> named)
     {
-        var keys = slice.Paths.SelectMany(path => path.Containers).SelectMany(container => container.Keys).ToList();
-        var held = keys.Select(key => key.Id).ToHashSet();
-        return [.. keys
+        var containers = slice.Paths.SelectMany(path => path.Containers).ToList();
+        var held = containers.SelectMany(container => container.Keys).Select(key => key.Id).ToHashSet();
+        return [.. containers
+            .Where(container => named.Contains(container.Name, StringComparer.OrdinalIgnoreCase))
+            .SelectMany(container => container.Keys)
             .Select(key => key.ReferencedKeyId)
             .OfType<Guid>()
             .Where(id => !held.Contains(id))
@@ -282,7 +286,8 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     private sealed record SliceNarrowing(IReadOnlyList<string> Names, IReadOnlyList<string> KeyIds);
 
     // The other configured stores of a store's connection, read as the caller, so one the caller cannot see is not among them (FDW-9967): whole when no names are given,
-    // else each with the containers of those names, and only the stores that hold one. A store that states no connection has none.
+    // else each with the containers of those names, and only the stores that hold one. A store that states no connection has none. They are read for their keys, without
+    // descriptions, so a description of one store that cannot be read does not fail the others of its connection (FDW-10803).
     private async Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>> SiblingConfigurations(
         IDataStoreImplementationConfiguration store, SliceNarrowing? narrowing, CancellationToken cancellationToken)
     {
@@ -300,7 +305,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         foreach (var row in rows.Value!.Where(row => row.ConnectionId == connectionId && !string.Equals(row.Name, store.Name, StringComparison.OrdinalIgnoreCase)))
         {
             var read = narrowing is null
-                ? await _configurationProvider.Get(row.Id, cancellationToken).ConfigureAwait(false)
+                ? await _configurationProvider.Get(row.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)
                 : await ReadNarrowed(row, narrowing, cancellationToken).ConfigureAwait(false);
             // A store deleted since the list was read is no longer one of the connection's (FDW-10105). Any other failure is not "gone" and stops the read (FDW-4281).
             if (read.IsFailure && !FailureCategory.IsMissing(read))
@@ -351,7 +356,7 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
         if (first.IsFailure)
             return first;
 
-        var referenced = UnheldReferences(first.Value!);
+        var referenced = UnheldReferences(first.Value!, named);
         if (referenced.Count == 0)
             return first;
 

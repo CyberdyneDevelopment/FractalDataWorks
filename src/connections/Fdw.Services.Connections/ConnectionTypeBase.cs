@@ -277,6 +277,30 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     }
 
     /// <inheritdoc/>
+    public IGenericResult RequireCredentials(IConnectionImplementationConfiguration configuration, ILogger logger)
+    {
+        var reads = ReadsStoredSecret(configuration, logger);
+        if (reads.IsFailure)
+            return reads;
+        if (!reads.Value)
+            return GenericResult.Success();
+
+        var slots = CredentialSlots(configuration, logger);
+        if (slots.IsFailure)
+            return slots;
+
+        var missingFields = slots.Value!.MissingRequiredFields;
+        if (missingFields.Count == 0)
+            return GenericResult.Success();
+
+        var missing = string.Join(", ", missingFields);
+        return GenericResult.Chain(
+            Results.ConnectionsResultCodes.ByName("CredentialNotSet"),
+            GenericResult.Failure(ConnectionCredentialLog.CredentialNotSet(logger, configuration.Name, slots.Value.Method, missing)),
+            ResultDetails.Create("name", configuration.Name, "method", slots.Value.Method, "missing", missing));
+    }
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Narrows to this kind's own configuration and asks <see cref="BindCredentialReferences"/>; a configuration of
     /// another kind is refused.

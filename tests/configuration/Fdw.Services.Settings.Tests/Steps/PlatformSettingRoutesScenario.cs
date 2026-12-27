@@ -42,6 +42,9 @@ internal sealed class PlatformSettingRoutesScenario
     /// <summary>Gets or sets a value indicating whether the server's records cannot be read.</summary>
     public bool ServerUnreadable { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the descriptions cannot be read.</summary>
+    public bool DescriptionsUnreadable { get; set; }
+
     /// <summary>Gets the names of the records written.</summary>
     public List<string> Written { get; } = [];
 
@@ -127,6 +130,9 @@ internal sealed class PlatformSettingRoutesScenario
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerUnreadable
             ? GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Failure(new GenericMessage("the store did not answer"))
             : GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success([.. Server]));
+        provider.AnswersTogether(() => ServerUnreadable
+            ? GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Failure(new GenericMessage("the store did not answer"))
+            : GenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>.Success([.. Server]));
         provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string name, CancellationToken _) => ServerUnreadable
             ? GenericResult<IServerSettingImplementationConfiguration>.Failure(new GenericMessage("the store did not answer"))
             : GenericResult<IServerSettingImplementationConfiguration>.Success(
@@ -171,7 +177,7 @@ internal sealed class PlatformSettingRoutesScenario
         return GenericResult.Success();
     }
 
-    private static IDescriptionReader Reader()
+    private IDescriptionReader Reader()
     {
         var reader = new Mock<IDescriptionReader>();
         reader.Setup(r => r.ReadMany(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -179,7 +185,7 @@ internal sealed class PlatformSettingRoutesScenario
         reader.Setup(r => r.Fill(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<ServerSettingDetailDto>>(), It.IsAny<Func<ServerSettingDetailDto, Guid>>(),
                 It.IsAny<Action<ServerSettingDetailDto, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(() => DescriptionsUnreadable ? GenericResult.Failure(new GenericMessage("the server has no description language")) : GenericResult.Success());
         return reader.Object;
     }
 

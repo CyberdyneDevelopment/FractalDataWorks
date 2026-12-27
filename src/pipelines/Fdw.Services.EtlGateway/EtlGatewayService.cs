@@ -68,9 +68,21 @@ public sealed class EtlGatewayService : IEtlGateway
             return admitted.ToNewResult<T>();
         }
 
-        return Capable<IScriptedDataConnection>(admitted.Value.Connection) is { } scripted
-            ? await Run(description, dataStore, admitted.Value.ConnectionId, () => scripted.Execute(command, cancellationToken)).ConfigureAwait(false)
-            : GenericResult<T>.Failure(EtlGatewayLog.NotSupported(_logger, dataStore, description));
+        if (Capable<IScriptedDataConnection>(admitted.Value.Connection) is not { } scripted)
+        {
+            return GenericResult<T>.Failure(EtlGatewayLog.NotSupported(_logger, dataStore, description));
+        }
+
+        // A script is arbitrary text, so it runs only on a connection that keeps it inside its own database (FDW-10829).
+        if (scripted is not ILimitsScripts limits)
+        {
+            return GenericResult<T>.Failure(EtlGatewayLog.ScriptsNotLimited(_logger, dataStore, description));
+        }
+
+        var limited = limits.ScriptsAreLimited();
+        return limited.IsFailure
+            ? limited.ToNewResult<T>()
+            : await Run(description, dataStore, admitted.Value.ConnectionId, () => scripted.Execute(command, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -176,7 +188,7 @@ public sealed class EtlGatewayService : IEtlGateway
     // The connection a store states. A store that cannot be read or states none answers null and is left to Resolve, which refuses it with its own reason.
     private async Task<Guid?> ConnectionOf(string dataStore, CancellationToken cancellationToken)
     {
-        var store = await _dataStores.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+        var store = await _dataStores.Get(dataStore, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         return store.IsSuccess ? store.Value?.ConnectionId : null;
     }
 
@@ -212,7 +224,7 @@ public sealed class EtlGatewayService : IEtlGateway
         string dataStore, Func<Guid, CancellationToken, Task<IGenericResult<IDataConnection>>> open, CancellationToken cancellationToken)
     {
         // The store's row alone: ConnectionId is a field of it, and reading it whole would compose everything under it.
-        var store = await _dataStores.Get(dataStore, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+        var store = await _dataStores.Get(dataStore, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (store.IsFailure || store.Value is null)
         {
             return GenericResult<(Guid?, IDataConnection)>.Failure(EtlGatewayLog.StoreNotResolved(_logger, dataStore, store.NoValueReason().Message));

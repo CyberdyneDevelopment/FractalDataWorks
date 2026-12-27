@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using CmdBuilders = Fdw.Commands.Data.Extensions;
 
@@ -161,6 +163,43 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
             .Where("IsDeleted", false);
     }
 
+    /// <summary>
+    /// Whether the domain's table carries a <c>TenantId</c> column, so a read or write by name can be limited to a tenant: a
+    /// tenant-owned record (its own <c>TenantId</c>), or an organization-owned one — an organization is within a tenant, so
+    /// <c>conn.Connection</c>, <c>pipe.Pipeline</c> and <c>data.DataSet</c> carry the tenant too, though the record surfaces
+    /// only the organization (FDW-10867). The query filters the column by name; it does not read it off the record.
+    /// </summary>
+    private static bool TableCarriesTenant
+        => typeof(ITenantOwnedDomainConfiguration).IsAssignableFrom(typeof(TConfig))
+            || typeof(IOrganizationOwnedDomainConfiguration).IsAssignableFrom(typeof(TConfig));
+
+    /// <summary>
+    /// The condition that limits a read under a system context carrying <paramref name="systemTenant"/> to the rows of that
+    /// tenant and of the shared (global, default) tenants: TenantId is the tenant or is in the shared set, whatever the
+    /// visibility group or organization. A system context is no person, so a row narrowed to an organization and a Restricted
+    /// row — both read only from a system context (<c>security.fn_TenantFilter</c>, FDW-1086) — are its own tenant's and
+    /// stay readable; two matches of one name are refused as before. Null when there is no system tenant or the table carries
+    /// no tenant, so the read is not narrowed (FDW-10867). The two forms of the scope — this node and
+    /// <see cref="ApplySystemTenantScope"/> on a builder — are the same filter and change together.
+    /// </summary>
+    protected static IFilterNode? SystemTenantScope(Guid? systemTenant)
+        => systemTenant is { } tenant && TableCarriesTenant
+            ? MemberScope.OrPlatform(MemberScope.OfTenant(tenant))
+            : null;
+
+    /// <summary>Adds <see cref="SystemTenantScope"/> to a builder, or returns it unchanged when there is no scope (FDW-10867).</summary>
+    protected static QueryCommandBuilder<TConfig> ApplySystemTenantScope(QueryCommandBuilder<TConfig> builder, Guid? systemTenant)
+    {
+        if (systemTenant is not { } tenant || !TableCarriesTenant)
+            return builder;
+
+        return builder
+            .BeginOrGroup()
+                .Where(nameof(ITenantOwnedDomainConfiguration.TenantId), tenant)
+                .Where(nameof(ITenantOwnedDomainConfiguration.TenantId), FilterOperators.ByName("In"), PlatformTenants.Shared.Cast<object?>().ToList())
+            .EndGroup();
+    }
+
     /// <summary>Builds a query for a configuration record by name.</summary>
     /// <param name="dataStoreName">The data store to read from.</param>
     /// <param name="pathName">The path within the data store.</param>
@@ -169,11 +208,17 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// When supplied, returns the version in force at that instant instead of the current version.
     /// Only meaningful for configurations declared <c>Temporal</c>.
     /// </param>
-    public virtual IDataCommand Get(string dataStoreName, string pathName, string name, DateTimeOffset? asOf = null)
+    /// <param name="systemTenant">
+    /// The tenant a system context carries, when the read runs under one, so a tenant-owned table is limited to that
+    /// tenant's own and the shared rows (<see cref="SystemTenantScope"/>, FDW-10867). Null leaves the read as it was.
+    /// </param>
+    public virtual IDataCommand Get(string dataStoreName, string pathName, string name, DateTimeOffset? asOf = null, Guid? systemTenant = null)
     {
-        return ApplyVersionFilter(
-                new QueryCommandBuilder<TConfig>(dataStoreName, pathName, TableName).Where(NameColumn, name),
-                asOf)
+        return ApplySystemTenantScope(
+                ApplyVersionFilter(
+                    new QueryCommandBuilder<TConfig>(dataStoreName, pathName, TableName).Where(NameColumn, name),
+                    asOf),
+                systemTenant)
             .Build().Command;
     }
 
@@ -354,17 +399,21 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// The container's declared key fields, read from its configuration by the provider. They complete
     /// the ordering, so two requests for consecutive pages cannot overlap or skip a row.
     /// </param>
+    /// <param name="systemTenant">
+    /// The tenant a system context carries, when the read runs under one, so a tenant-owned table is limited to that
+    /// tenant's own and the shared rows (<see cref="SystemTenantScope"/>, FDW-10867). Null leaves the read as it was.
+    /// </param>
     /// <remarks>
     /// The version predicates are always present and the caller's filter is ANDed to them: a query can
     /// narrow what is current, never reach a retired or deleted row. With no ordering asked for, the
     /// records come in name order, as <c>List</c> returns them. The page asks for one row past the
     /// take: that row is how the page knows another follows, without counting.
     /// </remarks>
-    public virtual IDataCommand Get(string dataStoreName, string pathName, DomainQuery query, IReadOnlyList<string> keyFields)
+    public virtual IDataCommand Get(string dataStoreName, string pathName, DomainQuery query, IReadOnlyList<string> keyFields, Guid? systemTenant = null)
     {
         return new QueryCommand<TConfig>
         {
-            Filter = QueryFilter(query),
+            Filter = QueryFilter(query, systemTenant),
             Ordering = QueryOrdering(query, keyFields),
             Paging = new PagingExpression { Skip = query.Skip, Take = query.Take + 1 },
         };
@@ -374,12 +423,17 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// <param name="dataStoreName">The data store to read from.</param>
     /// <param name="pathName">The path within the data store.</param>
     /// <param name="query">The caller's filter; its ordering and page do not apply to a count.</param>
+    /// <param name="systemTenant">
+    /// The tenant a system context carries, when the count runs under one, so a tenant-owned table is limited to that
+    /// tenant's own and the shared rows (<see cref="SystemTenantScope"/>, FDW-10867), to match the page it counts for. Null
+    /// leaves the count as it was.
+    /// </param>
     /// <returns>A query whose one row carries the number in <see cref="CountColumn"/>.</returns>
-    public virtual IDataCommand Count(string dataStoreName, string pathName, DomainQuery query)
+    public virtual IDataCommand Count(string dataStoreName, string pathName, DomainQuery query, Guid? systemTenant = null)
     {
         return new QueryCommand<Dictionary<string, object?>>
         {
-            Filter = QueryFilter(query),
+            Filter = QueryFilter(query, systemTenant),
             Aggregation = new AggregationExpression
             {
                 GroupByFields = [],
@@ -446,8 +500,8 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
             ClaimsRows = true,
         };
 
-    // The caller's filter narrows the current rows; it never widens them.
-    private static FilterExpression QueryFilter(DomainQuery query)
+    // The caller's filter narrows the current rows; it never widens them. A system context's tenant narrows them again (FDW-10867).
+    private static FilterExpression QueryFilter(DomainQuery query, Guid? systemTenant = null)
     {
         var nodes = new List<IFilterNode>
         {
@@ -456,6 +510,8 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
         };
         if (query.Filter?.Root is { } asked)
             nodes.Add(asked);
+        if (SystemTenantScope(systemTenant) is { } scope)
+            nodes.Add(scope);
 
         return new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = nodes } };
     }

@@ -60,3 +60,11 @@ Feature: The platform settings route creates and reaches the server's record of 
     Then the settings route answers 200
     And the server holds an active, unlocked record of "UnrecordedContainersInRuns" that states "Allowed"
     And the answer has no notice
+
+  Scenario: A setting is updated while descriptions cannot be read, and the answer says so
+    Given the server's record of "DescriptionLanguage" states "en-US" and is switched off
+    And no description can be read
+    When an administrator updates the server setting "DescriptionLanguage" to "en-US" and makes it active
+    Then the settings route answers 200
+    And the server holds an active, unlocked record of "DescriptionLanguage" that states "en-US"
+    And the answer says the description could not be read

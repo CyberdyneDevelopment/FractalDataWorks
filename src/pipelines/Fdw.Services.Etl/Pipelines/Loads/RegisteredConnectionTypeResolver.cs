@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
@@ -38,7 +39,8 @@ public sealed class RegisteredConnectionTypeResolver : IConnectionTypeResolver
         if (_configurations is null)
             return GenericResult<IConnectionType>.Failure(PipelineRunLog.LoadServiceMissing(_logger, Owner, "connection configuration provider"));
 
-        var configuration = await _configurations.Get(connectionId, cancellationToken).ConfigureAwait(false);
+        // Record-only: the type is read from the connection's Implementation, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var configuration = await _configurations.Get(connectionId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (configuration.IsFailure)
             return configuration.ToNewResult<IConnectionType>();
 

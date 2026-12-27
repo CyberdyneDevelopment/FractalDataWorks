@@ -60,6 +60,9 @@ public sealed class SchedulerServiceProviderGetAllTests
         var store = new Mock<IDomainConfigurationProvider<ISchedulerImplementationConfiguration>>();
         store.Setup(s => s.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<ISchedulerImplementationConfiguration>>.Success(configurations));
+        // ResolveAll asks the all-items Get with the level and options when the provider reads record-only (FDW-10803).
+        store.Setup(s => s.Get(It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((int level, ConfigurationReadOptions options, CancellationToken ct) => store.Object.Get(ct));
 
         var implementation = new Mock<IImplementationServiceProvider<IFrameworkSchedulingService, ISchedulerImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<ISchedulerImplementationConfiguration>(), It.IsAny<CancellationToken>()))

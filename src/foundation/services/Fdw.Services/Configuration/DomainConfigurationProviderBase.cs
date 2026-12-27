@@ -270,7 +270,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             return GenericResult<TImplementationConfiguration>.Failure(
                 DefaultConfigurationProviderLog.ReadArgumentOutOfRange(_logger, typeof(TImplementationConfiguration).Name, nameof(levels), levels));
 
-        var row = await DomainRow(_commands.Find(DataStoreName, PathName, name), name, ct).ConfigureAwait(false);
+        var row = await DomainRowByName(name, ct).ConfigureAwait(false);
         if (row.IsFailure) return row.ToNewResult<TImplementationConfiguration>();
         return row.Value is not { } member
             ? GenericResult<TImplementationConfiguration>.Success(default!)
@@ -288,7 +288,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             return GenericResult<TImplementationConfiguration>.Failure(
                 DefaultConfigurationProviderLog.ReadArgumentOutOfRange(_logger, typeof(TImplementationConfiguration).Name, nameof(levels), levels));
 
-        var row = await DomainRow(_commands.Find(DataStoreName, PathName, name), name, ct).ConfigureAwait(false);
+        var row = await DomainRowByName(name, ct).ConfigureAwait(false);
         if (row.IsFailure) return row.ToNewResult<TImplementationConfiguration>();
         return row.Value is not { } member
             ? GenericResult<TImplementationConfiguration>.Success(default!)
@@ -304,7 +304,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// <returns>Whether the member is there, or the failure of the read.</returns>
     protected async Task<IGenericResult<bool>> HasDomainRow(string name, CancellationToken ct = default)
     {
-        var row = await DomainRow(_commands.Find(DataStoreName, PathName, name), name, ct).ConfigureAwait(false);
+        var row = await DomainRowByName(name, ct).ConfigureAwait(false);
         return row.IsFailure ? row.ToNewResult<bool>() : GenericResult<bool>.Success(row.Value is not null);
     }
 
@@ -372,7 +372,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// <inheritdoc/>
     /// <remarks>
     /// One read of the current rows of the name through the generic row reader, which sees what the caller's session sees (the system context sees every tenant's), then the
-    /// member of the one row a platform tenant owns, read as <see cref="Get(Guid, CancellationToken)"/> reads it. A row of any other tenant is never counted: a tenant that
+    /// member of the one row a platform tenant owns, read whole but without the members another domain supplies, such as a description (FDW-10803). A row of any other tenant is never counted: a tenant that
     /// states a member of this name changes nothing for a caller that asks for the platform's. No row is chosen when none is the platform's: none is a success with no value.
     /// </remarks>
     public async Task<IGenericResult<TImplementationConfiguration>> GetPlatformOwned(string name, CancellationToken ct = default)
@@ -382,7 +382,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             return owned.ToNewResult<TImplementationConfiguration>();
 
         return owned.Value is { } member
-            ? await Get(member, ct).ConfigureAwait(false)
+            ? await Get(member, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false)
             : GenericResult<TImplementationConfiguration>.Success(default!);
     }
 
@@ -590,7 +590,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             return GenericResult<int?>.Success(null);
 
         var counted = await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
-            _commands.Count(DataStoreName, PathName, query), Target, ct).ConfigureAwait(false);
+            _commands.Count(DataStoreName, PathName, query, gateway.SystemContextTenant), Target, ct).ConfigureAwait(false);
         if (!counted.IsSuccess) return counted.ToNewResult<int?>();
 
         return counted.Value?.FirstOrDefault() is { } row
@@ -727,8 +727,22 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     {
         var gateway = _gatewayProvider.Get(DataStoreName);
         if (gateway.IsFailure) return gateway.ToNewResult<TDomain?>();
+        return await DomainRowOn(gateway.Value!, command, key, ct).ConfigureAwait(false);
+    }
 
-        var rows = await gateway.Value!.Execute<IEnumerable<TDomain>>(command, Target, ct).ConfigureAwait(false);
+    // The current member of a name. A read by name under a system context carrying a tenant sees only that tenant's own and
+    // the shared rows, as a person of the tenant does (FDW-10867); the gateway states the tenant, so the gateway is read
+    // first and the command built from it.
+    private async Task<IGenericResult<TDomain?>> DomainRowByName(string name, CancellationToken ct)
+    {
+        var gateway = _gatewayProvider.Get(DataStoreName);
+        if (gateway.IsFailure) return gateway.ToNewResult<TDomain?>();
+        return await DomainRowOn(gateway.Value!, _commands.Find(DataStoreName, PathName, name, gateway.Value!.SystemContextTenant), name, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult<TDomain?>> DomainRowOn(IConfigurationGateway gateway, IDataCommand command, string key, CancellationToken ct)
+    {
+        var rows = await gateway.Execute<IEnumerable<TDomain>>(command, Target, ct).ConfigureAwait(false);
         if (!rows.IsSuccess) return rows.ToNewResult<TDomain?>();
         var single = OnlyRow(rows.Value, key);
         if (single.IsFailure || single.Value is not null) return single;
@@ -775,7 +789,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     private async Task<IGenericResult<(TDomain Member, IImplementationConfigurationProvider<TImplementationConfiguration> Implementation)>> MemberProvider(
         string name, CancellationToken ct)
     {
-        var row = await DomainRow(_commands.Find(DataStoreName, PathName, name), name, ct).ConfigureAwait(false);
+        var row = await DomainRowByName(name, ct).ConfigureAwait(false);
         if (row.IsFailure) return row.ToNewResult<(TDomain, IImplementationConfigurationProvider<TImplementationConfiguration>)>();
         if (row.Value is not { } member)
             return GenericResult<(TDomain, IImplementationConfigurationProvider<TImplementationConfiguration>)>.Failure(
@@ -1582,11 +1596,8 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var target = await CheckTarget(current.Value, implementationConfiguration.Id, name, mayCreate, mayReplace, unit, ct).ConfigureAwait(false);
         if (target.IsFailure) return target;
 
-        if (current.Value is { } holder)
-        {
-            var named = await RefuseOtherMembersName(holder, implementationConfiguration.Id, name, unit, ct).ConfigureAwait(false);
-            if (named.IsFailure) return named;
-        }
+        var named = await AdmittedName(current.Value, implementationConfiguration, name, unit, ct).ConfigureAwait(false);
+        if (named.IsFailure) return named;
 
         var domainRow = current.Value is { } found
             ? await CurrentDomainRow(found, found.Name, implementationConfiguration, writable.Value!, domainContainer.Value!, unit, ct).ConfigureAwait(false)
@@ -2009,6 +2020,18 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
                 DefaultConfigurationProviderLog.ProviderCannotSupersede(_logger, current.Name, leaving.Value!.GetType().ToString()));
     }
 
+    // Whether the write may use the name: a name a row holds, by the member it belongs to; a name no row holds, by the provider's gate (FDW-10905), where it declares one.
+    private Task<IGenericResult> AdmittedName(
+        TDomain? holder, TImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken ct)
+    {
+        if (holder is not null)
+            return RefuseOtherMembersName(holder, record.Id, name, unit, ct);
+
+        return this is IConfigurationNameGate<TImplementationConfiguration> gate
+            ? gate.AdmitsName(record, name, unit, ct)
+            : Task.FromResult(GenericResult.Success());
+    }
+
     /// <summary>Refuses a record that is one member saved under the name of another.</summary>
     /// <remarks>
     /// A record carrying the Id of a current member is that member. The row that carries the name is the row the save writes into, so a record
@@ -2391,10 +2414,21 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         return committed.IsSuccess ? held : committed.ToNewResult<Guid?>();
     }
 
+    // Whether the domain's table carries a TenantId column — a tenant-owned record, or an organization-owned one (an
+    // organization is within a tenant, so conn.Connection, pipe.Pipeline and data.DataSet carry the tenant too) — so a write
+    // or delete by name under a system context can be limited to the context's tenant by its own TenantId (FDW-10867).
+    private static readonly bool DomainCarriesTenant =
+        typeof(ITenantOwnedDomainConfiguration).IsAssignableFrom(typeof(TDomain))
+        || typeof(IOrganizationOwnedDomainConfiguration).IsAssignableFrom(typeof(TDomain));
+
     private async Task<IGenericResult<Guid?>> HoldIn(
         string name, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, ConfigurationWriteScope unit, CancellationToken ct)
     {
-        var rows = await unit.Read<IEnumerable<TDomain>>(_commands.Find(DataStoreName, PathName, name), Target, ct).ConfigureAwait(false);
+        // A write by name under a system context changes the writing tenant's own member of the name, never a shared one or another tenant's (FDW-10867).
+        var held = unit.SystemContextTenant is { } tenant && DomainCarriesTenant
+            ? _commands.GetInTenant(DataStoreName, PathName, name, tenant)
+            : _commands.Find(DataStoreName, PathName, name);
+        var rows = await unit.Read<IEnumerable<TDomain>>(held, Target, ct).ConfigureAwait(false);
         if (!rows.IsSuccess) return rows.ToNewResult<Guid?>();
 
         var row = OnlyRow(rows.Value, name);
@@ -2614,8 +2648,11 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         var gateway = _gatewayProvider.Get(DataStoreName);
         if (gateway.IsFailure) return gateway.ToNewResult<TImplementationConfiguration>();
 
-        var rows = await gateway.Value!.Execute<IEnumerable<TDomain>>(
-            _commands.Get(DataStoreName, PathName, name), Target, ct).ConfigureAwait(false);
+        // A delete by name under a system context targets the writing tenant's own member of the name, never a shared one or another tenant's (FDW-10867).
+        var byName = gateway.Value!.SystemContextTenant is { } tenant && DomainCarriesTenant
+            ? _commands.GetInTenant(DataStoreName, PathName, name, tenant)
+            : _commands.Get(DataStoreName, PathName, name);
+        var rows = await gateway.Value!.Execute<IEnumerable<TDomain>>(byName, Target, ct).ConfigureAwait(false);
         if (!rows.IsSuccess) return rows.ToNewResult<TImplementationConfiguration>();
         var single = OnlyRow(rows.Value, name);
         if (single.IsFailure) return single;

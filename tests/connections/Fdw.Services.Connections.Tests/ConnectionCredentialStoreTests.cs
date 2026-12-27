@@ -211,14 +211,33 @@ public class ConnectionCredentialStoreTests
     }
 
     [Fact]
-    public async Task AConnectionWhoseMethodNeedsACredentialIsRefusedWithoutOne()
+    public async Task AConnectionIsCreatedAndEditedWithoutCredentialsAndReadsThemBackNotSet()
     {
         var (type, connection) = SqlAuthConnection(new Dictionary<string, string?> { ["Username"] = "app" });
-        var (services, _) = Services(Store);
+        var (services, manager) = Services(Store);
 
-        var result = await ConnectionCredentialStore.Store(type.Object, connection, credentials: null, services, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var created = await ConnectionCredentialStore.Prepare(
+            type.Object, before: null, connection, credentials: null, callerIsPlatformAdmin: false, services, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var before = type.Object.CredentialSlots(connection, NullLogger.Instance).Value;
+        var edited = await ConnectionCredentialStore.Prepare(
+            type.Object, before, connection, credentials: null, callerIsPlatformAdmin: false, services, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsFailure.ShouldBeTrue();
+        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
+        edited.IsSuccess.ShouldBeTrue(edited.CurrentMessage);
+        created.Value!.Written.ShouldBeEmpty();
+        type.Object.CredentialSlots(connection, NullLogger.Instance).Value!.IsSet(Field).ShouldBeFalse();
+        manager.Verify(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AnAdministratorWhoNamesASecretManagerAndNotEverySecretIsRefused()
+    {
+        var (type, connection) = SqlAuthConnection(new Dictionary<string, string?> { [ConnectionCredentialProperties.SecretManager] = ExternalManager });
+        var (services, _, _) = ExternalServices();
+
+        var result = await ConnectionCredentialStore.Prepare(
+            type.Object, before: null, connection, credentials: null, callerIsPlatformAdmin: true, services, NullLogger.Instance, TestContext.Current.CancellationToken);
+
         Code(result).ShouldBe("CredentialRequired");
     }
 
@@ -378,7 +397,7 @@ public class ConnectionCredentialStoreTests
     [Fact]
     public void TheNewCredentialCodesShowTheCallerWhy()
     {
-        foreach (var name in new[] { "CredentialsUndetermined", "CredentialReferenceReserved", "CredentialFieldsInvalid", "CredentialRequired", "CredentialTestNotSupported", "CredentialPersistFailed", "CredentialFieldNameRefused",
+        foreach (var name in new[] { "CredentialsUndetermined", "CredentialReferenceReserved", "CredentialFieldsInvalid", "CredentialRequired", "CredentialNotSet", "CredentialTestNotSupported", "CredentialPersistFailed", "CredentialFieldNameRefused",
             "CredentialsManagedExternally", "ExternalCredentialUnavailable", "CredentialReferenceAndValue", "ExternalSecretNameReserved" })
         {
             ConnectionsResultCodes.ByName(name).FormatClientMessage(ResultDetails.Create("name", "Warehouse"))
@@ -550,6 +569,30 @@ public class ConnectionCredentialStoreTests
             services, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         Code(result).ShouldBe("ExternalCredentialUnavailable");
+    }
+
+    // FDW-10869: when what the connection names now cannot be read, no secret is known to be unused.
+    [Fact]
+    public async Task WhenTheSlotsCannotBeReadAfterTheWriteTheOldSecretStaysAndTheNewOneIsDeleted()
+    {
+        var before = ConnectionCredentialSlots.From("SqlAuth", [Password], Stored());
+        var values = Stored();
+        var (type, connection) = SqlAuthConnection(values);
+        type.Setup(t => t.CredentialSlots(connection, It.IsAny<ILogger>()))
+            .Returns(() => string.Equals(values[Field], MintedName, StringComparison.Ordinal)
+                ? GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.From("SqlAuth", [Password], values))
+                : GenericResult<ConnectionCredentialSlots>.Failure(
+                    ConnectionsResultCodes.ByName("CredentialsUndetermined"), ResultDetails.Create("name", "Warehouse", "reason", "no method")));
+        var (services, manager) = Services(Store);
+
+        var result = await ConnectionCredentialStore.Prepare(
+            type.Object, before, connection, new Dictionary<string, string> { [Field] = "n3w" }, callerIsPlatformAdmin: false,
+            services, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        Code(result).ShouldBe("CredentialsUndetermined");
+        manager.Verify(m => m.Execute(It.Is<ISecretManagerCommand<IGenericResult>>(c => c.SecretKey == MintedName), It.IsAny<CancellationToken>()), Times.Never);
+        manager.Verify(m => m.Execute(It.Is<ISecretManagerCommand<IGenericResult>>(c => c.SecretKey == values[Field]), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

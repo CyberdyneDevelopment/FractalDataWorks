@@ -330,6 +330,8 @@ public partial class ConnectionTypes : ServiceTypeCollectionBase<
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
                     ConnectionTypes.ConfigurationConnection,
                     sp.GetRequiredService<IDeclaredDocumentRecordConnectionProvider>(),
+                    sp.GetRequiredService<IDeclaredConnectionProvider>(),
+                    new Lazy<IConnectionConfigurationProvider>(() => sp.GetRequiredService<IConnectionConfigurationProvider>()),
                     sp.GetServices<IOperationalStores>(),
                     sp.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(),
                     sp.GetService<ILogger<ConnectionPurposeGate>>()));

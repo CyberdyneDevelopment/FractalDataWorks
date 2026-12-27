@@ -29,9 +29,14 @@ public sealed class EtlGatewayServiceTests
     private sealed class ScriptedConnection
     {
         // Whether it takes maintenance commands is set here, because a mock takes an interface only before its object is read.
-        public ScriptedConnection(bool maintained)
+        public ScriptedConnection(bool maintained, IGenericResult? limited)
         {
             Mock = new Mock<IDataConnection>();
+            if (limited is not null)
+            {
+                Mock.As<ILimitsScripts>().Setup(c => c.ScriptsAreLimited()).Returns(limited);
+            }
+
             Mock.As<IScriptedDataConnection>()
                 .Setup(c => c.Execute(It.IsAny<IScriptedDataCommand<int>>(), It.IsAny<CancellationToken>()))
                 .Returns((IScriptedDataCommand<int> command, CancellationToken token) =>
@@ -63,13 +68,13 @@ public sealed class EtlGatewayServiceTests
     private static (EtlGatewayService Sut, ScriptedConnection Connection, Mock<IDataConnectionProvider> Connections) Build(
         string[]? roles, bool hostDeclared = false, bool systemContext = false, IGenericResult<DataStoreReference>? lookup = null,
         IGenericResult<IDataConnection>? declared = null, bool maintained = false, bool globalTenant = false, IGenericResult? purpose = null,
-        bool platformRows = false)
+        bool platformRows = false, bool limits = true, IGenericResult? limited = null)
     {
-        var connection = new ScriptedConnection(maintained);
+        var connection = new ScriptedConnection(maintained, limits ? limited ?? GenericResult.Success() : null);
         var store = new Mock<IDataStoreImplementationConfiguration>();
         store.SetupGet(s => s.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
-        stores.Setup(p => p.Get("Warehouse", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        stores.Setup(p => p.Get("Warehouse", ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store.Object));
         var connections = new Mock<IDataConnectionProvider>();
         connections.Setup(p => p.Get(ConnectionId, It.IsAny<CancellationToken>()))
@@ -116,6 +121,36 @@ public sealed class EtlGatewayServiceTests
         ran.CurrentMessage.ShouldNotBeNull().ShouldContain("DataEngineer");
         connection.Ran.ShouldBeEmpty();
         connections.Verify(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-10829
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScriptOnAConnectionThatCannotKeepItInItsDatabaseIsRefused()
+    {
+        var (sut, connection, _) = Build(["DataEngineer"], limits: false);
+
+        var ran = await sut.Execute(Command(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ran.Messages[0].Code.ShouldBe("ETLGATEWAY-101417");
+        connection.Ran.ShouldBeEmpty();
+    }
+
+    // FDW-10829
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AScriptOnAConnectionThatDoesNotLimitItIsRefusedForTheConnectionsReason()
+    {
+        var (sut, connection, _) = Build(["DataEngineer"], limited: GenericResult.Failure(new GenericMessage("the sessions are not limited")));
+
+        var ran = await sut.Execute(Command(), "Warehouse", TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ran.CurrentMessage.ShouldBe("the sessions are not limited");
+        connection.Ran.ShouldBeEmpty();
     }
 
     // FDW-10801

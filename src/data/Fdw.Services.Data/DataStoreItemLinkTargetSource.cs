@@ -50,7 +50,7 @@ public sealed class DataStoreItemLinkTargetSource : ILinkTargetSource
                 ResultDetails.Create("TargetKind", targetKind, "Kinds", string.Join(", ", Kinds)));
         }
 
-        var read = await _stores.Get(ConfigurationLevels.WholeAggregate, cancellationToken).ConfigureAwait(false);
+        var read = await _stores.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
         {
             return read.ToNewResult<bool>();

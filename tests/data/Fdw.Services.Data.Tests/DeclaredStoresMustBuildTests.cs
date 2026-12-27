@@ -95,6 +95,17 @@ public sealed class DeclaredStoresMustBuildTests
 
     [Fact]
     [Trait("Priority", "P0")]
+    public void AGatewayTakesTheTreeTheRegistrationBuiltAndBuildsOneOnlyForAnotherSchema()
+    {
+        var registered = Loaded("""{"ConfigurationSchema":{}}""");
+        var tree = ConfigurationGateway.BuildFromSchema(registered, Log).Value!;
+
+        ConfigurationGatewayTypes.TreeOf(registered, (registered, tree), Log).Value.ShouldBeSameAs(tree);
+        ConfigurationGatewayTypes.TreeOf(Loaded(TwoStoresOfKindsNobodyRegistered), (registered, tree), Log).IsFailure.ShouldBeTrue("the other schema is built, and its stores do not build");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
     public void ASchemaThatDeclaresNoStoreBuildsAnEmptyTree()
     {
         var tree = ConfigurationGateway.BuildFromSchema(Loaded("""{"ConfigurationSchema":{}}"""), Log);

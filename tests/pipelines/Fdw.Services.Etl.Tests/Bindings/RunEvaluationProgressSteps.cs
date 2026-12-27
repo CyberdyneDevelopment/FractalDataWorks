@@ -65,6 +65,10 @@ internal sealed class RunEvaluationProgressSteps : IDisposable
 
     private sealed class Evaluator : IEvaluations<ComponentRun>
     {
+        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+            IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+
         private int _calls;
 
         public bool ThrowsFirst { get; set; }
@@ -101,6 +105,10 @@ internal sealed class RunEvaluationProgressSteps : IDisposable
     // An evaluator whose report never answers: it waits for ever, and stops only when the token it was given is cancelled (when it honours the token).
     private sealed class HungEvaluator(bool honoursTheToken) : IEvaluations<ComponentRun>
     {
+        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+            IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+
         private readonly TaskCompletionSource _never = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _sawCancel = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
