@@ -8,6 +8,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
@@ -65,6 +66,12 @@ public sealed class PipelineRunAuthorityTests
             .Setup(w => w.Admit(
                 It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult.Success());
+
+        // PipelineRunWriteAdmission's by-name read answers from the record-only setup Visible holds (FDW-10803).
+        _dataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, CancellationToken ct) =>
+                _dataSets.Object.Get(name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct));
     }
 
     // How the data store provider says a store or a container is not there for the caller: a failure in the Missing category (a 3xxxx number).
@@ -130,12 +137,12 @@ public sealed class PipelineRunAuthorityTests
     private void Visible(params string[] dataSets)
     {
         _dataSets
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(default!));
         foreach (var name in dataSets)
         {
             _dataSets
-                .Setup(p => p.Get(name, It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(name, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
         }
     }
@@ -145,14 +152,14 @@ public sealed class PipelineRunAuthorityTests
     private void ConnectionsVisible(params string[] names)
     {
         _connections
-            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(default!));
         foreach (var name in names)
         {
             var connection = new Mock<IConnectionImplementationConfiguration>();
             connection.SetupProperty(c => c.Name, name);
             _connections
-                .Setup(p => p.Get(ConnectionIdOf(name), It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(ConnectionIdOf(name), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(connection.Object));
         }
     }
@@ -261,6 +268,45 @@ public sealed class PipelineRunAuthorityTests
             NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
+    }
+
+    // FDW-10803: the judgment reads the data set and the connection record-only -- filling no member another domain supplies -- so it costs no
+    // description read and needs no DescriptionLanguage. Every visibility test above now runs against that read; the old filling call does not satisfy it.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task TheDataSetAndConnectionAreReadWithoutFilledMembers()
+    {
+        RolesCarryAll();
+        EverythingVisible();
+
+        var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        _dataSets.Verify(
+            p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()),
+            Times.AtLeastOnce);
+        _connections.Verify(
+            p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()),
+            Times.AtLeastOnce);
+    }
+
+    // FDW-10803: reading the data set record-only does not weaken the permission gate -- a caller who can see the data set but does not carry
+    // datasets:read is still refused, after the record is read.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ReadingTheDataSetRecordOnlyStillRefusesACallerWithoutThePermission()
+    {
+        RolesCarry("connections:read", "connections:write", "datastores:read", "datastores:write");
+        EverythingVisible();
+
+        var result = await Build().Authorize(Caller(TenantId, "DataReader"), Reach, ["DataReader"],
+            NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("datasets:read");
     }
 
     [Fact]
@@ -934,7 +980,7 @@ public sealed class PipelineRunAuthorityTests
     {
         RolesCarryAll();
         _dataSets
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(Broke()));
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -951,7 +997,7 @@ public sealed class PipelineRunAuthorityTests
         Visible("Orders", "OrdersCopy");
         StoreVisible("Store");
         _connections
-            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(Broke()));
 
         var result = await Build().Authorize(Caller(TenantId, "DataEngineer"), Reach, ["DataEngineer"], NullLogger.Instance, TestContext.Current.CancellationToken);
@@ -1106,7 +1152,7 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Store");
         _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
         _dataSets
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
                 ? GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store"))
                 : GenericResult<IDataSetImplementationConfiguration>.Success(default!));
@@ -1132,7 +1178,7 @@ public sealed class PipelineRunAuthorityTests
         _accessor.Current = caller;
         var readAs = new List<IAuthenticationContext?>();
         _dataSets
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => readAs.Add(_accessor.Current))
             .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
 
@@ -1169,7 +1215,7 @@ public sealed class PipelineRunAuthorityTests
         StoreVisible("Store");
         _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
         _dataSets
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _accessor.Current is TenantRunAuthenticationContext
                 ? GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store"))
                 : GenericResult<IDataSetImplementationConfiguration>.Success(default!));
@@ -1195,7 +1241,7 @@ public sealed class PipelineRunAuthorityTests
         _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
         var readAs = new List<IAuthenticationContext?>();
         _dataSets
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => readAs.Add(_accessor.Current))
             .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
 
@@ -1219,7 +1265,7 @@ public sealed class PipelineRunAuthorityTests
         _accessor.Current = hostView;
         var readAs = new List<IAuthenticationContext?>();
         _dataSets
-            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => readAs.Add(_accessor.Current))
             .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(DataSetOn("Main", "Store")));
 

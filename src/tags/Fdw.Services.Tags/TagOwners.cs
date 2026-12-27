@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -64,7 +65,7 @@ public sealed class TagOwners : ITagOwners
         if (organizationRows.IsFailure || organizationRows.Value is not { } organizationList)
             return organizationRows.ToNewResult<IReadOnlyList<TagOwner>>();
 
-        var workspaces = await _workspaces.Get(cancellationToken).ConfigureAwait(false);
+        var workspaces = await _workspaces.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (workspaces.IsFailure || workspaces.Value is not { } workspaceRows)
         {
             return workspaces.ToNewResult<IReadOnlyList<TagOwner>>();

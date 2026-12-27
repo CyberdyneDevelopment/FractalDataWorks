@@ -47,6 +47,8 @@ public sealed class RunStreamTests
     private readonly List<IDataCommand> _reads = [];
     private readonly Mock<IPipelineStatusBroadcaster> _broadcaster = new();
     private bool _push;
+    private bool _sweepFails;
+    private RunStreamSweeps? _sweeps;
     private readonly FixedTime _time = new(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
 
     public RunStreamTests()
@@ -90,28 +92,63 @@ public sealed class RunStreamTests
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
             {
-                _commands.Add(command);
-                if (command is InsertCommand<EtlPipelineRunStreamRecord> insert)
-                {
-                    foreach (var row in insert.Data)
-                    {
-                        row.RowId = _stored.Count + 1;
-                        _stored.Add(row);
-                    }
-                }
-
-                return GenericResult<int>.Success(1);
+                Store(command);
+                return _sweepFails && command is DeleteCommand ? GenericResult<int>.Failure(new GenericMessage("the sweep failed")) : GenericResult<int>.Success(1);
+            });
+        // An insert that names a column to return answers it for each row, as the store does.
+        gateway.Setup(g => g.Execute<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
+            {
+                command.ShouldBeAssignableTo<IReturningCommand>().ShouldNotBeNull().ReturnColumns.ShouldBe(["RowId"]);
+                Store(command);
+                return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(
+                    [new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = _stored[^1].RowId }]);
             });
         gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunStreamRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, __) => _reads.Add(command))
-            .ReturnsAsync(() => GenericResult<IEnumerable<EtlPipelineRunStreamRecord>>.Success(_stored.OrderBy(row => row.RowId).Where(row => row.RowId > _after).Take(_take).ToList()));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => GenericResult<IEnumerable<EtlPipelineRunStreamRecord>>.Success(
+                _stored.OrderBy(row => row.RowId).Where(row => row.RowId > _after && !(LeavesOutPrivate(command) && _alone.Contains(row.RowId))).Take(_take).ToList()));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
-        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, _tracker.Object, _pipelineRuns, reach ?? RunReach.System(), NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null);
+        return new RunStream(gateways.Object, _settings.Object, _audiences, _time, _tracker.Object, _pipelineRuns, reach ?? RunReach.System(), NullLogger<RunStream>.Instance, _push ? _broadcaster.Object : null, _sweeps);
+    }
+
+    private void Store(IDataCommand command)
+    {
+        _commands.Add(command);
+        if (command is InsertCommand<Dictionary<string, object?>> alone)
+        {
+            var values = alone.Data.ShouldHaveSingleItem();
+            values["ForPersonAlone"].ShouldBe(true);
+            var row = new EtlPipelineRunStreamRecord
+            {
+                RowId = _stored.Count + 1, PieceId = (Guid)values["PieceId"]!, TenantId = (Guid)values["TenantId"]!, ClaimRootId = (Guid)values["ClaimRootId"]!, ExecutionId = (Guid)values["ExecutionId"]!,
+                PersonId = (Guid)values["PersonId"]!, Kind = (string)values["Kind"]!, StepName = (string?)values["StepName"], Text = (string?)values["Text"], CreatedAt = (DateTimeOffset)values["CreatedAt"]!,
+            };
+            _stored.Add(row);
+            _alone.Add(row.RowId);
+            return;
+        }
+
+        if (command is not InsertCommand<EtlPipelineRunStreamRecord> insert)
+            return;
+
+        foreach (var row in insert.Data)
+        {
+            row.RowId = _stored.Count + 1;
+            _stored.Add(row);
+        }
     }
 
     // The fake store answers what the query asked for, which the test states: the rows after this sequence, at most this many.
     private long _after;
+
+    // The pieces that were written for the person alone, by their sequence.
+    private readonly HashSet<long> _alone = [];
+
+    private static bool LeavesOutPrivate(IDataCommand command) => command is IQueryCommand { Filter.Root: FilterGroup group }
+        && group.Nodes.OfType<FilterCondition>().Any(term => term.PropertyName == "ForPersonAlone" && Equals(term.Value, false));
+
     private int _take = int.MaxValue;
 
     private static FlowRunIdentity Run(Guid execution, Guid? person, Guid? continues = null) =>
@@ -181,6 +218,156 @@ public sealed class RunStreamTests
         update.Sequence.ShouldBe(_stored.Single().RowId);
         update.Kind.ShouldBe(RunStreamKinds.StepEnded);
         update.Text.ShouldBe("Succeeded");
+        _commands.ShouldHaveSingleItem().ShouldBeOfType<InsertCommand<EtlPipelineRunStreamRecord>>();
+        _reads.ShouldBeEmpty("the insert answers the sequence, so nothing is read back");
+    }
+
+    private static readonly Guid Follower = Guid.Parse("88888888-0000-0000-0000-000000000008");
+
+    private List<PipelineRunPieceUpdate> Pushed()
+    {
+        _push = true;
+        var pushed = new List<PipelineRunPieceUpdate>();
+        _broadcaster.Setup(b => b.BroadcastRunPiece(It.IsAny<PipelineRunPieceUpdate>(), It.IsAny<CancellationToken>()))
+            .Callback<PipelineRunPieceUpdate, CancellationToken>((piece, _) => pushed.Add(piece)).Returns(Task.CompletedTask);
+        return pushed;
+    }
+
+    private Mock<IRunAudience> Audience(Func<IGenericResult<IReadOnlyCollection<Guid>>> followers)
+    {
+        var audience = new Mock<IRunAudience>();
+        audience.Setup(a => a.Followers(Tenant, First, It.IsAny<CancellationToken>())).ReturnsAsync(followers);
+        audience.Setup(a => a.MayFollow(Follower, Tenant, First, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
+        _audiences.Add(audience.Object);
+        return audience;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task WhoeverFollowsGetsThePieceWithTheSameSequenceAndSomebodyTakenOutGetsNoNextOne()
+    {
+        var pushed = Pushed();
+        IReadOnlyCollection<Guid> following = [Follower, Person];
+        Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Success(following));
+
+        await Sut().Write(Run(First, Person), RunStreamKinds.Text, null, "one", TestContext.Current.CancellationToken);
+        following = [];
+        await Sut().Write(Run(First, Person), RunStreamKinds.Text, null, "two", TestContext.Current.CancellationToken);
+
+        pushed.Select(piece => piece.Sequence).ShouldBe([1, 2]);
+        pushed[0].Followers.ShouldBe([Follower], "the person is named once, as the person");
+        pushed[1].Followers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAudienceThatCannotBeReadLetsNobodyButThePersonFollow()
+    {
+        var pushed = Pushed();
+        Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Failure(new GenericMessage("the members could not be read")));
+
+        (await Sut().Write(Run(First, Person), RunStreamKinds.Text, null, "one", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        pushed.ShouldHaveSingleItem().Followers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APieceForThePersonAloneReachesNobodyElseLiveOrOnALaterRead()
+    {
+        var pushed = Pushed();
+        var audience = Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Success([Follower]));
+        var sut = Sut();
+        await sut.Write(Run(First, Person), RunStreamKinds.Text, null, "for all", TestContext.Current.CancellationToken);
+        await sut.WriteForPersonAlone(Run(First, Person), RunStreamKinds.Text, null, "private", TestContext.Current.CancellationToken);
+        await sut.Write(Run(First, Person), RunStreamKinds.Text, null, "for all again", TestContext.Current.CancellationToken);
+
+        var own = await sut.ReadAfter(Tenant, Person, First, 0, null, TestContext.Current.CancellationToken);
+        var followers = await sut.ReadAfter(Tenant, Follower, First, 0, null, TestContext.Current.CancellationToken);
+
+        pushed.Select(piece => piece.Followers.Count).ShouldBe([1, 0, 1]);
+        own.Value.ShouldNotBeNull().Select(piece => piece.Text).ShouldBe(["for all", "private", "for all again"]);
+        followers.Value.ShouldNotBeNull().Select(piece => piece.Text).ShouldBe(["for all", "for all again"]);
+        followers.Value!.Select(piece => piece.Sequence).ShouldBe([1, 3]);
+        audience.Verify(a => a.Followers(Tenant, First, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task APageOfPrivatePiecesDoesNotEndTheStreamForSomebodyElse()
+    {
+        Audience(() => GenericResult<IReadOnlyCollection<Guid>>.Success([]));
+        var sut = Sut();
+        foreach (var text in new[] { "private 1", "private 2" })
+            await sut.WriteForPersonAlone(Run(First, Person), RunStreamKinds.Text, null, text, TestContext.Current.CancellationToken);
+        await sut.Write(Run(First, Person), RunStreamKinds.Text, null, "for all", TestContext.Current.CancellationToken);
+
+        _take = 2;
+        var read = await sut.ReadAfter(Tenant, Follower, First, 0, null, TestContext.Current.CancellationToken);
+
+        read.Value.ShouldNotBeNull().ShouldHaveSingleItem().Text.ShouldBe("for all");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ManyStepsInAMinuteRemoveATenantsOldPiecesOnce()
+    {
+        _sweeps = new RunStreamSweeps(_time);
+        for (var step = 0; step < 10; step++)
+            await Sut().Write(Run(First, Person), RunStreamKinds.StepStarted, "step", null, TestContext.Current.CancellationToken);
+
+        _commands.OfType<DeleteCommand>().Count().ShouldBe(1);
+        _commands.OfType<InsertCommand<EtlPipelineRunStreamRecord>>().Count().ShouldBe(10);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task APieceWrittenFromAnyScopeOfTheHostJoinsTheRunsQueueAndAReadWaitsForIt()
+    {
+        var queues = new RunPieceQueues();
+        var host = new Mock<IRunPieceFailures>(MockBehavior.Strict);
+        QueuedRunStream Scope() => new(Sut(), queues, host.Object);
+        await using var opened = Scope().Open(First, new RunPieceQueueSettings(100, TimeSpan.FromSeconds(30), TimeSpan.FromHours(1)));
+        opened.ShouldNotBeNull();
+
+        for (var piece = 0; piece < 20; piece++)
+            (await Scope().Write(Run(First, Person), RunStreamKinds.Text, null, $"{piece}", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        var read = await Scope().ReadAfter(Tenant, Person, First, 0, 100, TestContext.Current.CancellationToken);
+
+        read.Value.ShouldNotBeNull().Select(piece => piece.Text).ShouldBe(Enumerable.Range(0, 20).Select(piece => $"{piece}"));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AHostThatAnswersForNoFailedPieceOpensNoQueueAndWritesEachPieceAtOnce()
+    {
+        var stream = new QueuedRunStream(Sut(), new RunPieceQueues());
+
+        stream.Open(First, new RunPieceQueueSettings(100, TimeSpan.FromSeconds(30), null)).ShouldBeNull();
+        await stream.Write(Run(First, Person), RunStreamKinds.Text, null, "a", TestContext.Current.CancellationToken);
+
+        _stored.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASweepThatFailedIsTriedByTheNextStep()
+    {
+        _sweeps = new RunStreamSweeps(_time);
+        _sweepFails = true;
+        await Sut().Write(Run(First, Person), RunStreamKinds.StepStarted, "step", null, TestContext.Current.CancellationToken);
+        _sweepFails = false;
+        await Sut().Write(Run(First, Person), RunStreamKinds.StepStarted, "step", null, TestContext.Current.CancellationToken);
+
+        _commands.OfType<DeleteCommand>().Count().ShouldBe(2);
     }
 
     [Fact]

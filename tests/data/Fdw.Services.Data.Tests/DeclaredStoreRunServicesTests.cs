@@ -54,7 +54,7 @@ public sealed class DeclaredStoreRunServicesTests
         var caller = PersonOf(own ? Tenant : OtherTenant);
         var outputs = new PipelineRunOutputs(Gateways(caller), Runs(), Reach(caller));
 
-        var written = await outputs.Record(Run, Tenant, [new PipelineOutputValue("total", "Int32", "42")], TestContext.Current.CancellationToken);
+        var written = await outputs.Record(Run, Tenant, null, [new PipelineOutputValue("total", "Int32", "42")], TestContext.Current.CancellationToken);
         var read = await outputs.Read(Run, Tenant, TestContext.Current.CancellationToken);
 
         Judge(own, [written, read], "PipelineRunOutput", "PipelineRunOutput");

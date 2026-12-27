@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Graphs.Building;
 using Fdw.Services.Data;
@@ -155,11 +156,12 @@ public static class GraphSave
         GraphPipelineConfiguration graph, IDataSetConfigurationProvider dataSets, IDataStoreConfigurationProvider dataStores, ILogger logger, CancellationToken ct)
     {
         var scripts = await GraphScriptProblems.Judge(
-            graph, (name, token) => dataStores.Get(name, PathsAndContainers, token), (store, token) => ConnectionStores(dataStores, store, token), logger, ct).ConfigureAwait(false);
+            graph, (name, token) => dataStores.Get(name, PathsAndContainers, ConfigurationReadOptions.WithoutFilledMembers, token), (store, token) => ConnectionStores(dataStores, store, token), logger, ct).ConfigureAwait(false);
         return new GraphFindings([.. await Problems(graph, dataSets, logger, ct).ConfigureAwait(false), .. scripts.Problems], scripts.Warnings);
     }
 
     // The other data stores of a data store's connection, each with its paths and containers, read as the caller: a script may use their tables too (FDW-9967).
+    // Read without descriptions, which the check does not use (FDW-10803).
     private static async Task<IGenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>> ConnectionStores(
         IDataStoreConfigurationProvider dataStores, Fdw.Services.Connections.IDataStoreImplementationConfiguration store, CancellationToken ct)
     {
@@ -168,7 +170,7 @@ public static class GraphSave
             return GenericResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>.Success([]);
         }
 
-        var rows = await dataStores.Get(ct).ConfigureAwait(false);
+        var rows = await dataStores.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (rows.IsFailure)
         {
             return rows.ToNewResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>();
@@ -177,7 +179,7 @@ public static class GraphSave
         var siblings = new List<Fdw.Services.Connections.IDataStoreImplementationConfiguration>();
         foreach (var row in rows.Value!.Where(row => row.ConnectionId == connectionId && !string.Equals(row.Name, store.Name, StringComparison.OrdinalIgnoreCase)))
         {
-            var read = await dataStores.Get(row.Name, PathsAndContainers, ct).ConfigureAwait(false);
+            var read = await dataStores.Get(row.Name, PathsAndContainers, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
             if (read.IsFailure || read.Value is null)
             {
                 return read.ToNewResult<IReadOnlyList<Fdw.Services.Connections.IDataStoreImplementationConfiguration>>();

@@ -166,6 +166,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     public IReadOnlyList<IDataStore> DataStores => _dataStores.Value;
 
     /// <inheritdoc/>
+    public Guid? SystemContextTenant
+        => _authenticationContextAccessor?.Current is { IsSystemContext: true } context ? context.ActiveTenantId : null;
+
+    /// <inheritdoc/>
     public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => Execute<T>(command, target, useCache: true, cancellationToken);
 
@@ -194,6 +198,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             // Recorded on entry, whoever ends up running the read: a call answered from the cache, or one that
             // joins a read already in flight, still made this read, and a derived value being built depends on it.
             RecordForDerivedBuild(readTags);
+
+            var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
+            if (prepared.IsFailure)
+                return prepared.ToNewResult<T>();
 
             var key = CacheKeyFor(command, target, typeof(T).FullName);
             if (!key.IsSuccess)
@@ -246,6 +254,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         KeepRead(command, result, cacheKey, readTags, cacheCeiling, keepsEmpty, readFrom);
         return result;
     }
+
+    // Reads what the host adds to the caller's session, which is part of the caller's partition and of the session of every connection opened for them.
+    private Task<IGenericResult> PrepareCaller(CancellationToken cancellationToken)
+        => UserSessionKeys.Prepare(_authenticationContextAccessor?.Current, cancellationToken);
 
     // The caller's partition of this configuration connection, the longest the caller may be shown a cached answer,
     // and whether a read of the caller's that found nothing may be kept. The one place these are worked out, so that
@@ -320,6 +332,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         // With the cache off nothing is kept, as for every read this gateway makes.
         if (!CacheEnabled)
             return await build().ConfigureAwait(false);
+
+        var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
+        if (prepared.IsFailure)
+            return prepared.ToNewResult<T>();
 
         var key = DerivedKeyFor(name, typeof(T).FullName);
         if (!key.IsSuccess)
@@ -658,6 +674,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         // Recorded before the cache is asked, for the reason given on the typed read: a cached answer is a read too.
         RecordForDerivedBuild(rowTags);
 
+        var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
+        if (prepared.IsFailure)
+            return prepared.ToNewResult<IEnumerable<object>>();
+
         var key = CacheKeyFor(command, target, string.Concat(rowType.FullName, ":rows"));
         if (!key.IsSuccess)
             return key.ToNewResult<IEnumerable<object>>();
@@ -851,7 +871,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         IDataGatewayTransaction scope = new DataGatewayTransaction(
             txnResult.Value,
             connectionName,
-            (target, ct) => Task.FromResult(ResolveContainerResult(target)),
+            (_, target, _) => Task.FromResult(ResolveContainerResult(target)),
             _logger,
             Invalidated);
 
@@ -897,6 +917,10 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     private async Task<IGenericResult<IDataConnection>> BuildConnection(CancellationToken cancellationToken)
     {
         ConfigurationGatewayLog.BuildConnectionEntry(_logger, ConnectionName);
+
+        var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
+        if (prepared.IsFailure)
+            return prepared.ToNewResult<IDataConnection>();
 
         IConnectionImplementationConfiguration? configDbEntry = null;
 

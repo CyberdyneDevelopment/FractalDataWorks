@@ -27,6 +27,7 @@ public static class DataStoreDetailMapping
             IsAbstract = DataStoreTypes.ByName(config.Implementation).IsAbstract,
             Description = config.Description,
             ClassificationId = config.ClassificationId,
+            ShowInLineage = config.ShowInLineage,
             WriteMode = config.WriteMode,
             Paths = (config.Paths ?? []).Select(mapPath).ToList(),
             WorkingPaths = DataStoreWorkingPaths.Of(config),

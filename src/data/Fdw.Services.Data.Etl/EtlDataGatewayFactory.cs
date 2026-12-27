@@ -40,6 +40,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
     private readonly IConnectionConfigurationProvider? _connectionConfigProvider;
     private readonly IConfigurationGatewayProvider? _configurationGateways;
     private readonly IGraphDataSetRunner? _graphRunner;
+    private readonly ISystemRoleConfiguration? _systemRoles;
     private readonly IConnectionLimitResolver _limitResolver;
     private readonly ConnectionLimitCounterStore _counters;
     private readonly FieldMappingTransformationResolver _fieldTransformations;
@@ -68,7 +69,8 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         ILoggerFactory? loggerFactory = null,
         ILogger<EtlDataGatewayFactory>? logger = null,
         IConfigurationGatewayProvider? configurationGateways = null,
-        IGraphDataSetRunner? graphRunner = null)
+        IGraphDataSetRunner? graphRunner = null,
+        ISystemRoleConfiguration? systemRoles = null)
     {
         _connectionProvider = connectionProvider;
         _platformConnections = platformConnections;
@@ -86,6 +88,7 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
         _connectionConfigProvider = connectionConfigProvider;
         _configurationGateways = configurationGateways;
         _graphRunner = graphRunner;
+        _systemRoles = systemRoles;
         _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
         _logger = logger ?? NullLogger<EtlDataGatewayFactory>.Instance;
     }
@@ -109,7 +112,8 @@ public sealed class EtlDataGatewayFactory : IDataGatewayFactory
             _configurationGateways,
             _graphRunner,
             federation: _federation,
-            joinPolicy: _joinPolicy);
+            joinPolicy: _joinPolicy,
+            systemRoles: _systemRoles);
 
     /// <inheritdoc />
     public IGenericResult<IGenericService> Create(IServiceConfiguration configuration)

@@ -65,6 +65,9 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     public IReadOnlyList<IDataStore> DataStores { get; }
 
     /// <inheritdoc/>
+    public Guid? SystemContextTenant => null;
+
+    /// <inheritdoc/>
     public int KeyChunkSize => 1000;
 
     /// <inheritdoc/>

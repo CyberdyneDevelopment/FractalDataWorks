@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
@@ -28,6 +30,17 @@ internal sealed class TablesAPipelineCreatesScenario
 
     /// <summary>Gets the owners' judgment of the containers a run writes (FDW-8482): it admits them in these scenarios.</summary>
     public Mock<IDataStoreRunWrites> RunWrites { get; } = RunWritesThatAdmit();
+
+    public TablesAPipelineCreatesScenario()
+    {
+        // PipelineRunAuthority's record-only reads answer from the by-id/by-name setup the steps hold (FDW-10803).
+        Connections
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => Connections.Object.Get(id, ct));
+        DataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => DataSets.Object.Get(name, ct));
+    }
 
     private static Mock<IDataStoreRunWrites> RunWritesThatAdmit()
     {

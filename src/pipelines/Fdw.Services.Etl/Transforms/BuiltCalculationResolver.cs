@@ -151,8 +151,9 @@ public static class BuiltCalculationResolver
             return GenericResult<BuiltTransformationConfiguration>.Failure(ComputeLog.TransformationProviderMissing(resolution.Logger, stageName));
         }
 
+        // Record-only: a build uses the transformation's operations, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
         // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
-        var read = (await resolution.Transformations.Get(id, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+        var read = (await resolution.Transformations.Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
             () => GenericResult<ITransformationImplementationConfiguration>.Failure(ComputeLog.TransformationMissing(resolution.Logger, stageName, id)));
         if (read.IsFailure)
         {

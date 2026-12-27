@@ -248,7 +248,9 @@ public sealed class ForeignKeysAcrossDataStoresTests
                      (listed.Id, gone),
                  })
         {
-            configurations.Setup(p => p.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(answer);
+            configurations
+                .Setup(p => p.Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(answer);
             configurations
                 .Setup(p => p.Get(id, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(answer);
@@ -287,6 +289,35 @@ public sealed class ForeignKeysAcrossDataStoresTests
         result.Value.ShouldBeAssignableTo<ISiblingDataStores>().ShouldNotBeNull().Siblings.Select(store => store.Name).ShouldBe(["Reference"]);
     }
 
+    // FDW-10803: the others of a connection are read for their keys. The strict mock refuses a read of them with descriptions.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TheOtherDataStoresOfTheConnectionAreReadWithoutDescriptions()
+    {
+        var sales = Store("Sales", Connection, "sales", Region(Guid.NewGuid()));
+        var reference = Store("Reference", Connection, "ref", Region());
+        var configurations = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>(MockBehavior.Strict);
+        configurations
+            .Setup(p => p.Get("Sales", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(sales));
+        configurations
+            .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([sales, reference]));
+        configurations
+            .Setup(p => p.Get(reference.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(reference));
+        var selector = new Mock<IDataStoreBuilderSelector>();
+        selector
+            .Setup(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
+            .Returns(() => GenericResult<IDataStoreBuilder>.Success(new GenericDataStoreBuilder(FormatTypes.NotFound)));
+
+        var result = await new ConfiguredDataStoreProvider(null, configurations.Object, selector.Object).Get("Sales", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Value.ShouldBeAssignableTo<ISiblingDataStores>().ShouldNotBeNull().Siblings.Select(store => store.Name).ShouldBe(["Reference"]);
+    }
+
     // FDW-10875: a caller can see two stores of one name, its own and the platform's. Each is read by its Id; a read by the name is refused.
     [Theory]
     [InlineData(true)]
@@ -311,7 +342,7 @@ public sealed class ForeignKeysAcrossDataStoresTests
         foreach (var namesake in namesakes)
         {
             configurations
-                .Setup(p => p.Get(namesake.Id, It.IsAny<CancellationToken>()))
+                .Setup(p => p.Get(namesake.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(namesake));
             configurations
                 .Setup(p => p.Get(namesake.Id, ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))

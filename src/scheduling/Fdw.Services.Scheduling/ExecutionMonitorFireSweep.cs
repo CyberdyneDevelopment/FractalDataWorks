@@ -8,6 +8,7 @@ using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.Policies;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
@@ -90,7 +91,10 @@ public sealed class ExecutionMonitorFireSweep : SchedulerBackgroundServiceBase
         try
         {
             using var tenant = new SystemAuthenticationContextScope(accessor, subject.TenantId);
-            var schedule = await services.GetRequiredService<IScheduleConfigurationProvider>().Get(subject.SubjectId, cancellationToken).ConfigureAwait(false);
+            // The schedule's record only (FDW-10803): the sweep judges its fires, never a member another domain fills, so the read needs no
+            // DescriptionLanguage. The level and the tenant it reads under are unchanged.
+            var schedule = await services.GetRequiredService<IScheduleConfigurationProvider>()
+                .Get(subject.SubjectId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
             if (schedule.IsFailure)
             {
                 ExecutionMonitorFireSweepLog.ScheduleNotRead(_logger, subject.SubjectId, schedule.CurrentMessage);

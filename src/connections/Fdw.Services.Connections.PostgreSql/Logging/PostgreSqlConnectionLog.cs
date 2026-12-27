@@ -368,4 +368,32 @@ public static partial class PostgreSqlConnectionLog
     /// <returns>The message for the failure.</returns>
     [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "PostgreSQL CHECK constraint violated on '{commandText}': {errorMessage}")]
     public static partial IGenericMessage CheckViolation(ILogger logger, Exception ex, string commandText, string errorMessage);
+
+    /// <summary>Logs a missing table or view (FDW-10661). Category Missing (404), as on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 30000, Level = LogLevel.Error, Message = "PostgreSQL object not found on '{commandText}': {errorMessage}")]
+    public static partial IGenericMessage ObjectNotFound(ILogger logger, Exception ex, string commandText, string errorMessage);
+
+    /// <summary>Logs a statement the login may not run (FDW-10661). Category Configuration (500), as on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 69002, Level = LogLevel.Error, Message = "PostgreSQL permission denied on '{commandText}': {errorMessage}")]
+    public static partial IGenericMessage PermissionDenied(ILogger logger, Exception ex, string commandText, string errorMessage);
+
+    /// <summary>Logs a statement with a fault, in itself or in its data (FDW-10661). Category Validation (400), as on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="commandText">The SQL command text that failed.</param>
+    /// <param name="sqlState">The SQLSTATE of the error.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 22007, Level = LogLevel.Error, Message = "PostgreSQL rejected the statement with error {sqlState} on '{commandText}': {errorMessage}")]
+    public static partial IGenericMessage StatementFailed(ILogger logger, Exception ex, string commandText, string sqlState, string errorMessage);
 }

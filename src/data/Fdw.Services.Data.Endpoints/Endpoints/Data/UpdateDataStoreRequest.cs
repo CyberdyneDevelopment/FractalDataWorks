@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fdw.Services.Data.Clients.Models;
 
@@ -29,6 +30,15 @@ public class UpdateDataStoreRequest
     /// <c>GET /data-classifications</c>). An id that is not a level is refused. Left out, the current classification stays.
     /// </summary>
     public int? ClassificationId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether lineage maps draw the store. Left out, it stays as it is.</summary>
+    public bool? ShowInLineage { get; set; }
+
+    /// <summary>
+    /// Gets or sets the organizations whose members may see the store, besides the global tenant's. Left out, they stay as they are; an empty list lets every member
+    /// of its tenant see it; organizations replace them. Each must be an organization of the store's tenant.
+    /// </summary>
+    public IList<Guid>? VisibleToOrganizations { get; set; }
 
     /// <summary>Gets or sets the updated write mode for ETL target operations.</summary>
     public string? WriteMode { get; set; }

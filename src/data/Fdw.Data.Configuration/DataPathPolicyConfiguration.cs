@@ -12,11 +12,11 @@ namespace Fdw.Services.Connections;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Each DataPath carries zero or more policies. When a caller invokes
-/// <c>IDataStore.Resolve</c>, the runtime looks up the first active policy whose
-/// <see cref="PolicyName"/> matches a registered <c>IPathAuthorizationPolicy</c> in the
-/// <c>PathAuthorizationPolicies</c> TypeCollection and evaluates it. If no policies are
-/// present the DataStore must not fall back silently — callers receive an explicit failure.
+/// Each DataPath carries zero or more policies. Before a read of a container of the path, the data gateway
+/// evaluates every one that is for the caller's tenant, or for every caller: each names an
+/// <c>IPathAuthorizationPolicy</c> of the <c>PathAuthorizationPolicies</c> TypeCollection by its
+/// <see cref="PolicyName"/>, and all of them have to admit the caller. A name the host does not have
+/// admits nobody. A path without policies is not restricted by its path.
 /// </para>
 /// <para>
 /// The FK from this table to <c>data.DataPath</c> is physical: <c>DataPathRowId</c> joins

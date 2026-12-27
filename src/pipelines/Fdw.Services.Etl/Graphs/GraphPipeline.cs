@@ -360,31 +360,45 @@ public sealed class GraphPipeline : EtlPipelineBase
         // before it returns: the tracker lives in the run's scope, which ends with the run, and the run's end reads and closes its step records (the failure report,
         // a cancel, the open records). The drain is bounded by ReportDrainSeconds; past it the writer logs how many were not written and the run returns its own result.
         using var reporter = ReporterOf(options);
-        IGenericResult ran;
-        try
-        {
-            ran = await pipeline.Value.Run(StepContextOf(options, result.ExecutionId, variables.Value, tally, flowOptions, reporter, read.StreamRetention), cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (reporter is not null)
-            {
-                // Why None: a cancelled run still writes its cancelled steps' records while the drain lasts; the declared limit is what ends it.
-                _ = await reporter.Drain(CancellationToken.None).ConfigureAwait(false);
-            }
-        }
-
+        var pieces = PiecesOf(options, read.StreamRetention);
+        var steps = StepContextOf(options, result.ExecutionId, variables.Value, tally, flowOptions, reporter, read.StreamRetention);
+        var ran = await RunToEnd(token => pipeline.Value.Run(steps, token), pieces, reporter, cancellationToken).ConfigureAwait(false);
         if (ran.IsFailure)
         {
             return ran;
         }
 
         RecordCounts(result, tally, context);
-        return await RecordOutputs(variables.Value, result.ExecutionId, evaluations.TenantId, cancellationToken).ConfigureAwait(false);
+        return await RecordOutputs(variables.Value, result.ExecutionId, evaluations.TenantId, options.PersonId, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The steps, then their pieces, and whatever happens the end of both writers.
+    private static async Task<IGenericResult> RunToEnd(
+        Func<CancellationToken, Task<IGenericResult>> run, RunPieceQueue? pieces, BufferedFlowReporter? reporter, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var ran = await run(cancellationToken).ConfigureAwait(false);
+            return ran.IsSuccess && pieces is not null ? await pieces.Settled(cancellationToken).ConfigureAwait(false) : ran;
+        }
+        finally
+        {
+            if (pieces is not null)
+            {
+                // However the run ended, a stopped host included: its pieces are written or given up before it is recorded as ended and its claim passes on.
+                await pieces.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (reporter is not null)
+            {
+                // Why None: a cancelled run still writes its cancelled steps' records while the drain lasts; the declared limit is what ends it.
+                _ = await reporter.Drain(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
     }
 
     // What the run gives back (FDW-6136): written once, after the steps succeeded and before the run is recorded as ended, so a pipeline that waits for it finds them.
-    private async Task<IGenericResult> RecordOutputs(FlowVariables variables, Guid executionId, Guid tenantId, CancellationToken cancellationToken)
+    private async Task<IGenericResult> RecordOutputs(FlowVariables variables, Guid executionId, Guid tenantId, Guid? personId, CancellationToken cancellationToken)
     {
         if (_configuration.Outputs.Count == 0)
         {
@@ -399,7 +413,7 @@ public sealed class GraphPipeline : EtlPipelineBase
 
         return _runOutputs is null
             ? GenericResult.Failure(PipelineOutputLog.NotWritten(_logger, executionId, "the host registers no store for the outputs of a run"))
-            : await _runOutputs.Record(executionId, tenantId, collected.Value, cancellationToken).ConfigureAwait(false);
+            : await _runOutputs.Record(executionId, tenantId, personId, collected.Value, cancellationToken).ConfigureAwait(false);
     }
 
     // Why the executor is always wrapped: a component's figures are judged against the evaluations of the run's tenant (FDW-3865); a run without the evaluator
@@ -620,6 +634,12 @@ public sealed class GraphPipeline : EtlPipelineBase
     private FlowStepContext StepContextOf(
         PipelineExecutionOptions options, Guid executionId, FlowVariables variables, FlowRunTally tally, FlowRunOptions flowOptions, IFlowReporter? reporter, TimeSpan? streamRetention) =>
         new(variables, tally, flowOptions, _runStarter?.Invoke(), IdentityOf(options, executionId, streamRetention), reporter, null, options.PauseGate, options.StepLimit, _runStream);
+
+    // The queue the run's pieces wait in, on a host that answers for one that cannot be written; it holds as many as the run's step records, and is waited for as long.
+    private RunPieceQueue? PiecesOf(PipelineExecutionOptions options, TimeSpan? streamRetention) =>
+        _runStream is QueuedRunStream stream && options.ExecutionId is { } executionId
+            ? stream.Open(executionId, new RunPieceQueueSettings(ReportQueueCapacity, TimeSpan.FromSeconds(ReportDrainSeconds), streamRetention))
+            : null;
 
     // What a run read of its settings when it started (FDW-9639).
     private sealed record RunSettings(TimeSpan CommitReportInterval, int UnmatchedKeySample, TimeSpan? StreamRetention);

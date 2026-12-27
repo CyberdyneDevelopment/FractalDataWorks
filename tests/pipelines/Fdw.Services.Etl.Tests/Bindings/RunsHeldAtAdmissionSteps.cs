@@ -53,6 +53,10 @@ internal sealed class RunsHeldAtAdmissionSteps
     // Evaluations of the run queue whose matching rules the scenario states: they remember each subject asked about, and fail when the scenario says they cannot be read.
     private sealed class Evaluations(List<EvaluationMatch> held) : IEvaluations<RunQueue>
     {
+        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+            IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+
         public List<RunQueue> Asked { get; } = [];
 
         public bool Fails { get; set; }

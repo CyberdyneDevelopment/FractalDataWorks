@@ -95,11 +95,11 @@ public sealed class ApiClientBaseUrlResolutionTests
         public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
-            => throw new NotSupportedException("Test provider does not page.");
-
         public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support reads with read options.");
+
+        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not page.");
 
         public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");

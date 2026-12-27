@@ -31,13 +31,16 @@ namespace Fdw.Services.Etl.Execution;
 /// to reads it, or whoever the host's <see cref="IRunAudience"/> names.
 /// </summary>
 /// <remarks>
-/// A run that acts as no person writes nothing: there is nobody to follow it. Pieces older than the setting <c>RunStreamRetentionSeconds</c> are removed as the next step starts, so the table does not grow without
+/// A run that acts as no person writes nothing: there is nobody to follow it. Pieces older than the setting <c>RunStreamRetentionSeconds</c> are removed as a step starts, at most once a minute for a tenant on a host, so the table does not grow without
 /// a sweeper of its own; the setting and <c>RunStreamPageSize</c> are required, and a host that sets neither neither writes nor reads.
 /// </remarks>
 public sealed class RunStream : IRunStream
 {
     private const string PathName = "etl";
     private const string ContainerName = "PipelineRunStream";
+
+    // Whether only the person a piece is addressed to is given it.
+    private const string ForPersonAloneColumn = "ForPersonAlone";
 
     private readonly IDataGatewayProvider _gateways;
     private readonly IEffectiveSettingsProvider _settings;
@@ -47,6 +50,7 @@ public sealed class RunStream : IRunStream
     private readonly IPipelineStatusBroadcaster? _broadcaster;
     private readonly IHostPipelineRuns _pipelineRuns;
     private readonly RunTenantReach _reach;
+    private readonly RunStreamSweeps? _sweeps;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RunStream"/> class.</summary>
@@ -59,11 +63,14 @@ public sealed class RunStream : IRunStream
     /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="broadcaster">Pushes each piece written to the hub group of its person, through the relay on a host that serves no hub (FDW-6140); a host with none keeps the pieces and the person reads them from the stream.</param>
+    /// <param name="sweeps">Limits how often this host removes a tenant's old pieces; without it they are removed as each step starts.</param>
     public RunStream(
         IDataGatewayProvider gateways, IEffectiveSettingsProvider settings, IEnumerable<IRunAudience> audiences, TimeProvider time, IExecutionTracker tracker, IHostPipelineRuns pipelineRuns, RunTenantReach reach,
         ILogger<RunStream>? logger = null,
-        IPipelineStatusBroadcaster? broadcaster = null)
+        IPipelineStatusBroadcaster? broadcaster = null,
+        RunStreamSweeps? sweeps = null)
     {
+        _sweeps = sweeps;
         _broadcaster = broadcaster;
         _gateways = gateways;
         _settings = settings;
@@ -96,8 +103,16 @@ public sealed class RunStream : IRunStream
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
+    public Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+        Keep(new RunPieceToWrite(identity, kind, step, text), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+        Keep(new RunPieceToWrite(identity, kind, step, text, ForPersonAlone: true), cancellationToken);
+
+    private async Task<IGenericResult> Keep(RunPieceToWrite toWrite, CancellationToken cancellationToken)
     {
+        var (identity, kind, step, text, forPersonAlone) = toWrite;
         if (identity.PersonId is not { } person)
         {
             return GenericResult.Success();
@@ -115,17 +130,17 @@ public sealed class RunStream : IRunStream
             return reached;
         }
 
-        var kept = await RetentionOf(identity, cancellationToken).ConfigureAwait(false);
-        if (kept.IsFailure)
+        var retained = await RetentionOf(identity, cancellationToken).ConfigureAwait(false);
+        if (retained.IsFailure)
         {
-            return kept;
+            return retained;
         }
 
-        var retention = kept.Value;
+        var retention = retained.Value;
 
         var gateway = _gateways.ByName(DataGatewayNames.HostServices);
         var now = _time.GetUtcNow();
-        if (string.Equals(kind, RunStreamKinds.StepStarted, StringComparison.Ordinal))
+        if (string.Equals(kind, RunStreamKinds.StepStarted, StringComparison.Ordinal) && _sweeps?.TryTake(identity.TenantId) != false)
         {
             // Only the run's tenant: the retention is that tenant's setting.
             // Why swept as a step starts: a step is not a hot path, and the table needs no sweeper of its own to stay within what the setting keeps.
@@ -134,63 +149,113 @@ public sealed class RunStream : IRunStream
                     .Where("TenantId", identity.TenantId).Where("CreatedAt", FilterOperators.ByName("LessThan"), now.AddSeconds(-retention)).Build(), cancellationToken).ConfigureAwait(false);
             if (swept.IsFailure)
             {
+                _sweeps?.GiveBack(identity.TenantId);
                 return GenericResult.Failure(RunStreamLog.NotWritten(_logger, kind, identity.ExecutionId, LoadFailureText.Of(swept)));
             }
         }
 
-        var pieceId = Guid.CreateVersion7();
-        var inserted = await gateway.Execute<int>(
-            Insert.Into<EtlPipelineRunStreamRecord>(ContainerName).DataStore(store).Path(PathName).Value(new EtlPipelineRunStreamRecord
-            {
-                PieceId = pieceId,
-                TenantId = identity.TenantId,
-                ClaimRootId = identity.ClaimRootId,
-                ExecutionId = identity.ExecutionId,
-                PersonId = person,
-                Kind = kind,
-                StepName = step,
-                Text = text,
-                CreatedAt = now,
-            }),
-            cancellationToken).ConfigureAwait(false);
-        if (inserted.IsFailure)
+        var piece = new EtlPipelineRunStreamRecord
         {
-            return GenericResult.Failure(RunStreamLog.NotWritten(_logger, kind, identity.ExecutionId, LoadFailureText.Of(inserted)));
+            PieceId = Guid.CreateVersion7(),
+            TenantId = identity.TenantId,
+            ClaimRootId = identity.ClaimRootId,
+            ExecutionId = identity.ExecutionId,
+            PersonId = person,
+            Kind = kind,
+            StepName = step,
+            Text = text,
+            CreatedAt = now,
+        };
+        if (_broadcaster is not { } broadcaster)
+        {
+            var kept = await gateway.Execute<int>(Inserting(store, piece, forPersonAlone, []), cancellationToken).ConfigureAwait(false);
+            return kept.IsFailure ? NotWritten(kept, piece) : GenericResult.Success();
         }
 
-        await Push(gateway, store, pieceId, identity, person, (kind, step, text), now, cancellationToken).ConfigureAwait(false);
+        var inserted = await gateway.Execute<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(
+            Inserting(store, piece, forPersonAlone, [nameof(EtlPipelineRunStreamRecord.RowId)]), cancellationToken).ConfigureAwait(false);
+        if (inserted.IsFailure)
+        {
+            return NotWritten(inserted, piece);
+        }
+
+        await Push(broadcaster, piece, forPersonAlone, inserted.Value, cancellationToken).ConfigureAwait(false);
         return GenericResult.Success();
     }
 
-    // The piece is kept; telling the person is best effort and never fails the step: what is not pushed is read from the stream after the last sequence the person holds. The sequence is the one
-    // the table gave the row, read back by the piece's own id.
-    private async Task Push(
-        IDataGateway gateway, string store, Guid pieceId, FlowRunIdentity identity, Guid person, (string Kind, string? Step, string? Text) piece, DateTimeOffset now, CancellationToken cancellationToken)
+    // The insert of a piece. The column that keeps a piece for the person alone is written only for such a piece, so a store whose table does not have the column yet keeps every other piece.
+    private static DataGatewayCall Inserting(string store, EtlPipelineRunStreamRecord piece, bool forPersonAlone, string[] returned)
     {
-        if (_broadcaster is not { } broadcaster)
+        if (!forPersonAlone)
         {
-            return;
+            var insert = Insert.Into<EtlPipelineRunStreamRecord>(ContainerName).DataStore(store).Path(PathName);
+            return (returned.Length > 0 ? insert.Returning(returned) : insert).Value(piece);
         }
 
-        var read = await gateway.Execute<IEnumerable<EtlPipelineRunStreamRecord>>(
-            Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName).Where(r => r.PieceId).Equal(pieceId).Build(), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value?.FirstOrDefault() is not { } kept)
+        var values = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
-            _ = RunStreamLog.NotPushed(_logger, pieceId, identity.ExecutionId, read.IsFailure ? LoadFailureText.Of(read) : "the piece just written was not found");
+            [nameof(EtlPipelineRunStreamRecord.PieceId)] = piece.PieceId,
+            [nameof(EtlPipelineRunStreamRecord.TenantId)] = piece.TenantId,
+            [nameof(EtlPipelineRunStreamRecord.ClaimRootId)] = piece.ClaimRootId,
+            [nameof(EtlPipelineRunStreamRecord.ExecutionId)] = piece.ExecutionId,
+            [nameof(EtlPipelineRunStreamRecord.PersonId)] = piece.PersonId,
+            [nameof(EtlPipelineRunStreamRecord.Kind)] = piece.Kind,
+            [nameof(EtlPipelineRunStreamRecord.StepName)] = piece.StepName,
+            [nameof(EtlPipelineRunStreamRecord.Text)] = piece.Text,
+            [nameof(EtlPipelineRunStreamRecord.CreatedAt)] = piece.CreatedAt,
+            [ForPersonAloneColumn] = true,
+        };
+        var alone = Insert.Into<Dictionary<string, object?>>(ContainerName).DataStore(store).Path(PathName);
+        return (returned.Length > 0 ? alone.Returning(returned) : alone).Value(values);
+    }
+
+    private IGenericResult NotWritten(IGenericResult written, EtlPipelineRunStreamRecord piece) =>
+        GenericResult.Failure(RunStreamLog.NotWritten(_logger, piece.Kind, piece.ExecutionId, LoadFailureText.Of(written)));
+
+    // The piece is kept; telling the person is best effort and never fails the step: what is not pushed is read from the stream after the last sequence the person holds. The sequence is the one
+    // the table gave the row, which the insert answered.
+    private async Task Push(
+        IPipelineStatusBroadcaster broadcaster, EtlPipelineRunStreamRecord piece, bool forPersonAlone, IReadOnlyList<IReadOnlyDictionary<string, object?>>? answered,
+        CancellationToken cancellationToken)
+    {
+        if (answered is not [{ } row] || !row.TryGetValue(nameof(EtlPipelineRunStreamRecord.RowId), out var given) || given is null)
+        {
+            _ = RunStreamLog.NotPushed(_logger, piece.PieceId, piece.ExecutionId, "the insert answered no sequence");
             return;
         }
 
         await broadcaster.BroadcastRunPiece(new PipelineRunPieceUpdate
         {
-            ClaimRootId = identity.ClaimRootId,
-            PersonId = person,
-            Sequence = kept.RowId,
-            ExecutionId = identity.ExecutionId,
+            ClaimRootId = piece.ClaimRootId,
+            PersonId = piece.PersonId,
+            Followers = forPersonAlone ? [] : await Followers(piece, cancellationToken).ConfigureAwait(false),
+            Sequence = Convert.ToInt64(given, CultureInfo.InvariantCulture),
+            ExecutionId = piece.ExecutionId,
             Kind = piece.Kind,
-            StepName = piece.Step,
+            StepName = piece.StepName,
             Text = piece.Text,
-            CreatedAt = now,
+            CreatedAt = piece.CreatedAt,
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Who besides the person is given the piece now. An audience that cannot answer adds nobody.
+    private async Task<IReadOnlyList<Guid>> Followers(EtlPipelineRunStreamRecord piece, CancellationToken cancellationToken)
+    {
+        var people = new HashSet<Guid>();
+        foreach (var audience in _audiences)
+        {
+            var answer = await audience.Followers(piece.TenantId, piece.ClaimRootId, cancellationToken).ConfigureAwait(false);
+            if (answer.IsFailure || answer.Value is not { } named)
+            {
+                _ = RunStreamLog.AudienceNotRead(_logger, piece.ClaimRootId, answer.CurrentMessage);
+                continue;
+            }
+
+            people.UnionWith(named);
+        }
+
+        people.Remove(piece.PersonId);
+        return [.. people];
     }
 
     /// <inheritdoc />
@@ -222,21 +287,16 @@ public sealed class RunStream : IRunStream
         }
 
         var claimRootId = first.Value;
-        var read = await _gateways.ByName(DataGatewayNames.HostServices).Execute<IEnumerable<EtlPipelineRunStreamRecord>>(
-            Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName)
-                .Where(r => r.TenantId).Equal(tenantId)
-                .Where(r => r.ClaimRootId).Equal(claimRootId)
-                .Where(r => r.RowId).GreaterThan(afterSequence)
-                .OrderBy(r => r.RowId)
-                .Paging(0, sized.Value)
-                .Build(),
-            cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        var asked = Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName)
+            .Where(r => r.TenantId).Equal(tenantId)
+            .Where(r => r.ClaimRootId).Equal(claimRootId)
+            .Where(r => r.RowId).GreaterThan(afterSequence);
+        var read = await Rows(claimRootId, asked.OrderBy(r => r.RowId).Paging(0, sized.Value).Build(), cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure || read.Value is not { } rows)
         {
-            return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NotRead(_logger, claimRootId, LoadFailureText.Of(read)));
+            return read.ToNewResult<IReadOnlyList<RunStreamPiece>>();
         }
 
-        var rows = read.Value.ToList();
         if (rows.Count > 0 && rows.Any(row => row.PersonId != person))
         {
             var allowed = await MayFollow(person, tenantId, claimRootId, cancellationToken).ConfigureAwait(false);
@@ -244,10 +304,32 @@ public sealed class RunStream : IRunStream
             {
                 return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NotYours(_logger, person, claimRootId));
             }
+
+            // Why read again and not filtered here: a page of pieces that are all the person's own would answer none, which says the stream has no more.
+            read = await Rows(
+                claimRootId,
+                Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName)
+                    .Where("TenantId", tenantId).Where("ClaimRootId", claimRootId).Where("RowId", FilterOperators.ByName("GreaterThan"), afterSequence).Where(ForPersonAloneColumn, false)
+                    .OrderBy(r => r.RowId).Paging(0, sized.Value).Build(),
+                cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure || read.Value is not { } shared)
+            {
+                return read.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+            }
+
+            rows = shared;
         }
 
         return GenericResult<IReadOnlyList<RunStreamPiece>>.Success(
             [.. rows.Select(row => new RunStreamPiece(row.RowId, row.ExecutionId, row.Kind, row.StepName, row.Text, row.CreatedAt))]);
+    }
+
+    private async Task<IGenericResult<IReadOnlyList<EtlPipelineRunStreamRecord>>> Rows(Guid claimRootId, DataGatewayCall query, CancellationToken cancellationToken)
+    {
+        var read = await _gateways.ByName(DataGatewayNames.HostServices).Execute<IEnumerable<EtlPipelineRunStreamRecord>>(query, cancellationToken).ConfigureAwait(false);
+        return read.IsFailure || read.Value is null
+            ? GenericResult<IReadOnlyList<EtlPipelineRunStreamRecord>>.Failure(RunStreamLog.NotRead(_logger, claimRootId, LoadFailureText.Of(read)))
+            : GenericResult<IReadOnlyList<EtlPipelineRunStreamRecord>>.Success([.. read.Value]);
     }
 
     // How many pieces one read gives: the tenant's page size, or fewer when the caller asks for fewer.

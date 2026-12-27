@@ -17,6 +17,10 @@ namespace Fdw.Services.Etl.Tests.Bindings;
 /// </summary>
 internal sealed class ScriptedEvaluator : IEvaluations<ComponentRun>
 {
+    public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+        IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+
     private readonly object _gate = new();
     private readonly TaskCompletionSource _never = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

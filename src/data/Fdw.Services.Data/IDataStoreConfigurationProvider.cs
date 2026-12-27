@@ -52,4 +52,16 @@ public interface IDataStoreConfigurationProvider
     /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>Success; a Forbidden failure that names the setting when the caller's tenant may not change it; another failure when the setting is declared nowhere.</returns>
     Task<IGenericResult> PermitWriteOf(Guid ownerTenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>The visibility group that stands for exactly these organizations, made when none does yet; null for no organizations.</summary>
+    /// <param name="organizationIds">The organizations whose members may see a store, besides the global tenant's.</param>
+    /// <param name="cancellationToken">Cancels the read and the write.</param>
+    /// <returns>The group's Id, null for no organizations, or a failure when the groups cannot be read or the group cannot be made.</returns>
+    Task<IGenericResult<Guid?>> VisibilityGroupOf(IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The organizations a visibility group stands for; none for no group.</summary>
+    /// <param name="visibilityGroupId">The group, or null.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The organizations, or a failure when the groups cannot be read.</returns>
+    Task<IGenericResult<IReadOnlyList<Guid>>> OrganizationsSeeing(Guid? visibilityGroupId, CancellationToken cancellationToken = default);
 }

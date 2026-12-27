@@ -39,7 +39,7 @@ public sealed class PipelineEventRoutingTests
         clients.Setup(c => c.Group(It.IsAny<string>())).Returns((string g) => { targeted.Add(g); return client.Object; });
         var hubContext = new Mock<IHubContext<PipelineStatusHub, IPipelineStatusHubClient>>();
         hubContext.SetupGet(h => h.Clients).Returns(clients.Object);
-        return (new PipelineStatusBroadcaster(hubContext.Object), targeted);
+        return (new PipelineStatusBroadcaster(hubContext.Object, TimeProvider.System), targeted);
     }
 
     private static Mock<IHostConfigurationProvider> Hosts(bool? servesHubs)

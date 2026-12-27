@@ -84,6 +84,9 @@ public abstract class GetDataStoreEndpointBase : CrudGetEndpointBase<DataStoreNa
             Resolve<IDataStoreItemOwnership>(), DataStoreItemOwnerReads.Paths(configResult.Value.Id, configResult.Value.Name, detail.Paths), ct).ConfigureAwait(false);
         if (shown.IsFailure) return shown.ToNewResult<DataStoreDetailResponse?>();
 
+        var narrowed = await DataStoreVisibility.Show(_dataStoreProvider, detail, configResult.Value.VisibilityGroupId, ct).ConfigureAwait(false);
+        if (narrowed.IsFailure) return narrowed.ToNewResult<DataStoreDetailResponse?>();
+
         // Where it came from when it was promoted into its workspace (FDW-8984).
         var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataStoreItemType.KindName, detail, ct).ConfigureAwait(false);
         return promoted.IsFailure

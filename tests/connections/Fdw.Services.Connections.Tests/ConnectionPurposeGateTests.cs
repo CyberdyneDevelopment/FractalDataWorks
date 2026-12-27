@@ -209,6 +209,39 @@ public sealed class ConnectionPurposeGateTests
         (await fixture.Gate.AdmitOwnData(ConnectionId, null, token)).IsFailure.ShouldBeTrue();
     }
 
+    // FDW-10829
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ThePlatformsConnectionsAreTheHostsAndThoseOfItsStoredStores()
+    {
+        var fixture = new Fixture { Operational = ["OpsDb"], Declares = ["data.DataStore"], Stores = [Store(PlatformTenants.DefaultTenant, ConnectionId)] };
+        var host = Mock.Of<IConnectionImplementationConfiguration>();
+        var stored = Mock.Of<IConnectionImplementationConfiguration>();
+        fixture.Host.SetupGet(h => h.Declared).Returns([host]);
+        fixture.Stored.Setup(s => s.Get(ConnectionId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .Callback(() => fixture.ReadAs.Add(fixture.Accessor.Current))
+            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(stored));
+
+        var read = await fixture.Gate.PlatformConnections(TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value.ShouldBe([host, stored]);
+        fixture.ReadAs.ShouldAllBe(reader => reader != null && reader.IsSystemContext);
+    }
+
+    // FDW-10829
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ThePlatformsConnectionsFailWhenOneOfThemIsNotRead()
+    {
+        var fixture = new Fixture { Operational = ["OpsDb"], Declares = ["data.DataStore"], Stores = [Store(PlatformTenants.DefaultTenant, ConnectionId)] };
+        fixture.Host.SetupGet(h => h.Declared).Returns([]);
+        fixture.Stored.Setup(s => s.Get(ConnectionId, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage("store down")));
+
+        (await fixture.Gate.PlatformConnections(TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+    }
+
     private static DataStoreConnectionConfiguration Store(Guid tenantId, Guid connectionId)
         => new() { Id = Guid.CreateVersion7(), Name = "OpsDb", TenantId = tenantId, ConnectionId = connectionId };
 
@@ -232,12 +265,16 @@ public sealed class ConnectionPurposeGateTests
             });
             var gateways = new Mock<IConfigurationGatewayProvider>();
             gateways.Setup(provider => provider.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
-            Gate = new ConnectionPurposeGate(gateways.Object, "PlatformConfiguration", Declared.Object, [part.Object], Accessor, NullLogger<ConnectionPurposeGate>.Instance);
+            Gate = new ConnectionPurposeGate(gateways.Object, "PlatformConfiguration", Declared.Object, Host.Object, new Lazy<IConnectionConfigurationProvider>(() => Stored.Object), [part.Object], Accessor, NullLogger<ConnectionPurposeGate>.Instance);
         }
 
         public ConnectionPurposeGate Gate { get; }
 
         public Mock<IDeclaredDocumentRecordConnectionProvider> Declared { get; } = new();
+
+        public Mock<IDeclaredConnectionProvider> Host { get; } = new();
+
+        public Mock<IConnectionConfigurationProvider> Stored { get; } = new(MockBehavior.Strict);
 
         public CallerHolder Accessor { get; }
 

@@ -162,6 +162,9 @@ public class CalculationConfigurationProviderTests
 
         public IReadOnlyList<IDataStore> DataStores => _stores;
 
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
+
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, cancellationToken);
 

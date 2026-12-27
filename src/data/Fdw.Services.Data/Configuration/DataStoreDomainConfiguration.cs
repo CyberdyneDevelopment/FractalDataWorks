@@ -39,6 +39,12 @@ public partial class DataStoreDomainConfiguration : DomainConfiguration
     /// </summary>
     public int ClassificationId { get; set; } = DataClassifications.NotYetClassified.Id;
 
+    /// <summary>Gets or sets a value indicating whether lineage maps draw this data store; false for a store such as a log sink or a scratch area.</summary>
+    public bool ShowInLineage { get; set; } = true;
+
+    /// <summary>Gets or sets the visibility group the store is narrowed to (<c>security.VisibilityGroup</c>); null when every member of its tenant may see it. Carried across versions of the row.</summary>
+    public Guid? VisibilityGroupId { get; set; }
+
     /// <summary>Gets or sets when the data store was created: carried across versions of the row.</summary>
     public DateTimeOffset CreatedAt { get; set; }
 }

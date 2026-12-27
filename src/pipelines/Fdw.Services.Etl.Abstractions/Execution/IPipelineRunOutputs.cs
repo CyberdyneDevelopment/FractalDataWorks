@@ -14,10 +14,11 @@ public interface IPipelineRunOutputs
     /// <summary>Records the outputs of a run that ended successfully; one row for each, so a run records its outputs once.</summary>
     /// <param name="executionId">The run.</param>
     /// <param name="tenantId">The run's tenant.</param>
+    /// <param name="personId">The person the run acted as, or null for a run that acted as no person.</param>
     /// <param name="outputs">The outputs, as the pipeline declares them.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success, or the failure naming what was not written.</returns>
-    Task<IGenericResult> Record(Guid executionId, Guid tenantId, IReadOnlyList<PipelineOutputValue> outputs, CancellationToken cancellationToken = default);
+    Task<IGenericResult> Record(Guid executionId, Guid tenantId, Guid? personId, IReadOnlyList<PipelineOutputValue> outputs, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the outputs a run recorded.</summary>
     /// <param name="executionId">The run.</param>

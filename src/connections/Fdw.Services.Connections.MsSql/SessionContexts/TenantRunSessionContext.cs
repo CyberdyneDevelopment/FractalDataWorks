@@ -22,7 +22,8 @@ namespace Fdw.Services.Connections.MsSql;
 /// </para>
 /// <para>
 /// It is not a user: no membership names it, so the user branches never admit it, and it is not a
-/// system elevation, so nothing that refuses a non-system caller lets it through.
+/// system elevation, so nothing that refuses a non-system caller lets it through. The <c>System</c> key is
+/// closed (<see cref="ClosedSessionKeys"/>), so the SQL a run's step carries cannot take it.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage]
@@ -66,7 +67,8 @@ public sealed class TenantRunSessionContext() : MsSqlSessionContextBase("TenantR
         var tenantId = string.Concat(parameterPrefix, "tenantId");
         var sql = $"EXEC sp_set_session_context @key = N'UserId', @value = @{userId}, @read_only = 1;"
             + $" EXEC sp_set_session_context @key = N'TenantId', @value = @{tenantId}, @read_only = 1;"
-            + " EXEC sp_set_session_context @key = N'TenantRun', @value = N'1', @read_only = 1;";
+            + " EXEC sp_set_session_context @key = N'TenantRun', @value = N'1', @read_only = 1;"
+            + ClosedSessionKeys.System;
         return new SessionContextStatement(sql, new List<SessionContextParameter>
         {
             new(userId, SqlDbType.UniqueIdentifier, plan.UserId!.Value),

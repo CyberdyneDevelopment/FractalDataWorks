@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
@@ -23,7 +24,7 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
     /// <summary>Initializes a new instance of the <see cref="UpdateServerSettingEndpointBase"/> class.</summary>
     /// <param name="logger">Logger for this endpoint.</param>
     /// <param name="provider">Reads and saves the server settings.</param>
-    /// <param name="reader">Reads the description of the setting before the update, once for the answer (FDW-6208).</param>
+    /// <param name="reader">Reads the description of the setting after the update, once for the answer (FDW-6208).</param>
     protected UpdateServerSettingEndpointBase(ILogger<UpdateServerSettingEndpointBase> logger, IServerSettingConfigurationProvider provider, IDescriptionReader reader) : base(logger)
     {
         _provider = provider;
@@ -43,6 +44,7 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
     protected override string GetResourceIdentifier(UpdateServerSettingRequest request) => request.SettingName;
 
     /// <inheritdoc />
+    /// <remarks>Without the description: its language is itself a server setting, so a read of it here would refuse the update that repairs the language (FDW-10803).</remarks>
     protected override async Task<IGenericResult<ServerSettingDetailDto?>> FindForUpdate(UpdateServerSettingRequest request, CancellationToken ct)
     {
         var settingResult = await _provider.Get(request.SettingName, ct).ConfigureAwait(false);
@@ -69,25 +71,7 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
             return GenericResult<ServerSettingDetailDto?>.Success(null);
         }
 
-        var detail = new ServerSettingDetailDto
-        {
-            Id = setting.Id,
-            SettingName = setting.Name,
-            SettingValue = setting.SettingValue,
-            DataType = setting.DataType,
-            MinValue = setting.MinValue,
-            MaxValue = setting.MaxValue,
-            IsActive = setting.IsActive
-        };
-
-        // The provider never fills a description on load; one read answers this setting, and a read that fails fails the route (no text stands in).
-        var filled = await _reader.Fill<ServerSettingDetailDto>(ServerSettingDescriptionType.OptionName, DescriptionTextSubType.OptionName, [detail], item => item.Id, (item, text) => item.Description = text, ct).ConfigureAwait(false);
-        if (filled.IsFailure)
-        {
-            return filled.ToNewResult<ServerSettingDetailDto?>();
-        }
-
-        return GenericResult<ServerSettingDetailDto?>.Success(detail);
+        return GenericResult<ServerSettingDetailDto?>.Success(DetailOf(setting));
     }
 
     /// <inheritdoc />
@@ -118,11 +102,7 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
             };
         }
 
-        if (request.SettingValue is not null) setting.SettingValue = request.SettingValue;
-        if (request.Description is not null) setting.Description = request.Description;
-        if (request.MinValue is not null) setting.MinValue = request.MinValue;
-        if (request.MaxValue is not null) setting.MaxValue = request.MaxValue;
-        if (request.IsActive.HasValue) setting.IsActive = request.IsActive.Value;
+        Apply(request, setting);
 
         var saveResult = await _provider.Save(setting, "ServerSetting", "ServerSetting", setting.Name, ct).ConfigureAwait(false);
         if (saveResult.IsFailure)
@@ -132,27 +112,61 @@ public abstract class UpdateServerSettingEndpointBase : CrudUpdateEndpointBase<U
 
         SettingsEndpointLog.UpdatedServerSetting(Logger, request.SettingName);
 
-        // A text the caller stated is what is stored now (a blank removed it); a request that stated none left the stored text as the read before the update showed it.
-        setting.Description = request.Description is null ? existing.Description : (string.IsNullOrWhiteSpace(request.Description) ? null : request.Description);
-
-        var detail = new ServerSettingDetailDto
-        {
-            Id = setting.Id,
-            SettingName = setting.Name,
-            SettingValue = setting.SettingValue,
-            DataType = setting.DataType,
-            Description = setting.Description,
-            MinValue = setting.MinValue,
-            MaxValue = setting.MaxValue,
-            IsActive = setting.IsActive
-        };
+        var detail = DetailOf(setting);
+        var notices = new List<string>();
+        if (await DescribeAnswer(detail, request, existing, ct).ConfigureAwait(false) is { } notRead)
+            notices.Add(notRead);
 
         // A value stored on a record that is switched off is not in force, and the answer says so; the caller states isActive to change that (FDW-8356).
         if (request.SettingValue is not null && !setting.IsActive)
-        {
-            detail.Notice = ((IClientMessage)SettingsEndpointLog.ValueNotInForce(Logger, request.SettingName)).ClientText;
-        }
+            notices.Add(((IClientMessage)SettingsEndpointLog.ValueNotInForce(Logger, request.SettingName)).ClientText);
+
+        if (notices.Count > 0)
+            detail.Notice = string.Join(" ", notices);
 
         return GenericResult<ServerSettingDetailDto>.Success(detail);
     }
+
+    // The members the request sends, on the setting that is stored.
+    private static void Apply(UpdateServerSettingRequest request, IServerSettingImplementationConfiguration setting)
+    {
+        if (request.SettingValue is not null) setting.SettingValue = request.SettingValue;
+        if (request.Description is not null) setting.Description = request.Description;
+        if (request.MinValue is not null) setting.MinValue = request.MinValue;
+        if (request.MaxValue is not null) setting.MaxValue = request.MaxValue;
+        if (request.IsActive.HasValue) setting.IsActive = request.IsActive.Value;
+    }
+
+    // The description of the answer. Returns the notice for a description that could not be read, or null.
+    private async Task<string?> DescribeAnswer(
+        ServerSettingDetailDto detail, UpdateServerSettingRequest request, ServerSettingDetailDto existing, CancellationToken ct)
+    {
+        if (request.Description is not null)
+        {
+            // A text the caller stated is what is stored now; a blank removed it.
+            detail.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description;
+            return null;
+        }
+
+        if (existing.Id == Guid.Empty)
+        {
+            // A setting that had no record has no stored text: its definition's own is shown.
+            detail.Description = existing.Description;
+            return null;
+        }
+
+        // The write stands whatever this read answers, so a failed read is a notice and no text stands in, read the one way the get route reads it (FDW-10803).
+        return await ServerSettingDescription.FillOrNotice(_reader, Logger, detail, request.SettingName, ct).ConfigureAwait(false);
+    }
+
+    private static ServerSettingDetailDto DetailOf(IServerSettingImplementationConfiguration setting) => new()
+    {
+        Id = setting.Id,
+        SettingName = setting.Name,
+        SettingValue = setting.SettingValue,
+        DataType = setting.DataType,
+        MinValue = setting.MinValue,
+        MaxValue = setting.MaxValue,
+        IsActive = setting.IsActive
+    };
 }

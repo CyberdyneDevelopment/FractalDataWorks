@@ -200,7 +200,8 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
         ILogger<ConfigurationGatewayDataStoreProvider> logger)
     {
         var configProvider = services.GetRequiredService<DataStoreConfigurationProvider>();
-        var configResult = await configProvider.Get().ConfigureAwait(false);
+        // The structure without the descriptions (FDW-10803): nothing here shows one, and a broken text or an unset language must not stop the host.
+        var configResult = await configProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers).ConfigureAwait(false);
         if (!configResult.IsSuccess)
         {
             DataStoreTypesLog.OptionsBindingSummary(logger, 0, 0, 0, 0);
@@ -213,7 +214,7 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
         {
             if (string.IsNullOrWhiteSpace(shallow.Name)) continue;
             // By Id: this read sees every tenant's stores, and two tenants may use one name (FDW-10875).
-            var composed = await configProvider.Get(shallow.Id).ConfigureAwait(false);
+            var composed = await configProvider.Get(shallow.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers).ConfigureAwait(false);
             if (composed.IsFailure)
             {
                 return GenericResult.Failure(DataStoreProviderLog.ContainerCreationFailed(logger, shallow.Name, "Initialize", composed.FailureReason().Message));

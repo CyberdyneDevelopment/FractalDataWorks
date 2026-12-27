@@ -7,7 +7,7 @@ namespace Fdw.Data.Sqlite.Logging;
 
 /// <summary>
 /// MessageLogging for SQLite connection operations.
-/// EventId range: 9727-9757
+/// EventId range: 9727-9759 for what is only logged. A failure has a number in its result category (FDW-10661): the number divided by 10000.
 /// </summary>
 [MessageLoggingTypeCode("SQLITE")]
 public static partial class SqliteConnectionLog
@@ -113,61 +113,61 @@ public static partial class SqliteConnectionLog
     /// <summary>
     /// Logs when a SQLite connection attempt fails.
     /// </summary>
-    [MessageLogging(EventId = 9740, Level = LogLevel.Error, Message = "SQLite connection failed for '{connectionName}': {errorMessage}")]
+    [MessageLogging(EventId = 79740, Level = LogLevel.Error, Message = "SQLite connection failed for '{connectionName}': {errorMessage}")]
     public static partial IGenericMessage ConnectionFailed(ILogger logger, string connectionName, string errorMessage);
 
     /// <summary>
     /// Logs when the factory receives null configuration.
     /// </summary>
-    [MessageLogging(EventId = 9741, Level = LogLevel.Error, Message = "SqliteConnectionFactory received null configuration")]
+    [MessageLogging(EventId = 29741, Level = LogLevel.Error, Message = "SqliteConnectionFactory received null configuration")]
     public static partial IGenericMessage ConfigurationNull(ILogger logger);
 
     /// <summary>
     /// Logs when an invalid configuration type is passed to the factory.
     /// </summary>
-    [MessageLogging(EventId = 9742, Level = LogLevel.Error, Message = "Invalid configuration type for SQLite factory. Expected SqliteConnectionConfiguration, got '{actualType}'")]
+    [MessageLogging(EventId = 29742, Level = LogLevel.Error, Message = "Invalid configuration type for SQLite factory. Expected SqliteConnectionConfiguration, got '{actualType}'")]
     public static partial IGenericMessage InvalidConfigurationType(ILogger logger, string actualType);
 
     /// <summary>
     /// Logs when SQLite connection creation fails.
     /// </summary>
-    [MessageLogging(EventId = 9743, Level = LogLevel.Error, Message = "Failed to create SQLite connection for '{connectionName}': {errorMessage}")]
+    [MessageLogging(EventId = 69743, Level = LogLevel.Error, Message = "Failed to create SQLite connection for '{connectionName}': {errorMessage}")]
     public static partial IGenericMessage CreationFailed(ILogger logger, string connectionName, string errorMessage);
 
     /// <summary>
     /// Logs when a secret manager is not found by name.
     /// </summary>
-    [MessageLogging(EventId = 9744, Level = LogLevel.Error, Message = "Secret manager '{secretManagerName}' not found for SQLite connection '{connectionName}'")]
+    [MessageLogging(EventId = 39744, Level = LogLevel.Error, Message = "Secret manager '{secretManagerName}' not found for SQLite connection '{connectionName}'")]
     public static partial IGenericMessage SecretManagerNotFound(ILogger logger, string connectionName, string secretManagerName);
 
     /// <summary>
     /// Logs when a secret key is not found in the secret manager.
     /// </summary>
-    [MessageLogging(EventId = 9745, Level = LogLevel.Error, Message = "Secret '{secretKeyName}' not found for SQLite connection '{connectionName}'")]
+    [MessageLogging(EventId = 39745, Level = LogLevel.Error, Message = "Secret '{secretKeyName}' not found for SQLite connection '{connectionName}'")]
     public static partial IGenericMessage SecretNotFound(ILogger logger, string connectionName, string secretKeyName);
 
     /// <summary>
     /// Logs when no POCO mapper is found for a type.
     /// </summary>
-    [MessageLogging(EventId = 9746, Level = LogLevel.Error, Message = "No POCO mapper found for type '{typeName}' ({typeFullName}). Add [GenerateMapper] to the type.")]
+    [MessageLogging(EventId = 99746, Level = LogLevel.Error, Message = "No POCO mapper found for type '{typeName}' ({typeFullName}). Add [GenerateMapper] to the type.")]
     public static partial IGenericMessage NoMapperFound(ILogger logger, string typeName, string typeFullName);
 
     /// <summary>
     /// Logs when POCO mapping fails.
     /// </summary>
-    [MessageLogging(EventId = 9747, Level = LogLevel.Error, Message = "Failed to map type '{typeName}': {errorMessage}")]
+    [MessageLogging(EventId = 99747, Level = LogLevel.Error, Message = "Failed to map type '{typeName}': {errorMessage}")]
     public static partial IGenericMessage MappingFailed(ILogger logger, string typeName, string errorMessage);
 
     /// <summary>
     /// Logs when SQL execution fails.
     /// </summary>
-    [MessageLogging(EventId = 9748, Level = LogLevel.Error, Message = "SQLite execution failed on '{connectionName}': {errorMessage}")]
+    [MessageLogging(EventId = 79748, Level = LogLevel.Error, Message = "SQLite execution failed on '{connectionName}': {errorMessage}")]
     public static partial IGenericMessage ExecutionFailed(ILogger logger, string connectionName, string errorMessage);
 
     /// <summary>
     /// Logs when the DataSource path is missing or empty.
     /// </summary>
-    [MessageLogging(EventId = 9749, Level = LogLevel.Error, Message = "SQLite DataSource is missing or empty for connection '{connectionName}' — cannot create connection string")]
+    [MessageLogging(EventId = 69749, Level = LogLevel.Error, Message = "SQLite DataSource is missing or empty for connection '{connectionName}' — cannot create connection string")]
     public static partial IGenericMessage DataSourceMissing(ILogger logger, string connectionName);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -209,19 +209,19 @@ public static partial class SqliteConnectionLog
     /// <summary>
     /// Logs when SQL execution fails, chaining the caught exception for full stack capture.
     /// </summary>
-    [MessageLogging(EventId = 9751, Level = LogLevel.Error, Message = "SQLite execution failed on '{connectionName}'")]
+    [MessageLogging(EventId = 79751, Level = LogLevel.Error, Message = "SQLite execution failed on '{connectionName}'")]
     public static partial IGenericMessage ExecutionFailedWithException(ILogger logger, Exception ex, string connectionName);
 
     /// <summary>
     /// Logs when opening a connection fails, chaining the caught exception.
     /// </summary>
-    [MessageLogging(EventId = 9752, Level = LogLevel.Error, Message = "SQLite connection failed for '{connectionName}'")]
+    [MessageLogging(EventId = 79752, Level = LogLevel.Error, Message = "SQLite connection failed for '{connectionName}'")]
     public static partial IGenericMessage ConnectionFailedWithException(ILogger logger, Exception ex, string connectionName);
 
     /// <summary>
     /// Logs when connection creation fails, chaining the caught exception.
     /// </summary>
-    [MessageLogging(EventId = 9753, Level = LogLevel.Error, Message = "Failed to create SQLite connection for '{connectionName}'")]
+    [MessageLogging(EventId = 69753, Level = LogLevel.Error, Message = "Failed to create SQLite connection for '{connectionName}'")]
     public static partial IGenericMessage CreationFailedWithException(ILogger logger, Exception ex, string connectionName);
 
     /// <summary>
@@ -268,4 +268,67 @@ public static partial class SqliteConnectionLog
         Message = "Query on container '{containerName}' pages its rows with no ordering, and the container declares no primary key to order them by; state an ordering",
         ClientMessage = "The query on '{containerName}' pages its rows with no ordering, and '{containerName}' declares no primary key to order them by; state an ordering")]
     public static partial IGenericMessage PagedQueryHasNoOrder(ILogger logger, string containerName);
+
+    /// <summary>Logs a row whose key is in use already (FDW-10657). Category Conflict (409).</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="connectionName">The name of the connection.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 40001, Level = LogLevel.Error, Message = "SQLite unique constraint violated on '{connectionName}': {errorMessage}")]
+    public static partial IGenericMessage UniqueViolation(ILogger logger, Exception ex, string connectionName, string errorMessage);
+
+    /// <summary>Logs a row that a foreign key refuses (FDW-10657). Category Conflict (409). SQLite does not tell which foreign key.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="connectionName">The name of the connection.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 40002, Level = LogLevel.Error, Message = "SQLite foreign key constraint violated on '{connectionName}'")]
+    public static partial IGenericMessage ForeignKeyViolation(ILogger logger, Exception ex, string connectionName);
+
+    /// <summary>Logs a row with no value in a required column (FDW-10657). Category Internal (500), as on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="connectionName">The name of the connection.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 90000, Level = LogLevel.Error, Message = "SQLite refused a NULL in a required column on '{connectionName}': {errorMessage}")]
+    public static partial IGenericMessage NullViolation(ILogger logger, Exception ex, string connectionName, string errorMessage);
+
+    /// <summary>Logs a row that a CHECK constraint refuses (FDW-10657). Category Internal (500), as on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="connectionName">The name of the connection.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "SQLite CHECK constraint violated on '{connectionName}': {errorMessage}")]
+    public static partial IGenericMessage CheckViolation(ILogger logger, Exception ex, string connectionName, string errorMessage);
+
+    /// <summary>Logs a statement with a fault, in itself or in its data (FDW-10661). Category Validation (400), as on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="connectionName">The name of the connection.</param>
+    /// <param name="errorCode">The extended result code of the error.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 22007, Level = LogLevel.Error, Message = "SQLite rejected the statement with error {errorCode} on '{connectionName}': {errorMessage}")]
+    public static partial IGenericMessage StatementFailed(ILogger logger, Exception ex, string connectionName, int errorCode, string errorMessage);
+
+    /// <summary>Logs a lock another connection has (FDW-10661). Category Transient (503), as on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="connectionName">The name of the connection.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 81001, Level = LogLevel.Error, Message = "SQLite could not get a lock on '{connectionName}': {errorMessage}")]
+    public static partial IGenericMessage DatabaseLocked(ILogger logger, Exception ex, string connectionName, string errorMessage);
+
+    /// <summary>Logs a write to a database that is read-only for this connection (FDW-10661). Category Configuration (500), as a missing permission on SQL Server.</summary>
+    /// <param name="logger">The logger instance.</param>
+    /// <param name="ex">The error of the database.</param>
+    /// <param name="connectionName">The name of the connection.</param>
+    /// <param name="errorMessage">The database's own message.</param>
+    /// <returns>The message for the failure.</returns>
+    [MessageLogging(EventId = 69001, Level = LogLevel.Error, Message = "SQLite refused a write on '{connectionName}': {errorMessage}")]
+    public static partial IGenericMessage DatabaseReadOnly(ILogger logger, Exception ex, string connectionName, string errorMessage);
 }

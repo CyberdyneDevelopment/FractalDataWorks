@@ -31,6 +31,11 @@ public static partial class EtlGatewayLog
         ClientMessage = "Data store '{dataStore}' does not take scripts on this host: its connection has no script extension here, so the {command} is refused")]
     public static partial IGenericMessage NotSupported(ILogger logger, string dataStore, string command);
 
+    /// <summary>Logs a script for a store whose connection cannot keep it inside its own database (FDW-10829).</summary>
+    [MessageLogging(EventId = 101417, Level = LogLevel.Error, Message = "Data store '{dataStore}' takes no scripts: its connection cannot keep a script inside its own database, so the {command} is refused",
+        ClientMessage = "Data store '{dataStore}' takes no scripts: its connection cannot keep a script inside its own database, so the {command} is refused")]
+    public static partial IGenericMessage ScriptsNotLimited(ILogger logger, string dataStore, string command);
+
     /// <summary>Logs a command run by a caller without the data engineer role.</summary>
     [MessageLogging(EventId = 20983, Level = LogLevel.Error, Message = "The {command} for data store '{dataStore}' is refused: only the {role} role may run it",
         ClientMessage = "The {command} for data store '{dataStore}' is refused: only the {role} role may run it")]

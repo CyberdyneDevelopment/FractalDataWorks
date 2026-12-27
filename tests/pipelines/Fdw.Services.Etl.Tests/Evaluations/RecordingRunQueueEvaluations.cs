@@ -9,6 +9,10 @@ namespace Fdw.Services.Etl.Tests.Evaluations;
 /// </summary>
 internal sealed class RecordingRunQueueEvaluations : IEvaluations<RunQueue>
 {
+    public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+        IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+
     /// <summary>Gets the subjects judged, in the order they were told of.</summary>
     public List<RunQueue> Judged { get; } = [];
 

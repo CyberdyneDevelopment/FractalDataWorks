@@ -67,6 +67,12 @@ public partial class DataContainerConfiguration : IGenericConfiguration
     public int ClassificationId { get; set; } = DataClassifications.NotYetClassified.Id;
 
     /// <summary>
+    /// Gets or sets the permission a caller has to hold to read this container, for example <c>payroll:read</c>. Maps to
+    /// <c>data.DataContainer.RequiredPermission</c>. Null means the container asks for none. The data gateway checks it before every read.
+    /// </summary>
+    public string? RequiredPermission { get; set; }
+
+    /// <summary>
     /// Gets or sets the serialization format discriminator this container's payload is (de)serialized
     /// with (e.g. "Json", "Xml", "Delimited", "FixedWidth"). Maps to the persisted
     /// <c>data.DataContainer.Format</c> column when present.

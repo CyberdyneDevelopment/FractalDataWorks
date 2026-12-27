@@ -62,7 +62,7 @@ public sealed class TagOwnersTests
                 0, 100, false, _ => Rows(new OrganizationDomainConfiguration { Id = new Guid("22222222-0000-0000-0000-000000000001"), Name = "Finance" }))));
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces
-            .Setup(w => w.Get(It.IsAny<CancellationToken>()))
+            .Setup(w => w.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
                 [new WorkspaceConfiguration { Id = new Guid("33333333-0000-0000-0000-000000000001"), Name = "AFC" }]));
 
@@ -98,7 +98,7 @@ public sealed class TagOwnersTests
                 new ConfigurationPage<OrganizationDomainConfiguration>(query.Skip, query.Take, false, _ => Rows([.. all.Where(row => query.Filter?.Root is not IFilterCondition { PropertyName: "TenantId" } condition || Equals(condition.Value, row.TenantId))]))));
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces
-            .Setup(w => w.Get(It.IsAny<CancellationToken>()))
+            .Setup(w => w.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([]));
 
         var listed = await new TagOwners(context.Object, organizations.Object, workspaces.Object, new ReadSize(100)).List(TestContext.Current.CancellationToken);

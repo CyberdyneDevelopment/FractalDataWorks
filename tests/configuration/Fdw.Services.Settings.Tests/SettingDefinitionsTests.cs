@@ -79,6 +79,26 @@ public sealed class SettingDefinitionsTests
         undescribed.ShouldBeEmpty("every setting needs a plain sentence saying what it does");
     }
 
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    [InlineData(SettingDefinitions.DescriptionLanguage, true)]
+    [InlineData(SettingDefinitions.MaxPaginationSize, true)]
+    [InlineData(SettingDefinitions.DefaultPaginationSize, true)]
+    [InlineData(SettingDefinitions.TagOwnerReadSize, true)]
+    [InlineData(SettingDefinitions.DescriptionSearchReach, false)]
+    [InlineData(SettingDefinitions.DataOptionsDataStore, false)]
+    [InlineData(SettingDefinitions.DataOptionsPath, false)]
+    [InlineData(SettingDefinitions.DataOptionsContainer, false)]
+    [InlineData(SettingDefinitions.AllowedOutboundAddresses, false)]
+    [InlineData(SettingDefinitions.AllowedRecipientDomains, false)]
+    public void ASettingTheServerCannotRunWithoutIsRequiredAndOneWithAWorkingOffStateIsNot(string name, bool required)
+    {
+        SettingDefinitions.TryGet(name, out var definition).ShouldBeTrue();
+
+        definition.Required.ShouldBe(required);
+    }
+
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]

@@ -173,6 +173,6 @@ internal sealed class StoredRunStartSteps
 
         public Task<IGenericResult> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<string?>> RuleOf(Guid tenantId, string pipelineName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

@@ -19,6 +19,7 @@ using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Commands;
 using Fdw.Services.Data.Configuration;
 using Fdw.Services.Data.Logging;
+using Fdw.Services.Data.Visibility;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -67,6 +68,7 @@ public sealed class DataStoreConfigurationProvider
     private readonly IDescriptionQueries _queries;
     private readonly Lazy<ICitedConfigurations> _cited;
     private readonly Lazy<IConnectionPurposeGate> _purposes;
+    private readonly VisibilityGroups _visibilityGroups;
     private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreConfigurationProvider"/> class.</summary>
@@ -111,6 +113,7 @@ public sealed class DataStoreConfigurationProvider
         _gateways = gatewayProvider;
         _target = new DataStoreTarget(dataStoreName, pathName, containerName);
         _logger = logger ?? NullLogger<DataStoreConfigurationProvider>.Instance;
+        _visibilityGroups = new VisibilityGroups(gatewayProvider, dataStoreName, _logger);
     }
 
     /// <inheritdoc />
@@ -404,6 +407,14 @@ public sealed class DataStoreConfigurationProvider
             ? GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(tenants)
             : GenericResult<IReadOnlyDictionary<Guid, Guid>>.Failure(DataStoreCrossTenantLog.StoreNotFound(_logger, missing[0]));
     }
+
+    /// <inheritdoc />
+    public Task<IGenericResult<Guid?>> VisibilityGroupOf(IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken = default) =>
+        _visibilityGroups.Of(organizationIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IGenericResult<IReadOnlyList<Guid>>> OrganizationsSeeing(Guid? visibilityGroupId, CancellationToken cancellationToken = default) =>
+        _visibilityGroups.OrganizationsOf(visibilityGroupId, cancellationToken);
 
     /// <inheritdoc />
     public Task<IGenericResult> PermitWriteOf(Guid ownerTenantId, CancellationToken cancellationToken = default) =>

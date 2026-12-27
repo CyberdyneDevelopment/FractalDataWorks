@@ -90,6 +90,9 @@ internal sealed class PipelineExecutionHostedServicesSteps
     [Then("the ExecutionMonitor run sweep is one of the hosted services")]
     public void TheSweepIsOne() => Assert.Contains(Hosted(), descriptor => descriptor.ImplementationType == typeof(ExecutionMonitorRunSweep));
 
+    [Then("the removal of ended run grants is one of the hosted services")]
+    public void TheRemovalOfEndedGrantsIsOne() => Assert.Contains(Hosted(), descriptor => descriptor.ImplementationType == typeof(RunGrantSweep));
+
     // A pipeline type and the runner of its run mode are never separated by a package boundary (FDW-6141): the Interactive type is in this assembly, so its runner is too.
     [Then("it registers the queued runner and the at-once runner")]
     public void ItRegistersBothRunners() => Assert.Equal(

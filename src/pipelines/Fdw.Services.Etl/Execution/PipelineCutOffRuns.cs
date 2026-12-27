@@ -16,7 +16,7 @@ namespace Fdw.Services.Etl.Execution;
 /// <summary>
 /// Decides what happens to the runs that were running when the ETL host stopped (FDW-3236): a run is started again as a new run, up to the number of
 /// times the setting <see cref="SettingDefinitions.MaxPipelineRunRestarts"/> gives, and is otherwise closed as Interrupted with the reason it is not. The
-/// setting has no default in code: while it is not set, no cut-off run is started again, and each is closed naming the setting.
+/// setting has no default in code: while it is not set, no cut-off run is started again, and each is closed naming the setting. When it cannot be read, no run is closed or started (FDW-10818).
 /// </summary>
 internal sealed class PipelineCutOffRuns
 {
@@ -34,31 +34,43 @@ internal sealed class PipelineCutOffRuns
     /// <summary>Starts again the cut-off runs the limit allows and closes the others.</summary>
     /// <param name="runs">The runs that were running when the host stopped, oldest first.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The requests of the new runs, to queue in this order.</returns>
-    public async Task<IReadOnlyList<PipelineExecutionRequest>> StartAgain(IReadOnlyList<InterruptedRun> runs, CancellationToken cancellationToken)
+    /// <returns>The requests of the new runs, to queue in this order; or the failed read of the limit, with every run left as it was.</returns>
+    public async Task<IGenericResult<IReadOnlyList<PipelineExecutionRequest>>> StartAgain(IReadOnlyList<InterruptedRun> runs, CancellationToken cancellationToken)
     {
         if (runs.Count == 0)
         {
-            return [];
+            return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Success([]);
         }
 
-        var limit = await ReadLimit(cancellationToken).ConfigureAwait(false);
+        var read = await ReadLimit(cancellationToken).ConfigureAwait(false);
+        if (read.IsFailure || read.Value is not { } stated)
+        {
+            return GenericResult.Caused(read, PipelineRunRecoveryLog.RestartLimitNotRead(_logger, SettingDefinitions.MaxPipelineRunRestarts, runs.Count, read.CurrentMessage))
+                .ToNewResult<IReadOnlyList<PipelineExecutionRequest>>();
+        }
+
+        var isSet = stated.TryGetValue(out var limit);
+        if (!isSet)
+        {
+            PipelineRunRecoveryLog.RestartLimitMissing(_logger, SettingDefinitions.MaxPipelineRunRestarts);
+        }
+
         var started = new List<PipelineExecutionRequest>();
         foreach (var run in runs)
         {
-            if (limit.IsFailure)
+            if (!isSet)
             {
                 await GiveUp(
                     run, $"the setting {SettingDefinitions.MaxPipelineRunRestarts} is not set, so no cut-off run is started again and it is left Interrupted", cancellationToken)
                     .ConfigureAwait(false);
             }
-            else if (limit.Value == 0)
+            else if (limit == 0)
             {
                 await GiveUp(
                     run, $"the setting {SettingDefinitions.MaxPipelineRunRestarts} is 0: a cut-off run is left Interrupted and is not started again", cancellationToken)
                     .ConfigureAwait(false);
             }
-            else if (run.Restarts >= limit.Value)
+            else if (run.Restarts >= limit)
             {
                 await GiveUp(
                     run, $"it was already started again {run.Restarts} times, the number the setting {SettingDefinitions.MaxPipelineRunRestarts} gives", cancellationToken)
@@ -73,13 +85,13 @@ internal sealed class PipelineCutOffRuns
                 var again = await _store.StartAgain(run, cancellationToken).ConfigureAwait(false);
                 if (again.IsSuccess && again.Value is not null)
                 {
-                    PipelineRunRecoveryLog.RunStartedAgain(_logger, run.Request.ExecutionId, run.Request.PipelineName, again.Value.ExecutionId, run.Restarts + 1, limit.Value);
+                    PipelineRunRecoveryLog.RunStartedAgain(_logger, run.Request.ExecutionId, run.Request.PipelineName, again.Value.ExecutionId, run.Restarts + 1, limit);
                     started.Add(again.Value);
                 }
             }
         }
 
-        return started;
+        return GenericResult<IReadOnlyList<PipelineExecutionRequest>>.Success(started);
     }
 
     // Why a retry is refused when a destination committed rows and its load would add them again (FDW-3840): the new run starts at the beginning of the pipeline. A load that
@@ -101,7 +113,7 @@ internal sealed class PipelineCutOffRuns
     }
 
     // The limit is read for the host under the system context, as the trigger queue's capacity is, since no request is in flight when the host starts.
-    private async Task<IGenericResult<int>> ReadLimit(CancellationToken cancellationToken)
+    private async Task<IGenericResult<StatedSetting<int>>> ReadLimit(CancellationToken cancellationToken)
     {
         using var scope = _scopes.CreateScope();
         var accessor = scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>();
@@ -110,7 +122,7 @@ internal sealed class PipelineCutOffRuns
             accessor.Current = new SystemAuthenticationContext();
         }
 
-        return await PipelineRunRestartLimit.Read(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), _logger, cancellationToken).ConfigureAwait(false);
+        return await PipelineRunRestartLimit.ReadStated(scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>(), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task GiveUp(InterruptedRun run, string reason, CancellationToken cancellationToken)

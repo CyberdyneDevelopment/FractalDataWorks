@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Fdw.Collections.Attributes;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Connections;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
@@ -13,7 +16,7 @@ namespace Fdw.Services.Connections.MsSql;
 /// <summary>
 /// A real, authenticated, <see cref="Guid"/>-identified user: sets the
 /// <c>UserId</c> / <c>TenantId</c> key set that
-/// <c>security.fn_TenantFilter</c> reads.
+/// <c>security.fn_TenantFilter</c> reads, and the keys the host adds (<see cref="IUserSessionKey"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,6 +29,9 @@ namespace Fdw.Services.Connections.MsSql;
 /// <para>
 /// No key lets a user read a Restricted row: those are the system context's alone, and no permission
 /// reaches them (FDW-1086).
+/// </para>
+/// <para>
+/// The keys a user does not hold are closed (<see cref="ClosedSessionKeys"/>), so the SQL a user's command runs cannot take them.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage]
@@ -45,9 +51,11 @@ public sealed class ForUserSessionContext() : MsSqlSessionContextBase("ForUser")
                 $"{nameof(ForUserSessionContext)}.{nameof(Plan)} was called with an authentication context it does not govern.");
         }
 
+        var userId = Guid.Parse(authenticationContext!.UserId);
         return SessionContextPlan.ForUser(
-            Guid.Parse(authenticationContext!.UserId),
-            authenticationContext.ActiveTenantId);
+            userId,
+            authenticationContext.ActiveTenantId,
+            UserSessionKeys.Of(userId, authenticationContext.ActiveTenantId));
     }
 
     /// <inheritdoc />
@@ -95,6 +103,20 @@ public sealed class ForUserSessionContext() : MsSqlSessionContextBase("ForUser")
             var tenantId = string.Concat(parameterPrefix, "tenantId");
             sql += $" EXEC sp_set_session_context @key = N'TenantId', @value = @{tenantId}, @read_only = 1;";
             parameters.Add(new SessionContextParameter(tenantId, SqlDbType.UniqueIdentifier, plan.TenantId.Value));
+        }
+        else
+        {
+            sql += ClosedSessionKeys.TenantId;
+        }
+
+        sql += ClosedSessionKeys.System + ClosedSessionKeys.TenantRun;
+
+        // Every key the host adds, also one whose value is empty: a key that is left out could be set by the SQL that follows. The name is letters and digits (UserSessionKeys).
+        for (var i = 0; i < plan.HostKeys.Count; i++)
+        {
+            var value = string.Create(CultureInfo.InvariantCulture, $"{parameterPrefix}hostKey{i}");
+            sql += $" EXEC sp_set_session_context @key = N'{plan.HostKeys[i].Name}', @value = @{value}, @read_only = 1;";
+            parameters.Add(new SessionContextParameter(value, SqlDbType.VarChar, plan.HostKeys[i].Value));
         }
 
         return new SessionContextStatement(sql, parameters);

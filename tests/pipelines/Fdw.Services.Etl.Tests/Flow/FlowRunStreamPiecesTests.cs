@@ -39,6 +39,9 @@ public sealed class FlowRunStreamPiecesTests
 
         public string? FailsOn { get; set; }
 
+        public Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+            Write(identity, kind, step, text, cancellationToken);
+
         public Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
         {
             if (kind == FailsOn)

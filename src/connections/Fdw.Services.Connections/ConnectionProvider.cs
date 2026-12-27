@@ -102,6 +102,43 @@ public sealed class ConnectionProvider
             : await AdmitForItsPurpose(configuration, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public override async Task<IGenericResult<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default)
+        => Limited(await base.Get(name, cancellationToken).ConfigureAwait(false));
+
+    /// <inheritdoc />
+    public override async Task<IGenericResult<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default)
+        => Limited(await base.Get(id, cancellationToken).ConfigureAwait(false));
+
+    /// <inheritdoc />
+    public override async Task<IGenericResult<IGenericConnection>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
+        => Limited(await base.Get(configuration, cancellationToken).ConfigureAwait(false));
+
+    /// <inheritdoc />
+    public override async Task<IGenericResult<IReadOnlyList<IGenericConnection>>> Get(CancellationToken cancellationToken = default)
+    {
+        var connections = await base.Get(cancellationToken).ConfigureAwait(false);
+        foreach (var connection in connections.IsSuccess && connections.Value is { } all ? all : [])
+        {
+            Limit(connection);
+        }
+
+        return connections;
+    }
+
+    // A connection for general use keeps its sessions in its own database (FDW-10829). The faces for a purpose, an administrator and the platform do not pass here.
+    private IGenericResult<IGenericConnection> Limited(IGenericResult<IGenericConnection> opened)
+    {
+        if (opened.IsSuccess && opened.Value is { } connection)
+        {
+            Limit(connection);
+        }
+
+        return opened;
+    }
+
+    private void Limit(IGenericConnection connection) => (connection as ISessionLimitedConnection)?.KeepSessionsInOwnDatabase(_purposes.PlatformConnections);
+
     // What the platform's own services are refused: a connection granted for a purpose, and what AdmitForItsPurpose refuses.
     private async Task<IGenericResult> AdmitForThePlatform(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken)
     {
@@ -163,9 +200,16 @@ public sealed class ConnectionProvider
             return slots;
         }
 
-        return ConnectionCredentialSecretName.IsExternal(slots.Value!)
-            ? SecretReferenceReservation.RefuseAtUse(configuration.Name, configuration.SecretReferenceStatedBy, _logger)
-            : GenericResult.Success();
+        if (ConnectionCredentialSecretName.IsExternal(slots.Value!))
+        {
+            var attested = SecretReferenceReservation.RefuseAtUse(configuration.Name, configuration.SecretReferenceStatedBy, _logger);
+            if (attested.IsFailure)
+            {
+                return attested;
+            }
+        }
+
+        return connectionType.RequireCredentials(configuration, _logger);
     }
 
     // IDataConnectionProvider — every Get, cast to IDataConnection

@@ -2,6 +2,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Execution;
@@ -64,6 +65,64 @@ public sealed class PipelineWatermarksTests
         LastSuccessfulRun = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
         ExecutionId = Guid.NewGuid(),
     };
+
+    // ---- Advance: a run that did not read the row when it started
+
+    private Task<IGenericResult> Advance() =>
+        PipelineWatermarks.Advance(_gateway.Object, "Ops", Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARowThatIsBehindMovesForwardInOneStatementAndNothingIsRead()
+    {
+        WriteReturns(GenericResult<int>.Success(1));
+
+        (await Advance()).IsSuccess.ShouldBeTrue();
+
+        var update = _calls.ShouldHaveSingleItem().Command.ShouldBeOfType<UpdateCommand<EtlPipelineWatermarkRecord>>();
+        var terms = update.Filter!.Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().Select(term => (term.PropertyName, term.Operator.Name, term.Value));
+        terms.ShouldBe([("PipelineId", "Equal", (object?)Pipeline), ("TenantId", "Equal", Tenant), ("LastSuccessfulRun", "LessThan", Started)]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TheFirstSuccessfulRunOfAPipelineAddsTheRow()
+    {
+        WritesReturn(GenericResult<int>.Success(0), GenericResult<int>.Success(1));
+        ReadReturns(Rows());
+
+        (await Advance()).IsSuccess.ShouldBeTrue();
+
+        _calls.Count.ShouldBe(3);
+        _calls[2].Command.ShouldBeOfType<InsertCommand<EtlPipelineWatermarkRecord>>().Data.ShouldHaveSingleItem().LastSuccessfulRun.ShouldBe(Started);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARowThatIsAlreadyAheadStaysWhereItIs()
+    {
+        WritesReturn(GenericResult<int>.Success(0));
+        var ahead = Stored();
+        ahead.LastSuccessfulRun = Started.AddMinutes(1);
+        ReadReturns(Rows(ahead));
+
+        (await Advance()).IsSuccess.ShouldBeTrue();
+
+        _calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AMoveThatFailsIsAFailureOfTheRunsEnd()
+    {
+        WriteReturns(GenericResult<int>.Failure(new GenericMessage("the store is down")));
+
+        (await Advance()).IsFailure.ShouldBeTrue();
+    }
 
     // ---- Read
 

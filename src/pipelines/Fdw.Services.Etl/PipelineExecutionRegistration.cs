@@ -145,13 +145,7 @@ public static class PipelineExecutionRegistration
         // judged there, and a host that serves requests only has no use for a timer.
         services.TryAddSingleton(TimeProvider.System);
         if (hostsQueuedRuns)
-        {
-            services.AddHostedService<Fdw.Operations.Escalation.EscalationBackgroundService>();
-
-            // The sweep that judges the pipelines ExecutionMonitor evaluations watch (FDW-9502): a run that never starts or never ends raises no event, so only a timer sees it.
-            // Its interval is the ExecutionMonitor type's SweepSeconds, which the type registers.
-            services.AddHostedService<ExecutionMonitorRunSweep>();
-        }
+            RegisterTimers(services);
 
         RegisterRunStarter(services);
 
@@ -205,6 +199,19 @@ public static class PipelineExecutionRegistration
         services.TryAddScoped<IPipelineRunAcceptance, PipelineRunAcceptance>();
     }
 
+    // The timers of the one host that carries out the queued runs, in a method of its own for the same reason as the starter.
+    private static void RegisterTimers(IServiceCollection services)
+    {
+        services.AddHostedService<Fdw.Operations.Escalation.EscalationBackgroundService>();
+
+        // The sweep that judges the pipelines ExecutionMonitor evaluations watch (FDW-9502): a run that never starts or never ends raises no event, so only a timer sees it.
+        // Its interval is the ExecutionMonitor type's SweepSeconds, which the type registers.
+        services.AddHostedService<ExecutionMonitorRunSweep>();
+
+        // The clean-up of ended run grants: one copy of the host removes them, for every tenant.
+        services.AddHostedService<RunGrantSweep>();
+    }
+
     // The starter, in a method of its own so the registration of the queue stays within the method length the build allows.
     private static void RegisterRunStarter(IServiceCollection services)
     {
@@ -237,6 +244,7 @@ public static class PipelineExecutionRegistration
 
         // The stored grants of runs (FDW-6144): what runs may do as a person while they are away, and until when; a schedule and an answer request store a grant's id.
         services.TryAddScoped<IRunGrants, RunGrants>();
+        services.TryAddScoped<RunGrantCleanup>();
         // What a started pipeline reaches (FDW-8530): the one judgment of a run's roles against the data sets, data stores and connections a pipeline uses, and against the owners of what it
         // writes (FDW-8482), asked of every start: a person's, a schedule's, a webhook's and a run's own.
         services.TryAddScoped(provider => new PipelineRunAuthority(
@@ -263,7 +271,15 @@ public static class PipelineExecutionRegistration
         // Who a start that names a stored grant acts as: the person the grant names, judged as a schedule's fire is, for a run started with no signed-in caller and no schedule.
         services.TryAddScoped<IGrantedRunPerson, GrantedRunPerson>();
         // The pieces a run gives the person it is for (FDW-6140): kept in order with a sequence a client resumes from, read by that person only (and the audience the host registers).
-        services.TryAddScoped<IRunStream, RunStream>();
+        // On a host that registers IRunPieceFailures they are written in the background while the run's steps go on.
+        services.TryAddSingleton<RunStreamSweeps>();
+        services.TryAddSingleton<RunPieceQueues>();
+        services.TryAddScoped<RunStream>();
+        services.TryAddScoped<IRunStream>(provider => new QueuedRunStream(
+            provider.GetRequiredService<RunStream>(),
+            provider.GetRequiredService<RunPieceQueues>(),
+            provider.GetService<IRunPieceFailures>(),
+            provider.GetService<ILogger<QueuedRunStream>>()));
 
         // The claims of the steps that act outside the run (FDW-6139): a step is claimed before it acts, so a restart, a retry or a repeated answer does not make it act twice.
         services.TryAddScoped<IPipelineStepClaims, PipelineStepClaims>();

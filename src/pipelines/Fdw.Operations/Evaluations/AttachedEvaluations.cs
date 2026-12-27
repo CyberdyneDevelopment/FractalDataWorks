@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Configuration;
+using Fdw.Data;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -72,7 +74,29 @@ internal sealed class AttachedEvaluations
         return GenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>.Success(stored);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<EvaluationLinkConfiguration>>> Links(IEvaluationSubjectKind kind, Guid subjectId, CancellationToken cancellationToken)
+    /// <summary>Reads which subjects have an evaluation attached.</summary>
+    /// <param name="kind">The kind the subjects are.</param>
+    /// <param name="subjectIds">The subjects.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The subjects with a link; a failure when the links cannot be read.</returns>
+    public async Task<IGenericResult<IReadOnlyCollection<Guid>>> Among(IEvaluationSubjectKind kind, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    {
+        if (subjectIds.Count == 0)
+        {
+            return GenericResult<IReadOnlyCollection<Guid>>.Success([]);
+        }
+
+        var links = await Links(kind, FilterOperators.ByName("In"), subjectIds.Cast<object?>().ToList(), cancellationToken).ConfigureAwait(false);
+        return links.IsFailure || links.Value is null
+            ? links.ToNewResult<IReadOnlyCollection<Guid>>()
+            : GenericResult<IReadOnlyCollection<Guid>>.Success(links.Value.Select(link => link.SubjectId).ToHashSet());
+    }
+
+    private Task<IGenericResult<IReadOnlyList<EvaluationLinkConfiguration>>> Links(IEvaluationSubjectKind kind, Guid subjectId, CancellationToken cancellationToken) =>
+        Links(kind, FilterOperators.ByName("Equal"), subjectId, cancellationToken);
+
+    private async Task<IGenericResult<IReadOnlyList<EvaluationLinkConfiguration>>> Links(
+        IEvaluationSubjectKind kind, IFilterOperator comparison, object subjects, CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(_dataStoreName);
         if (gateway.IsFailure || gateway.Value is not { } connection)
@@ -81,7 +105,7 @@ internal sealed class AttachedEvaluations
         }
 
         var command = new QueryCommandBuilder<EvaluationLinkConfiguration>(_dataStoreName, kind.PathName, kind.ContainerName)
-            .Where("SubjectId", subjectId)
+            .Where("SubjectId", comparison, subjects)
             .Where("IsCurrent", true)
             .Where("IsDeleted", false)
             .Build().Command;

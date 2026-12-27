@@ -76,7 +76,7 @@ public static class SchemaSecretManagers
             if (slots.IsFailure || slots.Value is null)
                 return slots;
 
-            foreach (var credential in slots.Value.Credentials.Where(credential => credential.Secret))
+            foreach (var credential in slots.Value.Credentials.Where(credential => credential.Secret && (!credential.Optional || slots.Value.IsSet(credential.Field))))
             {
                 var checkedSecret = CheckOne(connection.Name, credential.Field, slots.Value, secretManagers, logger, cancellationToken);
                 if (checkedSecret.IsFailure)

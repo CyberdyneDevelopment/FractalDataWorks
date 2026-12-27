@@ -1,4 +1,4 @@
--- FDW-10373 scenario fixture, step 3 of 3: declares the view ScenarioMaintenanceRows as a container under the scenario data store, in ConfigurationDb: the columns Id and RowKind, and the Surrogate key on Id.
+-- FDW-10373 scenario fixture, step 3 of 3: declares the table ScenarioMaintenanceRows as a container under the scenario data store, in ConfigurationDb: the columns Id and RowKind, and the Surrogate key on Id.
 -- Run:  sqlcmd -S <server> -d <ConfigurationDb> -b -I -v DataStore=<data store> Path=<path> -i setup-maintenance-configuration.sql
 --   The data store and its path must EXIST and reach the data database where setup-maintenance-view.sql ran; the path's name equals its schema there.
 -- Both are required and have no default. Idempotent. Restart the host after this script and after its teardown: container declarations are cached.

@@ -152,6 +152,15 @@ public static partial class PipelineRunRecoveryLog
         Message = "The setting '{setting}' that limits how many times the host starts a cut-off pipeline run again is not set or is negative, so no cut-off run is started again")]
     public static partial IGenericMessage RestartLimitMissing(ILogger logger, string setting);
 
+    /// <summary>Logs that the setting that limits how often a cut-off run is started again could not be read (FDW-10818).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="setting">The setting.</param>
+    /// <param name="runs">The number of cut-off runs.</param>
+    /// <param name="reason">The failure of the read.</param>
+    [MessageLogging(EventId = 72759, Level = LogLevel.Error,
+        Message = "The setting '{setting}' could not be read, so the {runs} pipeline runs that were cut off are left as they are and looked at again at the next pass: {reason}")]
+    public static partial IGenericMessage RestartLimitNotRead(ILogger logger, string setting, int runs, string? reason);
+
     /// <summary>Logs a cut-off run that could not be started again.</summary>
     [MessageLogging(EventId = 22134, Level = LogLevel.Error,
         Message = "Pipeline run {executionId} was running when the host stopped and could not be started again: {reason}")]

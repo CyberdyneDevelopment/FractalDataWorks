@@ -141,6 +141,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         // Why the runs have a token of their own (FDW-3786): the host's stop token ends what the host takes in (the queue, the runs waiting for their turn),
         // but a run in flight is given the stated time to finish before the host stops it, so it follows a second token the host cancels after that time.
         List<Task> running = [];
+        var cutOff = Task.FromResult<IReadOnlyList<Task>>([]);
         try
         {
             if (!await StartStoredRuns(running, stoppingToken).ConfigureAwait(false))
@@ -148,6 +149,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
                 return;
             }
 
+            cutOff = new PipelineCutOffRunRetry(_storedRuns, _queue.InHand, _scopeFactory, (request, token) => StartRun(request, token, _stopRuns.Token), _logger).Run(stoppingToken);
             await foreach (var request in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
                 running.RemoveAll(task => task.IsCompleted);
@@ -159,6 +161,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
             // The host is stopping: no new run is taken from here on, and the runs in flight are given their time below.
         }
 
+        running.AddRange(await cutOff.ConfigureAwait(false));
         _ = await PipelineRunDrain.Wait(running, _grace.Duration, () => _stopRuns.Cancel(), _logger).ConfigureAwait(false);
         EtlLog.BackgroundExecutorStopping(_logger);
     }
@@ -227,9 +230,8 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
                 return new RunAdmission(null, new PipelineRunRefusal(PipelineRunOutcomes.RunLimitRefused, string.Concat(limits.CurrentMessage)), run);
             }
 
-            var pipeline = await scope.ServiceProvider.GetRequiredService<IPipelineConfigurationProvider>()
-                .Get(request.PipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, stoppingToken).ConfigureAwait(false);
-            var claim = PipelineRunClaims.For(request, pipeline.IsSuccess ? pipeline.Value : null, limits.Value, _logger);
+            var readings = await PipelineRunReadings.Read(scope.ServiceProvider, request.PipelineId, limits.Value, stoppingToken).ConfigureAwait(false);
+            var claim = PipelineRunClaims.For(request, readings.Pipeline.IsSuccess ? readings.Pipeline.Value : null, limits.Value, _logger);
             if (claim.IsFailure || claim.Value is null)
             {
                 return new RunAdmission(null, new PipelineRunRefusal(PipelineRunOutcomes.RunClaimRefused, string.Concat(claim.CurrentMessage)), run);
@@ -241,7 +243,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
                 await RecordHold(request, until, stoppingToken).ConfigureAwait(false);
             }
 
-            return place.IsRefused ? Refused(request, place, run) : new RunAdmission(place, null, run);
+            return place.IsRefused ? Refused(request, place, run) : new RunAdmission(place, null, run, readings);
         }
     }
 
@@ -295,7 +297,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         _scheduler.Hold(place);
         try
         {
-            await _processor.ProcessRequest(request, null, run, runsToken).ConfigureAwait(false);
+            await _processor.ProcessRequest(request, null, run, runsToken, admission.Readings).ConfigureAwait(false);
         }
         finally
         {
@@ -303,7 +305,7 @@ public sealed class PipelineExecutionBackgroundService : BackgroundService
         }
     }
 
-    private sealed record RunAdmission(PipelineRunPlace? Place, PipelineRunRefusal? Refusal, PipelineRunHandle Run);
+    private sealed record RunAdmission(PipelineRunPlace? Place, PipelineRunRefusal? Refusal, PipelineRunHandle Run, PipelineRunReadings? Readings = null);
 
     // A run cancelled before it got its place: closes it the way a cancelled run is closed.
     private async Task CancelWaiting(PipelineExecutionRequest request, PipelineRunHandle run, CancellationToken stoppingToken)

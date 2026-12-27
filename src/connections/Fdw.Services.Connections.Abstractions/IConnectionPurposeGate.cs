@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -36,6 +37,11 @@ public interface IConnectionPurposeGate
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, the coded failure <c>ConnectionHoldsPlatformRows</c>, or the failure of the read.</returns>
     Task<IGenericResult> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Reads the connections the platform keeps its own rows on: those the host declares, and those of its stored data stores (FDW-10829).</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The configurations, or the failure of the read.</returns>
+    Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> PlatformConnections(CancellationToken cancellationToken = default);
 
     /// <summary>Admits or refuses another name for a connection: a grant holds the name, so a connection that serves a purpose keeps it.</summary>
     /// <param name="connectionName">The name the connection has.</param>

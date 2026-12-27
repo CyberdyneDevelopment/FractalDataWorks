@@ -32,6 +32,8 @@
     <ProjectReference Include="..\..\secrets\secretmanagers\Fdw.Services.SecretManagers.TestDouble\Fdw.Services.SecretManagers.TestDouble.csproj" />
     <ProjectReference Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Fdw.Services.Authorization.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Sqlite\Fdw.Data.Sqlite.csproj" />
+    <!-- Why: its Endpoint container type is what the stores of ContainerReadsTests are built with. -->
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Http\Fdw.Data.Http.csproj" />
     <ProjectReference Include="..\..\..\src\data\Fdw.Services.Data.Etl\Fdw.Services.Data.Etl.csproj" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Operations\Fdw.Operations.csproj" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />

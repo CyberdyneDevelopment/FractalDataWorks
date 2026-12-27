@@ -6,6 +6,7 @@ using Fdw.Data.Transformations;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs;
@@ -73,6 +74,13 @@ public sealed class ComputeInGraphTests
     private static async Task<BuiltCompilation> Compiled(PipelineComponentConfiguration tool)
     {
         var provider = new Mock<ITransformationConfigurationProvider>();
+        // A run states WithoutFilledMembers now (FDW-10803); answer those overloads with the setups below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
+        provider
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(id, ct));
         provider.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(Ratio()));
         var built = await BuiltCalculationResolver.Resolve(tool.Stages, provider.Object, Settings().Object, NullLogger.Instance, TestContext.Current.CancellationToken);

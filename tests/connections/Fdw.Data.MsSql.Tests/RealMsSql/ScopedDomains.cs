@@ -86,11 +86,7 @@ internal static class ScopedDomains
                     NullLogger<SimpleDataSetConfigurationProvider>.Instance, gateway, store, "data", "SimpleDataSetConfiguration"));
                 return new ScopedDomain<IDataSetImplementationConfiguration>(dataSets, "DataSet", "Simple", organization => DataSet(organization, dataSetOwner));
             case "Pipeline":
-                var pipelines = new PipelineServiceConfigurationProvider(
-                    NullLogger<PipelineServiceConfigurationProvider>.Instance, gateway, store, "pipe", "Pipeline", placement, writer, reader, queries, [], links);
-                pipelines.Register("Graph", new GraphPipelineConfigurationProvider(
-                    NullLogger<GraphPipelineConfigurationProvider>.Instance, gateway, store, "pipe", "GraphPipelineConfiguration"));
-                return new ScopedDomain<IPipelineImplementationConfiguration>(pipelines, "Pipeline", "Graph", Pipeline);
+                return new ScopedDomain<IPipelineImplementationConfiguration>(Pipelines(gateway, placement, links), "Pipeline", "Graph", Pipeline);
             default:
                 var connections = new ConnectionConfigurationProvider(
                     NullLogger<ConnectionConfigurationProvider>.Instance, gateway, store, "conn", "Connection", new Lazy<IConfigurationPlacement>(() => placement), writer, queries, links,
@@ -98,6 +94,16 @@ internal static class ScopedDomains
                 connections.Register("Sqlite", new SqliteSettings(gateway));
                 return new ScopedDomain<IConnectionImplementationConfiguration>(connections, "Connection", "Sqlite", Connection);
         }
+    }
+
+    /// <summary>The pipeline domain's provider, with its Graph implementation.</summary>
+    public static PipelineServiceConfigurationProvider Pipelines(SqlServerConfigurationGateway gateway, IConfigurationPlacement placement, IConfigurationAppLinks links)
+    {
+        var pipelines = new PipelineServiceConfigurationProvider(
+            NullLogger<PipelineServiceConfigurationProvider>.Instance, gateway, ScopedDomainsFixture.StoreName, "pipe", "Pipeline", placement, Writer(), Reader(), Queries(), [], links);
+        pipelines.Register("Graph", new GraphPipelineConfigurationProvider(
+            NullLogger<GraphPipelineConfigurationProvider>.Instance, gateway, ScopedDomainsFixture.StoreName, "pipe", "GraphPipelineConfiguration"));
+        return pipelines;
     }
 
     private static SimpleDataSetConfiguration DataSet(Guid? organization, DataSetOwner? stated)

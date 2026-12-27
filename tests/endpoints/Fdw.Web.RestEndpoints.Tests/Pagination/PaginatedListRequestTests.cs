@@ -1,4 +1,7 @@
+using System.Collections.Generic;
 using System.Linq;
+using Fdw.Messages;
+using Fdw.Services.Abstractions;
 using Fdw.Web.RestEndpoints.Models;
 
 namespace Fdw.Web.RestEndpoints.Tests.Pagination;
@@ -49,5 +52,23 @@ public sealed class PaginatedListRequestTests
 
         page.Items.ShouldBeEmpty();
         page.TotalCount.ShouldBe(150);
+    }
+
+    [Fact]
+    public void ANoticeMessageAmongTheLoadsMessagesIsCarriedAsThePagesNotice()
+    {
+        IEnumerable<IGenericMessage> loaded = [new ListNoticeMessage("the descriptions could not be read, so this list shows none", "Descriptions-61400")];
+
+        var page = new PaginatedListRequest { Take = 100 }.Apply(Hundred50, loaded);
+
+        page.Notice.ShouldBe("the descriptions could not be read, so this list shows none");
+    }
+
+    [Fact]
+    public void WithNoNoticeMessageThePageHasNoNotice()
+    {
+        var page = new PaginatedListRequest { Take = 100 }.Apply(Hundred50, []);
+
+        page.Notice.ShouldBeNull();
     }
 }

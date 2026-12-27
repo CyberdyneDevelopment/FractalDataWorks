@@ -197,6 +197,18 @@ public interface IConnectionType : IServiceType
     IGenericResult<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration, ILogger logger);
 
     /// <summary>
+    /// Refuses a connection whose authentication method requires a secret that has not been set.
+    /// </summary>
+    /// <param name="configuration">The connection's configuration.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
+    /// <returns>
+    /// Success when every required credential is set or the connection reads no secret; a <c>CredentialNotSet</c> failure naming the
+    /// connection and the missing credentials; or a <c>CredentialsUndetermined</c> failure when that cannot be told.
+    /// </returns>
+    /// <remarks>Asked before a connection is built, so nothing is sent to its target.</remarks>
+    IGenericResult RequireCredentials(IConnectionImplementationConfiguration configuration, ILogger logger);
+
+    /// <summary>
     /// Points a connection's credential fields at the secrets the server stored for it.
     /// </summary>
     /// <param name="configuration">The connection's configuration, changed in place.</param>

@@ -53,6 +53,8 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly string _dataStoreName;
     private readonly IDeclaredDocumentRecordConnectionProvider _declared;
+    private readonly IDeclaredConnectionProvider _hostConnections;
+    private readonly Lazy<IConnectionConfigurationProvider> _connections;
     private readonly IReadOnlyList<IOperationalStores> _operational;
     private readonly IAuthenticationContextAccessor _accessor;
     private readonly ILogger<ConnectionPurposeGate> _logger;
@@ -61,6 +63,8 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
     /// <param name="gateways">The provider of the configuration gateways.</param>
     /// <param name="dataStoreName">The data store the connection and grant tables live in.</param>
     /// <param name="declared">The purposes the host's file gives its connections.</param>
+    /// <param name="hostConnections">The connections the host's file declares.</param>
+    /// <param name="connections">The stored connections. Lazy, because their provider asks this gate.</param>
     /// <param name="operational">The data stores the platform keeps its own rows in.</param>
     /// <param name="accessor">The caller's authentication context, set to the system's for the read alone.</param>
     /// <param name="logger">The logger.</param>
@@ -68,6 +72,8 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
         IConfigurationGatewayProvider gateways,
         string dataStoreName,
         IDeclaredDocumentRecordConnectionProvider declared,
+        IDeclaredConnectionProvider hostConnections,
+        Lazy<IConnectionConfigurationProvider> connections,
         IEnumerable<IOperationalStores> operational,
         IAuthenticationContextAccessor accessor,
         ILogger<ConnectionPurposeGate>? logger = null)
@@ -75,6 +81,8 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
         _gateways = gateways;
         _dataStoreName = dataStoreName;
         _declared = declared;
+        _hostConnections = hostConnections;
+        _connections = connections;
         _operational = [.. operational];
         _accessor = accessor;
         _logger = logger ?? NullLogger<ConnectionPurposeGate>.Instance;
@@ -168,8 +176,44 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
                 ResultDetails.Create("name", found.Count == 0 ? $"{connectionId:D}" : found[0].Name));
     }
 
+    /// <inheritdoc/>
+    public async Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> PlatformConnections(CancellationToken cancellationToken = default)
+    {
+        var serving = await PlatformStores("asked for", cancellationToken).ConfigureAwait(false);
+        if (serving.IsFailure || serving.Value is not { } stores)
+        {
+            return serving.ToNewResult<IReadOnlyList<IConnectionImplementationConfiguration>>();
+        }
+
+        List<IConnectionImplementationConfiguration> held = [.. _hostConnections.Declared];
+        foreach (var connectionId in stores.Select(store => store.ConnectionId).OfType<Guid>().Distinct())
+        {
+            using var system = new SystemAuthenticationContextScope(_accessor);
+            var read = await _connections.Value.Get(
+                connectionId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure || read.Value is not { } connection)
+            {
+                return GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Failure(
+                    ConnectionPurposeLog.OperationalStoresNotRead(_logger, $"{connectionId:D}", read.NoValueReason().Message));
+            }
+
+            held.Add(connection);
+        }
+
+        return GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(held);
+    }
+
     // The platform's data stores that the connection serves.
     private async Task<IGenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>> PlatformStoresOn(Guid connectionId, CancellationToken cancellationToken)
+    {
+        var stores = await PlatformStores($"{connectionId:D}", cancellationToken).ConfigureAwait(false);
+        return stores.IsFailure || stores.Value is not { } found
+            ? stores
+            : GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Success([.. found.Where(row => row.ConnectionId == connectionId)]);
+    }
+
+    // The platform's stored data stores. The refusal of a read that failed tells which connection was asked for.
+    private async Task<IGenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>> PlatformStores(string asked, CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(_dataStoreName);
         if (gateway.IsFailure || gateway.Value is not { } store)
@@ -190,7 +234,7 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
             if (names.IsFailure || names.Value is not { } stored)
             {
                 return GenericResult<IReadOnlyList<DataStoreConnectionConfiguration>>.Failure(
-                    ConnectionPurposeLog.OperationalStoresNotRead(_logger, $"{connectionId:D}", names.NoValueReason().Message));
+                    ConnectionPurposeLog.OperationalStoresNotRead(_logger, asked, names.NoValueReason().Message));
             }
 
             foreach (var name in stored.Where(given => !store.DataStores.Any(
@@ -204,7 +248,7 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
                 }
 
                 var platform = found.Where(row => PlatformTenants.Owns(row.TenantId)).ToList();
-                serving.AddRange((platform.Count > 0 ? platform : found).Where(row => row.ConnectionId == connectionId));
+                serving.AddRange(platform.Count > 0 ? platform : found);
             }
         }
 

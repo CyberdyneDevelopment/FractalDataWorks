@@ -62,10 +62,11 @@ public sealed class PaginatedListRequest
     /// </summary>
     /// <typeparam name="T">The item type.</typeparam>
     /// <param name="all">The items the load composed.</param>
-    /// <param name="loaded">The messages of the load's success.</param>
-    /// <returns>The page, with every member left out of it.</returns>
+    /// <param name="loaded">The messages of the load's success: the members it answered without, and any notice about the whole page.</param>
+    /// <returns>The page, with every member left out of it and any notice the load carried.</returns>
     public PaginatedResponse<T> Apply<T>(IReadOnlyList<T> all, IEnumerable<IGenericMessage> loaded)
     {
+        var carried = loaded.ToList();
         var page = Apply(all);
         return new PaginatedResponse<T>
         {
@@ -73,7 +74,8 @@ public sealed class PaginatedListRequest
             Skip = page.Skip,
             Take = page.Take,
             TotalCount = page.TotalCount,
-            LeftOut = [.. loaded.OfType<LeftOutListMemberMessage>().Select(message => message.Member)],
+            LeftOut = [.. carried.OfType<LeftOutListMemberMessage>().Select(message => message.Member)],
+            Notice = carried.OfType<ListNoticeMessage>().Select(message => message.Notice).FirstOrDefault(),
         };
     }
 }

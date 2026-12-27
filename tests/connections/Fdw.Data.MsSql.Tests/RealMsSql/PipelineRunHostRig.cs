@@ -440,7 +440,7 @@ internal sealed class PipelineRunHostRig
 
         public Task<IGenericResult> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<string?>> RuleOf(Guid tenantId, string pipelineName, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class NoFailureReports : IPipelineFailureReports
@@ -450,6 +450,6 @@ internal sealed class PipelineRunHostRig
 
     private sealed class EndedHalfDoneRuns : IHalfDonePipelines
     {
-        public Task<IGenericResult<string?>> RuleOf(Guid tenantId, string pipelineName, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult<string?>>(GenericResult<string?>.Success("End"));
+        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult<HalfDonePipeline?>>(GenericResult<HalfDonePipeline?>.Success(new HalfDonePipeline("End")));
     }
 }

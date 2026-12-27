@@ -1,17 +1,26 @@
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Commands;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Workspaces;
 
 /// <summary>Supplies the WorkspaceTemplate configuration.</summary>
+/// <remarks>The global and the default tenant share their templates with every tenant, so a name is held once among the two (FDW-10905).</remarks>
 public sealed class WorkspaceTemplateConfigurationProvider
     : DomainConfigurationProviderBase<IWorkspaceTemplateImplementationConfiguration, WorkspaceTemplateDomainConfiguration>,
-      IWorkspaceTemplateConfigurationProvider
+      IWorkspaceTemplateConfigurationProvider,
+      IConfigurationNameGate<IWorkspaceTemplateImplementationConfiguration>
 {
     /// <summary>The one implementation every template has: what its domain row states and what this provider is registered under.</summary>
     public const string ImplementationName = "WorkspaceTemplate";
+
+    private readonly string _containerName;
+    private readonly ILogger _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceTemplateConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -27,5 +36,13 @@ public sealed class WorkspaceTemplateConfigurationProvider
         string containerName)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
+        _containerName = containerName;
+        _logger = logger ?? NullLogger<WorkspaceTemplateConfigurationProvider>.Instance;
     }
+
+    /// <inheritdoc />
+    public Task<IGenericResult> AdmitsName(
+        IWorkspaceTemplateImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => SharedConfigurationName.Admits<WorkspaceTemplateDomainConfiguration>(
+            unit, new DataStoreTarget(DataStoreName, PathName, _containerName), record.Id, name, record.TenantId, _logger, cancellationToken);
 }

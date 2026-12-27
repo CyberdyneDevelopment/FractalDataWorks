@@ -99,7 +99,8 @@ public sealed class BuiltFilterCalculations : IFilterCalculations
     private async Task<IGenericResult<BuiltTransformationConfiguration>> Find(string calculation, CancellationToken cancellationToken)
     {
         // A failed read is passed up with its own code; only a calculation that is not there answers CalculationNotFound (FDW-8952).
-        var read = (await _transformations.Get(calculation, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+        // Record-only: a built calculation reads the transformation's fields, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var read = (await _transformations.Get(calculation, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
             () => GenericResult<ITransformationImplementationConfiguration>.Failure(FilterCalculationLog.CalculationNotFound(_logger, calculation)));
         if (read.IsFailure)
         {

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Connections;
 
 namespace Fdw.Services.Connections.MsSql;
 
@@ -27,8 +29,12 @@ namespace Fdw.Services.Connections.MsSql;
 /// </remarks>
 public readonly struct SessionContextPlan
 {
-    private SessionContextPlan(bool isSystem, Guid? userId, Guid? tenantId, string denyReason, bool isTenantRun = false)
+    private readonly IReadOnlyList<UserSessionKeyValue>? _hostKeys;
+
+    private SessionContextPlan(bool isSystem, Guid? userId, Guid? tenantId, string denyReason, bool isTenantRun = false, IReadOnlyList<UserSessionKeyValue>? hostKeys = null)
     {
+        // None is null and not an empty list, so two plans that say the same are equal.
+        _hostKeys = hostKeys is { Count: > 0 } ? hostKeys : null;
         IsSystem = isSystem;
         IsTenantRun = isTenantRun;
         UserId = userId;
@@ -62,6 +68,9 @@ public readonly struct SessionContextPlan
     /// never carries one.
     /// </summary>
     public Guid? TenantId { get; }
+
+    /// <summary>Gets the keys the host adds to a user's session, with their values; none for a plan that is no user's.</summary>
+    public IReadOnlyList<UserSessionKeyValue> HostKeys => _hostKeys ?? [];
 
     /// <summary>
     /// Gets which of <see cref="DenySessionContext"/>'s three governing cases produced this plan —
@@ -98,8 +107,11 @@ public readonly struct SessionContextPlan
     /// Builds the plan for an authenticated, Guid-identified real user acting in
     /// <paramref name="tenantId"/>.
     /// </summary>
-    public static SessionContextPlan ForUser(Guid userId, Guid? tenantId)
-        => new(isSystem: false, userId, tenantId, denyReason: string.Empty);
+    /// <param name="userId">The user.</param>
+    /// <param name="tenantId">The tenant they act in, or <see langword="null"/>.</param>
+    /// <param name="hostKeys">The keys the host adds to a user's session, every one of them with its value; none in a host that adds none.</param>
+    public static SessionContextPlan ForUser(Guid userId, Guid? tenantId, IReadOnlyList<UserSessionKeyValue>? hostKeys = null)
+        => new(isSystem: false, userId, tenantId, denyReason: string.Empty, hostKeys: hostKeys);
 
     /// <summary>
     /// The plan for a tenant run: its principal and the one tenant it acts in, which row-level security's

@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using Fdw.Services.Connections;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Results;
 using Fdw.Results;
@@ -12,10 +15,11 @@ namespace Fdw.Services.Data.DataNodes;
 /// Runtime implementation of <see cref="IDataNodePath"/>.
 /// Eagerly constructed with a container list; <see cref="Container"/> does O(1) dictionary lookup by name.
 /// </summary>
-internal sealed class DataPath : IDataNodePath
+internal sealed class DataPath : IGuardedDataPath
 {
     private System.Collections.Generic.Dictionary<string, IDataContainer> _containerIndex;
     private bool _containersFinalized;
+    private readonly Dictionary<string, string> _requiredPermissions;
 
     private readonly ILogger _logger;
 
@@ -43,8 +47,29 @@ internal sealed class DataPath : IDataNodePath
         return ContainerNotFoundResult<IDataNode>(name);
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<DataPathPolicy> Policies { get; }
+
+    /// <inheritdoc />
+    public string? RequiredPermission(string containerName) => _requiredPermissions.GetValueOrDefault(containerName);
+
+    // The path as its configuration states it, with no containers yet: the builder sets them. What it states of who may read is kept here, for every container
+    // of the path and not only those a slice builds.
+    internal DataPath(DataPathConfiguration configuration, IDataStore store, ILogger? logger = null)
+        : this(configuration.Name, store, [], configuration.Description, logger)
+    {
+        Policies = [.. configuration.Policies.Where(policy => !policy.IsDeleted).Select(policy => new DataPathPolicy(policy.PolicyName, policy.TenantId))];
+        foreach (var container in configuration.Containers)
+        {
+            if (container.RequiredPermission is { } permission && !string.IsNullOrWhiteSpace(permission))
+                _requiredPermissions[container.Name] = permission;
+        }
+    }
+
     internal DataPath(string name, IDataStore store, IReadOnlyList<IDataContainer> containers, string? description = null, ILogger? logger = null)
     {
+        Policies = [];
+        _requiredPermissions = new Dictionary<string, string>(StringComparer.Ordinal);
         Name = name;
         Store = store;
         Containers = containers;

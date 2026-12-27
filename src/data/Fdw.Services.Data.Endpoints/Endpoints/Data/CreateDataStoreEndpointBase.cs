@@ -18,6 +18,8 @@ using Microsoft.AspNetCore.Http;
 using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Configuration;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Multitenancy.Abstractions;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -89,6 +91,10 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
 
         var config = CreateConfiguration(request, connection?.Id);
         config.ClassificationId = request.ClassificationId;
+        config.ShowInLineage = request.ShowInLineage;
+
+        var narrowed = await Narrow(config, request, ct).ConfigureAwait(false);
+        if (narrowed.IsFailure) return narrowed.ToNewResult<DataStoreDetailResponse>();
         config.CreatedAt = DateTimeOffset.UtcNow;
 
         // Stated before the tree and discovery: both ask the store type, and discovery refuses an abstract store by name (FDW-8723).
@@ -116,6 +122,23 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
             return saveResult.ToNewResult<DataStoreDetailResponse>();
         }
 
+        return await Answer(config, request, ct).ConfigureAwait(false);
+    }
+
+    // The store is made in the caller's tenant, so the organizations it is narrowed to are that tenant's.
+    private async Task<IGenericResult> Narrow(TConfig config, CreateDataStoreRequest request, CancellationToken ct)
+    {
+        var narrowed = await DataStoreVisibility.GroupFor(_dataStoreProvider, Resolve<IOrganizationConfigurationProvider>(), request.Name,
+            Resolve<IAuthenticationContextAccessor>().Current?.ActiveTenantId, request.VisibleToOrganizations ?? [], Logger, ct).ConfigureAwait(false);
+        if (narrowed.IsFailure) return narrowed;
+
+        config.VisibilityGroupId = narrowed.Value;
+        return GenericResult.Success();
+    }
+
+    // The store as it was saved, its paths read back.
+    private async Task<IGenericResult<DataStoreDetailResponse>> Answer(TConfig config, CreateDataStoreRequest request, CancellationToken ct)
+    {
         var loadResult = await _dataStoreProvider.Get(config.Name, ct).ConfigureAwait(false);
         if (loadResult.IsSuccess && loadResult.Value != null)
         {
@@ -128,7 +151,7 @@ public abstract class CreateDataStoreEndpointBase<TConfig> : CrudCreateEndpointB
 
         var detail = MapToDetail(config, request);
         detail.WorkingPaths = DataStoreWorkingPaths.Of(config);
-        return GenericResult<DataStoreDetailResponse>.Success(detail);
+        return await DataStoreVisibility.Answered(_dataStoreProvider, detail, config.VisibilityGroupId, ct).ConfigureAwait(false);
     }
 
     // Every path, container name and write endpoint the request states, which a caller may state as an address.

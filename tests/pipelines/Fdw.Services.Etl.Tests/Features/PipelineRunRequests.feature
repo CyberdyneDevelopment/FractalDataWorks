@@ -176,6 +176,16 @@ Feature: The request of a run that has not started is kept, and read back after 
     And the one request row inserted states this host
     And the Host row of this host was read once
 
+  @P0 @Security
+  Scenario: A request states the person its run acts as
+    Given the run "running-one" acts for the person "66666666-0000-0000-0000-000000000006" and continues the run "aaaaaaaa-0000-0000-0000-000000000001"
+    And the run request store's writes answer in turn
+      | rows | failure |
+      | 1    |         |
+    When the run "running-one" is recorded
+    Then the run request store's answer for "running-one" is a success
+    And the one request row inserted states the person "66666666-0000-0000-0000-000000000006"
+
   @FDW-4084 @P0 @DataIntegrity
   Scenario: The new run of a run started again is stamped with the same host
     Given the tracker answers every run as an open run
@@ -314,6 +324,7 @@ Feature: The request of a run that has not started is kept, and read back after 
     When the run "running-one" is started again after 1 restart
     Then the start-again succeeds
     And the new run acts for the person "66666666-0000-0000-0000-000000000006"
+    And the one request row inserted states the person "66666666-0000-0000-0000-000000000006"
     And the new run continues the run "aaaaaaaa-0000-0000-0000-000000000001"
 
   @P0 @DataIntegrity
@@ -324,6 +335,7 @@ Feature: The request of a run that has not started is kept, and read back after 
     Then the start-again succeeds
     And the new run continues the run "running-one"
     And the new run acts for no person
+    And the one request row inserted states no person
 
   @P0 @DataIntegrity
   Scenario: Starting a run again stores the new run with one more restart, ends the old run stating the new one, and removes the old request

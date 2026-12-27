@@ -166,6 +166,17 @@ public static partial class SettingsLog
         ClientMessage = "Only a platform administrator writes this server setting")]
     public static partial IGenericMessage ServerSettingWriteNotPlatformAdministrator(ILogger logger, string setting);
 
+    /// <summary>
+    /// Logs that a write or a removal would have left a setting the platform refuses to work without switched off, blank or missing (FDW-10803): nothing is written.
+    /// </summary>
+    /// <param name="logger">The logger to write the event to.</param>
+    /// <param name="setting">The setting.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 22963, Level = LogLevel.Warning,
+        Message = "The server setting '{setting}' was not written: the platform requires it, so it stays active and has a value",
+        ClientMessage = "The platform requires the setting '{setting}', so it cannot be switched off, blanked or removed; send a value and isActive true")]
+    public static partial IGenericMessage RequiredServerSettingNotInForce(ILogger logger, string setting);
+
     /// <summary>Logs that the server setting provider was built without the authentication accessor, so it cannot tell who writes a server setting (FDW-8232).</summary>
     /// <param name="logger">The logger to write the event to.</param>
     /// <param name="setting">The setting, or the id of the member being removed.</param>

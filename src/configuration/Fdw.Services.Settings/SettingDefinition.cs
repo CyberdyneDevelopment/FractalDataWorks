@@ -19,4 +19,10 @@ public readonly record struct SettingDefinition(string DataType, string Descript
     /// Null for a setting that takes any value its data type allows. The list is read from the collection that owns the choices, never written out again here.
     /// </summary>
     public IReadOnlyList<string>? AllowedValues { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the platform refuses to work without the setting (FDW-10803): a host does not start, or its calls are refused, while the
+    /// setting is off. A write that leaves it inactive or blank is refused. False for a setting whose remarks describe a state a host may be left in.
+    /// </summary>
+    public bool Required { get; init; }
 }

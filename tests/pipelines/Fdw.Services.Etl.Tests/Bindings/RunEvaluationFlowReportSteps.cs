@@ -61,6 +61,10 @@ internal sealed class RunEvaluationFlowReportSteps
 
     private sealed class SlowEvaluator : IEvaluations<ComponentRun>
     {
+        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+            IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+
         public List<string> Reported { get; } = [];
 
         public async Task<IGenericResult<EvaluationReport>> Judge(ComponentRun subject, CancellationToken cancellationToken = default)

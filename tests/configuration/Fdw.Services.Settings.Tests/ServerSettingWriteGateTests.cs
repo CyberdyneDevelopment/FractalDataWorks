@@ -248,6 +248,56 @@ public sealed class ServerSettingWriteGateTests
         new Validation.ServerSettingConfigurationValidator().Validate(Row("MaxRows", "anything", "String")).IsValid.ShouldBeTrue();
     }
 
+    // FDW-10803: a required setting switched off or blank stops the host, so the write that leaves it so is refused with a code and HTTP 400.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW10803")]
+    [InlineData("en-US", false)]
+    [InlineData("", true)]
+    [InlineData("  ", true)]
+    public void AWriteThatLeavesARequiredSettingInactiveOrBlankIsRefusedWithItsCode(string value, bool active)
+    {
+        var judged = GlobalProvider().Admits(Row(SettingDefinitions.DescriptionLanguage, value, "String", active));
+
+        judged.IsFailure.ShouldBeTrue();
+        judged.Messages[^1].Code.ShouldBe("SETTINGS-22963");
+        judged.CurrentMessage.ShouldNotBeNull().ShouldContain(SettingDefinitions.DescriptionLanguage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW10803")]
+    public void ARequiredSettingIsNotRemoved()
+    {
+        var judged = GlobalProvider().AdmitsRemoval(Guid.CreateVersion7(), SettingDefinitions.DescriptionLanguage);
+
+        judged.IsFailure.ShouldBeTrue();
+        judged.Messages[^1].Code.ShouldBe("SETTINGS-22963");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW10803")]
+    public void ARequiredSettingInForceIsWrittenAndASettingThatIsNotRequiredMayBeSwitchedOff()
+    {
+        GlobalProvider().Admits(Row(SettingDefinitions.DescriptionLanguage, "de-DE", "String")).IsSuccess.ShouldBeTrue();
+        GlobalProvider().Admits(Row(SettingDefinitions.DataOptionsDataStore, "OptionStore", "String", isActive: false)).IsSuccess.ShouldBeTrue();
+        GlobalProvider().Admits(Row("MaxRows", "10", "Integer", isActive: false)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Settings.FDW10803")]
+    public void ACallerOfANamedTenantIsRefusedAsTheCallerBeforeTheSettingIsJudged()
+    {
+        var provider = Provider(Caller(globalTenant: false, system: false, tenant: NamedTenant));
+
+        provider.Admits(Row(SettingDefinitions.DescriptionLanguage, "en-US", "String", isActive: false)).Messages[^1].Code.ShouldBe("SETTINGS-102950");
+        provider.AdmitsRemoval(Guid.CreateVersion7(), SettingDefinitions.DescriptionLanguage).Messages[^1].Code.ShouldBe("SETTINGS-102950");
+    }
+
+    private static ServerSettingConfigurationProvider GlobalProvider() => Provider(Caller(globalTenant: true, system: false, tenant: null, role: "Admin"), AdminIs("Admin"));
+
     private static readonly string[] ReachSettings =
     [
         SettingDefinitions.GlobalWorkloadReachesEveryTenant,
@@ -289,11 +339,11 @@ public sealed class ServerSettingWriteGateTests
 
     private static ServerSettingImplementationConfiguration Row() => Row("MaxRows", "10", "Integer");
 
-    private static ServerSettingImplementationConfiguration Row(string name, string value, string dataType = "Boolean") => new()
+    private static ServerSettingImplementationConfiguration Row(string name, string value, string dataType = "Boolean", bool isActive = true) => new()
     {
         Name = name,
         DataType = dataType,
         SettingValue = value,
-        IsActive = true,
+        IsActive = isActive,
     };
 }

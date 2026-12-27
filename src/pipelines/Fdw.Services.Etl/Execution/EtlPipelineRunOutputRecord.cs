@@ -21,6 +21,9 @@ public sealed class EtlPipelineRunOutputRecord
     /// <summary>Gets or sets the tenant the run ran in.</summary>
     public Guid TenantId { get; set; }
 
+    /// <summary>Gets or sets the person the run acted as, whose words the output can hold; null for a run that acted as no person.</summary>
+    public Guid? PersonId { get; set; }
+
     /// <summary>Gets or sets the output's name.</summary>
     public string Name { get; set; } = string.Empty;
 

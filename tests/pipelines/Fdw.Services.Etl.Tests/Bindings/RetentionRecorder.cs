@@ -22,6 +22,10 @@ internal sealed class RetentionRecorder : IRunStream
     }
 
     /// <inheritdoc />
+    public Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+        Write(identity, kind, step, text, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(Guid tenantId, Guid person, Guid claimRootId, long afterSequence, int? take, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("the run only writes");
 }

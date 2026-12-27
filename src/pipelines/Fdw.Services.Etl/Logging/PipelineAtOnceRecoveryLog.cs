@@ -6,8 +6,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Etl.Logging;
 
 /// <summary>
-/// MessageLogging for the recovery of runs carried out at once whose durable claim lapsed (FDW-6986, slice 4 of FDW-6141): a run found half-done ends as its pipeline's half-done rule says, and a
-/// run that cannot be judged is left open and reported at every sweep: no rule is assumed for it. EventId range: 60880-60890. These are host and data faults, not a caller's request, so they carry
+/// MessageLogging for the recovery of runs carried out at once whose durable claim lapsed (FDW-6986, slice 4 of FDW-6141): a run found half-done ends as its pipeline's half-done rule says, a
+/// run without a pipeline ends as well, and a run that cannot be judged is left open and reported at every sweep: no rule is assumed for it. EventId range: 60880-60890, 60892-60893. These are host and data faults, not a caller's request, so they carry
 /// the Configuration category (6).
 /// </summary>
 [MessageLoggingTypeCode("PIPELINERECOVERY")]
@@ -30,6 +30,23 @@ public static partial class PipelineAtOnceRecoveryLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 60881, Level = LogLevel.Error, Message = "Run {executionId} was half-done (its host stopped or its claim lapsed), but its pipeline {pipelineName} cannot be read ({reason}), so its half-done rule is not known: the run is left open and no rule is assumed")]
     public static partial IGenericMessage PipelineNotReadable(ILogger logger, Guid executionId, string pipelineName, string? reason);
+
+    /// <summary>A half-done run holds no pipeline Id, so it ends without a half-done rule (FDW-10862). The text is also the reason on the run's record.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="pipelineName">The pipeline name on the run's record.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 60892, Level = LogLevel.Warning, Message = "Run {executionId} of pipeline {pipelineName} was half-done, its host having stopped or lost its claim: its record holds no pipeline Id, so there is no half-done rule to follow, and it ends Interrupted and never runs again")]
+    public static partial IGenericMessage RunHasNoPipelineId(ILogger logger, Guid executionId, string pipelineName);
+
+    /// <summary>The pipeline of a half-done run is gone, so the run ends without a half-done rule (FDW-10862). The text is also the reason on the run's record.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="executionId">The run.</param>
+    /// <param name="pipelineName">The pipeline name on the run's record.</param>
+    /// <param name="pipelineId">The Id of the pipeline.</param>
+    /// <returns>The structured message.</returns>
+    [MessageLogging(EventId = 60893, Level = LogLevel.Warning, Message = "Run {executionId} of pipeline {pipelineName} was half-done, its host having stopped or lost its claim: no pipeline has the Id {pipelineId} any more, so there is no half-done rule to follow, and it ends Interrupted and never runs again")]
+    public static partial IGenericMessage PipelineGone(ILogger logger, Guid executionId, string pipelineName, Guid pipelineId);
 
     /// <summary>The pipeline of a run whose claim lapsed states no half-done rule, or one that is not offered: the run is left open and no rule is assumed.</summary>
     /// <param name="logger">The logger.</param>

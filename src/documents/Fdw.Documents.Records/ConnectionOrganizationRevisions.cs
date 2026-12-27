@@ -26,5 +26,5 @@ internal sealed class ConnectionOrganizationRevisions : IOrganizationRevisions
 
     /// <inheritdoc />
     public Task<IGenericResult<IOrganizationRevision>> Start(Guid organizationId, CancellationToken cancellationToken = default) =>
-        _runner.Run(organizationId, new StartOrganizationRevisionCommand(organizationId), cancellationToken);
+        _runner.Run(organizationId, new StartOrganizationRevisionCommand(organizationId, _runner.TenantId), cancellationToken);
 }

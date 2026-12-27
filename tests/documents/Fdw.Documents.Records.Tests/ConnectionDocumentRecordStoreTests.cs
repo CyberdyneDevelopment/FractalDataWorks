@@ -88,6 +88,31 @@ public sealed class ConnectionDocumentRecordStoreTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
+    public async Task StartingAnOrganizationsRecordsStatesTheOrganizationsTenant()
+    {
+        var (store, connection) = Store();
+        StartOrganizationRevisionCommand? sent = null;
+        connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()))
+            .Callback((IDocumentRecordCommand<IOrganizationRevision> command, CancellationToken _) => sent = command as StartOrganizationRevisionCommand)
+            .ReturnsAsync(GenericResult<IOrganizationRevision>.Success(Mock.Of<IOrganizationRevision>()));
+
+        var result = await store.Revisions.Start(Finance, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var command = sent.ShouldNotBeNull();
+        command.OrganizationId.ShouldBe(Finance);
+        command.TenantId.ShouldBe(Rayburn);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void AStartThatStatesNoTenantHasAProblem()
+        => new StartOrganizationRevisionCommand(Finance, Guid.Empty).FirstProblem().ShouldNotBeNull();
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
     public async Task ACallForAnotherOrganizationIsRefusedAndNothingIsSent()
     {
         var (store, connection) = Store();

@@ -348,6 +348,14 @@ public static partial class MsSqlConnectionLogger
     public static partial IGenericMessage PermissionDenied(ILogger logger, Exception ex, string commandText);
 
     /// <summary>
+    /// Logs a statement that reached outside its session's own database (916, 15274, 15562; FDW-10829).
+    /// </summary>
+    [MessageLogging(EventId = 100829, Level = LogLevel.Error,
+        Message = "The statement reached outside the database of its connection, which SQL Server refused: '{commandText}'. Give the other database a connection and a data store of its own, with a login of its own; or the operator of the host lists this connection's Id in the setting MsSql:ConnectionsThatMayReachOtherDatabases",
+        ClientMessage = "The statement reached outside the database of its connection. Give the other database a connection and a data store of its own, with a login of its own; or the operator of the host lists this connection's Id in the setting MsSql:ConnectionsThatMayReachOtherDatabases")]
+    public static partial IGenericMessage OtherDatabaseRefused(ILogger logger, Exception ex, string commandText);
+
+    /// <summary>
     /// Logs when a SQL object is not found (error 208).
     /// </summary>
     [MessageLogging(EventId = 30000, Level = LogLevel.Error, Message = "SQL object not found on '{commandText}'")]

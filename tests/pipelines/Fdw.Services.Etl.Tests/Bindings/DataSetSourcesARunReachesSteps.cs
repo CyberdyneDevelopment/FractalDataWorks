@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -76,6 +77,15 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
 
     [Given("the run acts with roles that carry {string} and {string}")]
     public void GivenTheRolesCarryTwo(string first, string second) => Carry(first, second);
+
+    // A server that states no DescriptionLanguage: any read that fills member text fails with the description reader's own code.
+    // The record-only read (WithoutFilledMembers) is untouched, so a run-path read goes through and the start reaches its answer.
+    [Given("the server states no DescriptionLanguage, so a read that fills member text fails")]
+    public void GivenTheServerStatesNoDescriptionLanguage()
+        => scenario.DataSets
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.Is<ConfigurationReadOptions>(o => o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(
+                new GenericMessage(MessageSeverity.Error, "a read that fills member text needs a DescriptionLanguage, which the server does not state")));
 
     [When("a run that reads the data set {string} is started")]
     public Task WhenARunReads(string dataSet) => Start(new ReachedDataSet(dataSet, false));

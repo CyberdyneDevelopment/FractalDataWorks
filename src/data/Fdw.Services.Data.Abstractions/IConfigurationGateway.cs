@@ -33,6 +33,20 @@ public interface IConfigurationGateway : IDataGateway
     IReadOnlyList<IDataStore> DataStores { get; }
 
     /// <summary>
+    /// Gets the tenant the current system context carries, or <see langword="null"/> when the current context is not a
+    /// system context or carries no tenant.
+    /// </summary>
+    /// <remarks>
+    /// A system context sees every tenant's rows in the database (<c>security.fn_TenantFilter</c> does not narrow it), so a
+    /// read by name of a tenant-owned configuration adds, from this, the condition that limits it to the rows a person of
+    /// that tenant sees — the tenant's own and the shared (global, default) ones (FDW-10867). It has no default: a gateway
+    /// that cannot say states it rather than silently seeing every tenant. A person context and a tenant run return
+    /// <see langword="null"/> and the database's own row security limits them, as before; a system elevation that belongs to
+    /// no tenant also returns <see langword="null"/> and is not narrowed.
+    /// </remarks>
+    Guid? SystemContextTenant { get; }
+
+    /// <summary>
     /// Executes a configuration save command that returns no materialized value (INSERT/UPDATE) against
     /// an explicitly identified container. Non-generic counterpart of
     /// <see cref="IDataGateway.Execute{T}(IDataCommand, DataStoreTarget, CancellationToken)"/> used by the

@@ -45,6 +45,12 @@ public class DataStoreDetailResponse : ResourceDetail, IPromotedFromAnswer
     /// </summary>
     public int ClassificationId { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether lineage maps draw the data store.</summary>
+    public bool ShowInLineage { get; set; }
+
+    /// <summary>Gets or sets the organizations whose members may see the store, besides the global tenant's; empty when every member of its tenant may.</summary>
+    public IList<Guid> VisibleToOrganizations { get; set; } = [];
+
     /// <summary>Gets or sets the write mode for ETL target operations.</summary>
     public string? WriteMode { get; set; }
 

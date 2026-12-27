@@ -136,6 +136,9 @@ public sealed class NotificationListsTests
 
         listed.IsFailure.ShouldBeTrue();
         listed.CurrentMessage.ShouldNotBeNull().ShouldContain("language not stated");
+
+        // The refusal keeps its own code; the lists put no code of their own over it (FDW-10803).
+        listed.Messages.ShouldNotContain(message => message.Code == "NOTIFICATION-71030");
     }
 
     [Fact]

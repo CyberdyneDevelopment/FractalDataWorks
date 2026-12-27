@@ -140,6 +140,55 @@ public static class PipelineWatermarks
         return GenericResult.Success();
     }
 
+    /// <summary>Records that a run succeeded, for a run that did not read the pipeline's row when it started: moves the row forward in one statement, and only when that moved none reads it.</summary>
+    /// <param name="gateway">The data gateway.</param>
+    /// <param name="operationalStore">The operational store the host names.</param>
+    /// <param name="pipelineId">The pipeline.</param>
+    /// <param name="tenantId">The tenant.</param>
+    /// <param name="startedAt">When the successful run started.</param>
+    /// <param name="executionId">The successful run.</param>
+    /// <param name="pipelineName">The pipeline name, for messages.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Success, or a failure saying the data loaded but the watermark did not move.</returns>
+    public static async Task<IGenericResult> Advance(
+        IDataGateway gateway,
+        string? operationalStore,
+        Guid pipelineId,
+        Guid tenantId,
+        DateTimeOffset startedAt,
+        Guid executionId,
+        string pipelineName,
+        ILogger logger,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(operationalStore))
+            return GenericResult.Failure(PipelineRunLog.WatermarkStoreNotNamed(logger));
+
+        var moved = await gateway.Execute<int>(
+            Update.In<EtlPipelineWatermarkRecord>(ContainerName).DataStore(operationalStore).Path(PathName)
+                .Where("PipelineId", pipelineId)
+                .Where("TenantId", tenantId)
+                .Where("LastSuccessfulRun", new LessThanOperator(), startedAt)
+                .Sets(nameof(EtlPipelineWatermarkRecord.LastSuccessfulRun), nameof(EtlPipelineWatermarkRecord.ExecutionId))
+                .Value(Row(Guid.Empty, pipelineId, tenantId, startedAt, executionId)),
+            cancellationToken).ConfigureAwait(false);
+        if (moved.IsFailure)
+            return GenericResult.Failure(PipelineRunLog.WatermarkWriteFailed(logger, pipelineName, LoadFailureText.Of(moved)));
+
+        if (moved.Value > 0)
+        {
+            PipelineRunLog.WatermarkAdvanced(logger, pipelineName, Stamp(startedAt));
+            return GenericResult.Success();
+        }
+
+        // No row yet, or one that is already ahead.
+        var read = await Read(gateway, operationalStore, pipelineId, tenantId, pipelineName, logger, cancellationToken).ConfigureAwait(false);
+        return read.IsFailure
+            ? read
+            : await Record(gateway, operationalStore, read.Value, pipelineId, tenantId, startedAt, executionId, pipelineName, logger, cancellationToken).ConfigureAwait(false);
+    }
+
     private static EtlPipelineWatermarkRecord Row(Guid id, Guid pipelineId, Guid tenantId, DateTimeOffset startedAt, Guid executionId) => new()
     {
         Id = id,

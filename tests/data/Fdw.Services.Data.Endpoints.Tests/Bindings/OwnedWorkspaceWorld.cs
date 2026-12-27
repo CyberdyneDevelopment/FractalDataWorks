@@ -58,7 +58,8 @@ public sealed class OwnedWorkspaceWorld
     private static readonly Guid CallerId = Guid.Parse("0193f100-0000-7000-8000-0000000000d1");
     private static readonly Guid OtherUserId = Guid.Parse("0193f100-0000-7000-8000-0000000000d2");
     private static readonly Guid ConsumerRowId = Guid.Parse("0193f100-0000-7000-8000-0000000000e1");
-    private static readonly Guid RequestId = Guid.Parse("0193f100-0000-7000-8000-0000000000e2");
+    /// <summary>The id of the pending request.</summary>
+    public static readonly Guid RequestId = Guid.Parse("0193f100-0000-7000-8000-0000000000e2");
 
     private readonly List<string> _inUnit = [];
 
@@ -88,6 +89,9 @@ public sealed class OwnedWorkspaceWorld
 
     /// <summary>Gets or sets a value indicating whether the users cannot be read by their ids.</summary>
     public bool UsersUnreadable { get; set; }
+
+    /// <summary>Gets or sets how the workspace takes requests to join.</summary>
+    public string JoinPolicy { get; set; } = "Closed";
 
     /// <summary>Gets the ids each read of several users asked for.</summary>
     public List<IReadOnlyCollection<Guid>> UserReads { get; } = [];
@@ -209,7 +213,7 @@ public sealed class OwnedWorkspaceWorld
         return new WorkspaceConfiguration
         {
             Id = WorkspaceId, Name = WorkspaceName, Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName, OwnerUserId = OwnerId,
-            TenantId = TenantId, OrganizationId = OrganizationId, Status = "Active", Visibility = "Private", JoinPolicy = "Closed",
+            TenantId = TenantId, OrganizationId = OrganizationId, Status = "Active", Visibility = "Private", JoinPolicy = JoinPolicy,
             Members = members, Resources = [Owns()],
             MembershipRequests =
             [
@@ -217,6 +221,16 @@ public sealed class OwnedWorkspaceWorld
                 {
                     Id = RequestId, Name = "request", SubjectType = "User", SubjectId = Guid.Parse("0193f100-0000-7000-8000-0000000000d4"),
                     RequestedByUserId = OtherUserId, RequestedRole = "Contributor", Status = "Pending",
+                },
+                new WorkspaceMembershipRequestConfiguration
+                {
+                    Id = Guid.Parse("0193f100-0000-7000-8000-0000000000e3"), Name = "request of a role", SubjectType = "Role", SubjectId = RoleId,
+                    RequestedByUserId = OtherUserId, RequestedRole = "Consumer", Status = "Declined", ReviewedByUserId = OwnerId,
+                },
+                new WorkspaceMembershipRequestConfiguration
+                {
+                    Id = Guid.Parse("0193f100-0000-7000-8000-0000000000e4"), Name = "request of a user", SubjectType = "User", SubjectId = OtherUserId,
+                    RequestedByUserId = OtherUserId, RequestedRole = "Consumer", Status = "Approved", ReviewedByUserId = CallerId,
                 },
             ],
         }.WithDataContents();
@@ -290,6 +304,8 @@ public sealed class OwnedWorkspaceWorld
     {
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         workspaces.Setup(w => w.Get(WorkspaceName, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
+        workspaces.Setup(w => w.Get(WorkspaceName, It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
         workspaces.Setup(w => w.Get(WorkspaceId, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(Workspace(callerIsMember)));
@@ -376,7 +392,7 @@ public sealed class OwnedWorkspaceWorld
     private static IRoleConfigurationProvider Roles()
     {
         var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
         roles.Setup(r => r.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IReadOnlyList<RoleDomainConfiguration>>.Success([new RoleDomainConfiguration { Id = RoleId, Name = "Analysts" }]));

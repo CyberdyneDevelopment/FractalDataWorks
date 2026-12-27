@@ -34,6 +34,9 @@ internal sealed class PurposeGateDouble : IConnectionPurposeGate
             ? GenericResult.Failure(new GenericMessage($"'{connectionId}' holds the platform's rows"))
             : GenericResult.Success());
 
+    public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> PlatformConnections(CancellationToken cancellationToken = default)
+        => Task.FromResult<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>>(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success([]));
+
     public IGenericResult Declared() => GenericResult.Success();
 
     public Task<IGenericResult> Admit(string connectionName, CancellationToken cancellationToken = default)

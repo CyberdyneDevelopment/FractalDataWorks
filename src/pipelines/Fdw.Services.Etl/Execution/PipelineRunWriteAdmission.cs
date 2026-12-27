@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Graphs;
@@ -119,7 +120,8 @@ internal sealed class PipelineRunWriteAdmission
 
     private async Task<IGenericResult<IReadOnlyList<DataSetSourceConfiguration>>> Sources(string dataSetName, CancellationToken ct)
     {
-        var dataSet = await _dataSets.Get(dataSetName, ct).ConfigureAwait(false);
+        // Record-only: a run reads the data set's sources, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var dataSet = await _dataSets.Get(dataSetName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         return !dataSet.IsSuccess || dataSet.Value is null
             ? dataSet.ToNewResult<IReadOnlyList<DataSetSourceConfiguration>>()
             : GenericResult<IReadOnlyList<DataSetSourceConfiguration>>.Success([.. dataSet.Value.Sources]);

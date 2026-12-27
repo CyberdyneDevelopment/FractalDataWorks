@@ -409,6 +409,26 @@ public sealed class ConfigurationSetReadTests
             Times.Exactly(lines));
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Cascade")]
+    public async Task ThePlatformsOwnMemberIsReadWithoutTheMembersAnotherDomainFills()
+    {
+        // FDW-10803: a host reads the platform's own members before any description can be relied on; the fill refuses here, and the read does not ask it.
+        var store = new SetStore(filling: true, fillFails: true);
+        var id = Guid.NewGuid();
+        store.Gateway.AddDomain(
+            new Dictionary<string, object?>(StringComparer.Ordinal) { ["RowId"] = 1, ["Id"] = id, ["Name"] = "root1", ["TenantId"] = PlatformTenants.DefaultTenant },
+            new DomainConfiguration { Id = id, Name = "root1", Domain = "TestRoot", Implementation = "Default" });
+        store.Gateway.Add("TestRoot", Row(11, "TestRootDomainRowId", 1, "root1"));
+
+        var read = await store.Filling!.GetPlatformOwned("root1", TestContext.Current.CancellationToken);
+
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.Value.ShouldNotBeNull();
+        store.Filling.Filled.ShouldBeEmpty();
+    }
+
     private sealed class SetStore
     {
         public SetStore(
@@ -494,6 +514,9 @@ public sealed class ConfigurationSetReadTests
         public string ConnectionName => "PlatformConfiguration";
 
         public IReadOnlyList<IDataStore> DataStores { get; }
+
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
 
         public int Reads(string container) => _reads.GetValueOrDefault(container);
 

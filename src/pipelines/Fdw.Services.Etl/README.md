@@ -54,6 +54,7 @@ is a static class an orchestration node also calls; both its methods are idempot
 - `PipelineRunStarter` (`IPipelineRunStarter`, used by the Execute pipeline component and the orchestration node) is the adapter over `IPipelineRuns`; hosts
   register it with a factory over the run contract.
 - A restarted run (`PipelineCutOffRuns` -> `PipelineRunRequestStore.StartAgain`) goes straight to the executor, not through a runner (FDW-3216).
+  When `MaxPipelineRunRestarts` cannot be read at host start, the cut-off runs are left as they are and `PipelineCutOffRunRetry` looks at them again (FDW-10818).
 - A run's person (FDW-6137) rides where its roles ride: `PipelineExecutionRequest.PersonId`, the stored request text, `PipelineExecutionOptions.PersonId`,
   `FlowRunIdentity.PersonId` and the start an Execute pipeline component makes. `PipelineExecutionBackgroundService.ResolveRunIdentity` runs a person's
   run as that person (`PipelineRunPerson`). First the account must still pass the sign-in check (`IIssuanceEligibility.MayBeIssued`: not deleted,
@@ -63,7 +64,8 @@ is a static class an orchestration node also calls; both its methods are idempot
   for `globalTenant` (unreadable: `RUNPERSON-70837`). The run's roles themselves were judged for the run's tenant when the run was accepted. The work runs under a `ClaimsPrincipalAuthenticationContext` holding the person, the tenant
   (`globalTenant` for the global one), the run's roles and their permissions, so the connection reads only the person's rows. No token is minted.
   A host that registers no `IIssuanceEligibility` or `ITenantProvider` refuses a person's run (`RUNPERSON-60836`). A run with no person acts as its
-  tenant run (`ResolveTenantRun`).
+  tenant run (`ResolveTenantRun`). The run's request row and its output rows (`etl.PipelineRunRequest`, `etl.PipelineRunOutput`) state the person in
+  `PersonId`, null for a run with none, so a row rule can keep them to that person.
 - The graph pipeline layer is `IGraphPipelineConfiguration` (components, links, dropped outputs, variables, parameters, link capacity), implemented by
   `GraphPipelineConfiguration`. `GraphShapeValidator.GraphProblems`, `GraphComponentValidator`, `GraphDescriber` and `GraphFlowBuilder` read a graph through it.
 

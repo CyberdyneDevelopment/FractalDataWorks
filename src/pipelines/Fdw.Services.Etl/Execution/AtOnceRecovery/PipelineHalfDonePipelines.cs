@@ -22,7 +22,7 @@ internal sealed class PipelineHalfDonePipelines : IHalfDonePipelines
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string?>> RuleOf(Guid tenantId, string pipelineName, CancellationToken cancellationToken = default)
+    public async Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default)
     {
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
@@ -33,11 +33,12 @@ internal sealed class PipelineHalfDonePipelines : IHalfDonePipelines
                 accessor.Current = new SystemAuthenticationContext(tenantId);
             }
 
-            var found = await scope.ServiceProvider.GetRequiredService<IPipelineConfigurationProvider>().Get(pipelineName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure || found.Value is null)
-                return found.ToNewResult<string?>();
+            var found = await scope.ServiceProvider.GetRequiredService<IPipelineConfigurationProvider>().Get(pipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+            if (found.IsFailure)
+                return found.ToNewResult<HalfDonePipeline?>();
 
-            return GenericResult<string?>.Success((found.Value as IHalfDoneRulePipelineConfiguration)?.HalfDoneRule);
+            return GenericResult<HalfDonePipeline?>.Success(
+                found.Value is { } pipeline ? new HalfDonePipeline((pipeline as IHalfDoneRulePipelineConfiguration)?.HalfDoneRule) : null);
         }
     }
 }

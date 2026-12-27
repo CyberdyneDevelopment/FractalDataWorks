@@ -9,9 +9,9 @@ namespace Fdw.Services.Etl.Execution.AtOnceRecovery;
 internal interface IHalfDonePipelines
 {
     /// <summary>Reads a pipeline's half-done rule.</summary>
-    /// <param name="tenantId">The tenant the pipeline belongs to.</param>
-    /// <param name="pipelineName">The pipeline.</param>
+    /// <param name="tenantId">The tenant the run belongs to.</param>
+    /// <param name="pipelineId">The Id of the pipeline.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The rule the pipeline states (null when it states none); a failure when the pipeline cannot be read.</returns>
-    Task<IGenericResult<string?>> RuleOf(Guid tenantId, string pipelineName, CancellationToken cancellationToken = default);
+    /// <returns>The pipeline with its rule, or a null value when no pipeline has the Id; a failure when it cannot be read.</returns>
+    Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default);
 }

@@ -83,7 +83,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
             var host = await PipelineRunHost.IdOf(scope.ServiceProvider, _logger, cancellationToken).ConfigureAwait(false);
             return host.IsFailure
                 ? host
-                : await Save(open.Value.Gateway, open.Value.Store, new Stamp(request.ExecutionId, tenantId, host.Value, request.HeldUntil), text.Value, 0, cancellationToken).ConfigureAwait(false);
+                : await Save(open.Value.Gateway, open.Value.Store, new Stamp(request.ExecutionId, tenantId, request.PersonId, host.Value, request.HeldUntil), text.Value, 0, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -258,7 +258,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
                 Id = again.ExecutionId, PipelineName = again.PipelineName, TenantId = tenantId, ScheduleName = again.ScheduleName, Status = ExecutionStateTypes.Scheduled.Name,
                 ActingPersonId = stated.ActingPersonId, RunMode = stated.RunMode, ExecutingHost = stated.ExecutingHost, ExecutingSlot = stated.ExecutingSlot,
             },
-            new EtlPipelineRunRequestRecord { ExecutionId = again.ExecutionId, TenantId = tenantId, Request = kept, Restarts = run.Restarts + 1, HostId = host.Value },
+            new EtlPipelineRunRequestRecord { ExecutionId = again.ExecutionId, TenantId = tenantId, PersonId = again.PersonId, Request = kept, Restarts = run.Restarts + 1, HostId = host.Value },
             records));
     }
 
@@ -412,8 +412,8 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         }
     }
 
-    // What a stored request is stamped with: the run it is for, the run's tenant, the host that accepted it (FDW-4084) and the time a run started due later is held until.
-    private sealed record Stamp(Guid ExecutionId, Guid TenantId, Guid HostId, DateTimeOffset? HeldUntil = null);
+    // What a stored request is stamped with: the run it is for, the run's tenant, the person it acts as, the host that accepted it (FDW-4084) and the time a run started due later is held until.
+    private sealed record Stamp(Guid ExecutionId, Guid TenantId, Guid? PersonId, Guid HostId, DateTimeOffset? HeldUntil = null);
 
     // The new run, its rows and the open records of the run it replaces.
     private sealed record Restart(
@@ -438,7 +438,7 @@ public sealed class PipelineRunRequestStore : IPipelineRunRequestStore
         var executionId = stamp.ExecutionId;
         var inserted = await gateway.Execute<int>(
             Insert.Into<EtlPipelineRunRequestRecord>(ContainerName).DataStore(store).Path(PathName)
-                .Value(new EtlPipelineRunRequestRecord { ExecutionId = executionId, TenantId = stamp.TenantId, Request = text, HeldUntil = stamp.HeldUntil, Restarts = restarts, HostId = stamp.HostId }),
+                .Value(new EtlPipelineRunRequestRecord { ExecutionId = executionId, TenantId = stamp.TenantId, PersonId = stamp.PersonId, Request = text, HeldUntil = stamp.HeldUntil, Restarts = restarts, HostId = stamp.HostId }),
             cancellationToken).ConfigureAwait(false);
         if (inserted.IsSuccess)
         {

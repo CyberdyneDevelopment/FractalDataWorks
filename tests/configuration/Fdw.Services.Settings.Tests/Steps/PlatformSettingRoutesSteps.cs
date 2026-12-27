@@ -31,6 +31,9 @@ internal sealed class PlatformSettingRoutesSteps
     [Given("the server's settings cannot be read by the routes")]
     public void GivenTheServerCannotBeRead() => _scenario.ServerUnreadable = true;
 
+    [Given("no description can be read")]
+    public void GivenNoDescriptionCanBeRead() => _scenario.DescriptionsUnreadable = true;
+
     [When("a platform administrator sets {string} to {string} and locks it")]
     public Task WhenThePlatformIsSet(string name, string value) => _scenario.SetPlatform(name, value);
 
@@ -81,6 +84,10 @@ internal sealed class PlatformSettingRoutesSteps
 
     [Then("the answer says the value is not in force")]
     public void ThenTheAnswerSaysNotInForce() => _scenario.Body.GetProperty("notice").GetString().ShouldNotBeNull().ShouldContain("not in force");
+
+    [Then("the answer says the description could not be read")]
+    public void ThenTheAnswerSaysTheDescriptionWasNotRead() =>
+        _scenario.Body.GetProperty("notice").GetString().ShouldNotBeNull().ShouldContain("description could not be read");
 
     [Then("the answer has no notice")]
     public void ThenTheAnswerHasNoNotice() =>

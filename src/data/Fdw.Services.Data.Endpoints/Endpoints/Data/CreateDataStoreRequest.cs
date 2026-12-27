@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fdw.Data.Abstractions;
 
@@ -32,6 +33,15 @@ public class CreateDataStoreRequest
     /// <c>GET /data-classifications</c>). Left out, it is <c>NotYetClassified</c>. An id that is not a level is refused.
     /// </summary>
     public int ClassificationId { get; set; } = DataClassifications.NotYetClassified.Id;
+
+    /// <summary>Gets or sets a value indicating whether lineage maps draw the store. Left out, they do.</summary>
+    public bool ShowInLineage { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the organizations whose members may see the store, besides the global tenant's. Left out or empty, every member of its tenant may.
+    /// Each must be an organization of the tenant the store is made in.
+    /// </summary>
+    public IList<Guid>? VisibleToOrganizations { get; set; }
 
     /// <summary>Gets or sets the write mode for ETL target operations.</summary>
     public string? WriteMode { get; set; }

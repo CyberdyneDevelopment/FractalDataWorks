@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.Options;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
@@ -381,7 +382,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     {
         var hidden = Guid.Parse("0193a3e0-2222-7d4e-8f50-6a7b8c9d0e1f");
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
-        workspaces.Setup(w => w.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
+        workspaces.Setup(w => w.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
             [new WorkspaceConfiguration { Id = OwnerId, Name = "Scouting" }, new WorkspaceConfiguration { Id = hidden, Name = "Secret" }]));
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
         access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == OwnerId), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());

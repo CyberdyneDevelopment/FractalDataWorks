@@ -109,7 +109,10 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         IReadOnlyCollection<Guid> ids, DomainSearch? search, CancellationToken cancellationToken = default)
     {
         var rows = await _rows.ReadEvery(ids, search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
+        // Caused, here and in the other reads of this class: the read's own code and category come first (FDW-10803).
+        if (rows.IsFailure)
+            return GenericResult.Caused(rows, FlowAdministrationLog.FlowsUnreadable(_logger)).ToNewResult<IReadOnlyList<AuthenticationFlowState>>();
+        if (rows.Value is null)
             return GenericResult<IReadOnlyList<AuthenticationFlowState>>.Failure(FlowAdministrationLog.FlowsUnreadable(_logger));
 
         // One read of the descriptions answers every flow; a read that fails fails the answer (no text stands in).
@@ -321,7 +324,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
         if (string.IsNullOrWhiteSpace(flowName))
             return GenericResult<IPermissionImplementationConfiguration>.Failure(FlowAdministrationLog.NameMissing(_logger));
 
-        var defined = await _permissions.Get(cancellationToken).ConfigureAwait(false);
+        var defined = await _permissions.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (defined.IsFailure || defined.Value is null)
             return defined.ToNewResult<IPermissionImplementationConfiguration>();
 
@@ -336,7 +339,9 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
     private async Task<IGenericResult<bool>> Carried(string flowName, IPermissionImplementationConfiguration permission, CancellationToken cancellationToken)
     {
         var grants = await _rolePermissions.Get(cancellationToken).ConfigureAwait(false);
-        if (grants.IsFailure || grants.Value is null)
+        if (grants.IsFailure)
+            return GenericResult.Caused(grants, FlowAdministrationLog.RoleGrantsUnreadable(_logger, flowName)).ToNewResult<bool>();
+        if (grants.Value is null)
             return GenericResult<bool>.Failure(FlowAdministrationLog.RoleGrantsUnreadable(_logger, flowName));
 
         return grants.Value.Any(g => g.PermissionId == permission.Id)
@@ -352,7 +357,10 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
             return GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Failure(FlowAdministrationLog.NameMissing(_logger));
 
         var rows = await _rows.Get(cancellationToken).ConfigureAwait(false);
-        return rows.IsFailure || rows.Value is null
+        if (rows.IsFailure)
+            return GenericResult.Caused(rows, FlowAdministrationLog.FlowsUnreadable(_logger)).ToNewResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>();
+
+        return rows.Value is null
             ? GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Failure(FlowAdministrationLog.FlowsUnreadable(_logger))
             : GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Success(rows.Value);
     }

@@ -135,7 +135,7 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
         var bareNodes = new Dictionary<ContainerAddress, IDataContainer>();
         foreach (var pathCfg in cfg.Paths)
         {
-            var pathBackRef = new DataPath(pathCfg.Name, store, [], pathCfg.Description, _logger);
+            var pathBackRef = new DataPath(pathCfg, store, _logger);
             foreach (var containerCfg in pathCfg.Containers)
             {
                 var address = new ContainerAddress(pathCfg.Name, containerCfg.Name);
@@ -173,7 +173,7 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
         var builtPaths = new List<IDataNodePath>(cfg.Paths.Count);
         foreach (var pathCfg in cfg.Paths)
         {
-            var path = new DataPath(pathCfg.Name, store, [], pathCfg.Description, _logger);
+            var path = new DataPath(pathCfg, store, _logger);
             var finalContainers = new List<IDataContainer>(pathCfg.Containers.Count);
             foreach (var containerCfg in pathCfg.Containers.Where(c => _slice is null || _slice.Contains(c.Name)))
             {
@@ -219,7 +219,7 @@ public abstract class DataStoreBuilderBase : IDataStoreBuilder
             var paths = new List<IDataNodePath>(sibling.Paths.Count);
             foreach (var pathCfg in sibling.Paths)
             {
-                var path = new DataPath(pathCfg.Name, store, [], pathCfg.Description, _logger);
+                var path = new DataPath(pathCfg, store, _logger);
                 var containers = new List<IDataContainer>(pathCfg.Containers.Count);
                 foreach (var containerCfg in pathCfg.Containers)
                 {

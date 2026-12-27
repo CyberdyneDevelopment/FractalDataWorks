@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -19,7 +20,10 @@ using Xunit;
 
 namespace Fdw.Services.Tests.Workspaces;
 
-/// <summary>FDW-10689: a workspace template's name is its own within its tenant only, so a tenant can have its own version of a shared one.</summary>
+/// <summary>
+/// FDW-10689: a workspace template's name is its own within its tenant only, so a tenant can have its own version of a shared one. FDW-10905: the global and the default
+/// tenant, whose templates every tenant reads, have one template of a name between them.
+/// </summary>
 [Collection(nameof(ServicesTestCollection))]
 public sealed class WorkspaceTemplateConfigurationProviderTests
 {
@@ -27,26 +31,21 @@ public sealed class WorkspaceTemplateConfigurationProviderTests
 
     private static readonly Guid SharedData = Guid.Parse("10689000-0000-0000-0000-000000000001");
     private static readonly Guid Acme = Guid.Parse("10689000-0000-0000-0000-0000000000a1");
+    private static readonly Guid DefaultRoom = Guid.Parse("10689000-0000-0000-0000-000000000002");
 
+    private readonly List<WorkspaceTemplateDomainConfiguration> _rows = [Row(SharedData, "Data", PlatformTenants.GlobalTenant)];
     private readonly List<IDataCommand> _writes = [];
     private readonly WorkspaceTemplateConfigurationProvider _provider;
 
     public WorkspaceTemplateConfigurationProviderTests()
     {
-        WorkspaceTemplateDomainConfiguration[] rows =
-        [
-            new()
-            {
-                Id = SharedData, Name = "Data", Domain = Domain, Implementation = WorkspaceTemplateConfigurationProvider.ImplementationName, TenantId = PlatformTenants.GlobalTenant,
-            },
-        ];
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([StoredChangeRefusalTests.Store(true, "WorkspaceTemplateConfiguration")]);
         gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IDataGatewayTransaction>.Success(new RecordingTransaction(gateway.Object)));
         gateway.Setup(g => g.Execute<IEnumerable<WorkspaceTemplateDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<WorkspaceTemplateDomainConfiguration>>.Success(
-                rows.Where(row => command is not IQueryCommand { Filter.Root: { } root } || Meets(root, row)).ToList()));
+                _rows.Where(row => command is not IQueryCommand { Filter.Root: { } root } || Meets(root, row)).ToList()));
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([]));
         gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -89,10 +88,70 @@ public sealed class WorkspaceTemplateConfigurationProviderTests
         _writes.ShouldBeEmpty();
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ADefaultTenantTemplateWithTheNameOfAGlobalOneIsRefused()
+        => ShouldBeRefusedFor(await Create(Guid.NewGuid(), PlatformTenants.DefaultTenant), SharedData, PlatformTenants.GlobalTenant);
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AGlobalTemplateWithTheNameOfADefaultTenantOneIsRefused()
+    {
+        _rows.Clear();
+        _rows.Add(Row(DefaultRoom, "Data", PlatformTenants.DefaultTenant));
+
+        ShouldBeRefusedFor(await Create(Guid.NewGuid(), PlatformTenants.GlobalTenant), DefaultRoom, PlatformTenants.DefaultTenant);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ADefaultTenantTemplateIsNotRenamedToTheNameOfAGlobalOne()
+    {
+        _rows.Add(Row(DefaultRoom, "Room", PlatformTenants.DefaultTenant));
+
+        var renamed = await _provider.Update(
+            Record(DefaultRoom, PlatformTenants.DefaultTenant), Domain, WorkspaceTemplateConfigurationProvider.ImplementationName, "Data", TestContext.Current.CancellationToken);
+
+        ShouldBeRefusedFor(renamed, SharedData, PlatformTenants.GlobalTenant);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ADefaultTenantTemplateTakesANameOnlyAnOrdinaryTenantHas()
+    {
+        _rows.Clear();
+        _rows.Add(Row(DefaultRoom, "Data", Acme));
+
+        var made = await Create(Guid.NewGuid(), PlatformTenants.DefaultTenant);
+
+        _writes.OfType<IDataCommandWithInput>().Select(command => command.InputData).OfType<WorkspaceTemplateDomainConfiguration>().ShouldHaveSingleItem(made.CurrentMessage)
+            .TenantId.ShouldBe(PlatformTenants.DefaultTenant);
+    }
+
+    private static WorkspaceTemplateDomainConfiguration Row(Guid id, string name, Guid tenant) => new()
+    {
+        Id = id, Name = name, Domain = Domain, Implementation = WorkspaceTemplateConfigurationProvider.ImplementationName, TenantId = tenant,
+    };
+
+    private static WorkspaceTemplateConfiguration Record(Guid id, Guid tenant)
+        => new() { Id = id, TenantId = tenant, SingularName = "Data workspace", PluralName = "Data workspaces" };
+
+    private void ShouldBeRefusedFor(IGenericResult write, Guid other, Guid otherTenant)
+    {
+        write.IsFailure.ShouldBeTrue();
+        write.Messages[^1].Code.ShouldBe("SERVICES-41064");
+        var message = write.CurrentMessage.ShouldNotBeNull();
+        message.ShouldContain(other.ToString());
+        message.ShouldContain(otherTenant.ToString());
+        _writes.ShouldBeEmpty();
+    }
+
     private Task<IGenericResult> Create(Guid id, Guid tenant)
-        => _provider.Create(
-            new WorkspaceTemplateConfiguration { Id = id, TenantId = tenant, SingularName = "Data workspace", PluralName = "Data workspaces" },
-            Domain, WorkspaceTemplateConfigurationProvider.ImplementationName, "Data", TestContext.Current.CancellationToken);
+        => _provider.Create(Record(id, tenant), Domain, WorkspaceTemplateConfigurationProvider.ImplementationName, "Data", TestContext.Current.CancellationToken);
 
     // The table answers a read as its filter states. Every row held is current and not deleted.
     private static bool Meets(IFilterNode node, WorkspaceTemplateDomainConfiguration row)
@@ -106,6 +165,12 @@ public sealed class WorkspaceTemplateConfigurationProviderTests
 
         var condition = (IFilterCondition)node;
         var column = typeof(WorkspaceTemplateDomainConfiguration).GetProperty(condition.PropertyName);
-        return column is null || Equals(condition.Value, column.GetValue(row));
+        if (column is null)
+            return true;
+
+        var held = column.GetValue(row);
+        return condition.Value is IEnumerable many and not string
+            ? many.Cast<object?>().Any(value => Equals(value, held))
+            : Equals(condition.Value, held);
     }
 }

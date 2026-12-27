@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Tests.Shared;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Messaging.Abstractions;
@@ -72,6 +73,10 @@ public sealed class AccessRequestServiceTests
         var messageService = new Mock<IMessageService>(MockBehavior.Loose);
 
         var messaging = new Mock<IMessagingConfigurationProvider>(MockBehavior.Loose);
+        // Dispatch reads WithoutFilledMembers now (FDW-10803); answer that overload with the by-name setup below.
+        messaging
+            .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => messaging.Object.Get(name, ct));
         messaging
             .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<IMessagingImplementationConfiguration>.Success(

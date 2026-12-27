@@ -4,7 +4,7 @@
 -- saving one whose values differ writes a new version of this row from them (FDW-978, FDW-1003).
 -- Everything else a DataStore is lives on data.DataStoreConfiguration, reached through this row.
 -- CreatedAt is the data store's creation time, carried across versions; the audit CreateDate below is
--- the version's. A data store's description is a row of catalog.Description under the description type DataStore
+-- the version's. ShowInLineage says whether lineage maps draw the store. A data store's description is a row of catalog.Description under the description type DataStore
 -- (FDW-6208), not a column here: it is in the language of the caller's tenant, and the provider fills each page.
 CREATE TABLE data.DataStore
     (
@@ -30,6 +30,8 @@ CREATE TABLE data.DataStore
         ,ModifyDate          DATETIMEOFFSET     NOT NULL DEFAULT (sysdatetimeoffset())
         ,ModifyBy            VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
         ,ModifyOnBehalfOf    VARCHAR(128)      NOT NULL DEFAULT (suser_sname())
+        -- 0 keeps the store off lineage maps (a log sink, a staging pass-through, a scratch store); its rows, pipelines and access are unchanged. Why last: a publish adds a last column without rebuilding the table.
+        ,ShowInLineage       BIT                NOT NULL DEFAULT (1)
         -- ConnectionId cites the Connection domain row's Id with no foreign key (FDW-8397): the row is versioned on write, so its Id repeats across versions (UX_Connection_Id_Current). The create and update routes resolve the connection by name and refuse a name that resolves to none.
         -- ConnectionId is NULL only for an abstract data store (store type Abstract, FDW-8723): one planned with paths, containers and fields and no connection. The data store validator requires it for every other store type and refuses it for Abstract; connecting the store sets it, under the same Id.
         ,CONSTRAINT PK_DataStore PRIMARY KEY CLUSTERED (RowId)

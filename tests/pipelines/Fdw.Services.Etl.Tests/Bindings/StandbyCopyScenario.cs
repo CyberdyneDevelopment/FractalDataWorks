@@ -227,7 +227,7 @@ internal sealed class StandbyCopyScenario
 
     private sealed class NoPipelines : IHalfDonePipelines
     {
-        public Task<IGenericResult<string?>> RuleOf(Guid tenantId, string pipelineName, CancellationToken cancellationToken = default) =>
+        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("No claim is answered in these scenarios.");
     }
 

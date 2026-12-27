@@ -4,6 +4,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Pipelines.Loads;
 
 namespace Fdw.Services.Etl.Tests.Pipelines.Loads;
@@ -81,6 +82,11 @@ internal static class LoadTestDoubles
     internal static Mock<IDataSetConfigurationProvider> DataSetProviderOf(params (string Name, DataSetSourceConfiguration[] Sources)[] sets)
     {
         var provider = new Mock<IDataSetConfigurationProvider>();
+
+        // The load resolver states WithoutFilledMembers now (FDW-10803); answer that overload with the by-name setup below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
 
         // A data set the test did not define is a failure, as it is from the real provider, never a null result.
         provider

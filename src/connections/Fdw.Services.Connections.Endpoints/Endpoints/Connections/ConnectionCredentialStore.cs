@@ -88,7 +88,15 @@ public static class ConnectionCredentialStore
 
         // Secrets the connection named before but names no more (a method that carries fewer credentials, or none) are
         // retired with the ones the new values replace.
-        return GenericResult<ConnectionCredentialWrite>.Success(stored.Value!.AlsoRetiring(Dropped(connectionType, before, connection, logger)));
+        var dropped = Dropped(connectionType, before, connection, logger);
+        if (dropped.IsFailure)
+        {
+            // The connection is not saved, so nothing names the secrets just written.
+            await Retire(stored.Value!.Written, connection.Name, services, logger, cancellationToken).ConfigureAwait(false);
+            return dropped.ToNewResult<ConnectionCredentialWrite>();
+        }
+
+        return GenericResult<ConnectionCredentialWrite>.Success(stored.Value!.AlsoRetiring(dropped.Value!));
     }
 
     // An administrator may name where credentials are kept, but never in the platform's own minted form: the store deletes
@@ -197,8 +205,7 @@ public static class ConnectionCredentialStore
     }
 
     /// <summary>
-    /// Stores the credential values a request sent and points the connection at them, or confirms the connection
-    /// already has every credential its authentication method uses.
+    /// Stores the credential values a request sent and points the connection at them; a request that sends none stores nothing.
     /// </summary>
     /// <param name="connectionType">The connection's type.</param>
     /// <param name="connection">The connection's configuration; its credential references are changed in place.</param>
@@ -208,7 +215,7 @@ public static class ConnectionCredentialStore
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// What was stored and what it replaced, for <see cref="Retire"/> to clean up after the save; or a refusal saying
-    /// which credentials are missing, which fields were wrong, or that no credential secret manager is configured.
+    /// which fields were wrong, or that no credential secret manager is configured.
     /// </returns>
     public static async Task<IGenericResult<ConnectionCredentialWrite>> Store(
         IConnectionType connectionType,
@@ -224,7 +231,7 @@ public static class ConnectionCredentialStore
 
         var existing = slots.Value!;
         if (credentials is null || credentials.Count == 0)
-            return RequireStored(connection, existing, logger);
+            return GenericResult<ConnectionCredentialWrite>.Success(ConnectionCredentialWrite.Nothing);
 
         var supplied = CheckFields(connection, existing, credentials, logger);
         if (supplied.IsFailure)
@@ -516,9 +523,20 @@ public static class ConnectionCredentialStore
         if (slots.IsFailure)
             return slots;
 
-        var managerName = slots.Value!.SecretManagerName;
+        // Naming where credentials are kept names the secret manager and every credential the connection needs.
+        if (slots.Value!.MissingRequiredFields.Count > 0)
+        {
+            return GenericResult.Failure(
+                ConnectionsResultCodes.ByName("CredentialRequired"), logger,
+                ResultDetails.Create(
+                    "name", connection.Name,
+                    "method", slots.Value.Method,
+                    "missing", string.Join(", ", slots.Value.MissingRequiredFields)));
+        }
+
+        var managerName = slots.Value.SecretManagerName;
         if (managerName is null)
-            return GenericResult.Success();   // names a secret but no secret manager: CredentialRequired follows from Store
+            return GenericResult.Success();
 
         var provider = services.GetRequiredService<ISecretManagerProvider>();
         // The manager is one an administrator names for this connection, so it is looked up in the caller's own session: a manager the caller's tenant does not reach is refused here, at save (FDW-9246).
@@ -567,22 +585,6 @@ public static class ConnectionCredentialStore
         return SecretReferenceReservation.IsChosen(before?.SecretManagerName, after.SecretManagerName)
             ? ConnectionCredentialProperties.SecretManager
             : null;
-    }
-
-    // With no values sent, every credential the method uses must already be stored.
-    private static IGenericResult<ConnectionCredentialWrite> RequireStored(
-        IConnectionImplementationConfiguration connection, ConnectionCredentialSlots existing, ILogger logger)
-    {
-        if (existing.MissingFields.Count == 0)
-            return GenericResult<ConnectionCredentialWrite>.Success(ConnectionCredentialWrite.Nothing);
-
-        return GenericResult<ConnectionCredentialWrite>.Failure(
-            ConnectionsResultCodes.ByName("CredentialRequired"),
-            logger,
-            ResultDetails.Create(
-                "name", connection.Name,
-                "method", existing.Method,
-                "missing", string.Join(", ", existing.MissingFields)));
     }
 
     // The values sent must name exactly the credentials the method uses, each with a value. The field names are
@@ -731,21 +733,22 @@ public static class ConnectionCredentialStore
             .ToList();
     }
 
-    // The secrets the connection named before the request and names no more after it.
-    private static List<StoredSecret> Dropped(
+    // The secrets the connection named before the request and names no more after it; the failure when what it names now cannot be read.
+    private static IGenericResult<List<StoredSecret>> Dropped(
         IConnectionType connectionType, ConnectionCredentialSlots? before, IConnectionImplementationConfiguration after, ILogger logger)
     {
         if (before is null)
-            return [];
+            return GenericResult<List<StoredSecret>>.Success([]);
 
         var now = connectionType.CredentialSlots(after, logger);
-        List<string> named = now.IsFailure
-            ? []
-            : now.Value!.References.Values.Where(reference => !string.IsNullOrEmpty(reference)).Select(reference => reference!).ToList();
+        if (now.IsFailure)
+            return now.ToNewResult<List<StoredSecret>>();
+
+        var named = now.Value!.References.Values.Where(reference => !string.IsNullOrEmpty(reference)).Select(reference => reference!).ToList();
         var gone = before.Fields.Where(field =>
             before.References.TryGetValue(field, out var reference)
             && !string.IsNullOrEmpty(reference)
             && !named.Contains(reference!, StringComparer.Ordinal));
-        return Named(before, gone);
+        return GenericResult<List<StoredSecret>>.Success(Named(before, gone));
     }
 }

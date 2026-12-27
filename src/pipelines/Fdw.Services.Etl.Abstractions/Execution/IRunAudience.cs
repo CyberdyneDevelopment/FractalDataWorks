@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -18,4 +19,15 @@ public interface IRunAudience
     /// <param name="cancellationToken">Cancels the question.</param>
     /// <returns>Whether the person may follow; or the failure that says the audience could not be read, which refuses nobody on its own and is never taken for a yes.</returns>
     Task<IGenericResult<bool>> MayFollow(Guid person, Guid tenantId, Guid claimRootId, CancellationToken cancellationToken = default);
+
+    /// <summary>Says who is given the next piece of a run as it is written, besides the person the run is for.</summary>
+    /// <remarks>
+    /// It is asked for each piece, by the host that writes it, so somebody taken out of the audience gets no further piece on any host. Answer it from memory where that can be done. It names only people
+    /// <see cref="MayFollow"/> says yes to, and may leave out those who do not have the run open: they read the stream when they open it.
+    /// </remarks>
+    /// <param name="tenantId">The tenant the run runs in.</param>
+    /// <param name="claimRootId">The first run of the chain the piece belongs to.</param>
+    /// <param name="cancellationToken">Cancels the question.</param>
+    /// <returns>The people, or nobody for a host that shows a run only when it is opened; or the failure that says the audience could not be read, and then the piece goes to the run's person alone.</returns>
+    Task<IGenericResult<IReadOnlyCollection<Guid>>> Followers(Guid tenantId, Guid claimRootId, CancellationToken cancellationToken = default);
 }

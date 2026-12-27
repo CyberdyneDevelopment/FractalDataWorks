@@ -318,6 +318,9 @@ public sealed class CacheChangeAcrossHostsTests
 
         public IReadOnlyList<IDataStore> DataStores => [];
 
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
+
         string IPlatformService.Id => "TokenTableGateway";
 
         string IPlatformService.ServiceType => "DataGateway";

@@ -6,6 +6,7 @@ using Fdw.Data.Transformations.Configuration;
 using Fdw.Data.Transformations;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Transforms;
@@ -26,6 +27,13 @@ public sealed class FieldTransformChainsTests
     private static Mock<ITransformationConfigurationProvider> Provider(params ITransformationImplementationConfiguration[] known)
     {
         var provider = new Mock<ITransformationConfigurationProvider>();
+        // A run states WithoutFilledMembers now (FDW-10803); answer those overloads with the setups below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
+        provider
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(id, ct));
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) =>

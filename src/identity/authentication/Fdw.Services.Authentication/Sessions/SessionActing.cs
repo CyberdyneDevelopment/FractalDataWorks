@@ -185,7 +185,7 @@ public sealed class SessionActing : ISessionActing
         if (current.IsFailure)
             return current.ToNewResult<IReadOnlyList<string>>();
 
-        var all = await _roles.Get(cancellationToken).ConfigureAwait(false);
+        var all = await _roles.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (all.IsFailure)
             return all.ToNewResult<IReadOnlyList<string>>();
 

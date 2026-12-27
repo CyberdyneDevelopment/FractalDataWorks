@@ -145,12 +145,26 @@ public sealed class ServerSettingConfigurationProvider
     /// <remarks>
     /// A server setting is in force for the whole server, so only a caller acting in the global tenant, or a system context working for no tenant,
     /// writes one (FDW-8232). A provider built without the accessor cannot judge the caller and refuses; it never lets a write through unjudged.
+    /// A write that leaves a <see cref="SettingDefinition.Required"/> setting inactive or blank is refused (FDW-10803).
     /// </remarks>
-    public IGenericResult Admits(IServerSettingImplementationConfiguration record) => Judged(record.Name);
+    public IGenericResult Admits(IServerSettingImplementationConfiguration record)
+    {
+        var judged = Judged(record.Name);
+        return judged.IsSuccess && (!record.IsActive || string.IsNullOrWhiteSpace(record.SettingValue)) && IsRequired(record.Name)
+            ? GenericResult.Failure(SettingsLog.RequiredServerSettingNotInForce(_logger, record.Name))
+            : judged;
+    }
 
     /// <inheritdoc/>
-    /// <remarks>Judged by the name the id's stored row has, as a write is: a platform-administrator-only setting is removed only by the platform administrator (FDW-9293).</remarks>
-    public IGenericResult AdmitsRemoval(Guid id, string name) => Judged(name);
+    /// <remarks>Judged by the name the id's stored row has, as a write is: a platform-administrator-only setting is removed only by the platform administrator (FDW-9293).
+    /// A <see cref="SettingDefinition.Required"/> setting is not removed (FDW-10803).</remarks>
+    public IGenericResult AdmitsRemoval(Guid id, string name)
+    {
+        var judged = Judged(name);
+        return judged.IsSuccess && IsRequired(name) ? GenericResult.Failure(SettingsLog.RequiredServerSettingNotInForce(_logger, name)) : judged;
+    }
+
+    private static bool IsRequired(string setting) => SettingDefinitions.TryGet(setting, out var definition) && definition.Required;
 
     private IGenericResult Judged(string setting)
     {

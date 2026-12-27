@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
@@ -293,7 +294,9 @@ public sealed class PipelineRunAuthority
         if (!judged.Add(string.Concat(reached.Writes ? "write:" : "read:", reached.Name)))
             return GenericResult.Success();
 
-        var dataSet = await _dataSets.Get(reached.Name, ct).ConfigureAwait(false);
+        // The data set's record only (FDW-10803): the judgment reads its implementation and sources, never a member another domain fills, so it costs no
+        // description read and needs no DescriptionLanguage. The level and the caller it reads for are unchanged.
+        var dataSet = await _dataSets.Get(reached.Name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (Broke(dataSet))
             return dataSet;
 
@@ -406,7 +409,9 @@ public sealed class PipelineRunAuthority
         if (store.ConnectionId is not { } connectionId || connectionId == Guid.Empty)
             return Refuse(logger, reach, roles, $"data store '{store.Name}' states no connection");
 
-        var connection = await _connections.Get(connectionId, ct).ConfigureAwait(false);
+        // The connection's record only (FDW-8269, FDW-10803): its name and visibility are judged, never a filled member, so the read needs no
+        // DescriptionLanguage. The level and the caller it reads for are unchanged.
+        var connection = await _connections.Get(connectionId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
         if (Broke(connection))
             return connection;
 
