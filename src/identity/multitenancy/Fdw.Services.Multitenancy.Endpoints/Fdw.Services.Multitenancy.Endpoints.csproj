@@ -65,6 +65,7 @@
     <ProjectReference Include="..\..\..\data\Fdw.Services.Data.Clients.Models\Fdw.Services.Data.Clients.Models.csproj" />
     <ProjectReference Include="..\..\..\catalog\Fdw.Services.Catalog.Clients.Models\Fdw.Services.Catalog.Clients.Models.csproj" />
     <ProjectReference Include="..\Fdw.Services.Multitenancy\Fdw.Services.Multitenancy.csproj" />
+    <ProjectReference Include="..\..\..\secrets\credentials\Fdw.Services.TokenManagers.Abstractions\Fdw.Services.TokenManagers.Abstractions.csproj" />
   </ItemGroup>
 
 </Project>

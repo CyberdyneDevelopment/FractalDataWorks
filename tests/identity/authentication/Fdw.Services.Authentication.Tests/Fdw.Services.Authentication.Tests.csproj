@@ -34,5 +34,7 @@
     <ProjectReference Include="..\..\..\..\src\identity\authentication\Fdw.Services.Authentication.Endpoints\Fdw.Services.Authentication.Endpoints.csproj" />
     <ProjectReference Include="..\..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\..\src\identity\users\Fdw.Services.Users.Endpoints\Fdw.Services.Users.Endpoints.csproj" />
+    <ProjectReference Include="..\..\..\..\src\identity\authorization\Fdw.Services.Authorization.Endpoints\Fdw.Services.Authorization.Endpoints.csproj" />
+    <ProjectReference Include="..\..\..\..\src\identity\multitenancy\Fdw.Services.Multitenancy.Endpoints\Fdw.Services.Multitenancy.Endpoints.csproj" />
   </ItemGroup>
 </Project>

@@ -54,6 +54,12 @@ internal sealed class PresentedKeySteps
     [Then("the request carries no authorization details")]
     public void ThenItCarriesNoDetails() => _scenario.Carried(ClaimDefinitions.authorization_details.Name).ShouldBeEmpty();
 
+    [Given("the user is disabled")]
+    public void GivenTheUserIsDisabled() => _scenario.UserDisabled = true;
+
+    [Given("the tenant the user acts in is inactive")]
+    public void GivenTheTenantIsInactive() => _scenario.TenantInactive = true;
+
     [Given("the users cannot be read")]
     public void GivenTheUsersCannotBeRead() => _scenario.UsersUnreadable = true;
 

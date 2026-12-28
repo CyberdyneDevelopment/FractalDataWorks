@@ -68,6 +68,48 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
                 ODataResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("ContainerName", containerName, "RelatedContainer", other))
             : null;
 
+    // The filters a write states, in its metadata and on the command itself. A filter with no root states no condition.
+    private protected static List<object> WriteFilters(IDataCommand command)
+    {
+        List<object> filters = [];
+        if (command.Metadata is not null && command.Metadata.TryGetValue("Filter", out var stated) && stated is not IFilterExpression { Root: null })
+            filters.Add(stated);
+        if (command is IFilterableCommand { Filter.Root: not null } filterable)
+            filters.Add(filterable.Filter);
+
+        return filters;
+    }
+
+    // Whether every filter is one equality on the key, and all of them on the same value. A write reaches one resource by its key, so any
+    // other filter would be answered by writing to rows it does not select, or by leaving out rows it does (FDW-10333). The value is
+    // null when there is no filter.
+    private protected static bool SelectsOneByKey(List<object> filters, string? primaryKey, out object? value)
+    {
+        value = null;
+        foreach (var filter in filters)
+        {
+            var node = (filter as IFilterExpression)?.Root;
+            while (node is FilterGroup { Nodes.Count: 1 } only)
+                node = only.Nodes[0];
+
+            if (node is not FilterCondition { Value: { } selected } condition
+                || condition.Operator.Id != FilterOperators.ByName("Equal").Id
+                || !IsKey(condition.PropertyName, primaryKey)
+                || (value is not null && !value.Equals(selected)))
+                return false;
+
+            value = selected;
+        }
+
+        return true;
+    }
+
+    // The key is the container's primary key; a container that declares none is addressed by Id.
+    private static bool IsKey(string propertyName, string? primaryKey) =>
+        primaryKey is null
+            ? string.Equals(propertyName, "Id", StringComparison.OrdinalIgnoreCase)
+            : string.Equals(propertyName, primaryKey, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Builds OData $filter query string from hierarchical filter expression.
     /// </summary>

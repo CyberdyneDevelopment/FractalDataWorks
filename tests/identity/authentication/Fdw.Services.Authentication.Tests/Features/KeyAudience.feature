@@ -39,6 +39,29 @@ Feature: A key carries the audience its owner states
     Then the request is refused with status 401
     And the refusal is logged as 71129
 
+  @FDW-8406
+  Scenario Outline: A disabled user's key is refused
+    Given a user who holds the permission "connections:read"
+    And the user has <a key>
+    And the user is disabled
+    When a request presents <the key>
+    Then the request is refused with status 401
+    And the refusal is logged as 71132
+
+    Examples:
+      | a key                                    | the key                   |
+      | an agent key labelled "claude on devbox" | the agent key             |
+      | a personal access token                  | the personal access token |
+
+  @FDW-8406
+  Scenario: A key of an inactive tenant is refused
+    Given a user who holds the permission "connections:read"
+    And the user has a personal access token
+    And the tenant the user acts in is inactive
+    When a request presents the personal access token
+    Then the request is refused with status 401
+    And the refusal is logged as 71133
+
   Scenario: The owner is read before the request has a caller
     Given a user who holds the permission "connections:read"
     And the user's audience is the tenant "larosai"

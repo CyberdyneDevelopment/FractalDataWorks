@@ -1,7 +1,9 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -59,8 +61,9 @@ public abstract class UpdateUserEndpointBase<TRequest> : Endpoint<TRequest>
     /// <inheritdoc />
     public override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
-        
-        var result = await Update(req, ct).ConfigureAwait(false);
+        var result = req.IsActive == false
+            ? await Disable(req, ct).ConfigureAwait(false)
+            : await Update(req, ct).ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {
@@ -69,6 +72,30 @@ public abstract class UpdateUserEndpointBase<TRequest> : Endpoint<TRequest>
         }
 
         await Send.NoContentAsync(ct).ConfigureAwait(false);
+    }
+
+    // Disabling ends the sign-ins the user has. It does so on every such request, so one sent again after a failure ends them then (FDW-8406).
+    private async Task<IGenericResult> Disable(TRequest req, CancellationToken ct)
+    {
+        if (TryResolve<ITokenRevocationStore>() is not { } revocations)
+            return GenericResult.Failure(UserEndpointLog.UserSignInServicesMissing(EndpointLogger, req.IdOrName));
+
+        // Read before the change, which may rename the user.
+        var found = await UserRouteTarget.Resolve(_userProvider, User, req.IdOrName, EndpointLogger, ct).ConfigureAwait(false);
+        if (found.IsFailure)
+            return found;
+
+        if (found.Value is not { } user)
+            return GenericResult.Failure(UserEndpointLog.UpdateUserNotFound(EndpointLogger, req.IdOrName));
+
+        var wasActive = user.IsActive;
+        var updated = await Update(req, ct).ConfigureAwait(false);
+        if (updated.IsFailure)
+            return updated;
+
+        var ended = await UserSignIns.End(revocations, user.Id, req.IdOrName, EndpointLogger, ct).ConfigureAwait(false);
+        return await UserSignIns.Record(
+            TryResolve<IAdministrativeAudit>(), ended, "UserDisabled", user.Id, req.IdOrName, wasActive.ToString(), bool.FalseString, EndpointLogger, ct).ConfigureAwait(false);
     }
 
     /// <summary>

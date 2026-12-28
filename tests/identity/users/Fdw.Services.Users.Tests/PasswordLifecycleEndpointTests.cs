@@ -15,6 +15,8 @@ using Fdw.Services.Users.Clients.Models;
 using Fdw.Services.Users.Configuration;
 using Fdw.Services.Users.Endpoints;
 using Fdw.Services.Users.Tests.TestSupport;
+using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -350,8 +352,15 @@ public class PasswordLifecycleEndpointTests
             var admission = new Mock<ISignInMethodAdmission>(MockBehavior.Strict);
             if (admits is not null)
                 admission.Setup(a => a.MayUse(VendorId, "pwd", It.IsAny<CancellationToken>())).ReturnsAsync(admits);
+            var revocations = new Mock<ITokenRevocationStore>();
+            revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult.Success());
+            var audit = new Mock<IAdministrativeAudit>();
+            audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
             ctx.AddTestServices(s =>
             {
+                s.AddSingleton(revocations.Object);
+                s.AddSingleton(audit.Object);
                 s.AddSingleton(roles.Object);
                 s.AddSingleton(admission.Object);
             });

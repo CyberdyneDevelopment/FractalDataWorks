@@ -458,7 +458,7 @@ public class ApiKeyAuthenticationHandlerTests
         // The owner is read for its audience (FDW-8366); these tests' owners state none. KeyAudience.feature holds what one that does carries.
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = id }));
+            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = id, IsActive = true }));
         services.AddSingleton(users.Object);
         services.AddSingleton<IAuthenticationContextAccessor>(new AuthenticationContextAccessor());
 
@@ -470,6 +470,7 @@ public class ApiKeyAuthenticationHandlerTests
         var tenant = new Mock<ITenant>();
         tenant.SetupGet(t => t.Id).Returns(OwnersDefaultTenant);
         tenant.SetupGet(t => t.IsGlobal).Returns(false);
+        tenant.SetupGet(t => t.IsActive).Returns(true);
         var tenantProvider = new Mock<ITenantProvider>();
         tenantProvider.Setup(p => p.Get(OwnersDefaultTenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));

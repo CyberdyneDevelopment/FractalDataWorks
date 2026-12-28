@@ -10,6 +10,8 @@ using Fdw.Services.Multitenancy.Clients.Models;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.TokenManagers.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Results;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
@@ -79,6 +81,20 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
             return;
         }
 
+        // Sign-ins end on every request that sets it inactive, so one sent again after a failure ends them then (FDW-8406).
+        IReadOnlyList<Guid> people = [];
+        if (req.IsActive == false)
+        {
+            var affected = await Affected(req.Id, ct).ConfigureAwait(false);
+            if (affected.IsFailure || affected.Value is null)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(affected, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            people = affected.Value;
+        }
+
         var written = await _writer.Update(req.Id, new TenantChange(req.Name, req.IsActive, req.ConnectionName), ct).ConfigureAwait(false);
         if (written.IsFailure)
         {
@@ -86,7 +102,10 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
             return;
         }
 
-        await Answer(before.Value, req, ct).ConfigureAwait(false);
+        var ended = req.IsActive == false
+            ? await EndSignIns(req.Id, people, ct).ConfigureAwait(false)
+            : GenericResult.Success();
+        await Answer(before.Value, req, ended, ct).ConfigureAwait(false);
     }
 
     // The parts of the request that change the tenant, as (kind, old, new); a part equal to what the tenant has is not a change.
@@ -103,7 +122,7 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
     }
 
     // Records each change, then answers with the tenant as the rest of the system reads it now.
-    private async Task Answer(ITenant before, UpdateTenantRequest req, CancellationToken ct)
+    private async Task Answer(ITenant before, UpdateTenantRequest req, IGenericResult ended, CancellationToken ct)
     {
         var changes = Changes(before, req);
         foreach (var (kind, oldValue, newValue) in changes)
@@ -115,6 +134,13 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
                 return;
             }
+        }
+
+        // Recorded even when not every sign-in ended: the change is stored.
+        if (ended.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
+            return;
         }
 
         TenantEndpointLog.TenantChanged(EndpointLogger, req.Id, string.Join(", ", changes.ConvertAll(change => change.Kind)));
@@ -134,5 +160,25 @@ public abstract class UpdateTenantEndpointBase : Endpoint<UpdateTenantRequest, T
             ConnectionName = after.Value.ConnectionName,
             AvailableRoles = [.. after.Value.AvailableRoles],
         }, ct).ConfigureAwait(false);
+    }
+
+    // What must be there, and who is affected, before the change is written (FDW-8406).
+    private async Task<IGenericResult<IReadOnlyList<Guid>>> Affected(Guid tenantId, CancellationToken ct)
+    {
+        if (TryResolve<ITokenRevocationStore>() is null)
+            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.SignInStoreMissing(EndpointLogger, tenantId));
+
+        if (TryResolve<ITenantMembers>() is not { } members)
+            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.TenantMembersMissing(EndpointLogger, tenantId));
+
+        return await TenantSignIns.OfTenant(members, TryResolve<IUserConfigurationProvider>(), tenantId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult> EndSignIns(Guid tenantId, IReadOnlyList<Guid> people, CancellationToken ct)
+    {
+        var ended = await TenantSignIns.End(Resolve<ITokenRevocationStore>(), people, ct).ConfigureAwait(false);
+        return ended.IsFailure
+            ? GenericResult.Caused(ended, TenantEndpointLog.SignInsNotEnded(EndpointLogger, tenantId, ended.CurrentMessage))
+            : GenericResult.Success();
     }
 }

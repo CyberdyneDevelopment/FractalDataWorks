@@ -10,7 +10,6 @@ using Fdw.Collections.Attributes;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Abstractions.Logging;
-using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
@@ -101,8 +100,15 @@ public sealed class ODataUpdateTranslator : ODataCommandTranslatorBase
                         ResultDetails.Create("Container", container.Name)));
             }
 
-            // Extract resource ID from filter or primary key
-            var resourceId = ExtractResourceId(command, container, dataObj);
+            if (!SelectsOneByKey(WriteFilters(command), container.GetPrimaryKeyFieldName(), out var resourceId))
+            {
+                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
+                    GenericResult<HttpRequestMessage>.Failure(
+                        ODataResultCodes.ByName("WriteFilterNotOneKeyEquality"), logger,
+                        ResultDetails.Create("ContainerName", container.Name)));
+            }
+
+            resourceId = ResourceId(resourceId, container, dataObj);
             if (resourceId == null)
             {
                 ODataUpdateTranslatorLog.UpdateResourceIdNotFound(
@@ -146,26 +152,12 @@ public sealed class ODataUpdateTranslator : ODataCommandTranslatorBase
         }
     }
 
-    /// <summary>
-    /// Extracts the resource ID from filter expression or entity primary key.
-    /// </summary>
-    [ConventionOverride(MaxCyclomaticComplexity = 20)]  // Resource ID extraction with multiple fallback strategies (filter traversal, schema PK, reflection, common names)
-    private static object? ExtractResourceId(IDataCommand command, IStorageContainer container, object data)
+    // The key the filter selects. An update with no filter is addressed by the key the record carries.
+    private static object? ResourceId(object? selected, IStorageContainer container, object data)
     {
-        // Try to get ID from filter first
-        if (command.Metadata?.TryGetValue("Filter", out var filterObj) == true &&
-            filterObj is IFilterExpression filter &&
-            filter.Root != null)
-        {
-            var pkFieldName = container.GetPrimaryKeyFieldName();
-            var idValue = FindIdValue(filter.Root, pkFieldName);
-            if (idValue != null)
-            {
-                return idValue;
-            }
-        }
+        if (selected is not null)
+            return selected;
 
-        // Fall back to extracting from data object
         var dataType = data.GetType();
         var pkName = container.GetPrimaryKeyFieldName();
         var pkProperty = pkName != null ? container.Schema?.Fields?.FirstOrDefault(f => string.Equals(f.Name, pkName, StringComparison.OrdinalIgnoreCase)) : null;
@@ -178,45 +170,7 @@ public sealed class ODataUpdateTranslator : ODataCommandTranslatorBase
             }
         }
 
-        // The common ID property name, in any casing, as FindIdValue matches it.
+        // The common ID property name, in any casing.
         return dataType.GetProperty("Id", BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)?.GetValue(data);
-    }
-
-    /// <summary>
-    /// Recursively searches for ID value in filter node tree.
-    /// </summary>
-    private static object? FindIdValue(IFilterNode node, string? pkFieldName)
-    {
-        if (node is FilterCondition condition)
-        {
-            // Check if this condition matches primary key or common ID field names
-            if (pkFieldName != null && string.Equals(condition.PropertyName, pkFieldName, StringComparison.OrdinalIgnoreCase))
-            {
-                return condition.Value;
-            }
-
-            if (string.Equals(condition.PropertyName, "Id", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(condition.PropertyName, "ID", StringComparison.OrdinalIgnoreCase))
-            {
-                return condition.Value;
-            }
-
-            return null;
-        }
-
-        if (node is FilterGroup group)
-        {
-            // Search all child nodes
-            foreach (var childNode in group.Nodes)
-            {
-                var value = FindIdValue(childNode, pkFieldName);
-                if (value != null)
-                {
-                    return value;
-                }
-            }
-        }
-
-        return null;
     }
 }
