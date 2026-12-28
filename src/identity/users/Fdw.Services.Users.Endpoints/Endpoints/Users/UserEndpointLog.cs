@@ -620,4 +620,45 @@ public static partial class UserEndpointLog
         Message = "The authorization details of the '{kind}' API key {keyId} could not be read, so the keys cannot be listed",
         ClientMessage = "The keys could not be listed: the authorization details of one could not be read")]
     public static partial IGenericMessage ApiKeyDetailsNotListed(ILogger logger, string kind, Guid keyId);
+
+    /// <summary>Logs that a change to a user was refused because it could not have been followed through (FDW-8406).</summary>
+    [MessageLogging(EventId = 91060, Level = LogLevel.Error,
+        Message = "A change to user '{idOrName}' was refused: no ITokenRevocationStore is registered, so the user's sign-ins could not be ended",
+        ClientMessage = "Nothing was changed: this host cannot end the user's sign-ins, because no token revocation store is registered")]
+    public static partial IGenericMessage UserSignInServicesMissing(ILogger logger, string idOrName);
+
+    /// <summary>Logs that a change to a user is stored but the user's sign-ins could not be ended (FDW-8406).</summary>
+    [MessageLogging(EventId = 91061, Level = LogLevel.Error,
+        Message = "The change to user '{idOrName}' is stored but the user's sign-ins could not be ended: {reason}. Send the same request again to end them",
+        ClientMessage = "The change to user '{idOrName}' is stored, but the user's sign-ins could not be ended. Send the same request again")]
+    public static partial IGenericMessage UserSignInsNotEnded(ILogger logger, string idOrName, string? reason);
+
+    /// <summary>Logs that a user is deleted but sign-ins made while it was being deleted could not be ended (FDW-8406).</summary>
+    [MessageLogging(EventId = 91062, Level = LogLevel.Error,
+        Message = "User '{idOrName}' is deleted and the sign-ins they had were ended, but any made while the delete ran could not be: {reason}",
+        ClientMessage = "User '{idOrName}' is deleted. Sign-ins made while the delete ran could not be ended")]
+    public static partial IGenericMessage DeletedUserLateSignInsNotEnded(ILogger logger, string idOrName, string? reason);
+
+    /// <summary>Logs that a change to a user is stored and the sign-ins are ended, but the change was not recorded (FDW-8406).</summary>
+    [MessageLogging(EventId = 91063, Level = LogLevel.Error,
+        Message = "The change to user '{idOrName}' is stored and the user's sign-ins are ended, but it could not be recorded: {reason}",
+        ClientMessage = "The change to user '{idOrName}' is stored and the user's sign-ins are ended, but it could not be recorded")]
+    public static partial IGenericMessage UserSignInChangeNotAudited(ILogger logger, string idOrName, string? reason);
+
+    /// <summary>Logs that the user a request disables is not there (FDW-8406).</summary>
+    [MessageLogging(EventId = 31060, Level = LogLevel.Warning,
+        Message = "User '{idOrName}' was not found, so nothing was disabled",
+        ClientMessage = "User '{idOrName}' was not found")]
+    public static partial IGenericMessage UpdateUserNotFound(ILogger logger, string idOrName);
+
+    /// <summary>Logs that a change to a user was made and not recorded because the host registers no audit (FDW-8406).</summary>
+    [MessageLogging(EventId = 91065, Level = LogLevel.Error,
+        Message = "The change '{changeType}' to user '{idOrName}' was not recorded, because no IAdministrativeAudit is registered")]
+    public static partial IGenericMessage UserChangeNotRecordedNoAudit(ILogger logger, string changeType, string idOrName);
+
+    /// <summary>Logs that a user was not deleted because their sign-ins could not be ended first (FDW-8406).</summary>
+    [MessageLogging(EventId = 91064, Level = LogLevel.Error,
+        Message = "User '{idOrName}' was not deleted: the user's sign-ins could not be ended: {reason}",
+        ClientMessage = "User '{idOrName}' was not deleted, because the user's sign-ins could not be ended. Send the same request again")]
+    public static partial IGenericMessage UserNotDeletedSignInsNotEnded(ILogger logger, string idOrName, string? reason);
 }

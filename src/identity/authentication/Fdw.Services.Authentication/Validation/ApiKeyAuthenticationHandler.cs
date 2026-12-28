@@ -175,7 +175,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         var granted = await Granted(validation.UserId).ConfigureAwait(false);
         if (granted is null)
         {
-            return AuthenticateResult.Fail("The key's owner's grants could not be read.");
+            return AuthenticateResult.Fail("The key's owner is not active, or their grants could not be read.");
         }
 
         var details = DetailClaims(kind.Credential, validation, granted);
@@ -242,6 +242,12 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
             return null;
         }
 
+        if (!tenant.Value.IsActive)
+        {
+            AuthenticationValidationLog.KeyTenantNotActive(_log, userId.ToString(), tenantId.Value);
+            return null;
+        }
+
         var resolved = await _permissions
             .Get(userId.ToString(), tenantId.Value, orgId: null, _context.RequestAborted)
             .ConfigureAwait(false);
@@ -292,6 +298,13 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         if (owner.IsFailure || owner.Value is null)
         {
             AuthenticationValidationLog.AudienceUnreadable(_log, userId.ToString(), owner.NoValueReason().Message);
+            return null;
+        }
+
+        // The read is the cached one, which a change to the user invalidates, so a disabled owner's keys stop working (FDW-8406).
+        if (!owner.Value.IsActive)
+        {
+            AuthenticationValidationLog.KeyOwnerNotActive(_log, userId.ToString());
             return null;
         }
 

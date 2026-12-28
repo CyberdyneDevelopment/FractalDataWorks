@@ -112,7 +112,7 @@ public sealed class ODataDeleteTranslatorGapTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "DataIntegrity")]
-    public async Task TranslateDeleteFindsIdInNestedGroup()
+    public async Task TranslateDeleteRefusesAKeyAmongOtherConditions()
     {
         // Arrange - Id buried in nested group
         var container = CreateContainer();
@@ -141,8 +141,8 @@ public sealed class ODataDeleteTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/55");
+        result.IsSuccess.ShouldBeFalse();
+        result.Code.ShouldNotBeNull().Name.ShouldBe("WriteFilterNotOneKeyEquality");
     }
 
     [Fact]

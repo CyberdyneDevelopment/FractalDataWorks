@@ -4,7 +4,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Claims.Abstractions;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.ExternalIdentityProviders.Binding;
 using Fdw.Services.Users.Configuration;
 using Microsoft.Extensions.Logging;
@@ -87,6 +89,12 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
             return;
         }
 
+        if (TryResolve<ITokenRevocationStore>() is not { } revocations)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UserSignInServicesMissing(_logger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         // The binding is read back before it is removed: a binding id that belongs to another
         // account is a not-found here, never a delete of someone else's row.
         var bindings = await _externalIdentities
@@ -101,7 +109,11 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
 
         if (bindings.Value is null || !bindings.Value.Any())
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UnbindExternalIdentityNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            // Sent again after the binding was removed and the sign-ins were not ended: they are ended now (FDW-8406).
+            var again = await UserSignIns.End(revocations, user.Id, req.IdOrName, _logger, ct).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(again.IsFailure
+                ? again
+                : GenericResult.Failure(UserEndpointLog.UnbindExternalIdentityNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -114,6 +126,16 @@ public abstract class UnbindExternalIdentityEndpointBase : Endpoint<UnbindExtern
         }
 
         UserEndpointLog.ExternalIdentityUnbound(_logger, req.IdOrName);
+        var ended = await UserSignIns.End(revocations, user.Id, req.IdOrName, _logger, ct).ConfigureAwait(false);
+        var followed = await UserSignIns.Record(
+            TryResolve<IAdministrativeAudit>(), ended, "UserExternalIdentityUnbound", user.Id, req.IdOrName, bindings.Value[0].Id.ToString(), null, _logger, ct)
+            .ConfigureAwait(false);
+        if (followed.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(followed, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

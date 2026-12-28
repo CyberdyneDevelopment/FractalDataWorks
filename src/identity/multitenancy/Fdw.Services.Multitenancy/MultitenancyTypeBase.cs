@@ -60,6 +60,9 @@ public abstract class MultitenancyTypeBase<TFactory> :
     /// <inheritdoc/>
     public virtual bool EnablesTenantResolution => false;
 
+    /// <summary>Gets how many rows are read at a time when a tenant's or an organization's people are listed.</summary>
+    protected virtual int MemberPageSize => 500;
+
     private const string WorkspacePathName = "workspace";
     private const string OrganizationPathName = "tenant";
 
@@ -122,6 +125,12 @@ public abstract class MultitenancyTypeBase<TFactory> :
             () => tables(sp),
             sp.GetService<ILogger<TenantAccess>>(),
             sp.GetService<IOrgAccessProvider>()));
+        services.AddScoped<ITenantMembers>(sp => new TenantMembers(
+            sp.GetRequiredService<IConfigurationGatewayProvider>(),
+            () => tables(sp),
+            MemberPageSize,
+            sp.GetService<TenantOrgAccessConfigurationProvider>(),
+            sp.GetService<ILogger<TenantMembers>>()));
         return services;
     }
 

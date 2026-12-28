@@ -11,6 +11,7 @@ using Fdw.Services.Multitenancy.Endpoints.Logging;
 using Fdw.Services.Multitenancy.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Organizations.Logging;
 
@@ -70,6 +71,20 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
             return;
         }
 
+        // Sign-ins end on every request that sets it inactive, so one sent again after a failure ends them then (FDW-8406).
+        IReadOnlyList<Guid> people = [];
+        if (req.IsActive == false)
+        {
+            var affected = await Affected(before.Value.TenantId, req.OrganizationId, ct).ConfigureAwait(false);
+            if (affected.IsFailure || affected.Value is null)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(affected, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            people = affected.Value;
+        }
+
         var written = await _writer.Update(req.OrganizationId, new OrganizationChange(req.Name, req.IsActive), ct).ConfigureAwait(false);
         if (written.IsFailure)
         {
@@ -77,7 +92,10 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
             return;
         }
 
-        await Answer(before.Value, req, ct).ConfigureAwait(false);
+        var ended = req.IsActive == false
+            ? await EndSignIns(req.OrganizationId, people, ct).ConfigureAwait(false)
+            : GenericResult.Success();
+        await Answer(before.Value, req, ended, ct).ConfigureAwait(false);
     }
 
     // The parts of the request that change the organization, as (kind, old, new); a part equal to what the organization has is not a change.
@@ -92,7 +110,7 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
     }
 
     // Records each change, then answers with the organization as the rest of the system reads it now.
-    private async Task Answer(IOrganizationImplementationConfiguration before, UpdateOrganizationRequest req, CancellationToken ct)
+    private async Task Answer(IOrganizationImplementationConfiguration before, UpdateOrganizationRequest req, IGenericResult ended, CancellationToken ct)
     {
         var changes = Changes(before, req);
         foreach (var (kind, oldValue, newValue) in changes)
@@ -106,6 +124,13 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
             }
         }
 
+        // Recorded even when not every sign-in ended: the change is stored.
+        if (ended.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         OrganizationAdminEndpointLog.OrganizationChanged(EndpointLogger, req.OrganizationId, string.Join(", ", changes.ConvertAll(change => change.Kind)));
         var after = (await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false)).WhenAbsent(
             () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
@@ -116,5 +141,25 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
         }
 
         await Send.OkAsync(OrganizationMap.Of(after.Value), ct).ConfigureAwait(false);
+    }
+
+    // What must be there, and who is affected, before the change is written (FDW-8406).
+    private async Task<IGenericResult<IReadOnlyList<Guid>>> Affected(Guid tenantId, Guid organizationId, CancellationToken ct)
+    {
+        if (TryResolve<ITokenRevocationStore>() is null)
+            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.SignInStoreMissing(EndpointLogger, organizationId));
+
+        if (TryResolve<ITenantMembers>() is not { } members)
+            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.TenantMembersMissing(EndpointLogger, organizationId));
+
+        return await members.OfOrganization(tenantId, organizationId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult> EndSignIns(Guid organizationId, IReadOnlyList<Guid> people, CancellationToken ct)
+    {
+        var ended = await TenantSignIns.End(Resolve<ITokenRevocationStore>(), people, ct).ConfigureAwait(false);
+        return ended.IsFailure
+            ? GenericResult.Caused(ended, TenantEndpointLog.SignInsNotEnded(EndpointLogger, organizationId, ended.CurrentMessage))
+            : GenericResult.Success();
     }
 }

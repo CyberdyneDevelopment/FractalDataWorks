@@ -251,35 +251,4 @@ public sealed class ODataUpdateTranslatorTests
         result.IsSuccess.ShouldBeTrue();
         result.Value!.RequestUri!.ToString().ShouldBe("/Customers/55");
     }
-
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "DataIntegrity")]
-    public async Task TranslateUpdateFindsIdInFilterGroup()
-    {
-        var container = CreateContainer();
-        var entity = new TestEntity { Id = 1, Name = "Test" };
-        var filter = new FilterExpression
-        {
-            Root = new FilterGroup
-            {
-                Operator = LogicalOperator.And,
-                Nodes =
-                [
-                    new FilterCondition { PropertyName = "Status", Operator = new EqualOperator(), Value = "Active" },
-                    new FilterCondition { PropertyName = "Id", Operator = new EqualOperator(), Value = 33 }
-                ]
-            }
-        };
-        var command = CreateCommand(new Dictionary<string, object>
-        {
-            ["Data"] = entity,
-            ["Filter"] = filter
-        });
-
-        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
-
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/33");
-    }
 }

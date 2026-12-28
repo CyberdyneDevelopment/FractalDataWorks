@@ -102,15 +102,12 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
                         ResultDetails.Create("Container", container.Name)));
             }
 
-            // Extract resource ID from filter
-            var resourceId = ExtractResourceId(filter, container);
-            if (resourceId == null)
+            if (!SelectsOneByKey(WriteFilters(command), container.GetPrimaryKeyFieldName(), out var resourceId))
             {
-                ODataDeleteTranslatorLog.DeleteResourceIdNotFound(
-                    logger, container.Name);
                 return Task.FromResult<IGenericResult<HttpRequestMessage>>(
                     GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("DeleteResourceIdNotFound"), logger));
+                        ODataResultCodes.ByName("WriteFilterNotOneKeyEquality"), logger,
+                        ResultDetails.Create("ContainerName", container.Name)));
             }
 
             // Build relative path with resource ID
@@ -136,59 +133,5 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
                     ODataResultCodes.ByName("DeleteTranslationFailed"), logger,
                     ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
-    }
-
-    /// <summary>
-    /// Extracts the resource ID from filter expression by traversing hierarchical filter tree.
-    /// </summary>
-    private static object? ExtractResourceId(IFilterExpression filter, IStorageContainer container)
-    {
-        if (filter.Root == null)
-        {
-            return null;
-        }
-
-        var pkFieldName = container.GetPrimaryKeyFieldName();
-
-        // Recursively search for the ID condition
-        return FindIdValue(filter.Root, pkFieldName);
-    }
-
-    /// <summary>
-    /// Recursively searches for ID value in filter node tree.
-    /// </summary>
-    private static object? FindIdValue(IFilterNode node, string? pkFieldName)
-    {
-        if (node is FilterCondition condition)
-        {
-            // Check if this condition matches primary key or common ID field names
-            if (pkFieldName != null && string.Equals(condition.PropertyName, pkFieldName, StringComparison.OrdinalIgnoreCase))
-            {
-                return condition.Value;
-            }
-
-            if (string.Equals(condition.PropertyName, "Id", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(condition.PropertyName, "ID", StringComparison.OrdinalIgnoreCase))
-            {
-                return condition.Value;
-            }
-
-            return null;
-        }
-
-        if (node is FilterGroup group)
-        {
-            // Search all child nodes
-            foreach (var childNode in group.Nodes)
-            {
-                var value = FindIdValue(childNode, pkFieldName);
-                if (value != null)
-                {
-                    return value;
-                }
-            }
-        }
-
-        return null;
     }
 }

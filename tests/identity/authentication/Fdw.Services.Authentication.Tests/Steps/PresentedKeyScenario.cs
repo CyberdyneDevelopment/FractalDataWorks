@@ -72,6 +72,12 @@ internal sealed class PresentedKeyScenario
     /// <summary>Gets or sets a value indicating whether the users cannot be read.</summary>
     public bool UsersUnreadable { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the user is disabled.</summary>
+    public bool UserDisabled { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the tenant the user acts in is inactive.</summary>
+    public bool TenantInactive { get; set; }
+
     /// <summary>Gets or sets the label of the user's agent key.</summary>
     public string AgentLabel { get; set; } = string.Empty;
 
@@ -198,7 +204,7 @@ internal sealed class PresentedKeyScenario
             Read("the owner");
             return UsersUnreadable
                 ? GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the users store did not answer"))
-                : GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = UserId, AudienceTenantId = Audience });
+                : GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = UserId, IsActive = !UserDisabled, AudienceTenantId = Audience });
         });
 
         var resolver = new Mock<ITenantResolver>();
@@ -206,6 +212,7 @@ internal sealed class PresentedKeyScenario
         var tenant = new Mock<ITenant>();
         tenant.SetupGet(t => t.Id).Returns(OwnTenant);
         tenant.SetupGet(t => t.IsGlobal).Returns(false);
+        tenant.SetupGet(t => t.IsActive).Returns(!TenantInactive);
         var tenants = new Mock<ITenantProvider>();
         tenants.Setup(p => p.Get(OwnTenant, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {

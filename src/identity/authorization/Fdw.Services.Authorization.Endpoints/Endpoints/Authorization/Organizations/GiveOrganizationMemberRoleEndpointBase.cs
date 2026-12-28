@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Services.Authorization.Abstractions;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -60,6 +61,12 @@ public abstract class GiveOrganizationMemberRoleEndpointBase : Endpoint<Organiza
             return;
         }
 
+        if (TryResolve<ITokenRevocationStore>() is not { } revocations)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.SignInStoreMissing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         var given = await _members.Give(req.OrganizationId, req.UserId, req.RoleName, ct).ConfigureAwait(false);
         if (given.IsFailure || given.Value is null)
         {
@@ -68,12 +75,29 @@ public abstract class GiveOrganizationMemberRoleEndpointBase : Endpoint<Organiza
         }
 
         var change = given.Value;
+
+        // Someone who held a role there may hold sign-ins carrying it. Ended after the store, on every such change (FDW-8406).
+        var ended = change.PreviousRole is null
+            ? GenericResult.Success()
+            : await RoleHolderSessions.End(revocations, [req.UserId.ToString()], change.Role, EndpointLogger, ct).ConfigureAwait(false);
         var audited = await OrganizationChangeAudit.Member(_audit,
             change.PreviousRole is null ? "OrganizationMemberAdded" : "OrganizationMemberRoleChanged",
             req.OrganizationId, req.UserId, change.PreviousRole, change.Role, ct).ConfigureAwait(false);
         if (audited.IsFailure)
         {
             AuthorizationEndpointLog.OrganizationChangeNotAudited(EndpointLogger, "membership", req.UserId.ToString(), req.OrganizationId, audited.CurrentMessage);
+        }
+
+        if (ended.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Caused(ended, AuthorizationEndpointLog.OrganizationMemberRoleSignInsNotEnded(EndpointLogger, req.UserId, change.Role, req.OrganizationId)),
+                HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (audited.IsFailure)
+        {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

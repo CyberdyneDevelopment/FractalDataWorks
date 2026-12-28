@@ -191,7 +191,7 @@ public sealed class ODataDeleteTranslatorTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "DataIntegrity")]
-    public async Task TranslateDeleteFindsIdInFilterGroup()
+    public async Task TranslateDeleteRefusesAnAndWithTheKey()
     {
         var container = CreateContainer();
         var filter = new FilterExpression
@@ -210,8 +210,8 @@ public sealed class ODataDeleteTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/7");
+        result.IsSuccess.ShouldBeFalse();
+        result.Code.ShouldNotBeNull().Name.ShouldBe("WriteFilterNotOneKeyEquality");
     }
 
     [Fact]

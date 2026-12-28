@@ -9,9 +9,11 @@ using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Endpoints;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users;
 using Fdw.Services.Users.Configuration;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -54,7 +56,14 @@ public sealed class OrganizationEndpointTests
     }
 
     private static Action<DefaultHttpContext> Caller()
-        => ctx => ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
+        => ctx =>
+        {
+            ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
+            var revocations = new Mock<ITokenRevocationStore>();
+            revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult.Success());
+            ctx.AddTestServices(services => services.AddSingleton(revocations.Object));
+        };
 
     private static Mock<IAdministrativeAudit> Audit(List<AdministrativeChangeEntry>? recorded = null, bool succeeds = true)
     {

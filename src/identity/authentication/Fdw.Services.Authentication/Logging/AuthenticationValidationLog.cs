@@ -259,6 +259,16 @@ public static partial class AuthenticationValidationLog
         Message = "The owner '{userId}' of an API key could not be read, so its audience is unknown and the key is refused: {reason}")]
     public static partial IGenericMessage AudienceUnreadable(ILogger logger, string userId, string reason);
 
+    /// <summary>Logged when an API key is refused because its owner is not active (FDW-8406).</summary>
+    [MessageLogging(EventId = 71132, Level = LogLevel.Warning,
+        Message = "An API key of user '{userId}' is refused: the user is not active")]
+    public static partial IGenericMessage KeyOwnerNotActive(ILogger logger, string userId);
+
+    /// <summary>Logged when an API key is refused because the tenant it acts in is not active (FDW-8406).</summary>
+    [MessageLogging(EventId = 71133, Level = LogLevel.Warning,
+        Message = "An API key of user '{userId}' is refused: the tenant '{tenantId}' it acts in is not active")]
+    public static partial IGenericMessage KeyTenantNotActive(ILogger logger, string userId, Guid tenantId);
+
     /// <summary>Logged when no API key kind recognises a presented key (FDW-8372): it is no kind this host holds, and it is refused.</summary>
     [MessageLogging(EventId = 61132, Level = LogLevel.Warning,
         Message = "No API key kind recognises the presented key ({kinds} were asked), so it is refused")]

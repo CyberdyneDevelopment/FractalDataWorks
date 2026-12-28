@@ -14,6 +14,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.DependencyInjection;
+using Fdw.Services.TokenManagers.Abstractions;
 
 namespace Fdw.Services.Multitenancy.Endpoints.Tests;
 
@@ -39,7 +41,23 @@ public sealed class TenantDeleteEndpointTests
     }
 
     private static Action<DefaultHttpContext> Caller()
-        => ctx => ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
+        => ctx =>
+        {
+            ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
+            var revocations = new Mock<ITokenRevocationStore>();
+            revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult.Success());
+            var members = new Mock<ITenantMembers>();
+            members.Setup(p => p.OfTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([]));
+            members.Setup(p => p.OfOrganization(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([]));
+            ctx.AddTestServices(services =>
+            {
+                services.AddSingleton(revocations.Object);
+                services.AddSingleton(members.Object);
+            });
+        };
 
     private static ISystemRoleConfiguration Roles(bool platformAdmin)
     {

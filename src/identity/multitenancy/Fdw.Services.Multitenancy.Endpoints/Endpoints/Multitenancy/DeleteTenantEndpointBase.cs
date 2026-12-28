@@ -7,6 +7,10 @@ using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.TokenManagers.Abstractions;
+using Fdw.Services.Users;
+using System.Collections.Generic;
+using System;
 using Fdw.Results;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
@@ -54,6 +58,13 @@ public abstract class DeleteTenantEndpointBase : Endpoint<TenantKeyRequest>
             return;
         }
 
+        var affected = await Affected(req.Id, ct).ConfigureAwait(false);
+        if (affected.IsFailure || affected.Value is null)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(affected, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         var written = await _writer.SetDeleted(req.Id, true, ct).ConfigureAwait(false);
         if (written.IsFailure)
         {
@@ -61,6 +72,7 @@ public abstract class DeleteTenantEndpointBase : Endpoint<TenantKeyRequest>
             return;
         }
 
+        var ended = await EndSignIns(req.Id, affected.Value, ct).ConfigureAwait(false);
         var audited = await TenantChangeAudit.Record(_audit, "TenantDeleted", req.Id, "False", "True", ct).ConfigureAwait(false);
         if (audited.IsFailure)
         {
@@ -69,7 +81,33 @@ public abstract class DeleteTenantEndpointBase : Endpoint<TenantKeyRequest>
             return;
         }
 
+        if (ended.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         TenantEndpointLog.TenantChanged(EndpointLogger, req.Id, "TenantDeleted");
         await Send.NoContentAsync(ct).ConfigureAwait(false);
+    }
+
+    // What must be there, and who is affected, before the change is written (FDW-8406).
+    private async Task<IGenericResult<IReadOnlyList<Guid>>> Affected(Guid tenantId, CancellationToken ct)
+    {
+        if (TryResolve<ITokenRevocationStore>() is null)
+            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.SignInStoreMissing(EndpointLogger, tenantId));
+
+        if (TryResolve<ITenantMembers>() is not { } members)
+            return GenericResult<IReadOnlyList<Guid>>.Failure(TenantEndpointLog.TenantMembersMissing(EndpointLogger, tenantId));
+
+        return await TenantSignIns.OfTenant(members, TryResolve<IUserConfigurationProvider>(), tenantId, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IGenericResult> EndSignIns(Guid tenantId, IReadOnlyList<Guid> people, CancellationToken ct)
+    {
+        var ended = await TenantSignIns.End(Resolve<ITokenRevocationStore>(), people, ct).ConfigureAwait(false);
+        return ended.IsFailure
+            ? GenericResult.Caused(ended, TenantEndpointLog.SignInsNotEnded(EndpointLogger, tenantId, ended.CurrentMessage))
+            : GenericResult.Success();
     }
 }

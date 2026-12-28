@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Extensions;
 using Fdw.Results;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Authorization.Logging;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -164,6 +165,11 @@ public class TenantOrgAccessConfigurationProvider
             : UpstreamFailure.Of(read, OrganizationAccessLog.ReadFailed(_logger, $"The access rows of organization '{orgId}'", read.CurrentMessage))
                 .ToNewResult<IReadOnlyList<TenantOrgAccessConfiguration>>();
     }
+
+    /// <summary>Gives a reader of the access rows, for a read a page at a time.</summary>
+    /// <returns>The reader.</returns>
+    public virtual ConfigurationRowReader Rows()
+        => new(_gatewayProvider, DataStoreName, PathName, ContainerName, _logger);
 
     /// <summary>
     /// Gives a person exactly the permissions of a role in an organization (FDW-1593): their rows there are removed and one row per

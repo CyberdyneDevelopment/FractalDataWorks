@@ -13,6 +13,24 @@ namespace Fdw.Services.Multitenancy.Endpoints.Logging;
 [MessageLoggingTypeCode("TENANTENDPOINTS")]
 public static partial class TenantEndpointLog
 {
+    /// <summary>Logs that a change was refused because the sign-ins it affects could not have been ended (FDW-8406).</summary>
+    [MessageLogging(EventId = 91080, Level = LogLevel.Error,
+        Message = "A change to '{id}' was refused: no ITokenRevocationStore is registered, so the sign-ins it affects could not be ended",
+        ClientMessage = "Nothing was changed: this host cannot end the sign-ins the change affects, because no token revocation store is registered")]
+    public static partial IGenericMessage SignInStoreMissing(ILogger logger, Guid id);
+
+    /// <summary>Logs that a change was refused because the people it affects could not have been listed (FDW-8406).</summary>
+    [MessageLogging(EventId = 91081, Level = LogLevel.Error,
+        Message = "A change to '{id}' was refused: no ITenantMembers is registered, so the people whose sign-ins it affects could not be listed",
+        ClientMessage = "Nothing was changed: this host cannot list the people whose sign-ins the change affects")]
+    public static partial IGenericMessage TenantMembersMissing(ILogger logger, Guid id);
+
+    /// <summary>Logs that a change is stored and not every affected sign-in could be ended (FDW-8406).</summary>
+    [MessageLogging(EventId = 91082, Level = LogLevel.Error,
+        Message = "The change to '{id}' is stored but not every affected sign-in could be ended: {reason}. Send the same request again to end them",
+        ClientMessage = "The change is stored, but not every affected sign-in could be ended. Send the same request again")]
+    public static partial IGenericMessage SignInsNotEnded(ILogger logger, Guid id, string? reason);
+
     /// <summary>Logs that a tenant was made.</summary>
     [MessageLogging(EventId = 12740, Level = LogLevel.Information, Message = "Tenant '{tenantId}' ('{slug}') was made with user '{administratorId}' as its first administrator")]
     public static partial IGenericMessage TenantMade(ILogger logger, Guid tenantId, string slug, Guid administratorId);

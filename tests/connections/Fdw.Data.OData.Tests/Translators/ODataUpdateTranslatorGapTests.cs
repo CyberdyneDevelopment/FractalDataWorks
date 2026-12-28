@@ -144,7 +144,7 @@ public sealed class ODataUpdateTranslatorGapTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "DataIntegrity")]
-    public async Task TranslateUpdateExtractsIdFromNestedFilterGroup()
+    public async Task TranslateUpdateRefusesAKeyAmongOtherConditions()
     {
         // Arrange
         var container = CreateContainer();
@@ -177,9 +177,9 @@ public sealed class ODataUpdateTranslatorGapTests
         // Act
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        // Assert - should find Id=77 in nested group
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/77");
+        // Assert
+        result.IsSuccess.ShouldBeFalse();
+        result.Code.ShouldNotBeNull().Name.ShouldBe("WriteFilterNotOneKeyEquality");
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class ODataUpdateTranslatorGapTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "DataIntegrity")]
-    public async Task TranslateUpdateWithFilterContainingNonIdFieldFallsBackToEntity()
+    public async Task TranslateUpdateRefusesAFilterThatIsNotOnTheKey()
     {
         // Arrange - filter has non-ID field
         var container = CreateContainer();
@@ -230,9 +230,9 @@ public sealed class ODataUpdateTranslatorGapTests
         // Act
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        // Assert - falls back to entity's Id property
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/88");
+        // Assert
+        result.IsSuccess.ShouldBeFalse();
+        result.Code.ShouldNotBeNull().Name.ShouldBe("WriteFilterNotOneKeyEquality");
     }
 
     [Fact]

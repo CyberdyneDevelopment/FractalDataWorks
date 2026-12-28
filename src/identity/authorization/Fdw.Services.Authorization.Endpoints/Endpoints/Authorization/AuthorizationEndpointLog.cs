@@ -587,4 +587,28 @@ public static partial class AuthorizationEndpointLog
     /// <summary>Logs that assign user role failed unexpectedly.</summary>
     [MessageLogging(EventId = 91021, Level = LogLevel.Error, Message = "Assign user role failed unexpectedly", ClientMessage = "Assign user role failed unexpectedly")]
     public static partial IGenericMessage AssignUserRoleFaulted(ILogger logger);
+
+    /// <summary>Logs that a person was removed from an organization but their sign-ins could not be ended (FDW-8406).</summary>
+    [MessageLogging(EventId = 91036, Level = LogLevel.Error,
+        Message = "User '{userId}' was removed from organization '{organizationId}' but their sign-ins could not be ended",
+        ClientMessage = "The person was removed from the organization and that is stored, but their sign-ins could not be ended, so those keep the access until they expire. Give them a role there again and remove them again to end them.")]
+    public static partial IGenericMessage OrganizationMemberRemovedSignInsNotEnded(ILogger logger, Guid userId, Guid organizationId);
+
+    /// <summary>Logs that a person's role in an organization was changed but their sign-ins could not be ended (FDW-8406).</summary>
+    [MessageLogging(EventId = 91037, Level = LogLevel.Error,
+        Message = "User '{userId}' was given role '{roleName}' in organization '{organizationId}' but their sign-ins could not be ended",
+        ClientMessage = "The role was given and is stored, but the person's sign-ins could not be ended, so those keep the old role until they expire. Send the same request again to end them.")]
+    public static partial IGenericMessage OrganizationMemberRoleSignInsNotEnded(ILogger logger, Guid userId, string roleName, Guid organizationId);
+
+    /// <summary>Logs that an organization's role was changed but the sign-ins of those who hold it could not be ended (FDW-8406).</summary>
+    [MessageLogging(EventId = 91038, Level = LogLevel.Error,
+        Message = "Role '{roleName}' of organization '{organizationId}' was changed but the sign-ins of some who hold it could not be ended",
+        ClientMessage = "The role was changed and is stored, but the sign-ins of some who hold it could not be ended, so those keep the old permissions until they expire. Send the same request again to end them.")]
+    public static partial IGenericMessage OrganizationRoleSignInsNotEnded(ILogger logger, string roleName, Guid organizationId);
+
+    /// <summary>Logs that a change was refused because sign-ins could not have been ended after it (FDW-8406).</summary>
+    [MessageLogging(EventId = 91039, Level = LogLevel.Error,
+        Message = "No ITokenRevocationStore is registered, so an organization access change was refused: the sign-ins it affects could not be ended",
+        ClientMessage = "Nothing was changed: this host cannot end the sign-ins the change affects, because no token revocation store is registered.")]
+    public static partial IGenericMessage SignInStoreMissing(ILogger logger);
 }
