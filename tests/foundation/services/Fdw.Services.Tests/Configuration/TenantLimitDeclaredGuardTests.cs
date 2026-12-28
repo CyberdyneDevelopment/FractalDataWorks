@@ -64,7 +64,7 @@ public sealed class TenantLimitDeclaredGuardTests
 
     private static List<string> Sources()
     {
-        var root = SourceRoot().ShouldNotBeNull("the source folder was not found");
+        var root = SourceRoot();
         return
         [
             .. Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
@@ -76,15 +76,20 @@ public sealed class TenantLimitDeclaredGuardTests
     private static bool IsBuildOutput(string file)
         => file.Split(Path.DirectorySeparatorChar).Any(folder => folder is "obj" or "bin");
 
-    // The directory that holds public/src, walking up from the test assembly.
-    private static string? SourceRoot()
+    // The repo's src directory, found by walking up from the test assembly to the first folder that holds both
+    // Directory.Build.props and src/ — public/ in our checkout (public/src/...), the repo root in the flattened GitHub
+    // mirror (src/...). Both resolve to that src. Same marker as ConnectionSecretWritersGuardTests, green on GitHub.
+    private static string SourceRoot()
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
         {
-            if (Directory.Exists(Path.Combine(directory.FullName, "public", "src")))
-                return Path.Combine(directory.FullName, "public", "src");
+            if (File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")) && Directory.Exists(Path.Combine(directory.FullName, "src")))
+                return Path.Combine(directory.FullName, "src");
+
+            directory = directory.Parent;
         }
 
-        return null;
+        throw new DirectoryNotFoundException("Could not locate the public/src folder (beside Directory.Build.props) above the test output directory.");
     }
 }
