@@ -25,6 +25,7 @@ namespace Fdw.Services.SecretManagers;
 /// <see cref="IDescribedConfiguration"/>; the save is the only side this provider takes for such a body: a text is written in the unit of the save, a save that states none
 /// keeps the stored text, and a stated blank removes it. A body that states no text is left alone. No secret value is read, named or copied.
 /// </remarks>
+[NotLimitedToTenant("The platform's secret managers belong to the system tenant, whose rows are not shared.")]
 public sealed class SecretManagerConfigurationProvider
     : DomainConfigurationProviderBase<ISecretManagerImplementationConfiguration>,
       ISecretManagerConfigurationProvider,

@@ -152,7 +152,7 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
         var rows = await _flows.Get(cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure)
-            return GenericResult.Failure(FlowProviderLog.RowsUnreadable(_logger, "auth.AuthenticationFlow"));
+            return GenericResult.Caused(rows, FlowProviderLog.RowsUnreadable(_logger, "auth.AuthenticationFlow"));
 
         // Every row is judged on its own and gets its own cache entry either way.
         foreach (var row in rows.Value ?? [])

@@ -22,11 +22,24 @@ namespace Fdw.Services.Configuration;
 public sealed class DomainConfigurationCommand<TDomain> : ConfigurationCommandBase<TDomain>
     where TDomain : DomainConfiguration
 {
+    private readonly bool _declaresTenant;
+
     /// <summary>Initializes a new instance of the <see cref="DomainConfigurationCommand{TDomain}"/> class.</summary>
     /// <param name="tableName">The domain table this reads and writes.</param>
-    public DomainConfigurationCommand(string tableName) : base(tableName)
+    public DomainConfigurationCommand(string tableName) : this(tableName, declaresTenant: false)
     {
     }
+
+    /// <summary>Initializes a new instance of the <see cref="DomainConfigurationCommand{TDomain}"/> class.</summary>
+    /// <param name="tableName">The domain table this reads and writes.</param>
+    /// <param name="declaresTenant">Whether the domain's provider declares that the table has a <c>TenantId</c> column (<see cref="IConfigurationTableCarriesTenant"/>).</param>
+    public DomainConfigurationCommand(string tableName, bool declaresTenant) : base(tableName)
+    {
+        _declaresTenant = declaresTenant;
+    }
+
+    /// <inheritdoc/>
+    internal override bool TableCarriesTenant => _declaresTenant || base.TableCarriesTenant;
 
     /// <summary>Builds the read of the current member of one tenant that has a name, for a domain whose record holds its tenant (FDW-9990).</summary>
     /// <param name="dataStoreName">The data store to read from.</param>
@@ -69,7 +82,7 @@ public sealed class DomainConfigurationCommand<TDomain> : ConfigurationCommandBa
         var query = new QueryCommandBuilder<TDomain>(dataStoreName, pathName, TableName).BeginOrGroup().Where(NameColumn, text);
         if (HasSlug) query = query.Where(nameof(ISluggedDomainConfiguration.Slug), text);
         if (id is { } memberId) query = query.Where(IdColumn, memberId);
-        return ApplySystemTenantScope(ApplyVersionFilter(query.EndGroup(), asOf: null), systemTenant).Build().Command;
+        return AddTenantCondition(ApplyVersionFilter(query.EndGroup(), asOf: null), systemTenant, TableCarriesTenant).Build().Command;
     }
 
     /// <summary>Gets a value indicating whether the domain's record carries a slug.</summary>

@@ -23,7 +23,8 @@ public sealed class TagConfigurationProvider
       ITagConfigurationProvider,
       IConfigurationWriteObserver<ITagImplementationConfiguration>,
       IConfigurationOwnText<ITagImplementationConfiguration>,
-      IReferencedConfigurationProvider<ITagImplementationConfiguration>
+      IReferencedConfigurationProvider<ITagImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = TagDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

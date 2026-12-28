@@ -24,4 +24,7 @@
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Operations.Abstractions\Fdw.Operations.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Shared\TenantRows.cs" Link="TestSupport\TenantRows.cs" />
+  </ItemGroup>
 </Project>

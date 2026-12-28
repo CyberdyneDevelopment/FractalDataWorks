@@ -143,7 +143,11 @@ public sealed class DatabaseAuthorizationCodeStore : IAuthorizationCodeStore
             .Value(new AuthorizationCodeRedeemUpdate { RedeemedAt = now });
 
         var redeemed = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, redeemCall, cancellationToken).ConfigureAwait(false);
-        if (redeemed.IsFailure || redeemed.Value != 1)
+        // An update that failed says nothing about the code, so its failure goes on, never as a code that cannot be redeemed.
+        if (redeemed.IsFailure)
+            return redeemed.ToNewResult<RedeemedCode>();
+
+        if (redeemed.Value != 1)
         {
             // Missing, expired, and already-redeemed land here identically: telling them apart would
             // tell a caller the code was real.

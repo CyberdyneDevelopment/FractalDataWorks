@@ -69,6 +69,12 @@ CREATE UNIQUE INDEX UX_Connection_Name_Global_Current
     WHERE TenantId IS NULL AND IsCurrent = 1 AND IsDeleted = 0;
 GO
 
+-- One shared row of a name (FDW-10935): a tenant without its own row reads the shared one, and nothing orders two. The global, default and system tenant.
+CREATE UNIQUE INDEX UX_Connection_Name_Shared_Current
+    ON conn.Connection([Name])
+    WHERE TenantId IN ('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE', 'DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD') AND IsCurrent = 1 AND IsDeleted = 0;
+GO
+
 CREATE INDEX IX_Connection_TenantId
     ON conn.Connection(TenantId);
 GO

@@ -14,6 +14,7 @@ namespace Fdw.Services.Hosts;
 /// FDW supplies the provider, not its registration: the host that listens names the implementation it
 /// dispatches to, as it does for every host feature.
 /// </remarks>
+[NotLimitedToTenant("The table has no tenant column.")]
 public sealed class SqlServerEndpointConfigurationProvider
     : DomainConfigurationProviderBase<ISqlServerEndpointImplementationConfiguration>,
       ISqlServerEndpointConfigurationProvider

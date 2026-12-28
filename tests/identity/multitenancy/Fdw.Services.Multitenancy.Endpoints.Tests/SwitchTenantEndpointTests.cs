@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Claims.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Clients.Models;
@@ -37,6 +38,9 @@ public sealed class SwitchTenantEndpointTests
     }
 
     private static Switch Endpoint(string implementation, bool isSelectable, bool isMember)
+        => Endpoint(implementation, isSelectable, GenericResult<bool>.Success(isMember));
+
+    private static Switch Endpoint(string implementation, bool isSelectable, IGenericResult<bool> membership)
     {
         var tenant = new Mock<ITenant>();
         tenant.SetupGet(t => t.Id).Returns(Tenant);
@@ -50,7 +54,7 @@ public sealed class SwitchTenantEndpointTests
         var tenants = new Mock<ITenantProvider>();
         tenants.Setup(t => t.Get(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(tenant.Object));
         var access = new Mock<ITenantAccess>();
-        access.Setup(a => a.ValidateTenantAccess(Tenant, User.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(isMember));
+        access.Setup(a => a.ValidateTenantAccess(Tenant, User.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(membership);
         return Factory.Create<Switch>(
             (Action<DefaultHttpContext>)(ctx => ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimDefinitions.sub.Name, User.ToString())], "test"))),
             tenants.Object, access.Object);
@@ -80,6 +84,18 @@ public sealed class SwitchTenantEndpointTests
         await endpoint.HandleAsync(new SwitchTenantRequest { TenantId = Tenant }, TestContext.Current.CancellationToken);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(403);
+        endpoint.Issued.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AMembershipThatCannotBeReadAnswersItsOwnFailureAndNoTokenIsIssued()
+    {
+        var endpoint = Endpoint("Normal", isSelectable: true, GenericResult<bool>.Failure(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
+
+        await endpoint.HandleAsync(new SwitchTenantRequest { TenantId = Tenant }, TestContext.Current.CancellationToken);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(503);
         endpoint.Issued.ShouldBe(0);
     }
 

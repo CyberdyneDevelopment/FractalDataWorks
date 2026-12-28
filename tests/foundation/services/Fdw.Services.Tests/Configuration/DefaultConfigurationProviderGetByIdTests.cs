@@ -239,6 +239,9 @@ public class DefaultConfigurationProviderGetByIdTests
         public Guid? SystemContextTenant => null;
 
         /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
+        /// <inheritdoc/>
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
         {
             LastCommand = command;

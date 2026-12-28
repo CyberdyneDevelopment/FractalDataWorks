@@ -29,6 +29,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\..\Shared\GatewayWriteTransaction.cs" Link="TestSupport\GatewayWriteTransaction.cs" />
+    <Compile Include="..\..\..\Shared\TenantRows.cs" Link="TestSupport\TenantRows.cs" />
     <Compile Include="..\..\..\data\Fdw.Services.Data.Tests\Search\InMemoryConfigurationStore.cs" Link="TestSupport\InMemoryConfigurationStore.cs" />
   </ItemGroup>
 </Project>

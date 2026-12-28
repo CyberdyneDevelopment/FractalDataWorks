@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Hosts;
 
 /// <summary>Supplies the ApiReference configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class ApiReferenceConfigurationProvider
     : DomainConfigurationProviderBase<IApiReferenceImplementationConfiguration>,
       IApiReferenceConfigurationProvider

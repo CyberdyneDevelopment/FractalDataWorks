@@ -26,7 +26,8 @@ public sealed class ScriptConfigurationProvider
       IScriptConfigurationProvider,
       IConfigurationWriteObserver<ISqlScriptImplementationConfiguration>,
       IConfigurationOwnText<ISqlScriptImplementationConfiguration>,
-      IReferencedConfigurationProvider<ISqlScriptImplementationConfiguration>
+      IReferencedConfigurationProvider<ISqlScriptImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = SqlScriptDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

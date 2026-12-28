@@ -70,7 +70,13 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
         }
 
         var hasAccess = await _access.ValidateTenantAccess(req.TenantId, userId, ct).ConfigureAwait(false);
-        if (!hasAccess.IsSuccess || !hasAccess.Value)
+        if (hasAccess.IsFailure)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(hasAccess, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!hasAccess.Value)
         {
             OnAccessDenied(userId, req.TenantId);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.SwitchTenantForbidden2(EndpointLogger)), HttpContext)).ConfigureAwait(false);

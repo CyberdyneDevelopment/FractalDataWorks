@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Hosts;
 
 /// <summary>Supplies the ForwardedHeaders configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class ForwardedHeadersConfigurationProvider
     : DomainConfigurationProviderBase<IForwardedHeadersImplementationConfiguration>,
       IForwardedHeadersConfigurationProvider

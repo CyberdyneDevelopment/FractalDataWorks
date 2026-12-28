@@ -19,7 +19,8 @@ public sealed class DataTestSuiteConfigurationProvider
     : DomainConfigurationProviderBase<IDataTestSuiteImplementationConfiguration, DataTestSuiteDomainConfiguration>,
       IDataTestSuiteConfigurationProvider,
       IConfigurationWritePreparer<IDataTestSuiteImplementationConfiguration>,
-      IConfigurationWriteObserver<IDataTestSuiteImplementationConfiguration>
+      IConfigurationWriteObserver<IDataTestSuiteImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>The domain and implementation name of a data test suite.</summary>
     public const string SuiteName = "DataTestSuite";

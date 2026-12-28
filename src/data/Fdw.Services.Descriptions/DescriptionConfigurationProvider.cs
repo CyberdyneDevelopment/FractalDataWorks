@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Descriptions;
 
 /// <summary>Supplies the configured descriptions, read from <c>catalog.Description</c> through the configuration gateway.</summary>
+[NotLimitedToTenant("The name holds the Id of the described thing, so no two tenants share one.")]
 public sealed class DescriptionConfigurationProvider
     : DomainConfigurationProviderBase<IDescriptionImplementationConfiguration, DescriptionDomainConfiguration>,
       IDescriptionConfigurationProvider

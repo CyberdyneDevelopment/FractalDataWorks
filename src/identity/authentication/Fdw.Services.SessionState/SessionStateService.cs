@@ -66,8 +66,9 @@ public sealed class SessionStateService : ISessionStateService
 
             if (!existingResult.IsSuccess)
             {
-                return GenericResult<bool>.Failure(
-                    SessionStateLog.SaveStateFailed(_logger, userId, key, existingResult.FailureReason().Message));
+                return GenericResult.Caused(
+                    existingResult,
+                    SessionStateLog.SaveStateFailed(_logger, userId, key, existingResult.FailureReason().Message)).ToNewResult<bool>();
             }
 
             IGenericResult operationResult;
@@ -95,9 +96,10 @@ public sealed class SessionStateService : ISessionStateService
 
             if (!operationResult.IsSuccess)
             {
-                return GenericResult<bool>.Failure(
+                return GenericResult.Caused(
+                    operationResult,
                     SessionStateLog.SaveStateFailed(_logger, userId, key,
-                        operationResult.FailureReason().Message));
+                        operationResult.FailureReason().Message)).ToNewResult<bool>();
             }
 
             SessionStateLog.StateSaved(_logger, userId, key);
@@ -127,9 +129,10 @@ public sealed class SessionStateService : ISessionStateService
 
             if (!recordResult.IsSuccess)
             {
-                return GenericResult<T?>.Failure(
+                return GenericResult.Caused(
+                    recordResult,
                     SessionStateLog.GetStateFailed(_logger, userId, key,
-                        recordResult.FailureReason().Message));
+                        recordResult.FailureReason().Message)).ToNewResult<T?>();
             }
 
             if (recordResult.Value is null)
@@ -174,9 +177,10 @@ public sealed class SessionStateService : ISessionStateService
 
             if (!result.IsSuccess)
             {
-                return GenericResult<bool>.Failure(
+                return GenericResult.Caused(
+                    result,
                     SessionStateLog.DeleteStateFailed(_logger, userId, key,
-                        result.FailureReason().Message));
+                        result.FailureReason().Message)).ToNewResult<bool>();
             }
 
             SessionStateLog.StateDeleted(_logger, userId, key);
@@ -205,9 +209,10 @@ public sealed class SessionStateService : ISessionStateService
 
             if (!result.IsSuccess)
             {
-                return GenericResult<IReadOnlyList<string>>.Failure(
+                return GenericResult.Caused(
+                    result,
                     SessionStateLog.GetAllKeysFailed(_logger, userId,
-                        result.FailureReason().Message));
+                        result.FailureReason().Message)).ToNewResult<IReadOnlyList<string>>();
             }
 
             var keys = result.Value!.Select(r => r.StateKey).ToList();
@@ -237,9 +242,10 @@ public sealed class SessionStateService : ISessionStateService
 
             if (!result.IsSuccess)
             {
-                return GenericResult<bool>.Failure(
+                return GenericResult.Caused(
+                    result,
                     SessionStateLog.ClearAllFailed(_logger, userId,
-                        result.FailureReason().Message));
+                        result.FailureReason().Message)).ToNewResult<bool>();
             }
 
             SessionStateLog.AllStateCleared(_logger, userId);

@@ -45,6 +45,9 @@ internal sealed class FederationOptionGateway : IConfigurationGateway
     /// <inheritdoc/>
     public Guid? SystemContextTenant => null;
 
+    /// <inheritdoc/>
+    public Guid? ActiveTenant => null;
+
     /// <summary>The current rows of a container.</summary>
     /// <param name="container">The container.</param>
     /// <returns>Its current rows.</returns>

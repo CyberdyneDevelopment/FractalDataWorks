@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Aegis;
 
 /// <summary>Supplies the AegisCommand configuration.</summary>
+[NotLimitedToTenant("The table has no tenant column.")]
 public sealed class AegisCommandConfigurationProvider
     : DomainConfigurationProviderBase<IApprovalPolicyConfiguration>,
       IAegisCommandConfigurationProvider

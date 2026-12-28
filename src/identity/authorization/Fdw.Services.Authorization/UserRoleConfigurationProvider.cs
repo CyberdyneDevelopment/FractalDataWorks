@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Authorization;
 
 /// <summary>Supplies the UserRole configuration.</summary>
+[NotLimitedToTenant("A person can belong to several tenants.")]
 public sealed class UserRoleConfigurationProvider
     : DomainConfigurationProviderBase<IUserRoleImplementationConfiguration>,
       IUserRoleConfigurationProvider

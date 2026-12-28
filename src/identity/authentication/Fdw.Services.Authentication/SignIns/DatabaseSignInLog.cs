@@ -105,7 +105,7 @@ public sealed class DatabaseSignInLog : ISignInLog
 
         var gateway = _gateways.Get(AuthenticationStepTypes.StateConnection);
         if (gateway.IsFailure)
-            return GenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>.Failure(SignInRecordLog.ReadFailed(_logger, userIds.Count, gateway.CurrentMessage));
+            return GenericResult.Caused(gateway, SignInRecordLog.ReadFailed(_logger, userIds.Count, gateway.CurrentMessage)).ToNewResult<IReadOnlyDictionary<Guid, DateTimeOffset>>();
 
         var call = Query.From<UserLastSignInEntity>(AuthenticationStepTypes.StateConnection, PathName, LastSignInContainer)
             .Where(row => row.UserId).In(userIds)
@@ -116,7 +116,7 @@ public sealed class DatabaseSignInLog : ISignInLog
         // latest. The log changes on every sign-in and nothing a cache holds is worth more than being current.
         var read = await gateway.Value!.Execute<IEnumerable<UserLastSignInEntity>>(call.Command, call.Target, false, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
-            return GenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>.Failure(SignInRecordLog.ReadFailed(_logger, userIds.Count, read.CurrentMessage));
+            return GenericResult.Caused(read, SignInRecordLog.ReadFailed(_logger, userIds.Count, read.CurrentMessage)).ToNewResult<IReadOnlyDictionary<Guid, DateTimeOffset>>();
 
         return GenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>.Success(
             read.Value!.ToDictionary(row => row.UserId, row => row.LastSignInAt));
@@ -130,7 +130,7 @@ public sealed class DatabaseSignInLog : ISignInLog
 
         var gateway = _gateways.Get(AuthenticationStepTypes.StateConnection);
         if (gateway.IsFailure)
-            return GenericResult<IReadOnlyList<SignInRecord>>.Failure(SignInRecordLog.ListFailed(_logger, userId.ToString("D"), gateway.CurrentMessage));
+            return GenericResult.Caused(gateway, SignInRecordLog.ListFailed(_logger, userId.ToString("D"), gateway.CurrentMessage)).ToNewResult<IReadOnlyList<SignInRecord>>();
 
         var call = Query.From<UserSignInEntity>(AuthenticationStepTypes.StateConnection, PathName, SignInContainer)
             .Where(row => row.UserId).Equal(userId)
@@ -142,7 +142,7 @@ public sealed class DatabaseSignInLog : ISignInLog
         // go on showing the list as it was before it.
         var read = await gateway.Value!.Execute<IEnumerable<UserSignInEntity>>(call.Command, call.Target, false, cancellationToken).ConfigureAwait(false);
         if (read.IsFailure)
-            return GenericResult<IReadOnlyList<SignInRecord>>.Failure(SignInRecordLog.ListFailed(_logger, userId.ToString("D"), read.CurrentMessage));
+            return GenericResult.Caused(read, SignInRecordLog.ListFailed(_logger, userId.ToString("D"), read.CurrentMessage)).ToNewResult<IReadOnlyList<SignInRecord>>();
 
         return GenericResult<IReadOnlyList<SignInRecord>>.Success(
             read.Value!

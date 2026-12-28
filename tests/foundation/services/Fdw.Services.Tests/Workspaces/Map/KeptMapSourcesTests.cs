@@ -177,6 +177,9 @@ public class KeptMapSourcesTests
         /// <inheritdoc/>
         public Guid? SystemContextTenant => null;
 
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
         public async Task<IGenericResult<T>> Derive<T>(
             string name, Func<Task<IGenericResult<T>>> build, Func<T, bool> isWorthKeeping, CancellationToken cancellationToken = default)
         {

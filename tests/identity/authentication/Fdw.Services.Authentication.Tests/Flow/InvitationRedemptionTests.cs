@@ -8,6 +8,7 @@ using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Binding;
 using Fdw.Services.Configuration;
 using Fdw.Services.ExternalIdentityProviders.Binding;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -67,11 +68,13 @@ public class InvitationRedemptionTests
     {
         var (binding, identities) = Build(Invitation("vendor@partner.example"));
         identities.Setup(i => i.Update(It.IsAny<IExternalIdentityImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("write failed")));
+            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage(Fdw.Messages.MessageSeverity.Error, "write failed", "TEST-81010", "Test")));
 
         var result = await binding.RedeemInvitation(Issuer, "oid-123", "vendor@partner.example", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages[0].Code.ShouldBe("TEST-81010");
+        result.Messages.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -85,6 +88,23 @@ public class InvitationRedemptionTests
         result.Value.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task AFirstUseThatCannotBeRecordedSignsInAndLogsTheReason()
+    {
+        var bound = Invitation("vendor@partner.example");
+        bound.ExternalSubject = "oid-123";
+        var lines = new Lines<ExternalIdentityBinding>();
+        var (binding, identities) = Build(lines, bound);
+        identities.Setup(i => i.Update(It.IsAny<IExternalIdentityImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("write failed")));
+
+        var result = await binding.Resolve(Issuer, "oid-123", TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ShouldNotBeNull();
+        lines.Written.ShouldContain(line => line.Contains("first-use stamp was not recorded", StringComparison.Ordinal) && line.Contains("write failed", StringComparison.Ordinal));
+    }
+
     private static ExternalIdentityConfiguration Invitation(string email) => new()
     {
         Name = ExternalIdentityConfiguration.InvitationName(Issuer, email),
@@ -96,7 +116,10 @@ public class InvitationRedemptionTests
     };
 
     private static (ExternalIdentityBinding Binding, Mock<IExternalIdentityConfigurationProvider> Identities) Build(
-        params ExternalIdentityConfiguration[] rows)
+        params ExternalIdentityConfiguration[] rows) => Build(null, rows);
+
+    private static (ExternalIdentityBinding Binding, Mock<IExternalIdentityConfigurationProvider> Identities) Build(
+        ILogger<ExternalIdentityBinding>? logger, params ExternalIdentityConfiguration[] rows)
     {
         var identities = new Mock<IExternalIdentityConfigurationProvider>();
         identities.Setup(i => i.Get(It.IsAny<CancellationToken>()))
@@ -105,6 +128,19 @@ public class InvitationRedemptionTests
             .ReturnsAsync(GenericResult.Success());
         var tenants = new Mock<ITenantResolver>();
         tenants.Setup(t => t.LandingFor(VendorId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Landing>.Success(new Landing(VendorTenant, null)));
-        return (new ExternalIdentityBinding(identities.Object, tenants.Object, new AuthenticationContextAccessor()), identities);
+        return (new ExternalIdentityBinding(identities.Object, tenants.Object, new AuthenticationContextAccessor(), logger), identities);
+    }
+
+    /// <summary>Keeps the text of every log line.</summary>
+    private sealed class Lines<T> : ILogger<T>
+    {
+        public List<string> Written { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Written.Add(formatter(state, exception));
     }
 }

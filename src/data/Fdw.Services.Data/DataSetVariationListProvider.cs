@@ -18,7 +18,8 @@ namespace Fdw.Services.Data;
 /// </remarks>
 public sealed class DataSetVariationListProvider
     : DomainConfigurationProviderBase<IDataSetVariationImplementationConfiguration, DataSetVariationDomainConfiguration>,
-      IConfigurationOwnText<DataSetVariationDomainConfiguration>
+      IConfigurationOwnText<DataSetVariationDomainConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string DataSetType = "DataSet";
 

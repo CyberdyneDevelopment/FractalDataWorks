@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy;
@@ -58,6 +59,21 @@ public sealed class LegalHoldsTests
         placed.Value!.IsHeld.ShouldBeTrue();
         placed.Value.DocumentId.ShouldBe("contracts/acme.pdf");
         Writes(gateway, Times.Once());
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task AHoldThatCannotBeWrittenKeepsTheStoresCodeFirst()
+    {
+        var (service, gateway) = Create();
+        gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<int>.Failure(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
+
+        var placed = await service.Place(Finance, "contracts/acme.pdf", "Litigation", "user-1", TestContext.Current.CancellationToken);
+
+        placed.IsFailure.ShouldBeTrue();
+        placed.Messages[0].Code.ShouldBe("TEST-81010");
+        placed.CurrentMessage.ShouldNotBeNull().ShouldContain("could not be written");
     }
 
     [Fact]

@@ -25,7 +25,8 @@ public sealed class NotificationRuleConfigurationProvider
       IConfigurationWriteObserver<INotificationRuleImplementationConfiguration>,
       IConfigurationReadObserver<INotificationRuleImplementationConfiguration>,
       IConfigurationOwnText<NotificationRuleDomainConfiguration>,
-      IReferencedConfigurationProvider<INotificationRuleImplementationConfiguration>
+      IReferencedConfigurationProvider<INotificationRuleImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = NotificationRuleDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

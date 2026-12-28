@@ -234,7 +234,7 @@ public static class GraphSave
         }
 
         var saved = mayCreate
-            ? await provider.Save(graph, "Pipeline", graph.Implementation, graph.Name, ct).ConfigureAwait(false)
+            ? await provider.Create(graph, "Pipeline", graph.Implementation, graph.Name, ct).ConfigureAwait(false)
             : await provider.Update(graph, "Pipeline", graph.Implementation, graph.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure)
         {

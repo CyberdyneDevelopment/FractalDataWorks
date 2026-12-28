@@ -140,7 +140,7 @@ public sealed class ExternalIdentityBinding : IPrincipalBinding
         var saved = await _identities.Update(
             invitation, ExternalIdentityDomain, ExternalIdentityDomain, invitation.Name, cancellationToken).ConfigureAwait(false);
         if (saved.IsFailure)
-            return GenericResult<Principal?>.Failure(BindingLog.InvitationNotRedeemed(_logger, issuer, invitation.UserId));
+            return GenericResult.Caused(saved, BindingLog.InvitationNotRedeemed(_logger, issuer, invitation.UserId)).ToNewResult<Principal?>();
 
         BindingLog.InvitationRedeemed(_logger, issuer, invitation.UserId);
         return GenericResult<Principal?>.Success(new Principal { Id = invitation.UserId, TenantId = landing.Value!.TenantId, OrganizationId = landing.Value.OrganizationId });
@@ -175,6 +175,6 @@ public sealed class ExternalIdentityBinding : IPrincipalBinding
             cancellationToken).ConfigureAwait(false);
 
         if (saved.IsFailure)
-            BindingLog.FirstUseNotRecorded(_logger, configuration.Issuer);
+            BindingLog.FirstUseNotRecorded(_logger, configuration.Issuer, saved.FailureReason().Message);
     }
 }

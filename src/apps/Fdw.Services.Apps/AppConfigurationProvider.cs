@@ -21,7 +21,8 @@ public sealed class AppConfigurationProvider
     : DomainConfigurationProviderBase<IAppImplementationConfiguration, AppDomainConfiguration>,
       IAppConfigurationProvider,
       IConfigurationWritePreparer<IAppImplementationConfiguration>,
-      IReferencedConfigurationProvider<IAppImplementationConfiguration>
+      IReferencedConfigurationProvider<IAppImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     // The app being written and one of the same name are passed over below, so a third row is what shows that another app is found.
     private const int HolderBesidesTheTwoPassedOver = 3;

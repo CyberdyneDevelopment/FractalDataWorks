@@ -23,7 +23,8 @@ public sealed class OrganizationRoleConfigurationProvider
       IOrganizationRoleConfigurationProvider,
       IConfigurationWriteObserver<IOrganizationRoleImplementationConfiguration>,
       IConfigurationOwnText<IOrganizationRoleImplementationConfiguration>,
-      IReferencedConfigurationProvider<IOrganizationRoleImplementationConfiguration>
+      IReferencedConfigurationProvider<IOrganizationRoleImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = OrganizationRoleDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

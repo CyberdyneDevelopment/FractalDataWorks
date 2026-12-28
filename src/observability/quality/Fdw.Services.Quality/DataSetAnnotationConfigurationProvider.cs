@@ -26,7 +26,8 @@ public sealed class DataSetAnnotationConfigurationProvider
       IConfigurationWriteObserver<IDataSetAnnotationImplementationConfiguration>,
       IConfigurationReadObserver<IDataSetAnnotationImplementationConfiguration>,
       IConfigurationOwnText<IDataSetAnnotationImplementationConfiguration>,
-      IReferencedConfigurationProvider<IDataSetAnnotationImplementationConfiguration>
+      IReferencedConfigurationProvider<IDataSetAnnotationImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string AnnotationType = DataSetAnnotationDescriptionType.OptionName;
     private const string FieldType = DataSetAnnotationFieldDescriptionType.OptionName;

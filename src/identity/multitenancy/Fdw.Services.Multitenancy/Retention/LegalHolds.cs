@@ -9,6 +9,7 @@ using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Logging;
+using Fdw.Services.Tenants;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UpdateCommands = Fdw.Commands.Data.Extensions.Update;
@@ -88,7 +89,7 @@ public sealed class LegalHolds : ILegalHolds
         var gateway = _store.Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return GenericResult<LegalHold>.Failure(RetentionLog.WriteFailed(_logger, What(documentId, organizationId), gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, RetentionLog.WriteFailed(_logger, What(documentId, organizationId), gateway.CurrentMessage)).ToNewResult<LegalHold>();
         }
 
         var row = new LegalHoldRow
@@ -101,7 +102,7 @@ public sealed class LegalHolds : ILegalHolds
             cancellationToken).ConfigureAwait(false);
         if (written.IsFailure)
         {
-            return GenericResult<LegalHold>.Failure(RetentionLog.WriteFailed(_logger, What(documentId, organizationId), written.CurrentMessage));
+            return GenericResult.Caused(written, RetentionLog.WriteFailed(_logger, What(documentId, organizationId), written.CurrentMessage)).ToNewResult<LegalHold>();
         }
 
         RetentionLog.HoldPlaced(_logger, documentId, organizationId);
@@ -138,7 +139,7 @@ public sealed class LegalHolds : ILegalHolds
         var gateway = _store.Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return GenericResult<LegalHold>.Failure(RetentionLog.WriteFailed(_logger, What(documentId, organizationId), gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, RetentionLog.WriteFailed(_logger, What(documentId, organizationId), gateway.CurrentMessage)).ToNewResult<LegalHold>();
         }
 
         var lifted = new LegalHoldLiftUpdate { LiftedBy = liftedBy, LiftedAt = DateTimeOffset.UtcNow };
@@ -148,7 +149,7 @@ public sealed class LegalHolds : ILegalHolds
             cancellationToken).ConfigureAwait(false);
         if (written.IsFailure)
         {
-            return GenericResult<LegalHold>.Failure(RetentionLog.WriteFailed(_logger, What(documentId, organizationId), written.CurrentMessage));
+            return GenericResult.Caused(written, RetentionLog.WriteFailed(_logger, What(documentId, organizationId), written.CurrentMessage)).ToNewResult<LegalHold>();
         }
 
         RetentionLog.HoldLifted(_logger, documentId, organizationId);

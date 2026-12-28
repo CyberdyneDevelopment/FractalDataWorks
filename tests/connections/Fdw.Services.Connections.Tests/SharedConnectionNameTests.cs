@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -49,27 +50,37 @@ public sealed class SharedConnectionNameTests
         transaction.Verify(t => t.Commit(It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    // A table that holds one row of a tenant and answers a read when each name and tenant its filter states are the row's.
+    // A table that holds one row of a tenant and answers a read as its filter states.
     private static Mock<IDataGatewayTransaction> Holding(string name, Guid tenant)
     {
         var transaction = new Mock<IDataGatewayTransaction>();
         transaction
             .Setup(t => t.Execute<IEnumerable<ConnectionDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Success(
-                command is IQueryCommand { Filter.Root: { } root } && Conditions(root).All(condition => condition.PropertyName switch
-                {
-                    "Name" => Equals(condition.Value, name),
-                    "TenantId" => Equals(condition.Value, tenant),
-                    _ => true,
-                })
+                command is IQueryCommand { Filter.Root: { } root } && Meets(root, name, tenant)
                     ? new List<ConnectionDomainConfiguration> { new() { Id = Guid.NewGuid(), Name = name, Domain = "Connection", Implementation = Held } }
                     : new List<ConnectionDomainConfiguration>()));
         transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
         return transaction;
     }
 
-    private static IEnumerable<IFilterCondition> Conditions(IFilterNode node)
-        => node is FilterGroup group ? group.Nodes.SelectMany(Conditions) : [(IFilterCondition)node];
+    private static bool Meets(IFilterNode node, string name, Guid tenant)
+    {
+        if (node is FilterGroup group)
+        {
+            return group.Operator == LogicalOperator.Or
+                ? group.Nodes.Any(child => Meets(child, name, tenant))
+                : group.Nodes.All(child => Meets(child, name, tenant));
+        }
+
+        var condition = (IFilterCondition)node;
+        return condition.PropertyName switch
+        {
+            "Name" => Equals(condition.Value, name),
+            "TenantId" => condition.Value is IEnumerable many ? many.Cast<object?>().Contains(tenant) : Equals(condition.Value, tenant),
+            _ => true,
+        };
+    }
 
     private static ConnectionConfigurationProvider Provider(Mock<IDataGatewayTransaction> transaction, Guid systemTenant)
     {

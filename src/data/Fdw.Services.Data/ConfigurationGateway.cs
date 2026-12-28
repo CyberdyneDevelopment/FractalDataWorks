@@ -170,6 +170,9 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         => _authenticationContextAccessor?.Current is { IsSystemContext: true } context ? context.ActiveTenantId : null;
 
     /// <inheritdoc/>
+    public Guid? ActiveTenant => _authenticationContextAccessor?.Current?.ActiveTenantId;
+
+    /// <inheritdoc/>
     public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => Execute<T>(command, target, useCache: true, cancellationToken);
 

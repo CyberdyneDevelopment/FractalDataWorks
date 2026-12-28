@@ -90,7 +90,7 @@ public sealed class UserCredentialService : IUserCredentialService
         var userCfgResult = await GetUserSecurity(userId, cancellationToken).ConfigureAwait(false);
 
         if (!userCfgResult.IsSuccess)
-            return GenericResult<ICredentialOutcome>.Failure(UserLog.UserSecurityLookupFailed(_logger, userId));
+            return GenericResult.Caused(userCfgResult, UserLog.UserSecurityLookupFailed(_logger, userId)).ToNewResult<ICredentialOutcome>();
 
         var userCfg = userCfgResult.Value;
 
@@ -177,7 +177,7 @@ public sealed class UserCredentialService : IUserCredentialService
         if (write.IsFailure)
         {
             // The attempt is not stored, and the sign-in is still answered, from the user it read.
-            UserLog.LockoutCounterUpdateFailed(_logger, userId);
+            UserLog.LockoutCounterUpdateFailed(_logger, userId, write.FailureReason().Message);
             locked = LocksOut(userCfg.FailedLoginCount + 1, policy);
         }
 
@@ -331,7 +331,11 @@ public sealed class UserCredentialService : IUserCredentialService
             .Get(new CredentialServiceRequest(null, serviceName), cancellationToken)
             .ConfigureAwait(false);
 
-        if (!serviceResult.IsSuccess || serviceResult.Value is null)
+        if (serviceResult.IsFailure)
+            return GenericResult.Caused(serviceResult, UserLog.CredentialServiceResolveFailed(_logger, serviceName!, userId, secretType))
+                .ToNewResult<ICredentialService>();
+
+        if (serviceResult.Value is null)
             return GenericResult<ICredentialService>.Failure(
                 UserLog.CredentialServiceResolveFailed(_logger, serviceName!, userId, secretType));
 
@@ -363,6 +367,6 @@ public sealed class UserCredentialService : IUserCredentialService
             },
             cancellationToken).ConfigureAwait(false);
         if (write.IsFailure && !newer)
-            UserLog.LockoutCounterUpdateFailed(_logger, userId);
+            UserLog.LockoutCounterUpdateFailed(_logger, userId, write.FailureReason().Message);
     }
 }

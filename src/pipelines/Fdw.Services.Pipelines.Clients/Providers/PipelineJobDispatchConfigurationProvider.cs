@@ -15,6 +15,7 @@ namespace Fdw.Services.Pipelines.Clients.Providers;
 /// The row is the host's own, on its server tier: a missing or doubled row is a failed read with its message at the point of use, not a
 /// value held from start.
 /// </remarks>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class PipelineJobDispatchConfigurationProvider
     : DomainConfigurationProviderBase<IPipelineJobDispatchImplementationConfiguration>,
       IPipelineJobDispatchConfigurationProvider

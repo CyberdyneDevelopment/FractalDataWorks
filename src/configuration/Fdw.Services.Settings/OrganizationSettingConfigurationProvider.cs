@@ -8,7 +8,8 @@ namespace Fdw.Services.Settings;
 /// <summary>Supplies the OrganizationSetting configuration.</summary>
 public sealed class OrganizationSettingConfigurationProvider
     : DomainConfigurationProviderBase<IOrganizationSettingImplementationConfiguration>,
-      IOrganizationSettingConfigurationProvider
+      IOrganizationSettingConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="OrganizationSettingConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

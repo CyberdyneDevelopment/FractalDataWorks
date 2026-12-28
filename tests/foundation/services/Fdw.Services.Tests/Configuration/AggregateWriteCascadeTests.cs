@@ -192,6 +192,9 @@ public sealed class AggregateWriteCascadeTests
         /// <inheritdoc/>
         public Guid? SystemContextTenant => null;
 
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);
 

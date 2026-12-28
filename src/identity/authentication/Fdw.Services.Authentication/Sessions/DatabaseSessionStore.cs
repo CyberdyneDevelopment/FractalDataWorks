@@ -140,7 +140,7 @@ public sealed class DatabaseSessionStore : ISessionStore
         {
             var undone = await Revoke(created.Value.Id, cancellationToken).ConfigureAwait(false);
             if (undone.IsFailure)
-                SessionLog.SessionWriteFailed(_logger, "undo an acting session");
+                SessionLog.ActingSessionNotUndone(_logger, created.Value.Id, undone.FailureReason().Message);
 
             return slept.ToNewResult<IssuedToken>();
         }

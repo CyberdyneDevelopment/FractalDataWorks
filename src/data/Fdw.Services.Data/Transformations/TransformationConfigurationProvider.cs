@@ -29,7 +29,8 @@ public sealed class TransformationConfigurationProvider
       ITransformationAttachmentProvider,
       IConfigurationWriteObserver<ITransformationImplementationConfiguration>,
       IConfigurationOwnText<ITransformationImplementationConfiguration>,
-      IReferencedConfigurationProvider<ITransformationImplementationConfiguration>
+      IReferencedConfigurationProvider<ITransformationImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 

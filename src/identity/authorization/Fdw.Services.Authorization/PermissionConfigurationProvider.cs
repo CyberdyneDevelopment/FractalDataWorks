@@ -19,6 +19,7 @@ namespace Fdw.Services.Authorization;
 /// unit of the permission's save, filled once for every set of composed permissions, joined to its row in every page of domain records this provider reads (FDW-8145), and removed with
 /// the permission. A list search finds a permission by its name, its display name and its description.
 /// </remarks>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class PermissionConfigurationProvider
     : DomainConfigurationProviderBase<IPermissionImplementationConfiguration, PermissionDomainConfiguration>,
       IPermissionConfigurationProvider,

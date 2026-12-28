@@ -218,7 +218,7 @@ public sealed class AuthenticationFlowAdministration : IAuthenticationFlowAdmini
 
         var saved = await _rows.Update(flow, FlowDomain, flow.Implementation, flow.Name, cancellationToken).ConfigureAwait(false);
         if (saved.IsFailure)
-            return GenericResult<AuthenticationFlowState>.Failure(FlowAdministrationLog.FlowSaveFailed(_logger, flowName, saved.CurrentMessage));
+            return GenericResult.Caused(saved, FlowAdministrationLog.FlowSaveFailed(_logger, flowName, saved.CurrentMessage)).ToNewResult<AuthenticationFlowState>();
 
         // What makes the change take effect on this host now rather than at its next restart. The flow
         // provider replaces each flow's entry whole, so a sign-in already holding the old flow finishes

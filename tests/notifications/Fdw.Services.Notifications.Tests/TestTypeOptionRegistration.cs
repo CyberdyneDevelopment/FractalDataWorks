@@ -1,5 +1,8 @@
 using System.Runtime.CompilerServices;
+using Fdw.Configuration;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
+using Fdw.Services.Notifications.Configuration;
+using Fdw.Services.Notifications.System;
 using Fdw.Services.Notifications.Tests.Services;
 
 namespace Fdw.Services.Notifications.Tests;
@@ -18,5 +21,8 @@ internal static class TestTypeOptionRegistration
     internal static void Register()
     {
         PocoMapperCollection.RegisterMember(new InitOnlyNotificationConfigurationMapper());
+        PocoMapperCollection.RegisterMember(new DomainConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new NotificationDomainConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new SystemNotificationConfigurationPocoMapper());
     }
 }

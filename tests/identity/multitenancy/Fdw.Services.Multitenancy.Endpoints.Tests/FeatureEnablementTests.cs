@@ -159,6 +159,21 @@ public sealed class FeatureEnablementTests
     }
 
     [Fact]
+    [Trait("Priority", "P1")]
+    public async Task ASwitchThatCannotBeWrittenKeepsTheStoresCodeFirst()
+    {
+        var (service, gateway) = Create(["Documents"], []);
+        gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<int>.Failure(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
+
+        var set = await service.SetForOrganization(Finance, "Documents", true, TestContext.Current.CancellationToken);
+
+        set.IsFailure.ShouldBeTrue();
+        set.Messages[0].Code.ShouldBe("TEST-81010");
+        set.CurrentMessage.ShouldNotBeNull().ShouldContain("could not be written");
+    }
+
+    [Fact]
     [Trait("Priority", "P0")]
     public async Task SwitchingOffForAnOrganizationRemovesItsRowEvenWhenTheTenantLostTheFeature()
     {

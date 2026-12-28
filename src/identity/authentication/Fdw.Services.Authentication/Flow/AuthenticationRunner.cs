@@ -149,8 +149,7 @@ public sealed class AuthenticationRunner : IAuthenticationRunner
 
         var flow = await _flows.Get(record.FlowName, cancellationToken).ConfigureAwait(false);
         if (flow.IsFailure || flow.Value is null)
-            return GenericResult<FlowResult>.Failure(
-                RunnerLog.ResumedFlowNotFound(_logger, record.Id, record.FlowName));
+            return UpstreamFailure.Of(flow, RunnerLog.ResumedFlowNotFound(_logger, record.Id, record.FlowName)).ToNewResult<FlowResult>();
 
         RunnerLog.FlowResuming(_logger, flow.Value.Name, record.Id, record.CurrentStepIndex);
 

@@ -321,6 +321,9 @@ public sealed class CacheChangeAcrossHostsTests
         /// <inheritdoc/>
         public Guid? SystemContextTenant => null;
 
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
         string IPlatformService.Id => "TokenTableGateway";
 
         string IPlatformService.ServiceType => "DataGateway";

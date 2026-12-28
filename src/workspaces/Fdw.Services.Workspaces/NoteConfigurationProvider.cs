@@ -8,7 +8,8 @@ namespace Fdw.Services.Workspaces;
 /// <summary>Supplies the Note configuration.</summary>
 public sealed class NoteConfigurationProvider
     : DomainConfigurationProviderBase<INoteImplementationConfiguration>,
-      INoteConfigurationProvider
+      INoteConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="NoteConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

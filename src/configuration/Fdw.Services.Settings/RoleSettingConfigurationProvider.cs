@@ -8,7 +8,8 @@ namespace Fdw.Services.Settings;
 /// <summary>Supplies the RoleSetting configuration.</summary>
 public sealed class RoleSettingConfigurationProvider
     : DomainConfigurationProviderBase<IRoleSettingImplementationConfiguration>,
-      IRoleSettingConfigurationProvider
+      IRoleSettingConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="RoleSettingConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

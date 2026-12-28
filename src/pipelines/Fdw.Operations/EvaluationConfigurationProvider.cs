@@ -30,7 +30,8 @@ public sealed class EvaluationConfigurationProvider
       IConfigurationWriteObserver<IEvaluationImplementationConfiguration>,
       IConfigurationReadObserver<IEvaluationImplementationConfiguration>,
       IConfigurationOwnText<IEvaluationImplementationConfiguration>,
-      IReferencedConfigurationProvider<IEvaluationImplementationConfiguration>
+      IReferencedConfigurationProvider<IEvaluationImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 

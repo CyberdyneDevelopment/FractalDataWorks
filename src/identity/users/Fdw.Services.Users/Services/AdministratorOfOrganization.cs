@@ -60,7 +60,10 @@ public sealed class AdministratorOfOrganization : ICreatedWith<NewOrganization>
         // The platform's one answer to "may this person act in this tenant", the one sign-in and the tenant switch use, so a membership seeded under another name, or the
         // global tenant's members, count.
         var access = await _access.ValidateTenantAccess(request.TenantId, administrator.UserId.ToString(), cancellationToken).ConfigureAwait(false);
-        if (!access.IsSuccess || !access.Value)
+        if (access.IsFailure)
+            return access;
+
+        if (!access.Value)
             return GenericResult.Failure(OrganizationAdministratorLog.AdministratorNotInTenant(_logger, administrator.UserId, request.TenantId));
 
         // As for the administrator: a failed read keeps its own code, and only an organization that is not there answers TemplateNotFound.

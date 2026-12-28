@@ -26,7 +26,8 @@ public sealed class WebhookTriggerConfigurationProvider
       IWebhookTriggerConfigurationProvider,
       IConfigurationWriteObserver<IWebhookTriggerImplementationConfiguration>,
       IConfigurationOwnText<IWebhookTriggerImplementationConfiguration>,
-      IReferencedConfigurationProvider<IWebhookTriggerImplementationConfiguration>
+      IReferencedConfigurationProvider<IWebhookTriggerImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = WebhookTriggerDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

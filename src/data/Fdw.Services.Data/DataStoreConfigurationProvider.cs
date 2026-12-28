@@ -49,7 +49,8 @@ public sealed class DataStoreConfigurationProvider
       IConfigurationOwnText<DataStoreDomainConfiguration>,
       IConfigurationChildReadObserver<IDataStoreImplementationConfiguration>,
       IReferencedConfigurationProvider<IDataStoreImplementationConfiguration>,
-      IConfigurationChildRemovalObserver<IDataStoreImplementationConfiguration>
+      IConfigurationChildRemovalObserver<IDataStoreImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private static readonly Citation ConnectionCitation = Citation.Of("conn.Connection");
     private const string StoreType = DataStoreDescriptionType.OptionName;

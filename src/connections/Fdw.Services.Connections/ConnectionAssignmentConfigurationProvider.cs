@@ -12,7 +12,8 @@ namespace Fdw.Services.Connections;
 /// <summary>Supplies the ConnectionAssignment configuration (FDW-1581).</summary>
 public sealed class ConnectionAssignmentConfigurationProvider
     : DomainConfigurationProviderBase<IConnectionAssignmentImplementationConfiguration>,
-      IConnectionAssignmentConfigurationProvider
+      IConnectionAssignmentConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="ConnectionAssignmentConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

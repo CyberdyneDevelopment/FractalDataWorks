@@ -71,7 +71,8 @@ internal sealed class CalculationStore
         Gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([DomainKeys()]));
+            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                [new Dictionary<string, object?>(DomainKeys(), StringComparer.Ordinal) { ["TenantId"] = PlatformTenants.GlobalTenant }]));
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Users;
 
 /// <summary>Supplies the UserTenants configuration.</summary>
+[NotLimitedToTenant("A person can belong to several tenants.")]
 public sealed class UserTenantConfigurationProvider
     : DomainConfigurationProviderBase<IUserTenantImplementationConfiguration>,
       IUserTenantConfigurationProvider

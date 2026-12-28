@@ -501,6 +501,9 @@ public sealed class ConfigurationCacheIsolationTests
         /// <inheritdoc/>
         public Guid? SystemContextTenant => null;
 
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
         public void Seed(Type rowType, params object[] rows) => _childrenByType[rowType] = rows.ToList();
 
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)

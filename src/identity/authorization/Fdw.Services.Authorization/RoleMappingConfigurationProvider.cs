@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Authorization;
 
 /// <summary>Supplies the RoleMapping configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class RoleMappingConfigurationProvider
     : DomainConfigurationProviderBase<IRoleMappingImplementationConfiguration>,
       IRoleMappingConfigurationProvider

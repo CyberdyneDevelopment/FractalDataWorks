@@ -26,7 +26,8 @@ public sealed class ThemeConfigurationProvider
       IConfigurationListSearch,
       IConfigurationWriteObserver<IThemeImplementationConfiguration>,
       IReferencedConfigurationProvider<IThemeImplementationConfiguration>,
-      IConfigurationWriteGate<IThemeImplementationConfiguration>
+      IConfigurationWriteGate<IThemeImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = ThemeDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
