@@ -9,6 +9,7 @@ using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Logging;
+using Fdw.Services.Tenants;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using DeleteCommands = Fdw.Commands.Data.Extensions.Delete;
@@ -87,14 +88,14 @@ public sealed class RetentionPolicies : IRetentionPolicies
         var gateway = _store.Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return GenericResult<RetentionPolicy>.Failure(RetentionLog.WriteFailed(_logger, What(policy.DocumentType, organizationId), gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, RetentionLog.WriteFailed(_logger, What(policy.DocumentType, organizationId), gateway.CurrentMessage)).ToNewResult<RetentionPolicy>();
         }
 
         var id = existing is null ? Guid.CreateVersion7() : existing.Id;
         var written = await Save(resolved, tenant.Value, organizationId, id, existing is null, policy, cancellationToken).ConfigureAwait(false);
         if (written.IsFailure)
         {
-            return GenericResult<RetentionPolicy>.Failure(RetentionLog.WriteFailed(_logger, What(policy.DocumentType, organizationId), written.CurrentMessage));
+            return GenericResult.Caused(written, RetentionLog.WriteFailed(_logger, What(policy.DocumentType, organizationId), written.CurrentMessage)).ToNewResult<RetentionPolicy>();
         }
 
         RetentionLog.PolicySet(_logger, policy.DocumentType, organizationId, policy.Years, policy.Months, policy.Days, policy.StartField, policy.EndAction);
@@ -126,7 +127,7 @@ public sealed class RetentionPolicies : IRetentionPolicies
         var gateway = _store.Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return GenericResult.Failure(RetentionLog.WriteFailed(_logger, What(documentType, organizationId), gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, RetentionLog.WriteFailed(_logger, What(documentType, organizationId), gateway.CurrentMessage));
         }
 
         var removed = await resolved.Execute<int>(
@@ -134,7 +135,7 @@ public sealed class RetentionPolicies : IRetentionPolicies
             cancellationToken).ConfigureAwait(false);
         if (removed.IsFailure)
         {
-            return GenericResult.Failure(RetentionLog.WriteFailed(_logger, What(documentType, organizationId), removed.CurrentMessage));
+            return GenericResult.Caused(removed, RetentionLog.WriteFailed(_logger, What(documentType, organizationId), removed.CurrentMessage));
         }
 
         RetentionLog.PolicyRemoved(_logger, existing.DocumentType, organizationId);

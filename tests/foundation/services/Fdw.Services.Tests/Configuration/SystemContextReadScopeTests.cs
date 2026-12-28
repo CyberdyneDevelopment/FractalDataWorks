@@ -91,6 +91,20 @@ public sealed class SystemContextReadScopeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
+    public void AReadOfATableDeclaredToCarryATenantIsScopedThoughItsRecordHasNone()
+    {
+        // sched.Schedule and sched.Scheduler have a TenantId column and the plain record (FDW-10906).
+        var command = new DomainConfigurationCommand<DomainConfiguration>("Schedule", declaresTenant: true);
+
+        TenantSet(command.Find(Store, "sched", "Nightly", Acme)).ShouldBe([Acme, PlatformTenants.GlobalTenant, PlatformTenants.DefaultTenant], ignoreOrder: true);
+        TenantSet(command.Get(Store, "sched", new DomainQuery(null, null, 0, 10, includeTotal: false, null), ["Id"], Acme))
+            .ShouldBe([Acme, PlatformTenants.GlobalTenant, PlatformTenants.DefaultTenant], ignoreOrder: true);
+        TenantScope(command.Find(Store, "sched", "Nightly")).ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
     public void AQueryUnderASystemContextSeesTheTenantAndTheSharedTenants()
     {
         var command = new DomainConfigurationCommand<WorkspaceDomainConfiguration>("Workspace")

@@ -67,7 +67,7 @@ internal sealed class TenantRows
             ? GenericResult<ITenantType>.Success(found)
             : GenericResult<ITenantType>.Failure(TenantLookupLog.ImplementationUnknown(_logger, tenantId, name));
 
-    // The rows a filter selects, or the one message that says why they could not be read.
+    // The rows a filter selects, or the failure that says why they could not be read.
     internal async Task<IGenericResult<IReadOnlyList<TRow>>> Read<TRow>(
         Func<TenantTables, string> container, Func<QueryCommandBuilder<TRow>, QueryCommandBuilder<TRow>> filter,
         Func<string, string, Fdw.Messages.IGenericMessage> readFailed, CancellationToken ct)
@@ -76,13 +76,13 @@ internal sealed class TenantRows
         var tables = _tables();
         var found = _gateways.Get(tables.DataStoreName);
         if (found.IsFailure || found.Value is not { } gateway)
-            return GenericResult<IReadOnlyList<TRow>>.Failure(TenantLookupLog.StoreUnavailable(_logger, found.CurrentMessage ?? string.Empty));
+            return UpstreamFailure.Of(found, TenantLookupLog.StoreUnavailable(_logger, found.CurrentMessage ?? string.Empty)).ToNewResult<IReadOnlyList<TRow>>();
 
         var name = container(tables);
         var read = await gateway.Execute<IEnumerable<TRow>>(
             filter(Query.From<TRow>(tables.DataStoreName, tables.PathName, name)).Build(), ct).ConfigureAwait(false);
         return read.IsSuccess && read.Value is { } rows
             ? GenericResult<IReadOnlyList<TRow>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<TRow>>.Failure(readFailed(name, read.CurrentMessage ?? string.Empty));
+            : UpstreamFailure.Of(read, readFailed(name, read.CurrentMessage ?? string.Empty)).ToNewResult<IReadOnlyList<TRow>>();
     }
 }

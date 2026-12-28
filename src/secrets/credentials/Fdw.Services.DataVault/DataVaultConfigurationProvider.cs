@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.DataVault;
 
 /// <summary>Supplies the DataVault configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class DataVaultConfigurationProvider
     : DomainConfigurationProviderBase<IDataVaultImplementationConfiguration>,
       IDataVaultConfigurationProvider

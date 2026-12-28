@@ -34,6 +34,12 @@ CREATE UNIQUE INDEX UX_AnswerPolicy_Name_Current
     WHERE IsCurrent = 1 AND IsDeleted = 0;
 GO
 
+-- One shared row of a name (FDW-10935): a tenant without its own row reads the shared one, and nothing orders two. The global and default tenant.
+CREATE UNIQUE INDEX UX_AnswerPolicy_Name_Shared_Current
+    ON pipe.AnswerPolicy([Name])
+    WHERE TenantId IN ('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE') AND IsCurrent = 1 AND IsDeleted = 0;
+GO
+
 CREATE INDEX IX_AnswerPolicy_TenantId
     ON pipe.AnswerPolicy(TenantId);
 GO

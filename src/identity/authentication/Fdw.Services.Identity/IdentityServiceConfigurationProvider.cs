@@ -32,7 +32,8 @@ public sealed class IdentityServiceConfigurationProvider
       IIdentityServiceConfigurationProvider,
       IConfigurationWriteObserver<IIdentityServiceImplementationConfiguration>,
       IConfigurationListSearch,
-      IReferencedConfigurationProvider<IIdentityServiceImplementationConfiguration>
+      IReferencedConfigurationProvider<IIdentityServiceImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = IdentityDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

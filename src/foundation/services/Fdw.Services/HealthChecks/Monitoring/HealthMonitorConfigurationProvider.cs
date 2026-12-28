@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.HealthChecks.Monitoring;
 
 /// <summary>Supplies the HealthMonitor configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class HealthMonitorConfigurationProvider
     : DomainConfigurationProviderBase<IHealthMonitorImplementationConfiguration>,
       IHealthMonitorConfigurationProvider

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Hosts;
 
 /// <summary>Supplies the OutboundIdentity configuration.</summary>
+[NotLimitedToTenant("The table has no tenant column.")]
 public sealed class OutboundIdentityConfigurationProvider
     : DomainConfigurationProviderBase<IOutboundIdentityImplementationConfiguration>,
       IOutboundIdentityConfigurationProvider

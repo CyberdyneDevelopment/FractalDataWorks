@@ -11,6 +11,7 @@ using Fdw.Services.Credentials.Abstractions.Outcomes;
 using Fdw.Services.Users.Configuration;
 using Fdw.Services.Users.Services;
 using Fdw.Services.Users.Tests.TestSupport;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Configuration;
 using Moq;
@@ -122,7 +123,8 @@ public class UserCredentialServiceTests
         ICredentialServiceProvider credentialServiceProvider,
         UserConfigurationProvider userProvider,
         UsersServiceImplementationConfiguration? policy = null,
-        string? credentialServiceName = "Vault")
+        string? credentialServiceName = "Vault",
+        ILogger<UserCredentialService>? logger = null)
     {
         var configuration = policy ?? new UsersServiceImplementationConfiguration();
         configuration.CredentialServiceName = credentialServiceName;
@@ -144,7 +146,20 @@ public class UserCredentialServiceTests
             ConfigurationStore.UsersService(configuration).Provider,
             userProvider,
             new Fdw.Services.Authentication.Abstractions.Security.AuthenticationContextAccessor(),
-            NullLogger<UserCredentialService>.Instance);
+            logger ?? NullLogger<UserCredentialService>.Instance);
+    }
+
+    /// <summary>Keeps the text of every log line.</summary>
+    private sealed class Lines<T> : ILogger<T>
+    {
+        public List<string> Written { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Written.Add(formatter(state, exception));
     }
 
     // ── Verify — guard branches (secret type / policy validity) ────────────────
@@ -270,7 +285,8 @@ public class UserCredentialServiceTests
     {
         var userId = Guid.NewGuid();
         var userStore = MakeUserStore();
-        SetupUserStoreUnreadable(userStore, new GenericMessage("security lookup blew up"));
+        var lookupMessage = new GenericMessage("security lookup blew up");
+        SetupUserStoreUnreadable(userStore, lookupMessage);
 
         var credentialServiceMock = new Mock<ICredentialService>();
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
@@ -279,7 +295,8 @@ public class UserCredentialServiceTests
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
-        result.Messages.ShouldContain(m => m.Code == "USERS-71035");
+        result.Messages.ShouldContain(m => ReferenceEquals(m, lookupMessage));
+        result.FailureReason().Code.ShouldBe("USERS-71035");
         credentialServiceMock.Verify(
             s => s.Validate(It.IsAny<Guid>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -733,6 +750,7 @@ public class UserCredentialServiceTests
     public async Task VerifyWhenLockoutCounterWriteFailsStillReturnsNoMatch()
     {
         var userId = Guid.NewGuid();
+        var lines = new Lines<UserCredentialService>();
         var userCfg = MakeUserConfig(userId, failedLoginCount: 0, lockoutEnd: null);
         var userStore = MakeUserStore();
         SetupGetUser(userStore, userId, userCfg);
@@ -744,13 +762,14 @@ public class UserCredentialServiceTests
             .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: false)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { MaxFailedLoginAttempts = 5, LockoutDurationMinutes = 15 };
-        var service = MakeService(providerMock.Object, userStore.Provider, policy);
+        var service = MakeService(providerMock.Object, userStore.Provider, policy, logger: lines);
 
         var result = await service.Verify(userId, "Password", "wrong-password", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         result.Value.ShouldNotBeNull();
         result.Value.Name.ShouldBe("NoMatch");
+        lines.Written.ShouldContain(line => line.Contains("lockout counter", StringComparison.Ordinal) && line.Contains("write conflict", StringComparison.Ordinal));
     }
 
     [Fact]

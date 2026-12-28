@@ -77,6 +77,16 @@ public sealed class DataSetVariationConfigurationProvider : IDataSetVariationCon
     }
 
     /// <inheritdoc/>
+    public async Task<IGenericResult> Create(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default)
+    {
+        DataSetVariationProviderLog.Saving(_logger, name);
+        var based = await RequireBase(variation, name, ct).ConfigureAwait(false);
+        return based.IsFailure
+            ? based
+            : await _dataSets.Create(variation, DomainName, VariationDataSetConfiguration.ImplementationName, name, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
     public async Task<IGenericResult> Update(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default)
     {
         DataSetVariationProviderLog.Saving(_logger, name);

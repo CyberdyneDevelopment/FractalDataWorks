@@ -173,7 +173,7 @@ public abstract class CreateDataSetVariationEndpointBase
             CreatedAt = DateTimeOffset.UtcNow,
         };
         DataSetNames.Set(variation, request.DisplayName, request.Abbreviation);
-        var saved = await _variations.Save(variation, variation.Name, ct).ConfigureAwait(false);
+        var saved = await _variations.Create(variation, variation.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<DataSetVariationResponse>();
 
         DataSetVariationLog.CreatedVariation(Logger, request.Name, workspace.Value.Name, main.Name);

@@ -32,7 +32,8 @@ public sealed class ScheduleConfigurationProvider
       IConfigurationWriteObserver<IScheduleImplementationConfiguration>,
       IConfigurationOwnText<IScheduleImplementationConfiguration>,
       IReferencedConfigurationProvider<IScheduleImplementationConfiguration>,
-      IConfigurationListLeavesOutUnattached
+      IConfigurationListLeavesOutUnattached,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = ScheduleDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

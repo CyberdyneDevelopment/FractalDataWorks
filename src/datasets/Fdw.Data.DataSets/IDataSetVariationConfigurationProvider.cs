@@ -48,6 +48,12 @@ public interface IDataSetVariationConfigurationProvider : IDomainRecordProvider<
     /// <param name="ct">The cancellation token.</param>
     Task<IGenericResult> Save(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default);
 
+    /// <summary>Creates a variation; refused when a data set has the name already.</summary>
+    /// <param name="variation">The variation.</param>
+    /// <param name="name">The data set's name.</param>
+    /// <param name="ct">The cancellation token.</param>
+    Task<IGenericResult> Create(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default);
+
     /// <summary>Updates the variation with this name; it must exist.</summary>
     /// <param name="variation">The variation.</param>
     /// <param name="name">The data set's name.</param>

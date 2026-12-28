@@ -148,7 +148,11 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
             .Value(new AuthenticationExecutionConsumeUpdate { ConsumedAt = now });
 
         var consumeResult = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, consumeCall, cancellationToken).ConfigureAwait(false);
-        if (consumeResult.IsFailure || consumeResult.Value != 1)
+        // An update that failed says nothing about the token, so its failure goes on, never as a token that cannot be resumed.
+        if (consumeResult.IsFailure)
+            return consumeResult.ToNewResult<ExecutionRecord>();
+
+        if (consumeResult.Value != 1)
         {
             // Missing, expired, and already-consumed all land here, identically — see the table's
             // own MS_Description. Distinguishing them would tell a caller a token was real, only stale.
@@ -184,9 +188,16 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
             // The execution row is already consumed and unresumable either way — this only affects
             // whether a later replay is reported as "already consumed" instead of "never existed" once
             // a future sweep removes the execution row. Logged, not fatal to this call.
-            DatabaseExecutionStoreLog.ConsumedTokenWriteFailed(_logger, entity.Id);
+            DatabaseExecutionStoreLog.ConsumedTokenWriteFailed(_logger, entity.Id, consumedTokenResult.FailureReason().Message);
         }
 
+        return await ReadRecord(entity, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The execution of a consumed row, with its context decrypted.</summary>
+    private async Task<IGenericResult<ExecutionRecord>> ReadRecord(
+        AuthenticationExecutionEntity entity, CancellationToken cancellationToken)
+    {
         var flow = await _flows.Get(entity.FlowName, cancellationToken).ConfigureAwait(false);
         if (flow.IsFailure)
             return flow.ToNewResult<ExecutionRecord>();

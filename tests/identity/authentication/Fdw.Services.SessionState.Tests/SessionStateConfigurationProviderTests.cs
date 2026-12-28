@@ -101,6 +101,21 @@ public class SessionStateConfigurationProviderTests
         result.IsSuccess.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task AReadThatFailsKeepsTheStoresCodeFirst()
+    {
+        var gateway = new Mock<IConfigurationGateway>();
+        gateway.Setup(g => g.Execute<IEnumerable<SessionStateRecord>>(
+                It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IEnumerable<SessionStateRecord>>.Failure(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
+
+        var result = await MakeProvider(gateway).GetRecord(Guid.NewGuid(), "any", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[0].Code.ShouldBe("TEST-81010");
+        result.Messages.Count.ShouldBe(2);
+    }
+
     // ── GetAllRecords ─────────────────────────────────────────────────────────
 
     [Fact]
@@ -185,5 +200,20 @@ public class SessionStateConfigurationProviderTests
         var result = await provider.DeleteAll(userId, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AGatewayThatIsRefusedIsThrownWithTheReason()
+    {
+        var gatewayProvider = new Mock<IConfigurationGatewayProvider>();
+        gatewayProvider
+            .Setup(p => p.Get(It.IsAny<string>()))
+            .Returns(GenericResult<IConfigurationGateway>.Failure(new GenericMessage("the gateway is not registered")));
+        var provider = new SessionStateConfigurationProvider(gatewayProvider.Object, NullLogger<SessionStateConfigurationProvider>.Instance);
+
+        var thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => provider.DeleteAll(Guid.NewGuid(), TestContext.Current.CancellationToken));
+
+        thrown.Message.ShouldContain("the gateway is not registered");
     }
 }

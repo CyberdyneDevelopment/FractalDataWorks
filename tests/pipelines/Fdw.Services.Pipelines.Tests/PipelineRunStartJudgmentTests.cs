@@ -11,13 +11,17 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Data;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Configuration;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Transforms;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Pipelines.Abstractions;
+using Fdw.Services.Pipelines.Tests.TestSupport;
+using Fdw.Tests.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -154,6 +158,37 @@ public sealed class PipelineRunStartJudgmentTests
                 It.Is<IReadOnlyList<DataStoreRunTarget>>(targets => targets.Contains(new DataStoreRunTarget("Warehouse", "orders/v1", "orders-clean"))),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AStartInATenantReachesTheTenantsOwnStoreWhenAnotherTenantHasOneOfTheName()
+    {
+        WarehouseReachable();
+        var connection = Guid.CreateVersion7();
+        var main = new Mock<IConnectionImplementationConfiguration>();
+        main.SetupProperty(c => c.Name, "Main");
+        _connections
+            .Setup(p => p.Get(connection, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(main.Object));
+        var stores = new ConfiguredDataStoreProvider(
+            null,
+            StoredDataStores.Readable(
+                TenantRows<DataStoreDomainConfiguration>.UnderASystemContextOf(
+                    TenantId,
+                    StoredDataStores.Domain,
+                    (StoredDataStores.Row(Guid.CreateVersion7(), "Warehouse", Guid.CreateVersion7()), Guid.CreateVersion7()),
+                    (StoredDataStores.Row(Guid.CreateVersion7(), "Warehouse", connection), TenantId))),
+            Mock.Of<IDataStoreBuilderSelector>());
+        _dataStores
+            .Setup(p => p.GetReference("Warehouse", It.IsAny<CancellationToken>()))
+            .Returns((string name, CancellationToken ct) => stores.GetReference(name, ct));
+
+        var result = await Build().Judge(Start("etl-runner"), WritesTheWarehouse(), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        _connections.Verify(p => p.Get(connection, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

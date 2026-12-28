@@ -25,7 +25,8 @@ public sealed class CategoryConfigurationProvider
       IConfigurationReadObserver<ICategoryImplementationConfiguration>,
       IConfigurationDomainReadObserver<CategoryDomainConfiguration>,
       IReferencedConfigurationProvider<ICategoryImplementationConfiguration>,
-      IConfigurationListSearch
+      IConfigurationListSearch,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = CategoryDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

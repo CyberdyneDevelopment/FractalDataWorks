@@ -518,6 +518,9 @@ public sealed class ConfigurationSetReadTests
         /// <inheritdoc/>
         public Guid? SystemContextTenant => null;
 
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
         public int Reads(string container) => _reads.GetValueOrDefault(container);
 
         public void Add(string container, params Dictionary<string, object?>[] rows)

@@ -1825,6 +1825,9 @@ public sealed class RecursiveCascadeSaveTests
         /// <inheritdoc/>
         public Guid? SystemContextTenant => null;
 
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
         /// <summary>The rows each container's retire answers, and the version a write of the root replaces, by container (FDW-8006).</summary>
         public Dictionary<string, List<Dictionary<string, object?>>> RetiredRows { get; init; } = new(StringComparer.Ordinal);
 
@@ -2126,6 +2129,9 @@ public sealed class RecursiveCascadeSaveTests
 
         /// <inheritdoc/>
         public Guid? SystemContextTenant => null;
+
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
 
         public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);

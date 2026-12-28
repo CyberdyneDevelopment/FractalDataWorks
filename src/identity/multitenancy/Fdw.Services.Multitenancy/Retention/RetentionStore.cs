@@ -6,6 +6,7 @@ using Fdw.Commands.Data;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Logging;
+using Fdw.Services.Tenants;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Multitenancy;
@@ -36,7 +37,7 @@ internal sealed class RetentionStore
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return GenericResult<IReadOnlyList<TRow>>.Failure(RetentionLog.ReadFailed(_logger, what, gateway.CurrentMessage));
+            return UpstreamFailure.Of(gateway, RetentionLog.ReadFailed(_logger, what, gateway.CurrentMessage)).ToNewResult<IReadOnlyList<TRow>>();
         }
 
         var read = await resolved.Execute<IEnumerable<TRow>>(
@@ -44,6 +45,6 @@ internal sealed class RetentionStore
             cancellationToken).ConfigureAwait(false);
         return read.IsSuccess && read.Value is { } rows
             ? GenericResult<IReadOnlyList<TRow>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<TRow>>.Failure(RetentionLog.ReadFailed(_logger, what, read.CurrentMessage));
+            : UpstreamFailure.Of(read, RetentionLog.ReadFailed(_logger, what, read.CurrentMessage)).ToNewResult<IReadOnlyList<TRow>>();
     }
 }

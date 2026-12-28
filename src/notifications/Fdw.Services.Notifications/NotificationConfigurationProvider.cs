@@ -34,7 +34,8 @@ public sealed class NotificationConfigurationProvider
       IConfigurationWriteObserver<INotificationImplementationConfiguration>,
       IConfigurationReadObserver<INotificationImplementationConfiguration>,
       IConfigurationOwnText<NotificationDomainConfiguration>,
-      IReferencedConfigurationProvider<INotificationImplementationConfiguration>
+      IReferencedConfigurationProvider<INotificationImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = NotificationDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

@@ -19,6 +19,7 @@ namespace Fdw.Services.Authentication.Flow;
 /// so this provider never fills the text on load: the flow administration, which shows it, reads it once for its answer. A flow loaded here carries a null text, and saving
 /// it again (a gate or an on/off switch changed) keeps the stored one.
 /// </remarks>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class AuthenticationFlowConfigurationProvider
     : DomainConfigurationProviderBase<IAuthenticationFlowImplementationConfiguration>,
       IAuthenticationFlowConfigurationProvider,

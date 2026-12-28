@@ -60,10 +60,11 @@ internal static partial class BindingLog
     /// <summary>A binding resolved a sign-in, and the first-use stamp could not be written.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="issuer">The authority that asserted the subject.</param>
+    /// <param name="reason">Why the stamp was not recorded.</param>
     [MessageLogging(EventId = 91314, Level = LogLevel.Warning,
-        Message = "A subject from '{issuer}' signed in, but the binding's first-use stamp was not recorded: the binding still reads as pending")]
+        Message = "A subject from '{issuer}' signed in, but the binding's first-use stamp was not recorded: the binding still reads as pending: {reason}")]
     internal static partial IGenericMessage FirstUseNotRecorded(
-        ILogger<ExternalIdentityBinding> logger, string issuer);
+        ILogger<ExternalIdentityBinding> logger, string issuer, string reason);
 
     /// <summary>No open invitation matched the verified address at this issuer.</summary>
     /// <param name="logger">The logger.</param>

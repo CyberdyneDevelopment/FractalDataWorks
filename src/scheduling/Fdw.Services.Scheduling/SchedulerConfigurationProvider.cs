@@ -11,7 +11,8 @@ namespace Fdw.Services.Scheduling;
 /// <summary>Supplies the Scheduler configuration.</summary>
 public sealed class SchedulerConfigurationProvider
     : DomainConfigurationProviderBase<ISchedulerImplementationConfiguration>,
-      ISchedulerConfigurationProvider
+      ISchedulerConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="SchedulerConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

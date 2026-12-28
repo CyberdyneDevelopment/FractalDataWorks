@@ -128,7 +128,10 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         var loadResult = await _userProvider.Get(result.Value.UserId, ct).ConfigureAwait(false);
         if (!loadResult.IsSuccess || loadResult.Value is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateUserCreatedButNotReRead(EndpointLogger, req.Username, result.Value.UserId)), HttpContext)).ConfigureAwait(false);
+            // The account exists, so the endpoint's own failure comes first: a read answered as "not found" would say that nothing was created.
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(
+                GenericResult.Failure([UserEndpointLog.CreateUserCreatedButNotReRead(EndpointLogger, req.Username, result.Value.UserId), .. loadResult.Messages]),
+                HttpContext)).ConfigureAwait(false);
             return;
         }
 

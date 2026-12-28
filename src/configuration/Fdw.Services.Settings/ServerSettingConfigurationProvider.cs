@@ -25,6 +25,7 @@ namespace Fdw.Services.Settings;
 /// is itself a server setting, so a read that filled it would read the setting it is reading. The endpoint or service that shows a text reads it once for its answer.
 /// A record loaded here carries a null text, and saving it unchanged keeps the stored one.
 /// </remarks>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class ServerSettingConfigurationProvider
     : DomainConfigurationProviderBase<IServerSettingImplementationConfiguration>,
       IServerSettingConfigurationProvider,

@@ -20,6 +20,7 @@ namespace Fdw.Services.TokenManagers;
 /// type <c>TokenManager</c>, written in the unit of the manager's save and removed with it. No route shows a token manager's text, and a manager is read when a token is
 /// issued, with no caller to state a language, so nothing fills it on load: a manager loaded here carries a null text, and saving it again keeps the stored one.
 /// </remarks>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class TokenManagerConfigurationProvider
     : DomainConfigurationProviderBase<ITokenManagerImplementationConfiguration>,
       ITokenManagerConfigurationProvider,

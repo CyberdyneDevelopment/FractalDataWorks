@@ -542,8 +542,8 @@ public static partial class UserLog
     [MessageLogging(
         EventId = 71034,
         Level = LogLevel.Error,
-        Message = "Failed to update the lockout counter for user {userId}")]
-    public static partial IGenericMessage LockoutCounterUpdateFailed(ILogger logger, Guid userId);
+        Message = "Failed to update the lockout counter for user {userId}: {reason}")]
+    public static partial IGenericMessage LockoutCounterUpdateFailed(ILogger logger, Guid userId, string reason);
 
     /// <summary>Logs that a sign-in left a failed-attempt count or a lockout alone, because it is newer than the one the sign-in saw.</summary>
     [MessageLogging(

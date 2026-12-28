@@ -167,8 +167,8 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
         var record = await _configuration.Get(header.Id, cancellationToken).ConfigureAwait(false);
         if (!record.IsSuccess || record.Value is not IJwtBearerAuthenticationConfiguration body)
         {
-            return GenericResult<TokenValidationParameters>.Failure(
-                AuthenticationValidationLog.JwtBearerEntryUnreadable(_log, ServiceName));
+            return UpstreamFailure.Of(record, AuthenticationValidationLog.JwtBearerEntryUnreadable(_log, ServiceName))
+                .ToNewResult<TokenValidationParameters>();
         }
 
         var declared = ReadDeclarations(body);
@@ -254,7 +254,7 @@ internal sealed class JwtBearerAuthenticationHandler : IAuthenticationHandler
 
         if (permissions.IsFailure || permissions.Value is not { } granted)
         {
-            return GenericResult.Failure(AuthenticationValidationLog.DeclaredRolesNotResolved(
+            return UpstreamFailure.Of(permissions, AuthenticationValidationLog.DeclaredRolesNotResolved(
                 _log, ServiceName, string.Join(", ", roles),
                 permissions.NoValueReason().Message));
         }

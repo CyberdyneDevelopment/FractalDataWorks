@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Authentication.Validation;
 
 /// <summary>Supplies the AuthenticationService configuration.</summary>
+[NotLimitedToTenant("The table has no tenant column.")]
 public sealed class AuthenticationServiceConfigurationProvider
     : DomainConfigurationProviderBase<IAuthenticationServiceImplementationConfiguration>,
       IAuthenticationServiceConfigurationProvider

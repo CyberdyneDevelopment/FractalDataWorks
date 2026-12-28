@@ -29,6 +29,8 @@ public sealed class DataSetVariationBaseCitationTests
                     baseExists ? new SimpleDataSetConfiguration { Id = Base, Name = "Players", Implementation = "Simple" } : null!)));
         sets.Setup(p => p.Save(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        sets.Setup(p => p.Create(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
         sets.Setup(p => p.Update(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
         return sets;
@@ -48,6 +50,31 @@ public sealed class DataSetVariationBaseCitationTests
         saved.IsSuccess.ShouldBeFalse();
         saved.Code!.Code.ShouldBe("DATASETS-31102");
         saved.Details!.GetValue<string>("dataSetId").ShouldBe(Base.ToString("D"));
+        sets.Verify(p => p.Save(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ACreateThatCitesNoDataSetIsRefusedWithItsOwnCodeAndWritesNothing()
+    {
+        var sets = DataSets(baseExists: false);
+
+        var created = await Provider(sets).Create(View(), "ws/weekly", TestContext.Current.CancellationToken);
+
+        created.IsSuccess.ShouldBeFalse();
+        created.Code!.Code.ShouldBe("DATASETS-31102");
+        sets.Verify(p => p.Create(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // FDW-10939: a create never writes over the data set that has the name.
+    [Fact]
+    public async Task ACreateThatCitesADataSetThatExistsIsCreatedAndNotSaved()
+    {
+        var sets = DataSets(baseExists: true);
+
+        var created = await Provider(sets).Create(View(), "ws/weekly", TestContext.Current.CancellationToken);
+
+        created.IsSuccess.ShouldBeTrue();
+        sets.Verify(p => p.Create(It.IsAny<IDataSetVariationImplementationConfiguration>(), "DataSet", "Variation", "ws/weekly", It.IsAny<CancellationToken>()), Times.Once);
         sets.Verify(p => p.Save(It.IsAny<IDataSetVariationImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

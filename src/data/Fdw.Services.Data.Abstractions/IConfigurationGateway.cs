@@ -47,6 +47,12 @@ public interface IConfigurationGateway : IDataGateway
     Guid? SystemContextTenant { get; }
 
     /// <summary>
+    /// Gets the tenant the current context acts in, a person's, a tenant run's or a system context's, or
+    /// <see langword="null"/> when there is no context or it carries no tenant (FDW-10939).
+    /// </summary>
+    Guid? ActiveTenant { get; }
+
+    /// <summary>
     /// Executes a configuration save command that returns no materialized value (INSERT/UPDATE) against
     /// an explicitly identified container. Non-generic counterpart of
     /// <see cref="IDataGateway.Execute{T}(IDataCommand, DataStoreTarget, CancellationToken)"/> used by the

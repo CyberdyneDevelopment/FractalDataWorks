@@ -70,10 +70,11 @@ internal static partial class DatabaseExecutionStoreLog
     /// <summary>Recording a spent token in ConsumedResumeToken failed.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="executionId">The execution.</param>
+    /// <param name="reason">Why the row could not be written.</param>
     [MessageLogging(EventId = 91158, Level = LogLevel.Error,
-        Message = "Execution {executionId} was consumed but its ConsumedResumeToken row could not be written")]
+        Message = "Execution {executionId} was consumed but its ConsumedResumeToken row could not be written: {reason}")]
     internal static partial IGenericMessage ConsumedTokenWriteFailed(
-        ILogger<DatabaseExecutionStore> logger, Guid executionId);
+        ILogger<DatabaseExecutionStore> logger, Guid executionId, string reason);
 
     /// <summary>A consumed execution's decrypted ContextData did not deserialize.</summary>
     /// <param name="logger">The logger.</param>

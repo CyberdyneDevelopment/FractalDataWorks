@@ -25,7 +25,8 @@ public sealed class CalculationVersionConfigurationProvider
       IConfigurationWriteObserver<ICalculationVersionImplementationConfiguration>,
       IConfigurationReadObserver<ICalculationVersionImplementationConfiguration>,
       IConfigurationDomainReadObserver<CalculationVersionDomainConfiguration>,
-      IReferencedConfigurationProvider<ICalculationVersionImplementationConfiguration>
+      IReferencedConfigurationProvider<ICalculationVersionImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string DescriptionType = CalculationVersionDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

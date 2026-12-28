@@ -33,7 +33,8 @@ public sealed class RoleConfigurationProvider
       IReferencedConfigurationProvider<IRoleImplementationConfiguration>,
       IConfigurationWriteObserver<IRoleImplementationConfiguration>,
       IConfigurationReadObserver<IRoleImplementationConfiguration>,
-      IConfigurationOwnText<RoleDomainConfiguration>
+      IConfigurationOwnText<RoleDomainConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = RoleDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

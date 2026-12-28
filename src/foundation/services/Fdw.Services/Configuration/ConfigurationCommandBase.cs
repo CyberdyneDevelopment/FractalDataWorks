@@ -164,14 +164,17 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     }
 
     /// <summary>
-    /// Whether the domain's table carries a <c>TenantId</c> column, so a read or write by name can be limited to a tenant: a
+    /// Whether the record's type tells that its table carries a <c>TenantId</c> column, so a read or write by name can be limited to a tenant: a
     /// tenant-owned record (its own <c>TenantId</c>), or an organization-owned one — an organization is within a tenant, so
     /// <c>conn.Connection</c>, <c>pipe.Pipeline</c> and <c>data.DataSet</c> carry the tenant too, though the record surfaces
     /// only the organization (FDW-10867). The query filters the column by name; it does not read it off the record.
     /// </summary>
-    private static bool TableCarriesTenant
+    private static bool RecordCarriesTenant
         => typeof(ITenantOwnedDomainConfiguration).IsAssignableFrom(typeof(TConfig))
             || typeof(IOrganizationOwnedDomainConfiguration).IsAssignableFrom(typeof(TConfig));
+
+    /// <summary>Whether the table has a <c>TenantId</c> column: the record's type tells it, or the domain's provider declares it (FDW-10906).</summary>
+    internal virtual bool TableCarriesTenant => RecordCarriesTenant;
 
     /// <summary>
     /// The condition that limits a read under a system context carrying <paramref name="systemTenant"/> to the rows of that
@@ -183,14 +186,21 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// <see cref="ApplySystemTenantScope"/> on a builder — are the same filter and change together.
     /// </summary>
     protected static IFilterNode? SystemTenantScope(Guid? systemTenant)
-        => systemTenant is { } tenant && TableCarriesTenant
+        => TenantCondition(systemTenant, RecordCarriesTenant);
+
+    private static IFilterNode? TenantCondition(Guid? systemTenant, bool carriesTenant)
+        => systemTenant is { } tenant && carriesTenant
             ? MemberScope.OrPlatform(MemberScope.OfTenant(tenant))
             : null;
 
     /// <summary>Adds <see cref="SystemTenantScope"/> to a builder, or returns it unchanged when there is no scope (FDW-10867).</summary>
     protected static QueryCommandBuilder<TConfig> ApplySystemTenantScope(QueryCommandBuilder<TConfig> builder, Guid? systemTenant)
+        => AddTenantCondition(builder, systemTenant, RecordCarriesTenant);
+
+    /// <summary>Adds the same condition for a table the caller knows to carry a tenant or not (FDW-10906).</summary>
+    private protected static QueryCommandBuilder<TConfig> AddTenantCondition(QueryCommandBuilder<TConfig> builder, Guid? systemTenant, bool carriesTenant)
     {
-        if (systemTenant is not { } tenant || !TableCarriesTenant)
+        if (systemTenant is not { } tenant || !carriesTenant)
             return builder;
 
         return builder
@@ -214,11 +224,12 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
     /// </param>
     public virtual IDataCommand Get(string dataStoreName, string pathName, string name, DateTimeOffset? asOf = null, Guid? systemTenant = null)
     {
-        return ApplySystemTenantScope(
+        return AddTenantCondition(
                 ApplyVersionFilter(
                     new QueryCommandBuilder<TConfig>(dataStoreName, pathName, TableName).Where(NameColumn, name),
                     asOf),
-                systemTenant)
+                systemTenant,
+                TableCarriesTenant)
             .Build().Command;
     }
 
@@ -501,7 +512,7 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
         };
 
     // The caller's filter narrows the current rows; it never widens them. A system context's tenant narrows them again (FDW-10867).
-    private static FilterExpression QueryFilter(DomainQuery query, Guid? systemTenant = null)
+    private FilterExpression QueryFilter(DomainQuery query, Guid? systemTenant = null)
     {
         var nodes = new List<IFilterNode>
         {
@@ -510,7 +521,7 @@ public abstract class ConfigurationCommandBase<TConfig> : IConfigurationCommands
         };
         if (query.Filter?.Root is { } asked)
             nodes.Add(asked);
-        if (SystemTenantScope(systemTenant) is { } scope)
+        if (TenantCondition(systemTenant, TableCarriesTenant) is { } scope)
             nodes.Add(scope);
 
         return new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = nodes } };

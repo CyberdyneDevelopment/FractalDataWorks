@@ -100,6 +100,15 @@ public sealed class AdministratorOfOrganizationTests
     }
 
     [Fact]
+    public async Task AMembershipThatCannotBeReadKeepsItsOwnFailure()
+    {
+        _access.Setup(t => t.ValidateTenantAccess(Tenant, Administrator.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("the store is down")));
+
+        (await Part.Check(NewLegal(), Token)).CurrentMessage.ShouldBe("the store is down");
+    }
+
+    [Fact]
     public async Task AnOrganizationToCopyThatDoesNotExistIsRefused()
     {
         _organizations.Setup(p => p.Get(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));

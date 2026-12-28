@@ -68,6 +68,9 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     public Guid? SystemContextTenant => null;
 
     /// <inheritdoc/>
+    public Guid? ActiveTenant { get; init; }
+
+    /// <inheritdoc/>
     public int KeyChunkSize => 1000;
 
     /// <inheritdoc/>

@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
-using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -119,10 +118,10 @@ public sealed class FeatureEnablement : IFeatureEnablement
             return tenantRows.ToNewResult<FeatureState>();
         }
 
-        var refused = await SwitchTenant(tenantId, feature.Name, enabled, rows, cancellationToken).ConfigureAwait(false);
-        if (refused is not null)
+        var switched = await SwitchTenant(tenantId, feature.Name, enabled, rows, cancellationToken).ConfigureAwait(false);
+        if (switched.IsFailure)
         {
-            return GenericResult<FeatureState>.Failure(refused);
+            return switched.ToNewResult<FeatureState>();
         }
 
         var after = await TenantStates(tenantId, cancellationToken).ConfigureAwait(false);
@@ -165,10 +164,10 @@ public sealed class FeatureEnablement : IFeatureEnablement
             return organizationRows.ToNewResult<FeatureState>();
         }
 
-        var refused = await SwitchOrganization(tenantId, organizationId, feature.Name, enabled, organization, cancellationToken).ConfigureAwait(false);
-        if (refused is not null)
+        var switched = await SwitchOrganization(tenantId, organizationId, feature.Name, enabled, organization, cancellationToken).ConfigureAwait(false);
+        if (switched.IsFailure)
         {
-            return GenericResult<FeatureState>.Failure(refused);
+            return switched.ToNewResult<FeatureState>();
         }
 
         var after = await StatesOf(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
@@ -196,20 +195,20 @@ public sealed class FeatureEnablement : IFeatureEnablement
         return new FeatureState(feature.Name, feature.DisplayName, feature.Description, on, on ? null : FeatureState.TenantLevel);
     }
 
-    // The refusal for a switch that could not be written, or null; a switch to the state a feature is already in writes nothing.
-    private async Task<IGenericMessage?> SwitchTenant(
+    // Writes the switch, or the failure that says why it could not be written; a switch to the state a feature is already in writes nothing.
+    private async Task<IGenericResult> SwitchTenant(
         Guid tenantId, string feature, bool enabled, IReadOnlyList<TenantFeatureRow> rows, CancellationToken cancellationToken)
     {
         var present = rows.Any(row => Same(row.Feature, feature));
         if (enabled == present)
         {
-            return null;
+            return GenericResult.Success();
         }
 
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", gateway.CurrentMessage);
+            return UpstreamFailure.Of(gateway, FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", gateway.CurrentMessage));
         }
 
         var written = enabled
@@ -223,26 +222,26 @@ public sealed class FeatureEnablement : IFeatureEnablement
                 cancellationToken).ConfigureAwait(false);
         if (written.IsFailure)
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", written.CurrentMessage);
+            return GenericResult.Caused(written, FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", written.CurrentMessage));
         }
 
         LogSwitched(enabled, feature, TenantLevel, tenantId);
-        return null;
+        return GenericResult.Success();
     }
 
-    private async Task<IGenericMessage?> SwitchOrganization(
+    private async Task<IGenericResult> SwitchOrganization(
         Guid tenantId, Guid organizationId, string feature, bool enabled, IReadOnlyList<OrganizationFeatureRow> rows, CancellationToken cancellationToken)
     {
         var present = rows.Any(row => Same(row.Feature, feature));
         if (enabled == present)
         {
-            return null;
+            return GenericResult.Success();
         }
 
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", gateway.CurrentMessage);
+            return UpstreamFailure.Of(gateway, FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", gateway.CurrentMessage));
         }
 
         var written = enabled
@@ -256,11 +255,11 @@ public sealed class FeatureEnablement : IFeatureEnablement
                 cancellationToken).ConfigureAwait(false);
         if (written.IsFailure)
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", written.CurrentMessage);
+            return GenericResult.Caused(written, FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", written.CurrentMessage));
         }
 
         LogSwitched(enabled, feature, OrganizationLevel, organizationId);
-        return null;
+        return GenericResult.Success();
     }
 
     private void LogSwitched(bool enabled, string feature, string level, Guid id)
@@ -283,8 +282,8 @@ public sealed class FeatureEnablement : IFeatureEnablement
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return GenericResult<IReadOnlyList<TenantFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of tenant '{tenantId}'", gateway.CurrentMessage));
+            return UpstreamFailure.Of(
+                gateway, FeatureEnablementLog.ReadFailed(_logger, $"The features of tenant '{tenantId}'", gateway.CurrentMessage)).ToNewResult<IReadOnlyList<TenantFeatureRow>>();
         }
 
         var read = await resolved.Execute<IEnumerable<TenantFeatureRow>>(
@@ -293,8 +292,8 @@ public sealed class FeatureEnablement : IFeatureEnablement
             cancellationToken).ConfigureAwait(false);
         return read.IsSuccess && read.Value is { } rows
             ? GenericResult<IReadOnlyList<TenantFeatureRow>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<TenantFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of tenant '{tenantId}'", read.CurrentMessage));
+            : UpstreamFailure.Of(
+                read, FeatureEnablementLog.ReadFailed(_logger, $"The features of tenant '{tenantId}'", read.CurrentMessage)).ToNewResult<IReadOnlyList<TenantFeatureRow>>();
     }
 
     // Why only current rows that are not deleted: as for the rows of a tenant.
@@ -304,8 +303,8 @@ public sealed class FeatureEnablement : IFeatureEnablement
         var gateway = Gateway();
         if (gateway.IsFailure || gateway.Value is not { } resolved)
         {
-            return GenericResult<IReadOnlyList<OrganizationFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of organization '{organizationId}'", gateway.CurrentMessage));
+            return UpstreamFailure.Of(
+                gateway, FeatureEnablementLog.ReadFailed(_logger, $"The features of organization '{organizationId}'", gateway.CurrentMessage)).ToNewResult<IReadOnlyList<OrganizationFeatureRow>>();
         }
 
         var read = await resolved.Execute<IEnumerable<OrganizationFeatureRow>>(
@@ -314,7 +313,7 @@ public sealed class FeatureEnablement : IFeatureEnablement
             cancellationToken).ConfigureAwait(false);
         return read.IsSuccess && read.Value is { } rows
             ? GenericResult<IReadOnlyList<OrganizationFeatureRow>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<OrganizationFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of organization '{organizationId}'", read.CurrentMessage));
+            : UpstreamFailure.Of(
+                read, FeatureEnablementLog.ReadFailed(_logger, $"The features of organization '{organizationId}'", read.CurrentMessage)).ToNewResult<IReadOnlyList<OrganizationFeatureRow>>();
     }
 }

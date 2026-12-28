@@ -246,4 +246,9 @@ public static partial class SessionLog
     [MessageLogging(EventId = 21800, Level = LogLevel.Error,
         Message = "Acting as a role needs the role's name, and the name given is empty")]
     public static partial IGenericMessage ActingRoleNameRequired(ILogger logger);
+
+    /// <summary>Error: a new acting session could not be ended after the session under it could not be put to sleep.</summary>
+    [MessageLogging(EventId = 71130, Level = LogLevel.Error,
+        Message = "Acting session {sessionId} could not be ended after the session under it could not be put to sleep, so both are live: {reason}")]
+    public static partial IGenericMessage ActingSessionNotUndone(ILogger logger, Guid sessionId, string reason);
 }

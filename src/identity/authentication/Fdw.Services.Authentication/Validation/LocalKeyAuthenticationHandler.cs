@@ -208,8 +208,8 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
         var credentials = await _credentials.Current(cancellationToken).ConfigureAwait(false);
         if (!credentials.IsSuccess || credentials.Value is not { Key: { } key })
         {
-            return GenericResult<TokenValidationParameters>.Failure(
-                AuthenticationValidationLog.LocalSigningKeyUnavailable(_log, ServiceName));
+            return UpstreamFailure.Of(credentials, AuthenticationValidationLog.LocalSigningKeyUnavailable(_log, ServiceName))
+                .ToNewResult<TokenValidationParameters>();
         }
 
         return GenericResult<TokenValidationParameters>.Success(new TokenValidationParameters

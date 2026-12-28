@@ -147,6 +147,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A configuration read that finds nothing is kept, and a server setting turns that off (FDW-9956, FDW 1.9.0).** `ConfigurationGateway` kept a read only when it found something, so a lookup that rightly finds nothing (a tenant with no value of its own for a setting, a store or connection with no rows of a child kind) went to the database on every call: on one host, about 256,000 reads in 18 minutes, about 91% of them empty (`settings.TenantSetting` by name, `catalog.Description`, `data.DataContainerPagingSetting`, `data.DataPathPolicy`, `data.FileTypeHandlerOverride`, `data.DataStoreWorkingPath`, `conn.ConnectionDisabled`, `conn.MsSqlConnectionProperty`, `conn.MsSqlConnectionLimit`). An empty read is now kept as any read is, and a write to a table it read drops it here and in the other hosts, so a row written later is seen at once. The caller's session context decides through the new `KeepsEmptyReads` (see Breaking): the MsSql deny principal, which a request reads as before its own context is set, keeps no empty answer. Whether a host keeps them is the server setting `KeepEmptyConfigurationReads` (yes or no), read once at host start; not set, what the host declares in `ConfigurationGatewayTypes.KeepEmptyReads` applies (kept). This also makes the description language read of every description fill (`DescriptionService.Language`, which asks for the tenant's own `DescriptionLanguage` row by name) a cache read after the first.
 - **A setting whose name has a dot can be written, and a refused value or name answers 400 (FDW-9956, FDW 1.9.0).** The server, tenant and role setting validators held the name to `IsValidName`, which refuses a dot, so `Documents.PreviewMaxRows` or `Model.X.ContextTokens` could not be written. They now use `SettingNameRules.IsValidSettingName` (`Fdw.Services.Settings.Validation`): segments joined by single dots, the first starting with a letter, each of letters, numbers, underscores or hyphens; `IsValidName` is unchanged for every other configuration. `InheritedSettings` answered every refused write with `SETTINGS-72901` (502); a write the setting's validation refuses now answers the new `SETTINGS-22902` (400) with the validation's reason, and a store failure keeps `SETTINGS-72901`.
 
+## [1.14.0] - 2026-12-27
+
+### Added
+
+- **`IConfigurationTableCarriesTenant` (FDW-10906).** A domain provider of your own declares it when its table has a `TenantId` column that its record does not carry. Its members are then read, changed and deleted by name as the entry below describes. Without it, such a provider works as before.
+
+- **`[NotLimitedToTenant("reason")]` (FDW-10949).** An attribute for a domain provider of your own whose members a system context reaches in every tenant. It holds the reason and changes nothing at run time.
+
+### Changed
+
+- **Breaking for your own implementation of `IConfigurationGateway` (FDW-10939).** The interface has a member `ActiveTenant`, the tenant the current context acts in, or null. A gateway derived from the framework's, or a host that uses it, changes nothing.
+
+- **Breaking for your own implementation of `IDataSetVariationConfigurationProvider` (FDW-10939).** The interface has a member `Create`, which refuses a name that a data set has already. `Save` is as before.
+
+- **The database takes one shared row of a name for answer policies, notification channels, workspace templates and connections (FDW-10935).** Each of the four tables has a unique index on the name over the current rows of the global and the default tenant, and of the system tenant for connections. An ordinary tenant can still have its own row with that name. Before you publish the database, run `scripts/migrations/SharedNames-UniqueIndex.sql` of the databases repository: it lists the pairs that exist and stops when there is one.
+
+### Fixed
+
+- **A schedule or a scheduler found by name under a system context is the tenant's own or a shared one (FDW-10906).** When a system context carries a tenant, a read by name or by a query sees only that tenant's rows and the shared (global and default) rows, as for connections, pipelines and data sets since 1.13.0. A delete by name reaches that tenant's own row only. Before, a name that two tenants had was refused, and a name that only another tenant had found that tenant's row. No create, endpoint or configuration class changes.
+
+- **A save by name under a system context no longer changes another tenant's member (FDW-10906).** This is for schedules, schedulers, connections, pipelines and data sets. A record without an Id, saved under a name that only another tenant had, was written over that tenant's member. It now makes a member of the context's own tenant. A create under such a name is no longer refused. A name that a shared row has is covered by the next entry.
+
+- **A `Save` by name alone is refused when the member with that name belongs to another tenant (FDW-10939).** This is for schedules, schedulers, connections, pipelines and data sets. Your own code can meet it when it calls `Save` with a record that has no Id, or an Id no member has:
+  - in an ordinary tenant, as a person, a tenant run or a system context, for a name that only a shared (global or default) row has. A read of these kinds by name finds one row and does not take the tenant's own row first, so a second row of the name would make every read by it ambiguous in that tenant. `Create` refuses such a name as well, as before. Under a system context, a name that only another ordinary tenant has makes a member of the context's own tenant, as in the entry above;
+  - under a system context without a tenant, or as a person who acts in the global tenant, for a name that an ordinary tenant's member has.
+
+  The save changes nothing and answers `SERVICES-41065`. To change that member, read it and save the record with its Id. A `Save` with the member's Id works as before. `Update` does too, except as the next entry describes.
+
+- **An `Update` by name alone under a system context with a tenant no longer writes over a shared member (FDW-10946).** This is for schedules, schedulers, connections, pipelines, data sets and notification channels. A record without an Id, updated under a name that only a shared row has, was written over that row, which every tenant reads. It is refused now with `SERVICES-41065`. To change the shared member, update it with its Id.
+
+- **A notification channel found by name under a system context with a tenant is the tenant's own or a shared one (FDW-10946).** The four entries above now hold for channels. A save, an update or a delete by name alone no longer changes a channel of another tenant or a shared one. FDW has no route or service that wrote a channel that way; your own code can meet it.
+
+- **A webhook or an orchestration starts its pipeline when another tenant has a data store of the same name (FDW-10949).** Both start a pipeline under a system context with a tenant. When two tenants each had a data store with the name the pipeline uses, the start was refused, because the name found both. It now finds the tenant's own data store or a shared one. The entries above for a save, an update and a delete by name alone now hold for data stores too, with `SERVICES-41065` for a refusal.
+
+- **28 more kinds are found by name in the tenant of a system context only (FDW-10949).** Under a system context with a tenant, a name finds the tenant's own member or a shared one, and a save, an update or a delete by name alone changes no member of another tenant and no shared one. The kinds are:
+  - apps, calculations and their versions, categories, glossary terms and their versions, tags, notes;
+  - data set annotations and variation lists, data test suites, evaluations, policies, transformations;
+  - orchestration nodes, scripts, webhook triggers, notification rules;
+  - roles, role permissions, organization roles, connection assignments, identity services;
+  - themes, home pages, and the settings of a tenant, an organization and a role.
+
+  A `Save` without the member's Id is refused with `SERVICES-41065` for these kinds too, when the name belongs to a member of another tenant. This includes a save by a person. One route can answer it, `POST /data-tests/suites/{Name}`: a person in an ordinary tenant gets the refusal for a name that a shared tenant's suite has, and a person in the global tenant for a name that an ordinary tenant's suite has. Before, the suite of the other tenant was written over when the database let the person change it.
+
+- **Two creates of one name at the same time can no longer end in one written over the other (FDW-10939).** This is for the routes that create a pipeline graph (also from a template), a data view and a data set variation. The second create is answered as an existing name.
+
+- **A failure in the identity domain keeps its cause (FDW-10956).** Many reads and saves of sign-in, session state, tenants, features, retention and users replaced the failure they got with a message of their own. The code and the category of the cause come first now, and the place's own message last, so the text in the log and in `CurrentMessage` is the same as before. The HTTP status is the one of the cause: a store that does not answer is 503 or 502 where it could be 500. These answers change in particular:
+  - a sign-in that resumes with a flow that is not configured (404) or switched off (409) was 500;
+  - a sign-in code or a resume token whose update fails answers the store's failure. It was answered as a code or a token that cannot be used (401). A missing, an expired and a used one still get that answer;
+  - a tenant switch whose access check fails answers that failure and issues no token. It was 403, as for a person who is not a member;
+  - a new organization whose administrator's membership cannot be read answers that failure. It was "is not a member of tenant".
+
+  An account that is created but cannot be read again still answers its own code first, because the account exists.
+
+  Four log lines and one exception give the reason now: a first use of an external identity that is not recorded, a used resume token that is not recorded, a lockout counter that is not updated, an acting session that is not ended, and a missing gateway of the session state. The line for the acting session is new (`SESSION-71130`). What the routes answer does not change by this.
+
 ## [1.13.0] - 2026-12-27
 
 ### Upgrade

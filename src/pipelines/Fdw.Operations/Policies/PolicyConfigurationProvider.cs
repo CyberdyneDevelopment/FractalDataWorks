@@ -27,7 +27,8 @@ public sealed class PolicyConfigurationProvider
       IConfigurationWriteObserver<IPolicyImplementationConfiguration>,
       IConfigurationReadObserver<IPolicyImplementationConfiguration>,
       IReferencedConfigurationProvider<IPolicyImplementationConfiguration>,
-      IConfigurationListSearch
+      IConfigurationListSearch,
+      IConfigurationTableCarriesTenant
 {
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;
 

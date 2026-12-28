@@ -168,6 +168,19 @@ public class AuthenticationFlowAdministrationTests
     }
 
     [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AChangeWhoseSaveFailsAnswersWithTheCodeOfTheSaveFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { SaveFails = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result, "AUTHENTICATION-91302");
+        harness.Flows.Verify(f => f.LoadAndValidate(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task SwitchingOffTheLastFlowTheAdministratorSignsInThroughIsRefused()
     {
         var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null)));
@@ -485,6 +498,9 @@ public class AuthenticationFlowAdministrationTests
         /// <summary>The name of the result code the read of the role grants fails with; null for a read that succeeds.</summary>
         public string? GrantsFail { get; init; }
 
+        /// <summary>The name of the result code the save of a flow fails with; null for a save that succeeds.</summary>
+        public string? SaveFails { get; init; }
+
         public Mock<IAuthenticationFlowProvider> Flows { get; } = new();
 
         /// <summary>The descriptions the reader holds, by the Id of the flow: the flow provider never fills a text, so the administration reads it.</summary>
@@ -523,7 +539,7 @@ public class AuthenticationFlowAdministrationTests
             configuration.Setup(c => c.Update(
                     It.IsAny<AuthenticationFlowImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback<AuthenticationFlowImplementationConfiguration, string, string, string, CancellationToken>((saved, _, _, _, _) => Saved = saved)
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(() => SaveFails is null ? GenericResult.Success() : GenericResult.Failure(ServicesResultCodes.ByName(SaveFails)));
 
             Flows.Setup(f => f.LoadAndValidate(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
             Flows.Setup(f => f.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))

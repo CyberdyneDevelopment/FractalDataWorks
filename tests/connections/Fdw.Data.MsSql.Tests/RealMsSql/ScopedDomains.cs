@@ -71,7 +71,7 @@ internal static class ScopedDomains
     {
         fixture.RequireDatabase();
         const string store = ScopedDomainsFixture.StoreName;
-        var gateway = new SqlServerConfigurationGateway(await fixture.Store(), () => fixture.OpenIn(tenant));
+        var gateway = new SqlServerConfigurationGateway(await fixture.Store(), () => fixture.OpenIn(tenant)) { ActiveTenant = tenant };
         var writer = Writer();
         var reader = Reader();
         var queries = Queries();

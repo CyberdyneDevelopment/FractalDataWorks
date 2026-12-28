@@ -12,6 +12,7 @@ using Fdw.Services.Tenants.Configuration;
 namespace Fdw.Services.Tenants;
 
 /// <summary>Supplies the configured tenants, read from <c>tenant.Tenants</c> through the configuration gateway (FDW-9986).</summary>
+[NotLimitedToTenant("The tenant column of a tenant does not hold that tenant.")]
 public sealed class TenantConfigurationProvider
     : DomainConfigurationProviderBase<ITenantImplementationConfiguration, TenantDomainConfiguration>,
       ITenantConfigurationProvider

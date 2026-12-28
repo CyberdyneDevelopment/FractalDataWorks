@@ -27,7 +27,8 @@ public sealed class OrchestrationNodeConfigurationProvider
       IOrchestrationNodeConfigurationProvider,
       IConfigurationWriteObserver<IOrchestrationNodeImplementationConfiguration>,
       IConfigurationReadObserver<IOrchestrationNodeImplementationConfiguration>,
-      IReferencedConfigurationProvider<IOrchestrationNodeImplementationConfiguration>
+      IReferencedConfigurationProvider<IOrchestrationNodeImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string DescriptionType = OrchestrationNodeDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

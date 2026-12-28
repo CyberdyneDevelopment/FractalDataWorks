@@ -69,6 +69,18 @@ public static partial class DefaultConfigurationProviderLog
         ClientMessage = "The name '{name}' is already carried by another {typeName}")]
     public static partial IGenericMessage NameHeldByAnotherMember(ILogger logger, string typeName, string name, Guid recordId);
 
+    /// <summary>Logs a save by name whose name a member of another tenant has (FDW-10939).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="typeName">The configuration type.</param>
+    /// <param name="name">The name.</param>
+    /// <param name="holderId">The Id of the member that has the name.</param>
+    /// <param name="holderTenantId">The tenant of that member.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 41065, Level = LogLevel.Warning,
+        Message = "{typeName} '{name}' is not saved: {holderId} of tenant {holderTenantId} has the name, and the record does not carry its Id",
+        ClientMessage = "The name '{name}' is taken by a {typeName} of another tenant. Save it with its Id to change it, or use another name.")]
+    public static partial IGenericMessage NameHeldInAnotherTenant(ILogger logger, string typeName, string name, Guid holderId, Guid holderTenantId);
+
     /// <summary>Logs a write that would give two shared rows one name (FDW-10905).</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="tableName">The domain table.</param>

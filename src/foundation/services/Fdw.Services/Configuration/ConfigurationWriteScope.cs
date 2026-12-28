@@ -56,6 +56,9 @@ public sealed class ConfigurationWriteScope : IAsyncDisposable
     /// <summary>The tenant the context writing through this unit carries when it is a system context, or null (FDW-10867).</summary>
     internal Guid? SystemContextTenant => _gateway.SystemContextTenant;
 
+    /// <summary>The tenant the context writing through this unit acts in, or null (FDW-10939).</summary>
+    internal Guid? ActiveTenant => _gateway.ActiveTenant;
+
     /// <summary>Records that a domain row was written new in this unit, so no row of its implementation can hang from its keys yet (FDW-9458).</summary>
     /// <param name="keys">The key values the domain row's write returned.</param>
     internal void RecordNewRow(IReadOnlyDictionary<string, object?> keys) => _newRows.Add(keys);

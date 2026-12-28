@@ -270,7 +270,7 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
                 ct)
             .ConfigureAwait(false);
         if (sent.IsFailure)
-            return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, "the email channel did not send it"));
+            return GenericResult.Caused(sent, UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, "the email channel did not send it"));
 
         UserEndpointLog.PasswordLinkSent(_logger, user.Name);
         return GenericResult.Success();

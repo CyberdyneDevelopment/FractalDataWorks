@@ -14,7 +14,8 @@ namespace Fdw.Services.Authorization;
 /// <summary>Supplies the RolePermission configuration.</summary>
 public sealed class RolePermissionConfigurationProvider
     : DomainConfigurationProviderBase<IRolePermissionImplementationConfiguration>,
-      IRolePermissionConfigurationProvider
+      IRolePermissionConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="RolePermissionConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

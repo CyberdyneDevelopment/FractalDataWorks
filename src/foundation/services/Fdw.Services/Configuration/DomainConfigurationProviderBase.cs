@@ -165,7 +165,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         _logger = logger ?? NullLogger<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>.Instance;
         _gatewayProvider = gatewayProvider;
         _place = place;
-        _commands = new DomainConfigurationCommand<TDomain>(tableName);
+        _commands = new DomainConfigurationCommand<TDomain>(tableName, this is IConfigurationTableCarriesTenant);
     }
 
 
@@ -1577,7 +1577,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
         // Read on the unit, not the gateway: a second connection blocks on the locks this unit
         // already holds once it has written a record, and waits until the command times out.
-        var holderOf = NameHolder(implementationConfiguration, name);
+        var holderOf = NameHolder(implementationConfiguration, name, unit.SystemContextTenant);
         if (holderOf.IsFailure) return holderOf;
 
         var existing = await unit.Read<IEnumerable<TDomain>>(holderOf.Value!, Target, ct).ConfigureAwait(false);
@@ -1628,21 +1628,22 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     }
 
     // The read of the member a write's name finds. Where the domain's record holds its tenant, the name is the member's within that tenant: another tenant's member
-    // of the same name, which the caller may see, is another member (FDW-9990).
-    private IGenericResult<IDataCommand> NameHolder(TImplementationConfiguration record, string name)
+    // of the same name, which the caller may see, is another member (FDW-9990). Where the record holds no tenant, a system context's tenant limits the name to that
+    // tenant's own and the shared rows, as a read by name is limited (FDW-10906).
+    private IGenericResult<IDataCommand> NameHolder(TImplementationConfiguration record, string name, Guid? systemTenant)
     {
         var stated = new TDomain();
         if (stated is not ITenantOwnedDomainConfiguration)
-            return NameHolder(stated, name);
+            return NameHolder(stated, name, systemTenant);
 
         var taken = TakeListFields(record, stated);
-        return taken.IsFailure ? taken.ToNewResult<IDataCommand>() : NameHolder(stated, name);
+        return taken.IsFailure ? taken.ToNewResult<IDataCommand>() : NameHolder(stated, name, systemTenant);
     }
 
-    private IGenericResult<IDataCommand> NameHolder(TDomain row, string name)
+    private IGenericResult<IDataCommand> NameHolder(TDomain row, string name, Guid? systemTenant)
         => GenericResult<IDataCommand>.Success(row is ITenantOwnedDomainConfiguration owned
             ? _commands.GetInTenant(DataStoreName, PathName, name, owned.TenantId)
-            : _commands.Get(DataStoreName, PathName, name));
+            : _commands.Get(DataStoreName, PathName, name, asOf: null, systemTenant));
 
     // What follows a member's implementation in its write, in this order (r910: moved out of WriteMemberRows whole, unchanged).
     private async Task<IGenericResult> AfterImplementationSaved<T>(
@@ -1871,12 +1872,13 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
             : implementationRemoved;
     }
 
-    // What the kind of write requires of the member the record names: a Save requires nothing, an Update requires one, a Create requires none.
+    // What the kind of write requires of the member the record names: a Save requires that a member found by the name alone is the writer's, an Update requires a member
+    // (under a system context also the writer's), a Create requires none.
     private Task<IGenericResult> CheckTarget(
         TDomain? holder, Guid recordId, string name, bool mayCreate, bool mayReplace, ConfigurationWriteScope unit, CancellationToken ct)
         => !mayCreate ? UpdateTarget(holder, recordId, name, unit, ct)
             : !mayReplace ? CreateTarget(holder, recordId, name, unit, ct)
-            : Task.FromResult<IGenericResult>(GenericResult.Success());
+            : SaveTarget(holder, recordId, name, unit, ct);
 
     /// <summary>Refuses an update whose record identifies no existing member.</summary>
     /// <remarks>
@@ -1884,12 +1886,15 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// record's Id has to name a member: the same member under another name is a rename, and another member is refused further on as one
     /// member saved under the name of another. A record with no Id and no row under its name, or an Id that names no member, is a read
     /// that outlived its row, so it fails where a save would mint a member (or write over one made since under the same name).
+    /// Under a system context a member found by the name alone is the writer's own, as for a save (FDW-10946).
     /// </remarks>
     private async Task<IGenericResult> UpdateTarget(
         TDomain? holder, Guid recordId, string name, ConfigurationWriteScope unit, CancellationToken ct)
     {
         if (holder is not null && (recordId == Guid.Empty || recordId == holder.Id))
-            return GenericResult.Success();
+            return unit.SystemContextTenant is null
+                ? GenericResult.Success()
+                : await SaveTarget(holder, recordId, name, unit, ct).ConfigureAwait(false);
 
         if (recordId == Guid.Empty)
             return GenericResult.Failure(
@@ -2414,18 +2419,11 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         return committed.IsSuccess ? held : committed.ToNewResult<Guid?>();
     }
 
-    // Whether the domain's table carries a TenantId column — a tenant-owned record, or an organization-owned one (an
-    // organization is within a tenant, so conn.Connection, pipe.Pipeline and data.DataSet carry the tenant too) — so a write
-    // or delete by name under a system context can be limited to the context's tenant by its own TenantId (FDW-10867).
-    private static readonly bool DomainCarriesTenant =
-        typeof(ITenantOwnedDomainConfiguration).IsAssignableFrom(typeof(TDomain))
-        || typeof(IOrganizationOwnedDomainConfiguration).IsAssignableFrom(typeof(TDomain));
-
     private async Task<IGenericResult<Guid?>> HoldIn(
         string name, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, ConfigurationWriteScope unit, CancellationToken ct)
     {
         // A write by name under a system context changes the writing tenant's own member of the name, never a shared one or another tenant's (FDW-10867).
-        var held = unit.SystemContextTenant is { } tenant && DomainCarriesTenant
+        var held = unit.SystemContextTenant is { } tenant && _commands.TableCarriesTenant
             ? _commands.GetInTenant(DataStoreName, PathName, name, tenant)
             : _commands.Find(DataStoreName, PathName, name);
         var rows = await unit.Read<IEnumerable<TDomain>>(held, Target, ct).ConfigureAwait(false);
@@ -2649,7 +2647,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
         if (gateway.IsFailure) return gateway.ToNewResult<TImplementationConfiguration>();
 
         // A delete by name under a system context targets the writing tenant's own member of the name, never a shared one or another tenant's (FDW-10867).
-        var byName = gateway.Value!.SystemContextTenant is { } tenant && DomainCarriesTenant
+        var byName = gateway.Value!.SystemContextTenant is { } tenant && _commands.TableCarriesTenant
             ? _commands.GetInTenant(DataStoreName, PathName, name, tenant)
             : _commands.Get(DataStoreName, PathName, name);
         var rows = await gateway.Value!.Execute<IEnumerable<TDomain>>(byName, Target, ct).ConfigureAwait(false);

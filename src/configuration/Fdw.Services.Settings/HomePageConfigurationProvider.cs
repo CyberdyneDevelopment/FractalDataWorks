@@ -8,7 +8,8 @@ namespace Fdw.Services.Settings;
 /// <summary>Supplies the HomePage domain (FDW-2325).</summary>
 public sealed class HomePageConfigurationProvider
     : DomainConfigurationProviderBase<IHomePageImplementationConfiguration>,
-      IHomePageConfigurationProvider
+      IHomePageConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="HomePageConfigurationProvider"/> class.</summary>
     /// <param name="logger">The logger.</param>

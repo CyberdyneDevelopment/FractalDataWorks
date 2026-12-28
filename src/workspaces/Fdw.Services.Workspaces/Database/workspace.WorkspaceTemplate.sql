@@ -43,6 +43,12 @@ CREATE UNIQUE INDEX UX_WorkspaceTemplate_Name_Global_Current
     WHERE TenantId IS NULL AND IsCurrent = 1 AND IsDeleted = 0;
 GO
 
+-- One shared row of a name (FDW-10935): a tenant without its own row reads the shared one, and nothing orders two. The global and default tenant.
+CREATE UNIQUE INDEX UX_WorkspaceTemplate_Name_Shared_Current
+    ON workspace.WorkspaceTemplate([Name])
+    WHERE TenantId IN ('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 'EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE') AND IsCurrent = 1 AND IsDeleted = 0;
+GO
+
 -- Why unfiltered: a domain row is written once and never re-versioned, so Id is unique across every
 -- row, and citations (a {X}Id column on another table) hold a Foreign key to it.
 CREATE UNIQUE INDEX UX_WorkspaceTemplate_Id

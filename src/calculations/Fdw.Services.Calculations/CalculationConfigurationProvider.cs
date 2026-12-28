@@ -29,7 +29,8 @@ public sealed class CalculationConfigurationProvider
       IConfigurationWriteObserver<ICalculationEntityImplementationConfiguration>,
       IConfigurationReadObserver<ICalculationEntityImplementationConfiguration>,
       IConfigurationOwnText<CalculationEntityDomainConfiguration>,
-      IReferencedConfigurationProvider<ICalculationEntityImplementationConfiguration>
+      IReferencedConfigurationProvider<ICalculationEntityImplementationConfiguration>,
+      IConfigurationTableCarriesTenant
 {
     private const string OwnType = CalculationDescriptionType.OptionName;
     private const string DescriptionSubType = DescriptionTextSubType.OptionName;

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Data;
 
 /// <summary>Supplies the DataGateway configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class DataGatewayDomainConfigurationProvider
     : DomainConfigurationProviderBase<IDataGatewayImplementationConfiguration>,
       IDataGatewayConfigurationProvider

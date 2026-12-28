@@ -140,7 +140,7 @@ public abstract class CreateDataViewEndpointBase : CrudCreateEndpointBase<Create
 
         // A workspace the request states owns the view, in the unit that makes it, as a DataView (FDW-9475); with none stated it is made in no workspace, as before.
         using var stated = StatedPlacement.State(request.OwningWorkspace, "DataView");
-        var saved = await _variations.Save(view, view.Name, ct).ConfigureAwait(false);
+        var saved = await _variations.Create(view, view.Name, ct).ConfigureAwait(false);
         if (saved.IsFailure) return saved.ToNewResult<DataViewResponse>();
 
         var parentName = await DataViewStore.ParentName(_variations, view, Logger, ct).ConfigureAwait(false);

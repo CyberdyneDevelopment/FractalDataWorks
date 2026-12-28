@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Multitenancy;
 
 /// <summary>Supplies the multitenancy implementation this deployment runs.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class MultitenancyConfigurationProvider
     : DomainConfigurationProviderBase<IMultitenancyImplementationConfiguration>,
       IMultitenancyConfigurationProvider

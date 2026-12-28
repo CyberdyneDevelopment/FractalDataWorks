@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.LanguageModels;
 
 /// <summary>Supplies the language model domain's configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class LanguageModelConfigurationProvider
     : DomainConfigurationProviderBase<ILanguageModelImplementationConfiguration>,
       ILanguageModelConfigurationProvider

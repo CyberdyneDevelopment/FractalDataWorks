@@ -54,12 +54,21 @@ public class SessionStateConfigurationProvider
     /// dependency: a connection this domain declares and the host does not is a configuration error,
     /// not a condition a caller can handle. The connection is named so the message says what to fix.
     /// </remarks>
-    private IConfigurationGateway Gateway() =>
-        _gatewayProvider.Get(DataStoreName) is { IsSuccess: true, Value: { } gateway }
-            ? gateway
-            : throw new InvalidOperationException(
+    private IConfigurationGateway Gateway()
+    {
+        var read = _gatewayProvider.Get(DataStoreName);
+        if (read.IsFailure)
+        {
+            throw new InvalidOperationException(
+                $"No configuration gateway is available for connection '{DataStoreName}'. "
+                + $"It must be declared in the host's configurationSchema.json. Reason: {read.FailureReason().Message}");
+        }
+
+        return read.Value
+            ?? throw new InvalidOperationException(
                 $"No configuration gateway is available for connection '{DataStoreName}'. "
                 + "It must be declared in the host's configurationSchema.json.");
+    }
 
     /// <summary>
     /// Queries for an existing session state record by user and key.
@@ -84,9 +93,10 @@ public class SessionStateConfigurationProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult<SessionStateRecord?>.Failure(
+            return GenericResult.Caused(
+                result,
                 SessionStateConfigurationProviderLog.GetRecordFailed(_logger, userId, key,
-                    new InvalidOperationException(result.CurrentMessage)));
+                    new InvalidOperationException(result.CurrentMessage))).ToNewResult<SessionStateRecord?>();
         }
 
         return GenericResult<SessionStateRecord?>.Success(result.Value?.FirstOrDefault());
@@ -112,9 +122,10 @@ public class SessionStateConfigurationProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult<IReadOnlyList<SessionStateRecord>>.Failure(
+            return GenericResult.Caused(
+                result,
                 SessionStateConfigurationProviderLog.GetKeysFailed(_logger, userId,
-                    new InvalidOperationException(result.CurrentMessage)));
+                    new InvalidOperationException(result.CurrentMessage))).ToNewResult<IReadOnlyList<SessionStateRecord>>();
         }
 
         return GenericResult<IReadOnlyList<SessionStateRecord>>.Success(
@@ -141,7 +152,8 @@ public class SessionStateConfigurationProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult.Failure(
+            return GenericResult.Caused(
+                result,
                 SessionStateConfigurationProviderLog.InsertFailed(_logger, record.UserId, record.StateKey,
                     new InvalidOperationException(result.CurrentMessage)));
         }
@@ -175,7 +187,8 @@ public class SessionStateConfigurationProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult.Failure(
+            return GenericResult.Caused(
+                result,
                 SessionStateConfigurationProviderLog.UpdateFailed(_logger, userId, key,
                     new InvalidOperationException(result.CurrentMessage)));
         }
@@ -207,7 +220,8 @@ public class SessionStateConfigurationProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult.Failure(
+            return GenericResult.Caused(
+                result,
                 SessionStateConfigurationProviderLog.DeleteFailed(_logger, userId, key,
                     new InvalidOperationException(result.CurrentMessage)));
         }
@@ -237,7 +251,8 @@ public class SessionStateConfigurationProvider
 
         if (!result.IsSuccess)
         {
-            return GenericResult.Failure(
+            return GenericResult.Caused(
+                result,
                 SessionStateConfigurationProviderLog.ClearAllFailed(_logger, userId,
                     new InvalidOperationException(result.CurrentMessage)));
         }

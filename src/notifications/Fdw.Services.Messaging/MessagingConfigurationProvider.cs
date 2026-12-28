@@ -18,6 +18,7 @@ namespace Fdw.Services.Messaging;
 /// table under the description type <c>Messaging</c>, written in the unit of the configuration's save, filled once for every set of composed configurations, and removed
 /// with the configuration.
 /// </remarks>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class MessagingConfigurationProvider
     : DomainConfigurationProviderBase<IMessagingImplementationConfiguration>,
       IMessagingConfigurationProvider,

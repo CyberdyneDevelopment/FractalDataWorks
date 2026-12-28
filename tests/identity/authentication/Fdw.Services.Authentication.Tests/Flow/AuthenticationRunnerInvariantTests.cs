@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Flow;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Sessions;
+using Fdw.Services.Results;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -186,6 +188,36 @@ public sealed class AuthenticationRunnerInvariantTests
         // whatever the first resume did, the second must find nothing to consume
         resumedTwice.IsSuccess.ShouldBeFalse();
         resumedOnce.ShouldNotBeNull();
+    }
+
+    /// <summary>A sign-in resumed under a flow that is gone answers with the code of the flow's read, and what happened to the sign-in last (FDW-10956).</summary>
+    [Fact]
+    public async Task AResumedSignInWhoseFlowIsGoneKeepsTheCodeOfTheRead()
+    {
+        var suspends = new HostileStep
+        {
+            Contributes = [ContextElements.Subject],
+            AuthenticationMethods = ["pwd"],
+            Behaviour = _ => new StepOutcome.Challenge(new Uri("https://idp.test/authorize"), "unused"),
+        };
+        var other = new AuthenticationFlow
+        {
+            Name = "another-flow",
+            Steps = FlowSteps.Named("suspends"),
+            RequiredPermissions = [],
+            Audience = "test-audience",
+            ExecutionLifetime = TimeSpan.FromMinutes(5),
+        };
+        var (runner, issuer, _) = Build(new NamedSteps().Add("suspends", suspends), other);
+        var first = await runner.Run(Flow("suspends"), TestContext.Current.CancellationToken);
+        first.IsSuccess.ShouldBeTrue(first.CurrentMessage);
+
+        var resumed = await runner.Resume(((FlowResult.Suspended)first.Value!).ResumeToken, TestContext.Current.CancellationToken);
+
+        resumed.IsFailure.ShouldBeTrue();
+        resumed.Code.ShouldBe(ServicesResultCodes.ByName("ConfigurationNotFound"));
+        resumed.CurrentMessage.ShouldNotBeNull().ShouldContain("no longer resolves");
+        issuer.IssueCount.ShouldBe(0);
     }
 
     /// <summary>I6 — a federated provider naming a role does not grant one.</summary>

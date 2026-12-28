@@ -17,6 +17,7 @@ namespace Fdw.Services.Etl.Projects.Providers;
 /// server config like the data gateway's own row, so a missing row is a failed read with its message at the point of use,
 /// not a value held from startup (FDW-3580).
 /// </remarks>
+[NotLimitedToTenant("The table has no tenant column.")]
 public sealed class ServerPolicyDefaultConfigurationProvider
     : DomainConfigurationProviderBase<IServerPolicyDefaultImplementationConfiguration>,
       IServerPolicyDefaultConfigurationProvider

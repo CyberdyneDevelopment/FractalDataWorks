@@ -107,7 +107,7 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
 
     private async Task<IGenericResult> NameIsFree(TDomain row, ConfigurationWriteScope unit, CancellationToken ct)
     {
-        var holderOf = NameHolder(row, row.Name);
+        var holderOf = NameHolder(row, row.Name, unit.SystemContextTenant);
         if (holderOf.IsFailure) return holderOf;
 
         var holders = await unit.Read<IEnumerable<TDomain>>(holderOf.Value!, Target, ct).ConfigureAwait(false);
