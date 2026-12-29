@@ -144,6 +144,7 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
 
             // FDW-8785: the owner a create or an update of a data set states is judged before anything is written. Scoped: it reads the caller and the workspace access policy.
             builder.Services.TryAddScoped<IDataSetOwnerChecks, DataSetOwnerService>();
+            builder.Services.TryAddScoped<DataSetOwnerService>();
 
             // FDW-8978: what a workspace note about a data set calls its subject. Added beside the workspace's own source, never in place of it.
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataSetSubjectLabelSource>(

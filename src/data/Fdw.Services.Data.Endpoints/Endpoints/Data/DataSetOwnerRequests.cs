@@ -67,6 +67,12 @@ internal static class DataSetOwnerRequests
         if (judged.IsFailure)
             return judged;
 
+        // Only an update knows the data set's Id, which the right to attach it to a workspace is asked for (FDW-11065).
+        var attach = await http.RequestServices.GetRequiredService<DataSetOwnerService>()
+            .CheckAttach(stored.Id, owner, stored.OwnerOrNone(), cancellationToken).ConfigureAwait(false);
+        if (attach.IsFailure)
+            return attach;
+
         DataSetOwners.Set(owned, owner);
         return GenericResult.Success();
     }

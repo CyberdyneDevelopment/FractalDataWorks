@@ -32,10 +32,10 @@ namespace Fdw.Services.Connections;
 /// store of a platform tenant counts; where no platform tenant has one of the name, every store of the name counts.
 /// </para>
 /// <para>
-/// A read is kept in the configuration gateway's cache for <see cref="GrantsKeptFor"/>. A read that failed is never kept, and it refuses the connection. A rename reads anew.
+/// A read is kept in the configuration gateway's cache for <see cref="GrantsKeptFor"/>. A read that failed is never kept, and it refuses the connection. A rename and a new name read anew.
 /// </para>
 /// </remarks>
-public sealed class ConnectionPurposeGate : IConnectionPurposeGate
+public sealed class ConnectionPurposeGate : IConnectionPurposeGate, IConnectionNameGate
 {
     private const string GrantPath = "tenant";
     private const string GrantContainer = "ConnectionGrantConfiguration";
@@ -126,6 +126,18 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
                 ConnectionsResultCodes.ByName("ConnectionKeepsItsName"),
                 _logger,
                 ResultDetails.Create("name", connectionName, "purpose", purpose.Value, "newName", newName));
+    }
+
+    /// <inheritdoc/>
+    public async Task<IGenericResult> AdmitName(string connectionName, CancellationToken cancellationToken = default)
+    {
+        var purpose = await Granted(connectionName, useCache: false, cancellationToken).ConfigureAwait(false);
+        return purpose.IsFailure || string.IsNullOrEmpty(purpose.Value)
+            ? purpose
+            : GenericResult.Failure(
+                ConnectionsResultCodes.ByName("ConnectionNameGranted"),
+                _logger,
+                ResultDetails.Create("name", connectionName, "purpose", purpose.Value));
     }
 
     /// <inheritdoc/>
@@ -279,6 +291,12 @@ public sealed class ConnectionPurposeGate : IConnectionPurposeGate
             return GenericResult<string>.Success(ConnectionPurposes.ByName("DocumentRecords").Name);
         }
 
+        return await Granted(connectionName, useCache, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The purposes the current grants of a connection's name give it, or the empty text when there is no such grant.
+    private async Task<IGenericResult<string>> Granted(string connectionName, bool useCache, CancellationToken cancellationToken)
+    {
         var grants = await Current<ConnectionGrantPurposeConfiguration>(
             GrantPath, GrantContainer, nameof(ConnectionGrantPurposeConfiguration.ConnectionName), connectionName, useCache, cancellationToken).ConfigureAwait(false);
         return grants.IsFailure || grants.Value is not { } granted

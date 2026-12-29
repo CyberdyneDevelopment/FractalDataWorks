@@ -207,7 +207,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
 
         var connections = new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, gateway, store, "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), writer.Object, queries.Object, links,
-            new Lazy<IConnectionPurposeGate>(ScopedDomains.Answering<IConnectionPurposeGate>));
+            new Lazy<IConnectionPurposeGate>(ScopedDomains.AnsweringPurposes));
         connections.Register("Sqlite", new SqliteSettings(gateway));
         IDomainRecordProvider<DomainConfiguration> dataSets = new DataSetConfigurationProvider(
             NullLogger<DataSetConfigurationProvider>.Instance, gateway, store, "data", "DataSet", new UnavailablePlacement(), writer.Object, Mock.Of<IDescriptionReader>(),

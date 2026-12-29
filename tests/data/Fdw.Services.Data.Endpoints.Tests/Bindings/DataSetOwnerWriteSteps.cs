@@ -4,6 +4,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Workspaces;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.DataOwners;
 using Fdw.Services.Data.Logging;
@@ -36,7 +39,24 @@ public sealed class DataSetOwnerWriteSteps
             .ReturnsAsync(() => _refuses
                 ? GenericResult.Failure(DataOptionRulesLog.OwnerNotFound(NullLogger.Instance, "Workspace", _stated.ToString("D")))
                 : GenericResult.Success());
-        return new DefaultHttpContext { RequestServices = new ServiceCollection().AddSingleton(_checks.Object).BuildServiceProvider() };
+        return new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddSingleton(_checks.Object).AddSingleton(Rights()).BuildServiceProvider(),
+        };
+    }
+
+    // FDW-11065: the update also asks the service whether the caller may attach the data set to a new workspace owner; here the caller may.
+    private static DataSetOwnerService Rights()
+    {
+        var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
+        workspaces.Setup(w => w.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Scouting" }));
+        var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
+        access.Setup(a => a.MayAttachDataSet(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult.Success());
+        return new DataSetOwnerService(
+            NullLogger<DataSetOwnerService>.Instance, workspaces.Object, access.Object, Mock.Of<IUserNames>(MockBehavior.Strict),
+            Mock.Of<IAuthenticationContextAccessor>(MockBehavior.Strict));
     }
 
     [Given("a caller")]

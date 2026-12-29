@@ -6,10 +6,12 @@ using Fdw.Results;
 using Fdw.Services.Configuration;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Configuration;
+using Fdw.Services.Connections.Logging;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Descriptions.Abstractions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections;
 
@@ -25,6 +27,7 @@ public sealed class ConnectionConfigurationProvider
       IConnectionConfigurationProvider,
       IConfigurationWriteObserver<IConnectionImplementationConfiguration>,
       IConfigurationRenameGate,
+      IConfigurationNameGate<IConnectionImplementationConfiguration>,
       IConfigurationOwnText<IConnectionImplementationConfiguration>,
       IReferencedConfigurationProvider<IConnectionImplementationConfiguration>,
       IAppLinkedConfigurationProvider<IConnectionImplementationConfiguration>,
@@ -38,6 +41,7 @@ public sealed class ConnectionConfigurationProvider
     private readonly IDescriptionQueries _queries;
     private readonly Lazy<IConfigurationPlacement> _placement;
     private readonly Lazy<IConnectionPurposeGate> _purposes;
+    private readonly ILogger<ConnectionConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -49,7 +53,7 @@ public sealed class ConnectionConfigurationProvider
     /// <param name="writer">Writes each connection's description in the unit of the connection's save (FDW-6208).</param>
     /// <param name="queries">Lets a list search the descriptions of the connections and read each one's own with its row (FDW-8146).</param>
     /// <param name="appLinks">Which apps each connection is in; a deleted one is taken out of them in the unit that deletes it (FDW-10000).</param>
-    /// <param name="purposes">Refuses the rename of a connection that serves a purpose, asked for at the first rename (FDW-10801).</param>
+    /// <param name="purposes">Refuses the rename of a connection that serves a purpose (FDW-10801) and a name a grant holds (FDW-11041), asked for at the first of either.</param>
     public ConnectionConfigurationProvider(
         ILogger<ConnectionConfigurationProvider> logger,
         IConfigurationGatewayProvider gatewayProvider,
@@ -68,6 +72,7 @@ public sealed class ConnectionConfigurationProvider
         _queries = queries;
         AppLinks = appLinks;
         _purposes = purposes;
+        _logger = logger ?? NullLogger<ConnectionConfigurationProvider>.Instance;
     }
 
     /// <inheritdoc />
@@ -121,6 +126,15 @@ public sealed class ConnectionConfigurationProvider
     /// <remarks>A grant holds the connection's name, so a connection that serves a purpose keeps it.</remarks>
     public Task<IGenericResult> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default)
         => _purposes.Value.AdmitRename(storedName, newName, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>A grant holds a name and no Id, so no connection takes a name a current grant holds.</remarks>
+    // FDW-11019: the connection that comes back under its old Id (record.Id) is the one to admit here.
+    public Task<IGenericResult> AdmitsName(
+        IConnectionImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => _purposes.Value is IConnectionNameGate names
+            ? names.AdmitName(name, cancellationToken)
+            : Task.FromResult(GenericResult.Failure(ConnectionPurposeLog.NamesNotChecked(_logger, name, _purposes.Value.GetType().Name)));
 
     /// <inheritdoc/>
     public bool GiveTo(IConnectionImplementationConfiguration record, Guid organizationId)

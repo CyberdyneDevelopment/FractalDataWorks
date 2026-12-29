@@ -31,4 +31,13 @@ public static partial class ConnectionPurposeLog
     [MessageLogging(EventId = 90011, Level = LogLevel.Error, Message = "The data stores the platform keeps its own rows in could not be read, so connection {connection} was refused: {reason}",
         ClientMessage = "The data stores the platform keeps its own rows in could not be read, so connection {connection} was refused")]
     public static partial IGenericMessage OperationalStoresNotRead(ILogger logger, string connection, string reason);
+
+    /// <summary>The registered gate does not check the names that grants hold, so the name was refused (FDW-11041).</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="connection">The name a connection was to take.</param>
+    /// <param name="gate">The type of the registered gate.</param>
+    [MessageLogging(EventId = 90012, Level = LogLevel.Error,
+        Message = "No connection can take the name '{connection}': the registered IConnectionPurposeGate, {gate}, does not implement IConnectionNameGate, which checks the names that grants hold; register a gate that implements both",
+        ClientMessage = "No connection can take the name '{connection}': this host cannot check whether a grant holds it")]
+    public static partial IGenericMessage NamesNotChecked(ILogger logger, string connection, string gate);
 }

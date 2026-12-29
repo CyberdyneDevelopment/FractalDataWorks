@@ -74,4 +74,16 @@ public static partial class ScheduleEndpointLog
         Message = "Schedule '{scheduleName}': the request both removes the grant and states one",
         ClientMessage = "Either remove the grant or state a new one, not both")]
     public static partial IGenericMessage RunAsRemoveAndStated(ILogger logger, string scheduleName);
+
+    /// <summary>Logs a change of what a schedule runs by somebody other than the person whose grant its runs use (FDW-11056).</summary>
+    [MessageLogging(EventId = 101006, Level = LogLevel.Warning,
+        Message = "Schedule '{scheduleName}': the update changes {changed}, and its runs use the rights of another person. State your own run-as, or remove the grant and hold the run roles, or ask the person who gave the grant to make the change",
+        ClientMessage = "Not saved: you changed {changed}, and this schedule's runs use the rights of another person. State your own run-as, or remove theirs and state run roles you hold, or ask the person who gave the grant to make the change")]
+    public static partial IGenericMessage RunAsOfAnotherPerson(ILogger logger, string scheduleName, string changed);
+
+    /// <summary>Logs a change of a schedule that would use stored run roles the caller does not hold (FDW-11056).</summary>
+    [MessageLogging(EventId = 101007, Level = LogLevel.Warning,
+        Message = "Schedule '{scheduleName}': the update changes {changed}, and its runs use stored run roles the caller may not name: {reason}",
+        ClientMessage = "Not saved: you changed {changed}, and this schedule's runs use run roles you do not hold ({reason}). State your own run-as or run roles you hold, or ask somebody who holds these roles to make the change")]
+    public static partial IGenericMessage StoredRunRolesNotHeld(ILogger logger, string scheduleName, string changed, string reason);
 }

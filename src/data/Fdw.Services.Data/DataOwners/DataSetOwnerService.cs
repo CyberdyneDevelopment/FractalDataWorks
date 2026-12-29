@@ -21,9 +21,13 @@ namespace Fdw.Services.Data.DataOwners;
 /// The kind and workspace checks are the ones a data configuration rule's owner gets (<see cref="DataOwnerChecks"/>), so the two cannot drift. A user owner must have an
 /// account (<see cref="IUserNames"/> fails for one with none, and its own message is passed up). A workspace owner must also be one the caller may write to, because the data
 /// set is put in it. An owner that is the stored one is not judged again: a workspace the caller can no longer see does not stop an update of something else.
+/// A data set a workspace owns is given another owner only by a caller who may manage that workspace's data sets, and an update gives a data set to a workspace only
+/// when the caller may attach it there (FDW-11065): the members of the owning workspace read its rows.
 /// </remarks>
 public sealed class DataSetOwnerService : IDataSetOwnerChecks
 {
+    private const string GrantPermission = "datasets:grant";
+
     private readonly ILogger _logger;
     private readonly DataOwnerChecks _checks;
     private readonly IWorkspaceConfigurationProvider _workspaces;
@@ -76,6 +80,12 @@ public sealed class DataSetOwnerService : IDataSetOwnerChecks
                 ResultDetails.Create("name", dataSetName, "reason", "the caller cannot be named"));
         }
 
+        if (stored is { } present && ReferenceEquals(DataOptionOwnerKinds.ByName(present.Kind), DataOptionOwnerKinds.Workspace)
+            && await PresentWorkspaceRefusal(dataSetName, present.Id, caller, cancellationToken).ConfigureAwait(false) is { IsFailure: true } kept)
+        {
+            return kept;
+        }
+
         if (ReferenceEquals(DataOptionOwnerKinds.ByName(stated.Kind), DataOptionOwnerKinds.User))
             return await UserRefusal(stated, cancellationToken).ConfigureAwait(false);
 
@@ -85,6 +95,49 @@ public sealed class DataSetOwnerService : IDataSetOwnerChecks
         return ReferenceEquals(DataOptionOwnerKinds.ByName(stated.Kind), DataOptionOwnerKinds.Workspace)
             ? await WorkspaceWriteRefusal(stated, cancellationToken).ConfigureAwait(false)
             : GenericResult.Success();
+    }
+
+    /// <summary>
+    /// Checks that the caller may attach the data set to the workspace an update gives it to; an owner that is not a workspace, or is the stored one, passes.
+    /// </summary>
+    /// <param name="dataSetId">The data set.</param>
+    /// <param name="stated">The owner the update states.</param>
+    /// <param name="stored">The owner the data set has now, or null when it has none.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Success, or the refusal of the workspace access policy.</returns>
+    internal async Task<IGenericResult> CheckAttach(Guid dataSetId, DataSetOwner stated, DataSetOwner? stored, CancellationToken cancellationToken)
+    {
+        if (stated == stored || !ReferenceEquals(DataOptionOwnerKinds.ByName(stated.Kind), DataOptionOwnerKinds.Workspace))
+            return GenericResult.Success();
+
+        var found = (await _workspaces.Get(stated.Id, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => GenericResult<IWorkspaceImplementationConfiguration>.Failure(DataOptionRulesLog.OwnerNotFound(_logger, stated.Kind, stated.Id.ToString("D"))));
+        if (found.IsFailure)
+            return found;
+
+        return await _workspaceAccess.MayAttachDataSet(found.Value!, dataSetId, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Who may take a data set from the workspace that owns it: whoever manages its data sets, or, when the workspace is gone, whoever may grant data sets. A workspace the
+    // caller may not view is not named in the refusal.
+    private async Task<IGenericResult> PresentWorkspaceRefusal(
+        string dataSetName, Guid workspaceId, IAuthenticationContext caller, CancellationToken cancellationToken)
+    {
+        var found = await _workspaces.Get(workspaceId, cancellationToken).ConfigureAwait(false);
+        if (found.IsFailure)
+            return found;
+
+        if (found.Value is null)
+        {
+            return PermissionCoverage.Covers(caller.Permissions, GrantPermission)
+                ? GenericResult.Success()
+                : GenericResult.Failure(DataSetOwnerLog.PresentWorkspaceGone(_logger, dataSetName, GrantPermission));
+        }
+
+        var manages = await _workspaceAccess.MayManageItems(found.Value, "DataSet", cancellationToken).ConfigureAwait(false);
+        return manages.IsFailure && WorkspaceAccessRefusals.Hides(manages)
+            ? GenericResult.Failure(DataSetOwnerLog.PresentWorkspaceHidden(_logger, dataSetName))
+            : manages;
     }
 
     // A user is an owner when it has an account; the user names service fails for one with none, and its own message says so.

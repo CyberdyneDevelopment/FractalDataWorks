@@ -42,11 +42,19 @@ internal sealed class ScenarioState : System.IDisposable
         SendWithTokenAsync(ScenarioHost.Required(ScenarioHost.TokenVariable(person)), method, relativeUrl, json, cancellationToken);
 
     /// <summary>Sends a request with a token the scenario was given by the host, such as the one a tenant switch answers. Never write the token to a message.</summary>
-    internal async Task<Answer> SendWithTokenAsync(string token, HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken)
+    internal Task<Answer> SendWithTokenAsync(string token, HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken) =>
+        SendRequestAsync(new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token), method, relativeUrl, json, cancellationToken);
+
+    /// <summary>Sends a request of a person who is not signed in, such as a sign-in.</summary>
+    internal Task<Answer> SendWithoutTokenAsync(HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken) =>
+        SendRequestAsync(null, method, relativeUrl, json, cancellationToken);
+
+    private async Task<Answer> SendRequestAsync(
+        System.Net.Http.Headers.AuthenticationHeaderValue? authorization, HttpMethod method, string relativeUrl, string? json, CancellationToken cancellationToken)
     {
         var host = ScenarioHost.Required(Address());
         using var request = new HttpRequestMessage(method, new System.Uri(new System.Uri(host), relativeUrl));
-        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        request.Headers.Authorization = authorization;
         if (json is not null)
             request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
         using var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);

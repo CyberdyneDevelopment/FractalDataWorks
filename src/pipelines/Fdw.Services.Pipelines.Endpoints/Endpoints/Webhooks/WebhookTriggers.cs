@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Webhooks;
 using Fdw.Services.Pipelines.Abstractions;
@@ -126,11 +127,20 @@ public sealed class WebhookTriggers
             .ConfigureAwait(false);
     }
 
-    /// <summary>Makes a new secret for a trigger. The old one stops working at once.</summary>
+    /// <summary>Refuses: a new secret is made only for a stated caller (FDW-11056).</summary>
     /// <param name="name">The trigger's name.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The new secret, which is shown only here; or the refusal when nothing has that name.</returns>
-    public async Task<IGenericResult<WebhookSecretPayload>> NewSecret(string name, CancellationToken ct)
+    /// <returns>The refusal. Whoever has the secret starts the pipeline with the trigger's run roles, so there is no caller to judge them against here.</returns>
+    public Task<IGenericResult<WebhookSecretPayload>> NewSecret(string name, CancellationToken ct) =>
+        Task.FromResult<IGenericResult<WebhookSecretPayload>>(
+            GenericResult<WebhookSecretPayload>.Failure(WebhookEndpointLog.NewSecretWithoutCaller(_logger, name)));
+
+    /// <summary>Makes a new secret for a trigger. The old one stops working at once.</summary>
+    /// <param name="caller">Who is asking; the trigger's run roles must be ones they hold (FDW-11056).</param>
+    /// <param name="name">The trigger's name.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The new secret, which is shown only here; or the refusal.</returns>
+    public async Task<IGenericResult<WebhookSecretPayload>> NewSecret(IAuthenticationContext caller, string name, CancellationToken ct)
     {
         var original = await Find(name, ct).ConfigureAwait(false);
         if (original.IsFailure || original.Value is not { } trigger)
@@ -138,6 +148,12 @@ public sealed class WebhookTriggers
             return original.IsFailure
                 ? original.ToNewResult<WebhookSecretPayload>()
                 : WebhookRefusal.Of<WebhookSecretPayload>($"no webhook trigger is named '{name}'", _logger);
+        }
+
+        var held = await HoldsRunRoles(caller, trigger, ct).ConfigureAwait(false);
+        if (held.IsFailure)
+        {
+            return held.ToNewResult<WebhookSecretPayload>();
         }
 
         var (secret, hash, prefix) = WebhookSecret.Create();
@@ -157,6 +173,17 @@ public sealed class WebhookTriggers
         {
             Name = trigger.Name, Secret = secret, SecretPrefix = prefix, SecretCreatedAt = trigger.SecretCreatedAt,
         });
+    }
+
+    // Whoever has the secret starts the pipeline with the stored roles, so they are judged as if the caller had stated them.
+    private async Task<IGenericResult> HoldsRunRoles(IAuthenticationContext caller, WebhookTriggerConfiguration trigger, CancellationToken ct)
+    {
+        if (RunRoleSelection.Refusal(caller, RunRoleSelection.Chosen(trigger.RunRoleNames)) is { } reason)
+        {
+            return GenericResult.Failure(WebhookEndpointLog.NewSecretRunRolesNotHeld(_logger, trigger.Name, reason));
+        }
+
+        return await _roles.Authorize(caller, trigger.PipelineName, trigger.RunRoleNames, _logger, ct).ConfigureAwait(false);
     }
 
     // Only a create may make the trigger; a replace of a trigger removed since it was read fails instead of bringing it back.

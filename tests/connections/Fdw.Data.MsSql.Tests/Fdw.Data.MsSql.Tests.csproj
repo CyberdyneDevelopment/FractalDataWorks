@@ -87,6 +87,9 @@
     <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\conn.Connection.sql" Link="ScopedTables\conn.Connection.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\conn.SqliteConnectionConfiguration.sql" Link="ScopedTables\conn.SqliteConnectionConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\conn.SqliteConnectionProperty.sql" Link="ScopedTables\conn.SqliteConnectionProperty.sql" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The grant tables ConnectionNameAGrantHolds.feature writes are the ones the connections package ships (FDW-11041). -->
+    <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\tenant.ConnectionGrant.sql" Link="ScopedTables\tenant.ConnectionGrant.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\src\connections\Fdw.Services.Connections\Database\tenant.ConnectionGrantConfiguration.sql" Link="ScopedTables\tenant.ConnectionGrantConfiguration.sql" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tables RealMsSqlScopedProviderTests writes a data set and a pipeline to are the ones their packages ship (FDW-10410). -->
     <None Include="..\..\..\src\data\Fdw.Services.Data\Database\transform.Transformation.sql" Link="ScopedTables\transform.Transformation.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\src\data\Fdw.Services.Descriptions\Database\catalog.Description.sql" Link="ScopedTables\catalog.Description.sql" CopyToOutputDirectory="PreserveNewest" />

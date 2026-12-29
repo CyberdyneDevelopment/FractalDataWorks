@@ -6,7 +6,7 @@ namespace Fdw.Services.Pipelines.Endpoints.Logging;
 
 /// <summary>
 /// MessageLogging for the webhook trigger endpoints (FDW-1884): reading a stored trigger, and the calls to a trigger's address.
-/// EventId range: 20994-20999.
+/// EventId range: 20994-20999; refusals of a caller: 101998-101999.
 /// </summary>
 [MessageLoggingTypeCode("WEBHOOK")]
 public static partial class WebhookEndpointLog
@@ -26,4 +26,16 @@ public static partial class WebhookEndpointLog
     /// <summary>Logs a new secret being made for a webhook trigger, without the secret.</summary>
     [MessageLogging(EventId = 20997, Level = LogLevel.Information, Message = "Made a new secret for webhook trigger '{webhook}' (now {prefix}...); the old one no longer works")]
     public static partial IGenericMessage NewSecretMade(ILogger logger, string webhook, string prefix);
+
+    /// <summary>Logs a new secret asked for by a caller who may not name the trigger's run roles (FDW-11056).</summary>
+    [MessageLogging(EventId = 101998, Level = LogLevel.Warning,
+        Message = "No new secret for webhook trigger '{webhook}': its runs use stored run roles the caller may not name: {reason}",
+        ClientMessage = "No new secret was made: this webhook's runs use run roles you do not hold ({reason}). Replace the trigger with run roles you hold, or ask somebody who holds these roles to make the secret")]
+    public static partial IGenericMessage NewSecretRunRolesNotHeld(ILogger logger, string webhook, string reason);
+
+    /// <summary>Logs a new secret asked for without saying who asks (FDW-11056).</summary>
+    [MessageLogging(EventId = 101999, Level = LogLevel.Error,
+        Message = "No new secret for webhook trigger '{webhook}': the call states no caller, so the trigger's run roles cannot be judged. Call NewSecret with the caller",
+        ClientMessage = "No new secret was made")]
+    public static partial IGenericMessage NewSecretWithoutCaller(ILogger logger, string webhook);
 }

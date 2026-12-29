@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -20,18 +19,12 @@ internal static class NewTenantCalls
 
     internal static string AdministratorToken => ScenarioHost.Required(ScenarioHost.TokenVariable(Administrator));
 
-    // The caller's id is the sub claim of their token.
-    internal static Guid AdministratorId()
-    {
-        using var claims = JsonDocument.Parse(Base64Url.DecodeFromChars(AdministratorToken.Split('.')[1]));
-        return claims.RootElement.GetProperty("sub").GetGuid();
-    }
-
-    internal static async Task<Guid> MakeTenant(ScenarioState state, string name, CancellationToken cancellationToken)
+    // The first administrator is a member of the tenant, and disabling the tenant ends its members' sign-ins (FDW-8406): never a person other scenarios use.
+    internal static async Task<Guid> MakeTenant(ScenarioState state, string name, Guid firstAdministrator, CancellationToken cancellationToken)
     {
         var answer = await Send(state, AdministratorToken, HttpMethod.Post, "/tenants", new
         {
-            name, slug = name, implementation = "Normal", organizationSlug = "main", firstAdministrator = AdministratorId(), administratorRole = AdministratorRole,
+            name, slug = name, implementation = "Normal", organizationSlug = "main", firstAdministrator, administratorRole = AdministratorRole,
         }, cancellationToken).ConfigureAwait(false);
         answer.Status.ShouldBe(201, answer.Body);
         using var made = answer.Json();
@@ -39,9 +32,9 @@ internal static class NewTenantCalls
     }
 
     // The answer holds a token, so a failed check shows the status only.
-    internal static async Task<string> SwitchTo(ScenarioState state, Guid tenant, CancellationToken cancellationToken)
+    internal static async Task<string> SwitchTo(ScenarioState state, string token, Guid tenant, CancellationToken cancellationToken)
     {
-        var answer = await Send(state, AdministratorToken, HttpMethod.Post, "/tenants/switch", new { tenantId = tenant }, cancellationToken).ConfigureAwait(false);
+        var answer = await Send(state, token, HttpMethod.Post, "/tenants/switch", new { tenantId = tenant }, cancellationToken).ConfigureAwait(false);
         answer.Status.ShouldBe(200);
         using var switched = answer.Json();
         return switched.RootElement.GetProperty("accessToken").GetString().ShouldNotBeNull();

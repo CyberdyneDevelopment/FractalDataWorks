@@ -7,11 +7,22 @@ namespace Fdw.Services.Data.Scenarios.Tests.Steps;
 internal sealed class NewTenantState
 {
     private string? _token;
+    private Guid? _administrator;
     private Guid? _organization;
     private Guid? _second;
     private IReadOnlyList<string>? _globalRoles;
 
     internal string Name { get; } = $"scenario-tenant-{Guid.NewGuid():N}";
+
+    /// <summary>Gets or sets the username of the tenant's first administrator; none until the person is asked for.</summary>
+    internal string? Username { get; set; }
+
+    /// <summary>Gets or sets the id of the tenant's first administrator.</summary>
+    internal Guid Administrator
+    {
+        get => _administrator ?? throw new InvalidOperationException("The scenario uses the first administrator before it makes one.");
+        set => _administrator = value;
+    }
 
     /// <summary>Gets or sets the tenant's id; none until it is made.</summary>
     internal Guid? TenantId { get; set; }

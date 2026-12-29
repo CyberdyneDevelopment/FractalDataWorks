@@ -28,4 +28,23 @@ public static partial class DataSetOwnerLog
     [MessageLogging(EventId = 31772, Level = LogLevel.Debug,
         Message = "The owner {kind} {ownerId} stated for data set '{name}' is the one it has: it is not checked again")]
     public static partial IGenericMessage Unchanged(ILogger logger, string name, string kind, Guid ownerId);
+
+    /// <summary>The workspace that owns the data set is one the caller may not view, so the refusal does not name it.</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="name">The data set's name.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 101771, Level = LogLevel.Warning,
+        Message = "Data set '{name}' may not be given another owner: the caller may not manage the data sets of the workspace that owns it, and may not view that workspace",
+        ClientMessage = "Giving {name} another owner requires the right to manage data sets in the workspace that owns it.")]
+    public static partial IGenericMessage PresentWorkspaceHidden(ILogger logger, string name);
+
+    /// <summary>The workspace that owns the data set is not there, and the caller does not hold the permission that gives its data sets away.</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="name">The data set's name.</param>
+    /// <param name="permission">The permission the caller does not hold.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 101772, Level = LogLevel.Warning,
+        Message = "Data set '{name}' may not be given another owner: the workspace that owns it no longer exists and the caller does not hold '{permission}'",
+        ClientMessage = "Giving {name} another owner requires {permission}, because the workspace that owns it no longer exists.")]
+    public static partial IGenericMessage PresentWorkspaceGone(ILogger logger, string name, string permission);
 }
