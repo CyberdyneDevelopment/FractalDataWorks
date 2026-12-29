@@ -5,7 +5,7 @@ using Reqnroll;
 
 namespace Fdw.Services.Data.Scenarios.Tests.Steps;
 
-/// <summary>Disables and deletes the tenant a scenario made (FDW-10579), whatever its outcome.</summary>
+/// <summary>Disables and deletes the tenant a scenario made (FDW-10579), then deletes its first administrator (FDW-11063), whatever its outcome.</summary>
 [Binding]
 internal sealed class NewTenantHooks
 {
@@ -19,7 +19,19 @@ internal sealed class NewTenantHooks
     }
 
     [AfterScenario]
-    public async Task RemoveTheTenant()
+    public async Task RemoveTheTenantAndItsAdministrator()
+    {
+        try
+        {
+            await RemoveTheTenant().ConfigureAwait(false);
+        }
+        finally
+        {
+            await RemoveTheAdministrator().ConfigureAwait(false);
+        }
+    }
+
+    private async Task RemoveTheTenant()
     {
         if (_tenant.TenantId is not { } tenant)
             return;
@@ -30,5 +42,15 @@ internal sealed class NewTenantHooks
         var deleted = await NewTenantCalls.Send(
             _state, NewTenantCalls.AdministratorToken, HttpMethod.Delete, $"/tenants/{tenant:D}", null, CancellationToken.None).ConfigureAwait(false);
         deleted.Status.ShouldBeOneOf([200, 204], deleted.Body);
+    }
+
+    // 404: the scenario failed before the person was made.
+    private async Task RemoveTheAdministrator()
+    {
+        if (_tenant.Username is not { } username)
+            return;
+
+        var deleted = await FirstAdministratorCalls.Delete(_state, username, CancellationToken.None).ConfigureAwait(false);
+        deleted.Status.ShouldBeOneOf([200, 204, 404], deleted.Body);
     }
 }

@@ -45,6 +45,14 @@ internal static class ScopedDomains
     }
 
     /// <summary>A contract whose calls that answer a plain result succeed.</summary>
+    public static IConnectionPurposeGate AnsweringPurposes()
+    {
+        var mock = new Mock<IConnectionPurposeGate>();
+        mock.SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        mock.As<IConnectionNameGate>().SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        return mock.Object;
+    }
+
     public static T Answering<T>()
         where T : class
     {
@@ -88,12 +96,20 @@ internal static class ScopedDomains
             case "Pipeline":
                 return new ScopedDomain<IPipelineImplementationConfiguration>(Pipelines(gateway, placement, links), "Pipeline", "Graph", Pipeline);
             default:
-                var connections = new ConnectionConfigurationProvider(
-                    NullLogger<ConnectionConfigurationProvider>.Instance, gateway, store, "conn", "Connection", new Lazy<IConfigurationPlacement>(() => placement), writer, queries, links,
-                    new Lazy<IConnectionPurposeGate>(Answering<IConnectionPurposeGate>));
-                connections.Register("Sqlite", new SqliteSettings(gateway));
-                return new ScopedDomain<IConnectionImplementationConfiguration>(connections, "Connection", "Sqlite", Connection);
+                return new ScopedDomain<IConnectionImplementationConfiguration>(
+                    Connections(gateway, placement, links, new Lazy<IConnectionPurposeGate>(AnsweringPurposes)), "Connection", "Sqlite", Connection);
         }
+    }
+
+    /// <summary>The connection domain's provider, with its Sqlite implementation.</summary>
+    public static ConnectionConfigurationProvider Connections(
+        SqlServerConfigurationGateway gateway, IConfigurationPlacement placement, IConfigurationAppLinks links, Lazy<IConnectionPurposeGate> purposes)
+    {
+        var connections = new ConnectionConfigurationProvider(
+            NullLogger<ConnectionConfigurationProvider>.Instance, gateway, ScopedDomainsFixture.StoreName, "conn", "Connection", new Lazy<IConfigurationPlacement>(() => placement), Writer(),
+            Queries(), links, purposes);
+        connections.Register("Sqlite", new SqliteSettings(gateway));
+        return connections;
     }
 
     /// <summary>The pipeline domain's provider, with its Graph implementation.</summary>

@@ -9,7 +9,7 @@ using Fdw.Services.Connections.Abstractions;
 namespace Fdw.Services.Connections.Tests;
 
 /// <summary>A stand-in for the check of connections: a connection serves no purpose and holds no rows of the platform until a test says so.</summary>
-internal sealed class PurposeGateDouble : IConnectionPurposeGate
+internal sealed class PurposeGateDouble : IConnectionPurposeGate, IConnectionNameGate
 {
     private readonly HashSet<string> _purposed = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<Guid> _platform = [];
@@ -46,6 +46,9 @@ internal sealed class PurposeGateDouble : IConnectionPurposeGate
 
     public Task<IGenericResult> Admit(Guid connectionId, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("The connection provider asks by name.");
+
+    public Task<IGenericResult> AdmitName(string connectionName, CancellationToken cancellationToken = default)
+        => Admit(connectionName, cancellationToken);
 
     public Task<IGenericResult> AdmitRename(string connectionName, string newName, CancellationToken cancellationToken = default)
         => Admit(connectionName, cancellationToken);

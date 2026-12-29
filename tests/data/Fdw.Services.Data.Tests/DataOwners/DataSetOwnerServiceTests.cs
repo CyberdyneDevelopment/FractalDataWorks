@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
@@ -24,11 +25,13 @@ public sealed class DataSetOwnerServiceTests
     private readonly Mock<IWorkspaceConfigurationProvider> _workspaces = new(MockBehavior.Strict);
     private readonly Mock<IWorkspaceAccessPolicy> _access = new(MockBehavior.Strict);
     private readonly Mock<IUserNames> _users = new(MockBehavior.Strict);
+    private string[] _permissions = ["datasets:write"];
 
     private DataSetOwnerService Service(bool signedIn = true)
     {
         var context = new Mock<IAuthenticationContext>(MockBehavior.Strict);
         context.Setup(c => c.UserId).Returns(Caller.ToString("D"));
+        context.SetupGet(c => c.Permissions).Returns(() => _permissions);
         var auth = new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict);
         auth.SetupGet(a => a.Current).Returns(signedIn ? context.Object : null);
         return new DataSetOwnerService(NullLogger<DataSetOwnerService>.Instance, _workspaces.Object, _access.Object, _users.Object, auth.Object);
@@ -173,6 +176,79 @@ public sealed class DataSetOwnerServiceTests
         result.IsSuccess.ShouldBeTrue();
         _workspaces.VerifyNoOtherCalls();
         _users.VerifyNoOtherCalls();
+    }
+
+    // FDW-11065: the data set's present workspace decides who may give it another owner.
+    private DataSetOwner StoredIn(Guid workspace, IGenericResult manages)
+    {
+        WorkspaceExists(workspace);
+        _access.Setup(a => a.MayManageItems(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == workspace), "DataSet", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(manages);
+        return new DataSetOwner("Workspace", workspace);
+    }
+
+    [Fact]
+    public async Task ACallerWhoMayNotManageThePresentWorkspaceCannotGiveTheDataSetAnotherOwner()
+    {
+        var stored = StoredIn(Guid.NewGuid(), GenericResult.Failure(WorkspacesResultCodes.ByName("DataSetGrantNotPermitted"), NullLogger.Instance));
+
+        var result = await Service().Check("Sales", new DataSetOwner("Organization", Guid.NewGuid()), stored, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Code == "Workspaces-100004");
+    }
+
+    [Fact]
+    public async Task APresentWorkspaceTheCallerCannotSeeIsNotNamedInTheRefusal()
+    {
+        var stored = StoredIn(Guid.NewGuid(), WorkspaceAccessRefusals.Absent<bool>("Scouting", NullLogger.Instance));
+
+        var result = await Service().Check("Sales", new DataSetOwner("Organization", Guid.NewGuid()), stored, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Code == "DATA-101771");
+        result.Messages.ShouldNotContain(message => message.Message.Contains("Scouting", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACallerWhoMayManageThePresentWorkspaceGivesTheDataSetAnotherOwner()
+    {
+        var stored = StoredIn(Guid.NewGuid(), GenericResult.Success());
+
+        var result = await Service().Check("Sales", new DataSetOwner("Organization", Guid.NewGuid()), stored, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task APresentWorkspaceWhoseReadFailsRefusesTheChangeWithTheReadsOwnCode()
+    {
+        var workspace = Guid.NewGuid();
+        _workspaces.Setup(w => w.Get(workspace, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        var result = await Service().Check(
+            "Sales", new DataSetOwner("Organization", Guid.NewGuid()), new DataSetOwner("Workspace", workspace), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Code == "FDW-90021");
+    }
+
+    [Theory]
+    [InlineData("datasets:write", false)]
+    [InlineData("datasets:grant", true)]
+    public async Task ADataSetWhosePresentWorkspaceIsGoneIsGivenAwayOnlyWithTheGrant(string permission, bool passes)
+    {
+        var workspace = Guid.NewGuid();
+        _permissions = [permission];
+        _workspaces.Setup(w => w.Get(workspace, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(null!));
+
+        var result = await Service().Check(
+            "Sales", new DataSetOwner("Organization", Guid.NewGuid()), new DataSetOwner("Workspace", workspace), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBe(passes);
+        result.Messages.Any(message => message.Code == "DATA-101772").ShouldBe(!passes);
     }
 
     [Fact]

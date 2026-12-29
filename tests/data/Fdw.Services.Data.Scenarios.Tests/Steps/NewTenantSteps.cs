@@ -23,13 +23,17 @@ internal sealed class NewTenantSteps
     [Given("the roles of the global tenant's default organization are read")]
     public async Task GlobalRolesRead() => _tenant.GlobalRoles = await GlobalRoles().ConfigureAwait(false);
 
-    [Given("a platform administrator makes a tenant and is its first administrator")]
-    [When("a platform administrator makes a tenant and is its first administrator")]
+    [Given("a platform administrator makes a person, and a tenant with that person as its first administrator")]
+    [When("a platform administrator makes a person, and a tenant with that person as its first administrator")]
     public async Task TenantMade()
     {
-        var tenant = await NewTenantCalls.MakeTenant(_state, _tenant.Name, CancellationToken.None).ConfigureAwait(false);
+        var username = $"scenario_tenant_{Guid.NewGuid():N}";
+        _tenant.Username = username;
+        var (administrator, token) = await FirstAdministratorCalls.Make(_state, username, CancellationToken.None).ConfigureAwait(false);
+        _tenant.Administrator = administrator;
+        var tenant = await NewTenantCalls.MakeTenant(_state, _tenant.Name, administrator, CancellationToken.None).ConfigureAwait(false);
         _tenant.TenantId = tenant;
-        _tenant.Token = await NewTenantCalls.SwitchTo(_state, tenant, CancellationToken.None).ConfigureAwait(false);
+        _tenant.Token = await NewTenantCalls.SwitchTo(_state, token, tenant, CancellationToken.None).ConfigureAwait(false);
         _tenant.Organization = await NewTenantCalls.DefaultOrganization(_state, _tenant.Token, CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -38,7 +42,7 @@ internal sealed class NewTenantSteps
     {
         _state.Last = await NewTenantCalls.Send(_state, _tenant.Token, HttpMethod.Post, "/organizations", new
         {
-            name = "Second", slug = "second", copyRolesFrom = _tenant.Organization, firstAdministrator = NewTenantCalls.AdministratorId(), administratorRole = "Administrator",
+            name = "Second", slug = "second", copyRolesFrom = _tenant.Organization, firstAdministrator = _tenant.Administrator, administratorRole = "Administrator",
         }, CancellationToken.None).ConfigureAwait(false);
         if (_state.Last.Status != 201)
             return;

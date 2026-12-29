@@ -23,7 +23,7 @@ public abstract class UpdateScheduleEndpointBase<TConfig> : CrudUpdateEndpointBa
     where TConfig : class, IScheduleImplementationConfiguration
 {
     private readonly ScheduleConfigurationProvider _provider;
-    private readonly RunRoleAuthority _runRoles;
+    private readonly ScheduleChangeRights _changeRights;
     private readonly ScheduleRunAsGrants _runAs;
 
     /// <summary>Initializes a new instance of the <see cref="UpdateScheduleEndpointBase{TConfig}"/> class.</summary>
@@ -34,7 +34,7 @@ public abstract class UpdateScheduleEndpointBase<TConfig> : CrudUpdateEndpointBa
         IRunGrants runGrants) : base(logger)
     {
         _provider = provider;
-        _runRoles = new RunRoleAuthority(grants);
+        _changeRights = new ScheduleChangeRights(runGrants, new RunRoleAuthority(grants));
         _runAs = new ScheduleRunAsGrants(runGrants, grants);
     }
 
@@ -95,23 +95,17 @@ public abstract class UpdateScheduleEndpointBase<TConfig> : CrudUpdateEndpointBa
             return zone.ToNewResult<ScheduleDetailDto>();
         }
 
-        // A request that names roles replaces the recorded ones, and only with roles the caller holds (FDW-1161); one that
-        // names none leaves them standing.
-        IReadOnlyList<string>? roles = null;
-        if (request.RunRoles is not null)
+        // Judged against the stored schedule before the update is applied to it, and before any grant is issued: what the schedule runs is changed only with rights the
+        // caller has (FDW-11056), and stated run roles replace the recorded ones only with roles the caller holds (FDW-1161).
+        var rights = await _changeRights.Judge(
+            new ClaimsPrincipalAuthenticationContext(User), request, originalResult.Value, Logger, ct).ConfigureAwait(false);
+        if (rights.IsFailure)
         {
-            var authorized = await _runRoles.Authorize(
-                new ClaimsPrincipalAuthenticationContext(User), originalResult.Value.PipelineName, request.RunRoles, Logger, ct).ConfigureAwait(false);
-            if (authorized.IsFailure)
-            {
-                return authorized.ToNewResult<ScheduleDetailDto>();
-            }
-
-            roles = authorized.Value;
+            return rights.ToNewResult<ScheduleDetailDto>();
         }
 
         var previousGrant = originalResult.Value.RunGrantId;
-        var updatedConfig = MergeUpdate(request, (TConfig)originalResult.Value, roles);
+        var updatedConfig = MergeUpdate(request, (TConfig)originalResult.Value, rights.Value);
 
         // The grant a request states replaces the schedule's grant, and a request that removes it ends it (FDW-6144); the previous grant is revoked once the schedule no longer stores it.
         var runAs = await ChangeRunAs(request, updatedConfig, ct).ConfigureAwait(false);

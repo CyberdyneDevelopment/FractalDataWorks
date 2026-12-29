@@ -26,6 +26,9 @@
     <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Sqlite\Fdw.Data.Sqlite.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\Shared\TenantRows.cs" Link="TestSupport\TenantRows.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Reqnroll.xunit.v3" />
   </ItemGroup>
   <PropertyGroup>
