@@ -30,5 +30,7 @@ public interface IIsolationLevel : ITypeOption<int, IsolationLevelBase>
     /// <param name="request">The isolation request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the created <see cref="IsolatedCopy"/>, or a failure.</returns>
-    Task<IGenericResult<IsolatedCopy>> Materialize(IWorktreeEngine engine, IsolationRequest request, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IsolatedCopy>> Materialize(IWorktreeEngine engine, IsolationRequest request, CancellationToken cancellationToken = default);
 }

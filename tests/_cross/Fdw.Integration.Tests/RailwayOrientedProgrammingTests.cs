@@ -10,7 +10,7 @@ namespace Fdw.Integration.Tests;
 public sealed class RailwayOrientedProgrammingTests
 {
     /// <summary>
-    /// Scenario 7 Test 1: Success path returns IGenericResult with IsSuccess = true.
+    /// Scenario 7 Test 1: Success path returns Result with IsSuccess = true.
     /// </summary>
     [Fact]
     [Trait("Priority", "P1")]
@@ -21,14 +21,14 @@ public sealed class RailwayOrientedProgrammingTests
         var result = GetData(isValid: true);
 
         // Assert: Railway success path
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBe("Success");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBe("Success");
         result.CurrentMessage.ShouldBeNullOrEmpty();
     }
 
     /// <summary>
-    /// Scenario 7 Test 2: Failure path returns IGenericResult with IsSuccess = false (NOT exception).
+    /// Scenario 7 Test 2: Failure path returns Result with IsSuccess = false (NOT exception).
     /// </summary>
     [Fact]
     [Trait("Priority", "P1")]
@@ -39,7 +39,7 @@ public sealed class RailwayOrientedProgrammingTests
         var result = GetData(isValid: false);
 
         // Assert: Railway failure path - returns failure, does NOT throw
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         // Note: Cannot access .Value on failed result - it throws by design
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
         result.CurrentMessage.ShouldContain("Invalid");
@@ -62,10 +62,10 @@ public sealed class RailwayOrientedProgrammingTests
             .Bind(value => Save(value));
 
         // Assert: All operations executed successfully
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("TRANSFORMED");
-        result.Value.ShouldContain("SAVED");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("TRANSFORMED");
+        resultValue.ShouldContain("SAVED");
     }
 
     /// <summary>
@@ -85,7 +85,7 @@ public sealed class RailwayOrientedProgrammingTests
             .Bind(value => Save(value));       // Should NOT execute
 
         // Assert: Short-circuited at first failure
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage!.ShouldContain("Validation");
         // Note: Cannot access .Value on failed result - it throws by design
@@ -100,8 +100,8 @@ public sealed class RailwayOrientedProgrammingTests
     public void MultipleFailures_AccumulateMessages()
     {
         // Arrange
-        var result1 = GenericResult<string>.Failure(new GenericMessage("Error 1"));
-        var result2 = GenericResult<string>.Failure(new GenericMessage("Error 2"));
+        Result result1 = Failure.From(new GenericMessage("Error 1"));
+        Result result2 = Failure.From(new GenericMessage("Error 2"));
 
         // Act: Combine failures
         var combinedResult = result1.IsSuccess ? result2 : result1;
@@ -125,14 +125,14 @@ public sealed class RailwayOrientedProgrammingTests
 
         // Act: Async railway operations
         var result = await ValidateAsync(input);
-        var transformResult = result.IsSuccess
-            ? await TransformAsync(result.Value!)
-            : GenericResult<string>.Failure(new GenericMessage(result.CurrentMessage ?? "Unknown error"));
+        var transformResult = result.HasSucceeded(out var resultValue)
+            ? await TransformAsync(resultValue!)
+            : Failure.From(new GenericMessage(result.CurrentMessage ?? "Unknown error"));
 
         // Assert: Async operations maintain Railway semantics
-        transformResult.IsSuccess.ShouldBeTrue();
-        transformResult.Value.ShouldNotBeNull();
-        transformResult.Value!.ShouldContain("ASYNC");
+        transformResult.HasSucceeded(out var transform).ShouldBeTrue();
+        transform.ShouldNotBeNull();
+        transform!.ShouldContain("ASYNC");
     }
 
     /// <summary>
@@ -155,18 +155,18 @@ public sealed class RailwayOrientedProgrammingTests
     }
 
     /// <summary>
-    /// Scenario 7 Test 8: GenericResult carries contextual error information.
+    /// Scenario 7 Test 8: a result carries contextual error information.
     /// </summary>
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void GenericResult_CarriesContextualErrorInformation()
+    public void ResultCarriesContextualErrorInformation()
     {
         // Arrange & Act
         var result = ValidateComplexData(new ComplexData { Value = -1 });
 
         // Assert: Error message provides context
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
         result.CurrentMessage.ShouldContain("Value");
         result.CurrentMessage.ShouldContain("negative");
@@ -174,63 +174,61 @@ public sealed class RailwayOrientedProgrammingTests
 
     // Helper methods demonstrating Railway-Oriented Programming
 
-    private static IGenericResult<string> GetData(bool isValid)
+    private static Result<string> GetData(bool isValid)
     {
         if (!isValid)
-            return GenericResult<string>.Failure(new GenericMessage("Invalid request"));
+            return Failure.From(new GenericMessage("Invalid request"));
 
-        return GenericResult<string>.Success("Success");
+        return Result<string>.Succeeded("Success");
     }
 
-    private static IGenericResult<string> Validate(string input)
+    private static Result<string> Validate(string input)
     {
         if (string.IsNullOrEmpty(input))
-            return GenericResult<string>.Failure(new GenericMessage("Validation failed: Input cannot be empty"));
+            return Failure.From(new GenericMessage("Validation failed: Input cannot be empty"));
 
-        return GenericResult<string>.Success(input);
+        return Result<string>.Succeeded(input);
     }
 
-    private static IGenericResult<string> Transform(string input)
+    private static Result<string> Transform(string input)
     {
         var transformed = input.ToUpper() + "_TRANSFORMED";
-        return GenericResult<string>.Success(transformed);
+        return Result<string>.Succeeded(transformed);
     }
 
-    private static IGenericResult<string> Save(string input)
+    private static Result<string> Save(string input)
     {
         var saved = input + "_SAVED";
-        return GenericResult<string>.Success(saved);
+        return Result<string>.Succeeded(saved);
     }
 
-    private static async Task<IGenericResult<string>> ValidateAsync(string input)
+    private static async Task<Result<string>> ValidateAsync(string input)
     {
         await Task.Delay(1); // Simulate async operation
 
         if (string.IsNullOrEmpty(input))
-            return GenericResult<string>.Failure(new GenericMessage("Async validation failed"));
+            return Failure.From(new GenericMessage("Async validation failed"));
 
-        return GenericResult<string>.Success(input);
+        return Result<string>.Succeeded(input);
     }
 
-    private static async Task<IGenericResult<string>> TransformAsync(string input)
+    private static async Task<Result<string>> TransformAsync(string input)
     {
         await Task.Delay(1); // Simulate async operation
 
         var transformed = input.ToUpper() + "_ASYNC_TRANSFORMED";
-        return GenericResult<string>.Success(transformed);
+        return Result<string>.Succeeded(transformed);
     }
 
-    private static IGenericResult<ComplexData> ValidateComplexData(ComplexData data)
+    private static Result<ComplexData> ValidateComplexData(ComplexData data)
     {
         if (data.Value < 0)
-            return GenericResult<ComplexData>.Failure(
-                new GenericMessage($"Validation failed: Value cannot be negative (was {data.Value})"));
+            return Failure.From(new GenericMessage($"Validation failed: Value cannot be negative (was {data.Value})"));
 
         if (string.IsNullOrEmpty(data.Name))
-            return GenericResult<ComplexData>.Failure(
-                new GenericMessage("Validation failed: Name is required"));
+            return Failure.From(new GenericMessage("Validation failed: Name is required"));
 
-        return GenericResult<ComplexData>.Success(data);
+        return Result<ComplexData>.Succeeded(data);
     }
 }
 
@@ -251,13 +249,13 @@ public static class ResultExtensions
     /// <summary>
     /// Binds (flatMaps) a result to another operation, short-circuiting on failure.
     /// </summary>
-    public static IGenericResult<TNext> Bind<T, TNext>(
-        this IGenericResult<T> result,
-        Func<T, IGenericResult<TNext>> next)
+    public static Result<TNext> Bind<T, TNext>(
+        this Result<T> result,
+        Func<T, Result<TNext>> next)
     {
-        if (!result.IsSuccess)
-            return GenericResult<TNext>.Failure(new GenericMessage(result.CurrentMessage ?? "Operation failed"));
+        if (!result.HasSucceeded(out var resultValue))
+            return Failure.From(new GenericMessage(result.CurrentMessage ?? "Operation failed"));
 
-        return next(result.Value!);
+        return next(resultValue!);
     }
 }

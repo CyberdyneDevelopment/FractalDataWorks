@@ -45,49 +45,53 @@ public abstract class CreateCategoryEndpointBase : CrudCreateEndpointBase<Catego
     protected override string GetResourceName(CategoryPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CategoryPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CategoryPayload request, CancellationToken ct)
     {
         var existing = await _categories.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        return !existing.HasSucceeded(out var existingValue) ? existing.PassUp<bool>() : Result<bool>.Succeeded(existingValue is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<CategoryPayload>> Create(CategoryPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<CategoryPayload>> Create(CategoryPayload request, CancellationToken ct)
     {
         var tree = await CategoryTrees.Load(_categories, Logger, ct).ConfigureAwait(false);
-        if (tree.IsFailure || tree.Value is null)
+        if (!tree.HasSucceeded(out var treeValue) || treeValue is null)
         {
-            return tree.ToNewResult<CategoryPayload>();
+            return tree.PassUp<CategoryPayload>();
         }
 
-        var parent = CategoryRules.Parent(request, tree.Value);
-        if (parent.IsFailure)
+        var parent = CategoryRules.Parent(request, treeValue, Logger);
+        if (!parent.HasSucceeded(out var parentValue))
         {
-            return parent.ToNewResult<CategoryPayload>();
+            return parent.PassUp<CategoryPayload>();
         }
 
         if (_tenant.TenantId is not { } tenantId)
         {
-            return CategoryRefusal.Of<CategoryPayload>("a category is created in a tenant and this request has none");
+            return CategoryRefusal.Of<CategoryPayload>("a category is created in a tenant and this request has none", Logger);
         }
 
         // A category is created for its whole tenant, so its parent must be readable by the whole tenant.
-        var scope = CategoryRules.Scope(tree.Value, parent.Value, tenantId, null);
-        if (scope.IsFailure)
+        var scope = CategoryRules.Scope(treeValue, parentValue, tenantId, null, Logger);
+        if (!scope.IsSuccess)
         {
-            return scope.ToNewResult<CategoryPayload>();
+            return scope.PassUp<CategoryPayload>();
         }
 
         var category = CategoryTypes.ByName(request.Type).NewConfiguration();
         category.Id = Guid.CreateVersion7();
         category.DisplayName = request.DisplayName;
         category.Description = request.Description;
-        category.ParentCategoryId = parent.Value;
+        category.ParentCategoryId = parentValue;
         category.CreatedAt = DateTimeOffset.UtcNow;
-        CategoryEndpointLog.Creating(Logger, request.Type, request.Name, request.Parent);
+        CategoryEndpointLog<CrudCreateEndpointBase<CategoryPayload, CategoryPayload>>.Creating(Logger, request.Type, request.Name, request.Parent);
         var saved = await _categories.Save(category, CategoryDomainConfiguration.DomainName, request.Type, request.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<CategoryPayload>()
+        return !saved.IsSuccess
+            ? saved.PassUp<CategoryPayload>()
             : await CategoryReads.Read(_categories, request.Name, Logger, ct).ConfigureAwait(false);
     }
 

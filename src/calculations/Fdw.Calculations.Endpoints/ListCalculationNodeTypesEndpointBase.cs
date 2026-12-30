@@ -40,7 +40,9 @@ public abstract class ListCalculationNodeTypesEndpointBase : CrudListEndpointBas
         "Returns every operation a formula node can name, each with its operand count, operand names, the optional members it reads (name, value, flag, places, mode) and the modes it accepts.";
 
     /// <summary>Loads the operations from the CalculationNodeTypes type collection.</summary>
-    protected override Task<IGenericResult<List<CalculationNodeTypeResponse>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<CalculationNodeTypeResponse>>> LoadItems(CancellationToken ct)
     {
         var items = CalculationNodeTypes.All()
             .OrderBy(type => type.Name, StringComparer.Ordinal)
@@ -55,6 +57,6 @@ public abstract class ListCalculationNodeTypesEndpointBase : CrudListEndpointBas
                 Modes = type.Modes.ToList(),
             })
             .ToList();
-        return Task.FromResult(GenericResult<List<CalculationNodeTypeResponse>>.Success(items));
+        return Task.FromResult(Result<List<CalculationNodeTypeResponse>>.Succeeded(items));
     }
 }

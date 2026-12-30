@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using FluentValidation;
 using Fdw.Validation.FastEndpoints;
+using Fdw.Services.Authentication.Abstractions.Methods;
 using Fdw.Services.Users.Clients.Models;
 
 namespace Fdw.Services.Users.Endpoints.Validators;
@@ -62,9 +63,8 @@ public abstract class CreateUserRequestValidator<TRequest> : FdwEndpointValidato
                 .WithMessage("An API key needs a label");
 
             RuleFor(x => x.SignInMethods.ApiKey!.Kind)
-                .Must(k => string.Equals(k, ApiKeyKinds.User, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(k, ApiKeyKinds.Agent, StringComparison.OrdinalIgnoreCase))
-                .WithMessage("API key kind must be 'user' or 'agent'");
+                .Must(k => !ReferenceEquals(ApiKeyKinds.ByNameInAnyCase(k), ApiKeyKinds.NotFound))
+                .WithMessage(_ => $"API key kind must be one of: {ApiKeyIssuance.KindNames()}");
         });
 
         // Stated, not defaulted: there is no role every deployment has, so the caller names them.

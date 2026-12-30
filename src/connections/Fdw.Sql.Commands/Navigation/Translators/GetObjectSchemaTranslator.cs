@@ -16,11 +16,12 @@ public sealed class GetObjectSchemaTranslator : SqlCommandTranslatorBase<GetObje
 {
     public GetObjectSchemaTranslator() : base("GetObjectSchema", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GetObjectSchemaCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GetObjectSchemaCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetObjectSchemaTranslator>.Instance;
-        GetObjectSchemaTranslatorLog.Translating(logger, nameof(GetObjectSchemaCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GetObjectSchemaTranslatorLog.NotYetImplemented(logger, nameof(GetObjectSchemaCommand))));
+        GetObjectSchemaTranslatorLog<GetObjectSchemaTranslator>.Translating(logger, nameof(GetObjectSchemaCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GetObjectSchemaTranslatorLog<GetObjectSchemaTranslator>.NotYetImplemented(logger, nameof(GetObjectSchemaCommand))));
     }
 }

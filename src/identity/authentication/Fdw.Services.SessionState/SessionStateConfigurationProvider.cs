@@ -29,7 +29,7 @@ public class SessionStateConfigurationProvider
     private const string ContainerName = "SessionState";
 
     private readonly IConfigurationGatewayProvider _gatewayProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<SessionStateConfigurationProvider> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SessionStateConfigurationProvider"/> class.
@@ -44,7 +44,7 @@ public class SessionStateConfigurationProvider
         IConfigurationGatewayProvider gatewayProvider,
         ILogger<SessionStateConfigurationProvider>? logger = null)
     {
-        _gatewayProvider = gatewayProvider ?? throw new ArgumentNullException(nameof(gatewayProvider));
+        _gatewayProvider = gatewayProvider;
         _logger = logger ?? NullLogger<SessionStateConfigurationProvider>.Instance;
     }
 
@@ -54,12 +54,16 @@ public class SessionStateConfigurationProvider
     /// dependency: a connection this domain declares and the host does not is a configuration error,
     /// not a condition a caller can handle. The connection is named so the message says what to fix.
     /// </remarks>
-    private IConfigurationGateway Gateway() =>
-        _gatewayProvider.Get(DataStoreName) is { IsSuccess: true, Value: { } gateway }
+    private IConfigurationGateway Gateway()
+    {
+        var found = _gatewayProvider.Get(DataStoreName);
+        return found.HasSucceeded(out var foundValue) && foundValue is { } gateway
             ? gateway
             : throw new InvalidOperationException(
                 $"No configuration gateway is available for connection '{DataStoreName}'. "
-                + "It must be declared in the host's configurationSchema.json.");
+                + $"It must be declared in the host's configurationSchema.json. Reason: {found.NoValueReason().Message}",
+                new UnsuccessfulResultException(found.PassUp()));
+    }
 
     /// <summary>
     /// Queries for an existing session state record by user and key.
@@ -69,10 +73,12 @@ public class SessionStateConfigurationProvider
     /// <param name="key">The state key.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The matching record, or null if not found.</returns>
-    public virtual async Task<IGenericResult<SessionStateRecord?>> GetRecord(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<SessionStateRecord?>> GetRecord(
         Guid userId, string key, CancellationToken cancellationToken = default)
     {
-        SessionStateConfigurationProviderLog.GetRecordTrace(_logger, userId, key);
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.GetRecordTrace(_logger, userId, key);
 
         var command = Query.From<SessionStateRecord>(DataStoreName, PathName, ContainerName)
             .Where(r => r.UserId).Equal(userId)
@@ -82,14 +88,17 @@ public class SessionStateConfigurationProvider
         var result = await Gateway().Execute<IEnumerable<SessionStateRecord>>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (result.IsCancelled)
+            return result.PassUp<SessionStateRecord?>();
+
+        if (!result.HasSucceeded(out var resultValue))
         {
-            return GenericResult<SessionStateRecord?>.Failure(
-                SessionStateConfigurationProviderLog.GetRecordFailed(_logger, userId, key,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return result.Caused(SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.GetRecordFailed(_logger, userId, key,
+                    new UnsuccessfulResultException(result.WithoutValue()))).PassUp<SessionStateRecord?>();
         }
 
-        return GenericResult<SessionStateRecord?>.Success(result.Value?.FirstOrDefault());
+        return (resultValue?.FirstOrDefault()) is { } found ? Result<SessionStateRecord?>.Succeeded(found) : Result<SessionStateRecord?>.NoValue();
     }
 
     /// <summary>
@@ -98,10 +107,12 @@ public class SessionStateConfigurationProvider
     /// <param name="userId">The parsed user GUID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>All records for the user (caller extracts keys).</returns>
-    public virtual async Task<IGenericResult<IReadOnlyList<SessionStateRecord>>> GetAllRecords(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<IReadOnlyList<SessionStateRecord>>> GetAllRecords(
         Guid userId, CancellationToken cancellationToken = default)
     {
-        SessionStateConfigurationProviderLog.GetKeysTrace(_logger, userId);
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.GetKeysTrace(_logger, userId);
 
         var command = Query.From<SessionStateRecord>(DataStoreName, PathName, ContainerName)
             .Where(r => r.UserId).Equal(userId)
@@ -110,15 +121,17 @@ public class SessionStateConfigurationProvider
         var result = await Gateway().Execute<IEnumerable<SessionStateRecord>>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (result.IsCancelled)
+            return result.PassUp<IReadOnlyList<SessionStateRecord>>();
+
+        if (!result.HasSucceeded(out var resultValue))
         {
-            return GenericResult<IReadOnlyList<SessionStateRecord>>.Failure(
-                SessionStateConfigurationProviderLog.GetKeysFailed(_logger, userId,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return result.Caused(SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.GetKeysFailed(_logger, userId,
+                    new UnsuccessfulResultException(result.WithoutValue()))).PassUp<IReadOnlyList<SessionStateRecord>>();
         }
 
-        return GenericResult<IReadOnlyList<SessionStateRecord>>.Success(
-            result.Value?.ToList() ?? []);
+        return Result<IReadOnlyList<SessionStateRecord>>.Succeeded(resultValue?.ToList() ?? []);
     }
 
     /// <summary>
@@ -127,10 +140,12 @@ public class SessionStateConfigurationProvider
     /// <param name="record">The record to insert (Id must be set by caller).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success or a failure result.</returns>
-    public virtual async Task<IGenericResult> Insert(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result> Insert(
         SessionStateRecord record, CancellationToken cancellationToken = default)
     {
-        SessionStateConfigurationProviderLog.UpsertTrace(_logger, record.UserId, record.StateKey);
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.UpsertTrace(_logger, record.UserId, record.StateKey);
 
         var command = CmdBuilders.Insert.Into<SessionStateRecord>(ContainerName)
             .DataStore(DataStoreName).Path(PathName)
@@ -139,15 +154,18 @@ public class SessionStateConfigurationProvider
         var result = await Gateway().Execute<int>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (result.IsCancelled)
+            return result.WithoutValue();
+
+        if (!result.HasSucceeded(out _))
         {
-            return GenericResult.Failure(
-                SessionStateConfigurationProviderLog.InsertFailed(_logger, record.UserId, record.StateKey,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return result.Caused(SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.InsertFailed(_logger, record.UserId, record.StateKey,
+                    new UnsuccessfulResultException(result.WithoutValue()))).WithoutValue();
         }
 
-        SessionStateConfigurationProviderLog.UpsertSaved(_logger, record.UserId, record.StateKey);
-        return GenericResult.Success();
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.UpsertSaved(_logger, record.UserId, record.StateKey);
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -158,11 +176,13 @@ public class SessionStateConfigurationProvider
     /// <param name="update">The partial record containing the updated fields.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success or a failure result.</returns>
-    public virtual async Task<IGenericResult> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result> Update(
         Guid userId, string key, SessionStateUpdateRecord update,
         CancellationToken cancellationToken = default)
     {
-        SessionStateConfigurationProviderLog.UpsertTrace(_logger, userId, key);
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.UpsertTrace(_logger, userId, key);
 
         var command = CmdBuilders.Update.In<SessionStateUpdateRecord>(ContainerName)
             .DataStore(DataStoreName).Path(PathName)
@@ -173,15 +193,16 @@ public class SessionStateConfigurationProvider
         var result = await Gateway().Execute<int>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (result.IsCancelled) return result.WithoutValue();
+
+        if (!result.HasSucceeded(out _))
         {
-            return GenericResult.Failure(
-                SessionStateConfigurationProviderLog.UpdateFailed(_logger, userId, key,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return result.Caused(SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.UpdateFailed(_logger, userId, key,
+                    new UnsuccessfulResultException(result.WithoutValue()))).WithoutValue();
         }
 
-        SessionStateConfigurationProviderLog.UpsertSaved(_logger, userId, key);
-        return GenericResult.Success();
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.UpsertSaved(_logger, userId, key);
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -191,10 +212,12 @@ public class SessionStateConfigurationProvider
     /// <param name="key">The state key to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success or a failure result.</returns>
-    public virtual async Task<IGenericResult> Delete(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result> Delete(
         Guid userId, string key, CancellationToken cancellationToken = default)
     {
-        SessionStateConfigurationProviderLog.DeleteTrace(_logger, userId, key);
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.DeleteTrace(_logger, userId, key);
 
         var command = CmdBuilders.Delete.From(ContainerName)
             .DataStore(DataStoreName).Path(PathName)
@@ -205,15 +228,16 @@ public class SessionStateConfigurationProvider
         var result = await Gateway().Execute<int>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (result.IsCancelled) return result.WithoutValue();
+
+        if (!result.HasSucceeded(out _))
         {
-            return GenericResult.Failure(
-                SessionStateConfigurationProviderLog.DeleteFailed(_logger, userId, key,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return result.Caused(SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.DeleteFailed(_logger, userId, key,
+                    new UnsuccessfulResultException(result.WithoutValue()))).WithoutValue();
         }
 
-        SessionStateConfigurationProviderLog.DeleteDone(_logger, userId, key);
-        return GenericResult.Success();
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.DeleteDone(_logger, userId, key);
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -222,10 +246,12 @@ public class SessionStateConfigurationProvider
     /// <param name="userId">The user GUID whose state to clear.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success or a failure result.</returns>
-    public virtual async Task<IGenericResult> DeleteAll(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result> DeleteAll(
         Guid userId, CancellationToken cancellationToken = default)
     {
-        SessionStateConfigurationProviderLog.ClearAllTrace(_logger, userId);
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.ClearAllTrace(_logger, userId);
 
         var command = CmdBuilders.Delete.From(ContainerName)
             .DataStore(DataStoreName).Path(PathName)
@@ -235,14 +261,15 @@ public class SessionStateConfigurationProvider
         var result = await Gateway().Execute<int>(command, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (result.IsCancelled) return result.WithoutValue();
+
+        if (!result.HasSucceeded(out _))
         {
-            return GenericResult.Failure(
-                SessionStateConfigurationProviderLog.ClearAllFailed(_logger, userId,
-                    new InvalidOperationException(result.CurrentMessage)));
+            return result.Caused(SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.ClearAllFailed(_logger, userId,
+                    new UnsuccessfulResultException(result.WithoutValue()))).WithoutValue();
         }
 
-        SessionStateConfigurationProviderLog.ClearAllDone(_logger, userId);
-        return GenericResult.Success();
+        SessionStateConfigurationProviderLog<SessionStateConfigurationProvider>.ClearAllDone(_logger, userId);
+        return Result.Succeeded();
     }
 }

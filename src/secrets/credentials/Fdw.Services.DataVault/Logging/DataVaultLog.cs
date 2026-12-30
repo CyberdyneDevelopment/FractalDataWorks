@@ -9,8 +9,9 @@ namespace Fdw.Services.DataVault.Logging;
 /// EventId range: 4532-4546, plus 4200-4203 (overflow into the DataVault 4200-4249 block;
 /// 4547-4549 were vacated to avoid a cross-assembly collision with Credentials core 4547-4549).
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATAVAULT")]
-public static partial class DataVaultLog
+public static partial class DataVaultLog<T>
 {
     // ── Vault initialization (connection + pepper resolution, system context) ──
 
@@ -23,7 +24,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11000, Level = LogLevel.Debug,
         Message = "Vault '{vaultName}' initialized (connection '{connectionName}')")]
-    public static partial IGenericMessage VaultInitialized(ILogger logger, string vaultName, string connectionName);
+    public static partial IGenericMessage VaultInitialized(ILogger<T> logger, string vaultName, string connectionName);
 
     /// <summary>
     /// Logs that a vault was used before Initialize() was called in system context.
@@ -33,7 +34,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 41000, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' has not been initialized — call Initialize() in system context before use")]
-    public static partial IGenericMessage VaultNotInitialized(ILogger logger, string vaultName);
+    public static partial IGenericMessage VaultNotInitialized(ILogger<T> logger, string vaultName);
 
     /// <summary>
     /// Logs that a vault configuration is missing its ConnectionName.
@@ -43,7 +44,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61000, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' configuration is missing ConnectionName")]
-    public static partial IGenericMessage ConnectionNameMissing(ILogger logger, string vaultName);
+    public static partial IGenericMessage ConnectionNameMissing(ILogger<T> logger, string vaultName);
 
     /// <summary>
     /// Logs that a vault configuration is missing its SecretManagerName.
@@ -53,7 +54,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61001, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' configuration is missing SecretManagerName")]
-    public static partial IGenericMessage SecretManagerNameMissing(ILogger logger, string vaultName);
+    public static partial IGenericMessage SecretManagerNameMissing(ILogger<T> logger, string vaultName);
 
     /// <summary>
     /// Logs that a vault configuration is missing its PepperSecretName.
@@ -63,7 +64,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61002, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' configuration is missing PepperSecretName")]
-    public static partial IGenericMessage PepperSecretNameMissing(ILogger logger, string vaultName);
+    public static partial IGenericMessage PepperSecretNameMissing(ILogger<T> logger, string vaultName);
 
     /// <summary>
     /// Logs that a vault could not resolve its named connection.
@@ -74,7 +75,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61003, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' could not resolve its connection '{connectionName}'")]
-    public static partial IGenericMessage ConnectionResolveFailed(ILogger logger, string vaultName, string connectionName);
+    public static partial IGenericMessage ConnectionResolveFailed(ILogger<T> logger, string vaultName, string connectionName);
 
     /// <summary>
     /// Logs that a vault could not resolve its named secret manager.
@@ -85,7 +86,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61004, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' could not resolve secret manager '{secretManagerName}'")]
-    public static partial IGenericMessage SecretManagerResolveFailed(ILogger logger, string vaultName, string secretManagerName);
+    public static partial IGenericMessage SecretManagerResolveFailed(ILogger<T> logger, string vaultName, string secretManagerName);
 
     /// <summary>
     /// Logs that a vault could not read its pepper secret from the named secret manager.
@@ -97,7 +98,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71000, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' could not read pepper '{pepperSecretName}' from secret manager '{secretManagerName}'")]
-    public static partial IGenericMessage PepperReadFailed(ILogger logger, string vaultName, string secretManagerName, string pepperSecretName);
+    public static partial IGenericMessage PepperReadFailed(ILogger<T> logger, string vaultName, string secretManagerName, string pepperSecretName);
 
     /// <summary>
     /// Logs that a vault resolved an empty pepper and is refusing to operate.
@@ -107,7 +108,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61005, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' resolved an empty pepper — refusing to operate")]
-    public static partial IGenericMessage PepperEmpty(ILogger logger, string vaultName);
+    public static partial IGenericMessage PepperEmpty(ILogger<T> logger, string vaultName);
 
     /// <summary>
     /// Logs that a vault rejected a generic command because vaults expose only narrow per-domain verbs.
@@ -115,9 +116,9 @@ public static partial class DataVaultLog
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="vaultName">The name of the vault that rejected the generic command.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 41001, Level = LogLevel.Error,
+    [MessageLogging(EventId = 90004, Level = LogLevel.Error,
         Message = "Vault '{vaultName}' rejected a generic command — vaults expose no command surface, only narrow per-domain verbs")]
-    public static partial IGenericMessage GenericCommandRejected(ILogger logger, string vaultName);
+    public static partial IGenericMessage GenericCommandRejected(ILogger<T> logger, string vaultName);
 
     // ── Provider / configuration resolution ────────────────────────────────────
 
@@ -128,7 +129,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 21000, Level = LogLevel.Error,
         Message = "Empty vault request — request must supply either Id or Name")]
-    public static partial IGenericMessage EmptyVaultRequest(ILogger logger);
+    public static partial IGenericMessage EmptyVaultRequest(ILogger<T> logger);
 
     /// <summary>
     /// Logs that a typed cache was registered for the given vault Implementation.
@@ -138,7 +139,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11001, Level = LogLevel.Debug,
         Message = "Registered typed cache for vault Implementation '{implementation}'")]
-    public static partial IGenericMessage TypedCacheRegistered(ILogger logger, string implementation);
+    public static partial IGenericMessage TypedCacheRegistered(ILogger<T> logger, string implementation);
 
     /// <summary>
     /// Logs that loading the typed vault body failed for the given vault and service option type.
@@ -150,7 +151,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71001, Level = LogLevel.Error,
         Message = "Failed to load typed vault body for '{vaultName}' (service option type '{implementation}')")]
-    public static partial IGenericMessage TypedBodyLoadFailed(ILogger logger, System.Exception exception, string vaultName, string implementation);
+    public static partial IGenericMessage TypedBodyLoadFailed(ILogger<T> logger, System.Exception exception, string vaultName, string implementation);
 
     /// <summary>
     /// Logs that the typed vault body was loaded for the given vault and service option type.
@@ -161,7 +162,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11002, Level = LogLevel.Trace,
         Message = "Typed vault body loaded for '{vaultName}' (service option type '{implementation}')")]
-    public static partial IGenericMessage TypedBodyLoaded(ILogger logger, string vaultName, string implementation);
+    public static partial IGenericMessage TypedBodyLoaded(ILogger<T> logger, string vaultName, string implementation);
 
     /// <summary>
     /// Logs that a typed configuration lookup has started for the named vault.
@@ -171,7 +172,7 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11003, Level = LogLevel.Trace,
         Message = "Looking up typed configuration for vault '{vaultName}'")]
-    public static partial IGenericMessage TypedLookupStarted(ILogger logger, string vaultName);
+    public static partial IGenericMessage TypedLookupStarted(ILogger<T> logger, string vaultName);
 
     /// <summary>
     /// Logs that the vault factory configuration is invalid because its typed body is missing or of the wrong type.
@@ -181,5 +182,5 @@ public static partial class DataVaultLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61008, Level = LogLevel.Error,
         Message = "Vault factory configuration is invalid for '{vaultName}' — typed body is missing or wrong type")]
-    public static partial IGenericMessage FactoryConfigurationInvalid(ILogger logger, string vaultName);
+    public static partial IGenericMessage FactoryConfigurationInvalid(ILogger<T> logger, string vaultName);
 }

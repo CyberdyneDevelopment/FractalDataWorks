@@ -42,7 +42,7 @@ public sealed class ForEachBatchGraphTests
     }
 
     private static string[] Reasons(GraphPipelineConfiguration graph, string text) =>
-        [.. GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Select(problem => problem.Reason).Where(reason => reason.Contains(text, System.StringComparison.Ordinal))];
+        [.. GraphComponentValidator.Problems(graph, [], NullLogger<ForEachBatchGraphTests>.Instance).Select(problem => problem.Reason).Where(reason => reason.Contains(text, System.StringComparison.Ordinal))];
 
     [Theory]
     [Trait("Priority", "P0")]
@@ -92,12 +92,12 @@ public sealed class ForEachBatchGraphTests
     {
         ComponentTypes.ByName("ForEach").Settings.Single(setting => setting.Name == "batchSize").Kind.ShouldBe("Number");
         var context = ContextOn(new GraphPipelineConfiguration { Name = "Ingest" }, new Mock<IDataGateway>().Object);
-        IReadOnlyList<IFlowStep> body = [new ScriptedStep("n", _ => Task.FromResult<IGenericResult>(GenericResult.Success()))];
+        IReadOnlyList<IFlowStep> body = [new ScriptedStep("n", _ => Task.FromResult<Result>(Result.Succeeded()))];
 
         var built = new ForEachFlowStepBuilder().Create(Each(3), body, context);
         var refused = new ForEachFlowStepBuilder().Create(Each(0), body, context);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("each");
     }

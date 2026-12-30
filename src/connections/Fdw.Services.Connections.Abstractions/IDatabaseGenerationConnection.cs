@@ -31,5 +31,8 @@ public interface IDatabaseGenerationConnection
     /// The generation text, or a failure when the database could not be reached. A database that is not there has no
     /// generation, so that is a failure and not an empty text.
     /// </returns>
-    Task<IGenericResult<string>> DatabaseGeneration(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(50000, 119999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<string>> DatabaseGeneration(CancellationToken cancellationToken = default);
 }

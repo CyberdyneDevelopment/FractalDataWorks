@@ -21,7 +21,7 @@ public abstract class ListWorkspaceMembersEndpointBase
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IWorkspaceAccessPolicy _access;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="ListWorkspaceMembersEndpointBase"/> class.</summary>
     protected ListWorkspaceMembersEndpointBase(
         ILogger<ListWorkspaceMembersEndpointBase> logger,
         IWorkspaceConfigurationProvider workspaces,
@@ -48,24 +48,29 @@ public abstract class ListWorkspaceMembersEndpointBase
     protected override string EndpointDescription => "Returns everyone and every role holding membership in the workspace.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<WorkspaceMemberDto>>> LoadItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<WorkspaceMemberDto>>> LoadItems(
         WorkspaceNameRequest request, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<List<WorkspaceMemberDto>>();
-        if (workspace.Value is null) return GenericResult<List<WorkspaceMemberDto>>.Success([]);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<List<WorkspaceMemberDto>>();
+        if (workspaceValue is null) return Result<List<WorkspaceMemberDto>>.Succeeded([]);
 
-        var permitted = await _access.MayView(workspace.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        var permitted = await _access.MayView(workspaceValue, ct).ConfigureAwait(false);
+        if (permitted.IsCancelled)
+            return permitted.PassUp<List<WorkspaceMemberDto>>();
+
+        if (!permitted.IsSuccess)
         {
             // A hidden workspace answers as an absent one does here -- an empty list -- so its name
             // cannot be confirmed by probing; an undetermined decision is passed on.
             return WorkspaceAccessRefusals.Hides(permitted)
-                ? GenericResult<List<WorkspaceMemberDto>>.Success([])
-                : permitted.ToNewResult<List<WorkspaceMemberDto>>();
+                ? Result<List<WorkspaceMemberDto>>.Succeeded([])
+                : permitted.PassUp<List<WorkspaceMemberDto>>();
         }
 
-        var members = workspace.Value.Members
+        var members = workspaceValue.Members
             .Select(m => new WorkspaceMemberDto
             {
                 Id = m.Id,
@@ -77,6 +82,6 @@ public abstract class ListWorkspaceMembersEndpointBase
             })
             .ToList();
 
-        return GenericResult<List<WorkspaceMemberDto>>.Success(members);
+        return Result<List<WorkspaceMemberDto>>.Succeeded(members);
     }
 }

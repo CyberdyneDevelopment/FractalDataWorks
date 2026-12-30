@@ -13,16 +13,35 @@ public sealed class LoadFilterExpressionsTests
 {
     private static FilterCondition Condition(string text)
     {
-        var result = LoadFilterExpressions.Parse("test", text, NullLogger.Instance);
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!.Root.ShouldBeOfType<FilterCondition>();
+        var result = LoadFilterExpressions.Parse("test", text, NullLogger<LoadFilterExpressionsTests>.Instance);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!.Root.ShouldBeOfType<FilterCondition>();
     }
 
     private static FilterGroup Group(string text)
     {
-        var result = LoadFilterExpressions.Parse("test", text, NullLogger.Instance);
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!.Root.ShouldBeOfType<FilterGroup>();
+        var result = LoadFilterExpressions.Parse("test", text, NullLogger<LoadFilterExpressionsTests>.Instance);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!.Root.ShouldBeOfType<FilterGroup>();
+    }
+
+    // A load reaches a container, where a dot parts the container from its column (FDW-10305).
+    [Theory]
+    [InlineData("team.abbreviation == 'ZZ'")]
+    [InlineData("team.abbreviation == null")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void ParseRefusesADottedNameUnlessTheCallerKnowsTheField(string text)
+    {
+        var refused = LoadFilterExpressions.Parse("test", text, NullLogger<LoadFilterExpressionsTests>.Instance);
+        refused.IsFailure.ShouldBeTrue();
+        refused.CurrentMessage.ShouldNotBeNull().ShouldContain("'team.abbreviation' is not a field name");
+
+        LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.name" }, NullLogger<LoadFilterExpressionsTests>.Instance).IsFailure.ShouldBeTrue();
+
+        var read = LoadFilterExpressions.Parse("test", text, new HashSet<string>(StringComparer.Ordinal) { "team.abbreviation" }, NullLogger<LoadFilterExpressionsTests>.Instance);
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("team.abbreviation");
     }
 
     [Theory]
@@ -64,6 +83,21 @@ public sealed class LoadFilterExpressionsTests
         // Assert
         rate.Value.ShouldBe(1.5m);
         moment.Value.ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    [InlineData("SoldOn == 2026-01-01")]
+    [InlineData("SoldOn == 2026-01-01T00:00:00")]
+    public void ParseFillsInNoTimeZoneForADateWithoutAnOffset(string text)
+    {
+        // Act
+        var written = Condition(text).Value.ShouldBeOfType<DateTime>();
+
+        // Assert
+        written.ShouldBe(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified));
+        written.Kind.ShouldBe(DateTimeKind.Unspecified);
     }
 
     [Fact]
@@ -167,7 +201,7 @@ public sealed class LoadFilterExpressionsTests
     public void ParseRefusesWhatTheLanguageDoesNotState(string text)
     {
         // Act
-        var result = LoadFilterExpressions.Parse("load step 'copy'", text, NullLogger.Instance);
+        var result = LoadFilterExpressions.Parse("load step 'copy'", text, NullLogger<LoadFilterExpressionsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();

@@ -24,7 +24,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 public sealed class StageChainLookup
 {
     private readonly ITransformationConfigurationProvider _transformations;
-    private readonly ILogger _logger;
+    private readonly ILogger<StageChainLookup> _logger;
     private readonly StageComputeCheck _compute;
 
     /// <summary>
@@ -32,7 +32,7 @@ public sealed class StageChainLookup
     /// </summary>
     /// <param name="transformations">The Transformation provider the names and ids are looked up in.</param>
     /// <param name="logger">The logger the problems are written to.</param>
-    public StageChainLookup(ITransformationConfigurationProvider transformations, ILogger logger)
+    public StageChainLookup(ITransformationConfigurationProvider transformations, ILogger<StageChainLookup> logger)
     {
         _transformations = transformations;
         _logger = logger;
@@ -60,7 +60,7 @@ public sealed class StageChainLookup
             await LookAtMap(map, found, cancellationToken).ConfigureAwait(false);
         }
 
-        StageChainLog.ChainsLookedUp(_logger, pipelineName, found.Steps, found.Problems.Count);
+        StageChainLog<StageChainLookup>.ChainsLookedUp(_logger, pipelineName, found.Steps, found.Problems.Count);
         return new StageChains(found.Ids, found.Problems);
     }
 
@@ -106,7 +106,7 @@ public sealed class StageChainLookup
         var mapping = at.Mapping;
         if (!chain.Select(step => step.Ordinal).OrderBy(ordinal => ordinal).SequenceEqual(Enumerable.Range(1, chain.Count)))
         {
-            found.Problems.Add(at.Problem("Transformations", StageChainLog.OrdinalsNotConsecutive(_logger, mapping.Target, chain.Count).Message));
+            found.Problems.Add(at.Problem("Transformations", StageChainLog<StageChainLookup>.OrdinalsNotConsecutive(_logger, mapping.Target, chain.Count).Message));
         }
 
         for (var stepIndex = 0; stepIndex < chain.Count; stepIndex++)
@@ -137,16 +137,16 @@ public sealed class StageChainLookup
         }
 
         var looked = await Find(name, step.TransformationId, cancellationToken).ConfigureAwait(false);
-        var problem = FoundProblem(at.Mapping.Target, step, name, looked);
+        var problem = FoundProblem(at, field, step, name, looked);
         if (problem is not null)
         {
-            found.Problems.Add(at.Problem(field, problem));
+            found.Problems.Add(problem);
             return;
         }
 
-        if (name is not null && looked.IsSuccess)
+        if (name is not null && looked.HasSucceeded(out var lookedValue))
         {
-            found.Ids[name] = looked.Value!.Id;
+            found.Ids[name] = lookedValue!.Id;
         }
     }
 
@@ -155,36 +155,46 @@ public sealed class StageChainLookup
     {
         if (name is not null && step.TransformationId is not null)
         {
-            return StageChainLog.StepNamesBoth(_logger, mappingName, step.Ordinal).Message;
+            return StageChainLog<StageChainLookup>.StepNamesBoth(_logger, mappingName, step.Ordinal).Message;
         }
 
         return name is null && step.TransformationId is null
-            ? StageChainLog.StepNamesNeither(_logger, mappingName, step.Ordinal).Message
+            ? StageChainLog<StageChainLookup>.StepNamesNeither(_logger, mappingName, step.Ordinal).Message
             : null;
     }
 
-    private Task<IGenericResult<ITransformationImplementationConfiguration>> Find(string? name, Guid? id, CancellationToken cancellationToken) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<ITransformationImplementationConfiguration>> Find(string? name, Guid? id, CancellationToken cancellationToken) =>
         name is not null
             ? _transformations.Get(name, cancellationToken)
             : _transformations.Get(id!.Value, cancellationToken);
 
     // What is wrong with the Transformation a step points at: it does not exist, or it does not work on a single field's value.
-    private string? FoundProblem(
-        string mappingName,
+    private PipelineProblem? FoundProblem(
+        ChainAt at,
+        string field,
         PipelineFieldTransformationReference step,
         string? name,
-        IGenericResult<ITransformationImplementationConfiguration> found)
+        Result<ITransformationImplementationConfiguration> found)
     {
-        if (found.IsFailure || found.Value is null)
+        // A read that failed is a problem of its own, with the read's message: a store that cannot be read is not a Transformation that does not exist (FDW-8952).
+        // A None is the Transformation that does not exist.
+        if (found.IsFailure || found.IsCancelled)
         {
-            return name is not null
-                ? StageChainLog.TransformationNotFound(_logger, mappingName, step.Ordinal, name).Message
-                : StageChainLog.TransformationIdNotFound(_logger, mappingName, step.Ordinal, step.TransformationId!.Value).Message;
+            return at.Problem(field, StageChainLog<StageChainLookup>.TransformationNotRead(_logger, at.Mapping.Target, step.Ordinal, found.FailureReason().Message).Message);
         }
 
-        return found.Value is IFieldTransformationConfiguration
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
+        {
+            return at.Problem(field, name is not null
+                ? StageChainLog<StageChainLookup>.TransformationNotFound(_logger, at.Mapping.Target, step.Ordinal, name).Message
+                : StageChainLog<StageChainLookup>.TransformationIdNotFound(_logger, at.Mapping.Target, step.Ordinal, step.TransformationId!.Value).Message);
+        }
+
+        return foundValue is IFieldTransformationConfiguration
             ? null
-            : StageChainLog.TransformationNotFieldLevel(_logger, mappingName, step.Ordinal, found.Value.Name, found.Value.Implementation).Message;
+            : at.Problem(field, StageChainLog<StageChainLookup>.TransformationNotFieldLevel(_logger, at.Mapping.Target, step.Ordinal, foundValue.Name, foundValue.Implementation).Message);
     }
 
     private static string StepField(int stepIndex, string member) => $"Transformations[{stepIndex}].{member}";

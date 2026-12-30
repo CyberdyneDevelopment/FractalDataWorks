@@ -78,5 +78,42 @@ public class ExecutionSummaryResponseTests
         summary.ResultMessage.ShouldBeNull();
         summary.TriggerSource.ShouldBeNull();
         summary.ParentId.ShouldBeNull();
+        summary.DueAt.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "DataIntegrity")]
+    public void ADueRunsSummaryAndDetailCarryTheTimeItWasDueNotTheTimeItWasOpened()
+    {
+        var due = new DateTimeOffset(2026, 10, 14, 19, 0, 0, TimeSpan.Zero);
+        var item = Item("Success", null, null, "Scheduled");
+        Mock.Get(item).SetupGet(i => i.DueAt).Returns(due);
+
+        var summary = ExecutionSummaryResponse.Of(item);
+        var detail = ExecutionDetailDto.Of(item);
+
+        summary.DueAt.ShouldBe(due);
+        summary.CreatedAt.ShouldBe(new DateTimeOffset(2026, 10, 14, 19, 53, 57, TimeSpan.Zero));
+        detail.DueAt.ShouldBe(due);
+        detail.CreatedAt.ShouldBe(new DateTimeOffset(2026, 10, 14, 19, 53, 57, TimeSpan.Zero));
+    }
+
+    [Fact]
+    [Trait("Category", "DataIntegrity")]
+    public void ADetailCarriesWhatTheExecutionRecorded()
+    {
+        var parent = Guid.Parse("33333333-3333-3333-3333-333333333333");
+
+        var detail = ExecutionDetailDto.Of(Item("ExecutionFailed", "refused", parent, "Api"));
+
+        detail.Id.ShouldBe(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+        detail.ParentId.ShouldBe(parent);
+        detail.ItemType.ShouldBe("Job");
+        detail.State.ShouldBe("Failed");
+        detail.TriggerSource.ShouldBe("Api");
+        detail.StartedAt.ShouldBe(new DateTimeOffset(2026, 10, 14, 19, 53, 58, TimeSpan.Zero));
+        detail.ResultCode.ShouldBe("ExecutionFailed");
+        detail.ResultMessage.ShouldBe("refused");
+        detail.DueAt.ShouldBeNull();
     }
 }

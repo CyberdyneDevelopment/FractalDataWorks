@@ -15,7 +15,7 @@ public sealed class RequestTimeoutCode : HttpResultCodeBase
     /// Initializes a new instance of the <see cref="RequestTimeoutCode"/> class.
     /// </summary>
     public RequestTimeoutCode()
-        : base(80000, "RequestTimeout",
+        : base(111000, "RequestTimeout",
             ResultSeverities.ByName("Error"),
             "Request timed out",
             isRetryable: true)

@@ -39,14 +39,16 @@ public abstract class ListTransformTypesEndpointBase : CrudListEndpointBase<Tran
         "Returns a list of all available field transform types registered via the TransformationTypes TypeCollection.";
 
     /// <summary>Loads all registered field transform types as DTOs.</summary>
-    protected override Task<IGenericResult<List<TransformTypePayload>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<TransformTypePayload>>> LoadItems(CancellationToken ct)
     {
-        FieldMappingTransformationEndpointLog.ListingTransformTypes(Logger);
+        FieldMappingTransformationEndpointLog<CrudListEndpointBase<TransformTypePayload>>.ListingTransformTypes(Logger);
 
         var items = MapTransformTypes();
 
-        FieldMappingTransformationEndpointLog.ListedTransformTypes(Logger, items.Count);
-        return Task.FromResult(GenericResult<List<TransformTypePayload>>.Success(items.ToList()));
+        FieldMappingTransformationEndpointLog<CrudListEndpointBase<TransformTypePayload>>.ListedTransformTypes(Logger, items.Count);
+        return Task.FromResult(Result<List<TransformTypePayload>>.Succeeded(items.ToList()));
     }
 
     /// <summary>

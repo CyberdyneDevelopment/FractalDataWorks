@@ -36,5 +36,7 @@ public interface IDocumentConnection : IGenericConnection
     /// <param name="command">The command.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The command's answer, or why it was refused or failed.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default);
 }

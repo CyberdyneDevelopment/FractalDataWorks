@@ -38,13 +38,13 @@ public class ValidationReasonCodesTests
 
     [Fact]
     public void AnUnknownResourceKindRefusalNamesTheKindsTheHostRegisters()
-        => WorkspacesResultCodes.ByName("WorkspaceResourceKindUnknown")
+        => WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown")
             .FormatClientMessage(ResultDetails.Create("name", "Quakes", "value", "Spreadsheet", "kinds", "DataSet, DataView"))
             .ShouldBe("Workspace 'Quakes' rejected: resourceType 'Spreadsheet' is not a resource kind this host knows; the kinds are DataSet, DataView");
 
     [Fact]
     public void AResourceKindThatIsNotWiredIsRefusedAsNotWiredAndNotAsUnregistered()
-        => WorkspacesResultCodes.ByName("WorkspaceResourceKindNotAttachable")
+        => WorkspacesResultCodes.ByName("WorkspaceItemTypeNotAttachable")
             .FormatClientMessage(ResultDetails.Create("name", "Quakes", "kind", "Pipeline"))
             .ShouldBe("Workspace 'Quakes' rejected: a Pipeline cannot be attached yet; its kind is registered but no label resolver is wired for it");
 

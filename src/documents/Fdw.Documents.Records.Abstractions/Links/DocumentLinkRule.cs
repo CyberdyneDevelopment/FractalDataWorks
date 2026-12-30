@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Fdw.Documents.Records.Abstractions.Definitions;
 using Fdw.Documents.Records.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Documents.Records.Abstractions.Links;
 
@@ -21,76 +22,63 @@ public static class DocumentLinkRule
     /// <param name="tenantId">The tenant of the link's organization, whose link kind definitions bear on it.</param>
     /// <param name="linkKinds">The link kind definitions <see cref="IDocumentDefinitions{T}.Rows"/> returned for the organization.</param>
     /// <param name="targets">The application's check of targets.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <returns>
     /// Success, or the first refusal: <c>PublicIdInvalid</c>, <c>DocumentDefinitionNotConfigured</c> for an unknown link kind,
     /// <c>DocumentLinkTargetKindUnknown</c>, <c>DocumentLinkTargetNotFound</c>, or the failure the application's check returned.
     /// </returns>
-    public static async Task<IGenericResult> Check(
-        IDocumentLink link, Guid tenantId, IReadOnlyList<ILinkKindDefinition> linkKinds, ILinkTargets targets, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Check(
+        IDocumentLink link, Guid tenantId, IReadOnlyList<ILinkKindDefinition> linkKinds, ILinkTargets targets, ILogger logger, CancellationToken cancellationToken = default)
     {
-        if (link is null)
+        var id = PublicIds.Check(link.Id, "DocumentLink", logger);
+        if (!id.HasSucceeded(out _))
         {
-            throw new ArgumentNullException(nameof(link));
+            return id.PassUp();
         }
 
-        if (linkKinds is null)
+        var kind = ScopedDefinitions.Effective(linkKinds, tenantId, link.OrganizationId, link.LinkKind, logger);
+        if (!kind.HasSucceeded(out _))
         {
-            throw new ArgumentNullException(nameof(linkKinds));
-        }
-
-        if (targets is null)
-        {
-            throw new ArgumentNullException(nameof(targets));
-        }
-
-        var id = PublicIds.Check(link.Id, "DocumentLink");
-        if (id.IsFailure)
-        {
-            return id;
-        }
-
-        var kind = ScopedDefinitions.Effective(linkKinds, tenantId, link.OrganizationId, link.LinkKind);
-        if (kind.IsFailure)
-        {
-            return kind;
+            return kind.PassUp();
         }
 
         var kinds = await targets.Kinds(link.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (kinds.IsFailure)
+        if (!kinds.HasSucceeded(out var kindsValue))
         {
-            return kinds;
+            return kinds.PassUp();
         }
 
         // An answer with no list names no kind, so the target kind is unknown; it is never read as "any kind".
-        if (kinds.Value is not { } named)
+        if (kindsValue is not { } named)
         {
-            return TargetKindUnknown(link.TargetKind, "none: the application's check returned no list");
+            return TargetKindUnknown(link.TargetKind, "none: the application's check returned no list", logger);
         }
 
         if (!named.Contains(link.TargetKind, StringComparer.OrdinalIgnoreCase))
         {
-            return TargetKindUnknown(link.TargetKind, string.Join(", ", named));
+            return TargetKindUnknown(link.TargetKind, string.Join(", ", named), logger);
         }
 
         var exists = await targets.Exists(link.OrganizationId, link.TargetKind, link.TargetId, cancellationToken).ConfigureAwait(false);
-        if (exists.IsFailure)
+        if (!exists.HasSucceeded(out var existsValue))
         {
-            return exists;
+            return exists.PassUp();
         }
 
-        return exists.Value
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                DocumentRecordResultCodes.ByName("DocumentLinkTargetNotFound"),
+        return existsValue
+            ? Result.Succeeded()
+            : Failure.From(DocumentRecordResultCodes.ByName("DocumentLinkTargetNotFound"), logger,
                 ResultDetails.Create(
                     "TargetKind", link.TargetKind,
                     "TargetId", link.TargetId.ToString("D", CultureInfo.InvariantCulture),
                     "OrganizationId", link.OrganizationId.ToString("D", CultureInfo.InvariantCulture)));
     }
 
-    private static IGenericResult TargetKindUnknown(string targetKind, string kinds) =>
-        GenericResult.Failure(
-            DocumentRecordResultCodes.ByName("DocumentLinkTargetKindUnknown"),
-            ResultDetails.Create("TargetKind", targetKind, "Kinds", kinds));
+    [ReturnsResultCodes(20456)]
+    private static Result TargetKindUnknown(string targetKind, string kinds, ILogger logger) =>
+        Failure.From(DocumentRecordResultCodes.ByName("DocumentLinkTargetKindUnknown"),
+            logger, ResultDetails.Create("TargetKind", targetKind, "Kinds", kinds));
 }

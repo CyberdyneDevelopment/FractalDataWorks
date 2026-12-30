@@ -59,9 +59,9 @@ public sealed class OrgAwareAuthorizationTests
 
         var result = await userPermissions.Get(User1Id.ToString(), TenantId, OrgId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldContain("global:admin");
-        result.Value!.Permissions.ShouldContain("org:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldContain("global:admin");
+        resultValue!.Permissions.ShouldContain("org:read");
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public sealed class OrgAwareAuthorizationTests
 
         var result = await userPermissions.Get(User1Id.ToString(), TenantId, OrgId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldContain("tenant:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldContain("tenant:read");
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed class OrgAwareAuthorizationTests
 
         var result = await userPermissions.Get(User2Id.ToString(), TenantId, OrgId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldContain("org:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldContain("org:read");
     }
 
     [Fact]
@@ -106,8 +106,8 @@ public sealed class OrgAwareAuthorizationTests
 
         var result = await userPermissions.Get(User3Id.ToString(), TenantId, OrgId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldContain("reports:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldContain("reports:read");
     }
 
     [Fact]
@@ -120,8 +120,8 @@ public sealed class OrgAwareAuthorizationTests
         // TenantUser role is scoped to TenantId; resolving under a different tenant excludes tenant:read.
         var result = await userPermissions.Get(User1Id.ToString(), wrongTenantId, OrgId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldNotContain("tenant:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldNotContain("tenant:read");
     }
 
     [Fact]
@@ -138,8 +138,8 @@ public sealed class OrgAwareAuthorizationTests
         // orgId null → org tier skipped → org:read not present.
         var result = await userPermissions.Get(User1Id.ToString(), TenantId, orgId: null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldNotContain("org:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldNotContain("org:read");
     }
 
     // ──────────────────────────────────────────────────────────────────────────────
@@ -211,7 +211,7 @@ public sealed class OrgAwareAuthorizationTests
         var orgAccessMock = new Mock<IOrgAccessProvider>();
         orgAccessMock
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(orgGrants));
+            .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded(orgGrants));
 
         return new UserPermissions(
             grants,

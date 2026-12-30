@@ -56,24 +56,24 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
     /// </summary>
     /// <param name="configuration">The configuration to use for service creation.</param>
     /// <returns>A result containing the created service or failure message.</returns>
-    public virtual IGenericResult<TService> Create(TConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Result<TService> Create(TConfiguration configuration)
     {
         var serviceTypeName = typeof(TService).Name;
 
         if (configuration is null)
-            return GenericResult<TService>.Failure(
-                ServicesResultCodes.ByName("ConfigurationRequired"),
+            return Failure.From(ServicesResultCodes.ByName("ConfigurationRequired"), _logger,
                 ResultDetails.Create("ServiceType", serviceTypeName));
 
-        ServiceFactoryLogger.CreatingService(_logger, serviceTypeName, configuration.Name ?? LogPlaceholders.Unnamed);
+        ServiceFactoryLogger<PlatformServiceFactory<TService, TConfiguration>>.CreatingService(_logger, serviceTypeName, configuration.Name ?? LogPlaceholders.Unnamed);
 
         // FastNew requires the service's own logger as the first constructor parameter.
         if (FastNew.TryCreateInstance<TService, ILogger<TService>, TConfiguration>(_serviceLogger, configuration, out var service))
-            return GenericResult<TService>.Success(service, ServiceFactoryLogger.ServiceCreatedWithFastNew(_logger, serviceTypeName));
+            return Result<TService>.Succeeded(service, ServiceFactoryLogger<PlatformServiceFactory<TService, TConfiguration>>.ServiceCreatedWithFastNew(_logger, serviceTypeName));
 
-        return GenericResult<TService>.Failure(
-            ServicesResultCodes.ByName("NoSuitableConstructor"),
-            ResultDetails.Create("ServiceType", serviceTypeName, "ConfigurationType", typeof(TConfiguration).Name));
+        return Failure.From(ServicesResultCodes.ByName("NoSuitableConstructor"),
+            _logger, ResultDetails.Create("ServiceType", serviceTypeName, "ConfigurationType", typeof(TConfiguration).Name));
     }
 
 
@@ -85,22 +85,22 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
     /// <param name="configuration">The configuration to validate.</param>
     /// <param name="validConfiguration">The valid configuration if successful.</param>
     /// <returns>The validation result.</returns>
-    protected IGenericResult<TConfiguration> ValidateConfiguration(
+    [ReturnsResultCodes(21002, 60003)]
+    protected Result<TConfiguration> ValidateConfiguration(
         IGenericConfiguration? configuration,
         out TConfiguration? validConfiguration)
     {
         if (configuration == null)
         {
             validConfiguration = null;
-            return GenericResult<TConfiguration>.Failure(
-                ServicesResultCodes.ByName("ConfigurationRequired"),
+            return Failure.From(ServicesResultCodes.ByName("ConfigurationRequired"), _logger,
                 ResultDetails.Create("ServiceType", typeof(TService).Name));
         }
 
         if (configuration is TConfiguration config)
         {
             validConfiguration = config;
-            return GenericResult<TConfiguration>.Success(config);
+            return Result<TConfiguration>.Succeeded(config);
         }
 
         var errorMessage = string.Format(CultureInfo.InvariantCulture,
@@ -109,9 +109,8 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
             configuration.GetType().Name);
 
         validConfiguration = null;
-        return GenericResult<TConfiguration>.Failure(
-            ServicesResultCodes.ByName("InvalidConfigurationType"),
-            ResultDetails.Create("ExpectedType", typeof(TConfiguration).Name, "ActualType", configuration.GetType().Name));
+        return Failure.From(ServicesResultCodes.ByName("InvalidConfigurationType"),
+            _logger, ResultDetails.Create("ExpectedType", typeof(TConfiguration).Name, "ActualType", configuration.GetType().Name));
     }
 
     #endregion
@@ -125,7 +124,9 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
     /// <typeparam name="T">The type of service to create.</typeparam>
     /// <param name="configuration">The configuration for the service.</param>
     /// <returns>A result containing the created service or an error message.</returns>
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
     {
         // Check if the requested type is assignable from our service type
         if (!typeof(T).IsAssignableFrom(typeof(TService)))
@@ -135,37 +136,34 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
                 typeof(TService).Name,
                 typeof(T).Name);
 
-            return GenericResult<T>.Failure(
-                ServicesResultCodes.ByName("ServiceCastFailed"),
-                ResultDetails.Create("ExpectedType", typeof(TService).Name, "ActualType", typeof(T).Name));
+            return Failure.From(ServicesResultCodes.ByName("ServiceCastFailed"),
+                _logger, ResultDetails.Create("ExpectedType", typeof(TService).Name, "ActualType", typeof(T).Name));
         }
 
         // Validate configuration and create service
         var validationResult = ValidateConfiguration(configuration, out var validConfig);
-        if (validationResult.Error || validConfig == null)
+        if (!validationResult.HasSucceeded(out _) || validConfig == null)
         {
-            return validationResult.ToNewResult<T>();
+            return validationResult.PassUp<T>();
         }
 
         var serviceResult = Create(validConfig);
-        if (serviceResult.Error || serviceResult.Value == null)
+        if (!serviceResult.HasSucceeded(out var service) || service == null)
         {
-            return serviceResult.ToNewResult<T>();
+            return serviceResult.PassUp<T>();
         }
 
-        if (serviceResult.Value is T typedService)
+        if (service is T typedService)
         {
-            return serviceResult.ToNewResult(typedService);
+            return Result<T>.Succeeded(typedService, [.. serviceResult.Messages]);
         }
 
         // Use structured logging and Enhanced Enum factory method with parameters
         var sourceTypeName = typeof(TService).Name;
         var targetTypeName = typeof(T).Name;
 
-        ServiceLogger.ServiceTypeCastFailed(_logger, sourceTypeName, targetTypeName);
-        return GenericResult<T>.Failure(
-            ServicesResultCodes.ByName("ServiceCastFailed"),
-            ResultDetails.Create("ExpectedType", targetTypeName, "ActualType", sourceTypeName));
+        return Failure.From(ServicesResultCodes.ByName("ServiceCastFailed"),
+            _logger, ResultDetails.Create("ExpectedType", targetTypeName, "ActualType", sourceTypeName));
     }
 
     /// <summary>
@@ -173,33 +171,33 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
     /// </summary>
     /// <param name="configuration">The configuration for the service.</param>
     /// <returns>A result containing the created service or an error message.</returns>
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         // Validate configuration and create service
         var validationResult = ValidateConfiguration(configuration, out var validConfig);
-        if (validationResult.Error || validConfig == null)
+        if (!validationResult.HasSucceeded(out _) || validConfig == null)
         {
-            return validationResult.ToNewResult<IGenericService>();
+            return validationResult.PassUp<IGenericService>();
         }
 
         var serviceResult = Create(validConfig);
-        if (serviceResult.Error || serviceResult.Value == null)
+        if (!serviceResult.HasSucceeded(out var service) || service == null)
         {
-            return serviceResult.ToNewResult<IGenericService>();
+            return serviceResult.PassUp<IGenericService>();
         }
 
-        if (serviceResult.Value is IGenericService recService)
+        if (service is IGenericService recService)
         {
-            return serviceResult.ToNewResult(recService);
+            return Result<IGenericService>.Succeeded(recService, [.. serviceResult.Messages]);
         }
 
         // Use structured logging and Enhanced Enum factory method with parameters
         var sourceTypeName = typeof(TService).Name;
 
-        ServiceLogger.ServiceTypeCastFailed(_logger, sourceTypeName, nameof(IGenericService));
-        return GenericResult<IGenericService>.Failure(
-            ServicesResultCodes.ByName("ServiceCastFailed"),
-            ResultDetails.Create("ExpectedType", nameof(IGenericService), "ActualType", sourceTypeName));
+        return Failure.From(ServicesResultCodes.ByName("ServiceCastFailed"),
+            _logger, ResultDetails.Create("ExpectedType", nameof(IGenericService), "ActualType", sourceTypeName));
     }
 
     #endregion
@@ -212,13 +210,15 @@ public abstract class PlatformServiceFactory<TService, TConfiguration> : IServic
     /// </summary>
     /// <param name="configuration">The configuration for the service.</param>
     /// <returns>A result containing the created service or an error message.</returns>
-    IGenericResult<TService> IServiceFactory<TService>.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Result<TService> IServiceFactory<TService>.Create(IGenericConfiguration configuration)
     {
         // Validate configuration and create service
         var validationResult = ValidateConfiguration(configuration, out var validConfig);
-        if (validationResult.Error || validConfig == null)
+        if (!validationResult.HasSucceeded(out _) || validConfig == null)
         {
-            return validationResult.ToNewResult<TService>();
+            return validationResult.PassUp<TService>();
         }
 
         return Create(validConfig);

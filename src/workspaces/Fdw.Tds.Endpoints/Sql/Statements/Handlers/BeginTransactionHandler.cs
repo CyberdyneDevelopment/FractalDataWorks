@@ -21,7 +21,8 @@ public sealed class BeginTransactionHandler : SqlStatementHandlerBase<BeginTrans
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(BeginTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20001)]
+    protected override Task<Result<SqlStatementOutcome>> Run(BeginTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (statement.Distributed)
             return Refuse(SqlServerErrors.NotSupported("BEGIN DISTRIBUTED TRANSACTION", statement.StartLine), context);

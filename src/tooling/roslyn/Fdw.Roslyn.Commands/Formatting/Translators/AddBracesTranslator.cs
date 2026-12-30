@@ -30,36 +30,31 @@ public sealed class AddBracesTranslator : RoslynCommandTranslatorBase<AddBracesC
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 91006, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         AddBracesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AddBracesTranslatorLog.Adding(Logger, command.FilePath);
+        AddBracesTranslatorLog<RoslynCommandTranslatorBase>.Adding(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AddBracesTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AddBracesTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            AddBracesTranslatorLog.FailedToGetSyntaxRoot(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var rewriter = new AddBracesRewriter();
@@ -77,10 +72,9 @@ public sealed class AddBracesTranslator : RoslynCommandTranslatorBase<AddBracesC
             });
         }
 
-        AddBracesTranslatorLog.Added(Logger, command.FilePath, rewriter.ChangeCount);
+        AddBracesTranslatorLog<RoslynCommandTranslatorBase>.Added(Logger, command.FilePath, rewriter.ChangeCount);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Added braces to {rewriter.ChangeCount} statements",
                 newSolution,
                 fileChanges));

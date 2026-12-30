@@ -35,7 +35,7 @@ public abstract class ClassifyDataSetFieldsEndpointBase
     protected ClassifyDataSetFieldsEndpointBase(
         ILogger<ClassifyDataSetFieldsEndpointBase> logger, IDataSetConfigurationProvider dataSetProvider) : base(logger)
     {
-        _dataSetProvider = dataSetProvider ?? throw new ArgumentNullException(nameof(dataSetProvider));
+        _dataSetProvider = dataSetProvider;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -48,21 +48,25 @@ public abstract class ClassifyDataSetFieldsEndpointBase
     protected override string GetResourceIdentifier(ClassifyDataSetFieldsRequest request) => request.Name;
 
     /// <summary>Finds the named fields; a data set that does not exist answers 404, a field it lacks refuses the request.</summary>
-    protected override async Task<IGenericResult<List<ClassifiedItemResponse>?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ClassifiedItemResponse>?>> FindForUpdate(
         ClassifyDataSetFieldsRequest request, CancellationToken ct)
     {
         var dataSet = await _dataSetProvider.Get(request.Name, ConfigurationLevels.Children, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet.ToNewResult<List<ClassifiedItemResponse>?>();
-        if (dataSet.Value is null) return GenericResult<List<ClassifiedItemResponse>?>.Success(null);
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp<List<ClassifiedItemResponse>?>();
+        if (dataSetValue is null) return Result<List<ClassifiedItemResponse>?>.NoValue();
 
-        var fields = Find(dataSet.Value, request);
-        return fields.IsFailure
-            ? fields.ToNewResult<List<ClassifiedItemResponse>?>()
-            : GenericResult<List<ClassifiedItemResponse>?>.Success(fields.Value!.Select(Describe).ToList());
+        var fields = Find(dataSetValue, DataSetFieldAccess.Of(dataSetValue), request);
+        return !fields.HasSucceeded(out var fieldsValue)
+            ? fields.PassUp<List<ClassifiedItemResponse>?>()
+            : Result<List<ClassifiedItemResponse>?>.Succeeded(fieldsValue!.Select(Describe).ToList());
     }
 
     /// <summary>Refuses a classification that names no level.</summary>
-    protected override Task<IGenericResult> ValidateUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> ValidateUpdate(
         ClassifyDataSetFieldsRequest request, List<ClassifiedItemResponse> existing, CancellationToken ct)
         => Task.FromResult(DataClassificationValidator.Validate(request.ClassificationId, Logger));
 
@@ -71,49 +75,52 @@ public abstract class ClassifyDataSetFieldsEndpointBase
     /// The fields are changed on the composed data set before the save, and the composed rows may be the
     /// gateway's cached ones. A save that fails puts every old value back.
     /// </remarks>
-    protected override async Task<IGenericResult<List<ClassifiedItemResponse>>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ClassifiedItemResponse>>> Update(
         ClassifyDataSetFieldsRequest request, List<ClassifiedItemResponse> existing, CancellationToken ct)
     {
         var dataSet = await _dataSetProvider.Get(request.Name, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet.ToNewResult<List<ClassifiedItemResponse>>();
-        if (dataSet.Value is not { } current)
-            return GenericResult<List<ClassifiedItemResponse>>.Failure(
-                DataSetEndpointLog.DataSetNotFound(Logger, request.Name));
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp<List<ClassifiedItemResponse>>();
+        if (dataSetValue is not { } current)
+            return Failure.From(DataSetEndpointLog<CrudUpdateEndpointBase<ClassifyDataSetFieldsRequest, List<ClassifiedItemResponse>>>.DataSetNotFound(Logger, request.Name));
 
-        var fields = Find(current, request);
-        if (fields.IsFailure) return fields.ToNewResult<List<ClassifiedItemResponse>>();
+        var all = DataSetFieldAccess.Of(current);
+        var fields = Find(current, all, request);
+        if (!fields.HasSucceeded(out var fieldsValue)) return fields.PassUp<List<ClassifiedItemResponse>>();
 
-        var previous = fields.Value!.Select(field => (field, field.ClassificationId)).ToList();
-        foreach (var field in fields.Value!)
+        var previous = fieldsValue!.Select(field => (field, field.ClassificationId)).ToList();
+        foreach (var field in fieldsValue!)
             field.ClassificationId = request.ClassificationId;
 
+        // Why the fields are put back before the save: a kind that keeps its fields apart gave a copy, and a change to the copy is not a change to the data set (FDW-5505).
+        DataSetFieldAccess.Keep(current, all);
         var saved = await _dataSetProvider.Update(current, "DataSet", current.Implementation, current.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
             foreach (var (field, classificationId) in previous)
                 field.ClassificationId = classificationId;
-            return saved.ToNewResult<List<ClassifiedItemResponse>>();
+            return saved.PassUp<List<ClassifiedItemResponse>>();
         }
 
-        return GenericResult<List<ClassifiedItemResponse>>.Success(fields.Value!.Select(Describe).ToList());
+        return Result<List<ClassifiedItemResponse>>.Succeeded(fieldsValue!.Select(Describe).ToList());
     }
 
     // Every field the request names, or the failure naming the ones the data set does not have. A
     // repeated id is one field.
-    private IGenericResult<IReadOnlyList<DataSetFieldConfiguration>> Find(IDataSetImplementationConfiguration dataSet, ClassifyDataSetFieldsRequest request)
+    [ReturnsResultCodes(20000, 31008)]
+    private Result<IReadOnlyList<DataSetFieldConfiguration>> Find(IDataSetImplementationConfiguration dataSet, IList<DataSetFieldConfiguration> all, ClassifyDataSetFieldsRequest request)
     {
         var wanted = request.FieldIds.Distinct().ToList();
         if (wanted.Count == 0)
-            return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Failure(
-                DataStoreEndpointLog.BulkTargetsMissing(Logger, "classify", "field", dataSet.Name));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<ClassifyDataSetFieldsRequest, List<ClassifiedItemResponse>>>.BulkTargetsMissing(Logger, "classify", "field", dataSet.Name));
 
-        var byId = dataSet.Fields.ToDictionary(field => field.Id);
+        var byId = all.ToDictionary(field => field.Id);
         var missing = wanted.Where(id => !byId.ContainsKey(id)).ToList();
         if (missing.Count > 0)
-            return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Failure(
-                DataStoreEndpointLog.BulkTargetsNotFound(Logger, "classify", dataSet.Name, "field", string.Join(", ", missing)));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<ClassifyDataSetFieldsRequest, List<ClassifiedItemResponse>>>.BulkTargetsNotFound(Logger, "classify", dataSet.Name, "field", string.Join(", ", missing)));
 
-        return GenericResult<IReadOnlyList<DataSetFieldConfiguration>>.Success(wanted.Select(id => byId[id]).ToList());
+        return Result<IReadOnlyList<DataSetFieldConfiguration>>.Succeeded(wanted.Select(id => byId[id]).ToList());
     }
 
     private static ClassifiedItemResponse Describe(DataSetFieldConfiguration field) => new()

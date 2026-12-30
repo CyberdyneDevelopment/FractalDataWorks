@@ -34,30 +34,27 @@ public sealed class EmitAssemblyTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<EmitAssemblyData>>> Translate(
+    [ReturnsResultCodes(31015, 91004)]
+    public override async Task<Result<QueryResult<EmitAssemblyData>>> Translate(
         EmitAssemblyCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        EmitAssemblyTranslatorLog.Emitting(Logger, command.ProjectName, command.OutputPath);
+        EmitAssemblyTranslatorLog<RoslynCommandTranslatorBase>.Emitting(Logger, command.ProjectName, command.OutputPath);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            EmitAssemblyTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
-            return GenericResult<QueryResult<EmitAssemblyData>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            EmitAssemblyTranslatorLog.FailedToGetCompilation(Logger, command.ProjectName);
-            return GenericResult<QueryResult<EmitAssemblyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var diagnostics = compilation.GetDiagnostics(cancellationToken);
@@ -91,9 +88,9 @@ public sealed class EmitAssemblyTranslator
                 $"Compilation failed with {errors.Count} errors",
                 data);
 
-            EmitAssemblyTranslatorLog.CompilationHasErrors(Logger, command.ProjectName, errors.Count);
+            EmitAssemblyTranslatorLog<RoslynCommandTranslatorBase>.CompilationHasErrors(Logger, command.ProjectName, errors.Count);
 
-            return GenericResult<QueryResult<EmitAssemblyData>>.Success(result);
+            return Result<QueryResult<EmitAssemblyData>>.Succeeded(result);
         }
 
         var pdbPath = command.EmitPdb ? Path.ChangeExtension(command.OutputPath, ".pdb") : null;
@@ -136,8 +133,8 @@ public sealed class EmitAssemblyTranslator
             };
 
             var failResult = new QueryResult<EmitAssemblyData>("Failed to emit assembly", failData);
-            EmitAssemblyTranslatorLog.EmitFailed(Logger, command.OutputPath, emitErrors.Count);
-            return GenericResult<QueryResult<EmitAssemblyData>>.Success(failResult);
+            EmitAssemblyTranslatorLog<RoslynCommandTranslatorBase>.EmitFailed(Logger, command.OutputPath, emitErrors.Count);
+            return Result<QueryResult<EmitAssemblyData>>.Succeeded(failResult);
         }
 
         var successData = new EmitAssemblyData
@@ -151,8 +148,8 @@ public sealed class EmitAssemblyTranslator
             $"Assembly emitted to {command.OutputPath}",
             successData);
 
-        EmitAssemblyTranslatorLog.Emitted(Logger, command.OutputPath);
+        EmitAssemblyTranslatorLog<RoslynCommandTranslatorBase>.Emitted(Logger, command.OutputPath);
 
-        return GenericResult<QueryResult<EmitAssemblyData>>.Success(successResult);
+        return Result<QueryResult<EmitAssemblyData>>.Succeeded(successResult);
     }
 }

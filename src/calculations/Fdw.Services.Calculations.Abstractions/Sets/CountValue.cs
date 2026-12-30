@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Sets;
 
@@ -22,9 +23,11 @@ public sealed class CountValue : AggregateValueDefinition
     /// <summary>A count asks only that a cell holds a value, so any type counts; an empty cell is not counted.</summary>
     /// <param name="output">The output being built.</param>
     /// <param name="raw">The cell's value.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>One for a cell that holds a value, none for an empty one.</returns>
-    protected override IGenericResult<decimal?> Read(string output, object? raw) =>
-        GenericResult<decimal?>.Success(raw is null || raw is DBNull ? null : 1m);
+    [ReturnsResultCodes]
+    protected override Result<decimal?> Read(string output, object? raw, ILogger logger) =>
+        raw is null || raw is DBNull ? Result<decimal?>.NoValue() : Result<decimal?>.Succeeded(1m);
 
     /// <inheritdoc />
     protected override decimal? Fold(IReadOnlyList<decimal> values)

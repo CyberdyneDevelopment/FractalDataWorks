@@ -14,6 +14,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Identity.Logging;
 using Fdw.Services.Identity.Commands;
 
 namespace Fdw.Services.Identity;
@@ -81,7 +83,28 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static IdentityServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<IIdentityServiceConfigurationProvider>();
+
         var providerService = typeof(IIdentityServiceProvider).ToString();
+
+        // The identity provider writes each identity's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection without the
+        // Descriptions service type is refused here with a coded message, never given a provider that fails on its first save. Checked once at Initialize, after every registration.
+        Requires<IDescriptionWriter>(IdentityDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
+
+        var initializeOptions = InitializationFunc;
+
+        // The identity list searches the descriptions in its one query (FDW-8145): a store that holds identities and declares no descriptions is refused here, not at
+        // the first search.
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (!initialized.HasSucceeded(out _))
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Identity");
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
@@ -90,7 +113,8 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
             builder.Services.TryAddSingleton<IIdentityServiceConfigurationProvider>(sp =>
                 new IdentityServiceConfigurationProvider(
                     sp.GetService<ILogger<IdentityServiceConfigurationProvider>>()!,
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), IdentityServiceTypes.ConfigurationConnection, "sec", "Identity"));
+                    sp.GetRequiredService<IConfigurationGatewayProvider>(), IdentityServiceTypes.ConfigurationConnection, "sec", "Identity",
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>()));
             builder.Services.TryAddSingleton<IdentityServiceConfigurationProvider>(
                 sp => (IdentityServiceConfigurationProvider)sp.GetRequiredService<IIdentityServiceConfigurationProvider>());
 
@@ -107,24 +131,28 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
             {
                 var provider = new IdentityServiceProvider(
                     sp.GetService<ILoggerFactory>()?.CreateLogger<IdentityServiceProvider>()
-                    ?? NullLogger<IdentityServiceProvider>.Instance);
+                    ?? NullLogger<IdentityServiceProvider>.Instance,
+                    // Absent where no configuration gateway is registered; an identity that states a slot placeholder is then refused (FDW-8433).
+                    sp.GetService<ISlotValues>());
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<IdentityServiceTypes>()
                     ?? NullLogger<IdentityServiceTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(IdentityServiceTypes), provider.GetType().Name);
+                ServiceTypeLog<IdentityServiceTypes>.DomainProviderConstructing(stLogger, nameof(IdentityServiceTypes), provider.GetType().Name);
                 try
                 {
                     if (sp.GetService<IIdentityServiceConfigurationProvider>() is { } cfgProvider)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(IdentityServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(IdentityServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<IdentityServiceTypes>.DomainConfigurationSourceAttached(stLogger, nameof(IdentityServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<IdentityServiceTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(IdentityServiceTypes),
                             provider.GetType().Name,
@@ -133,7 +161,7 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(IdentityServiceTypes));
+                    ServiceTypeLog<IdentityServiceTypes>.FactoryRegistrationException(stLogger, ex, nameof(IdentityServiceTypes));
                     throw;
                 }
 
@@ -143,22 +171,22 @@ public partial class IdentityServiceTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(IdentityServiceTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(IdentityServiceTypes), providerService);
+            ServiceTypeLog<IdentityServiceTypes>.DomainOptionsCollected(log, nameof(IdentityServiceTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<IdentityServiceTypes>.DomainProviderDeclared(log, nameof(IdentityServiceTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(IdentityServiceTypes), providerService);
+                ServiceTypeLog<IdentityServiceTypes>.DomainRegisteredWithNoOptions(log, nameof(IdentityServiceTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(IdentityServiceTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<IdentityServiceTypes>.DomainRegistered(log, nameof(IdentityServiceTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

@@ -31,19 +31,18 @@ public sealed class SearchTextTranslator : RoslynCommandTranslatorBase<SearchTex
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<TextMatchInfo>>>> Translate(
+    [ReturnsResultCodes(20001, 21009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<TextMatchInfo>>>> Translate(
         SearchTextCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.Pattern))
         {
-            SearchTextTranslatorLog.PatternRequired(Logger);
-            return GenericResult<QueryResult<IReadOnlyList<TextMatchInfo>>>.Failure(
-                RoslynResultCodes.ByName("PatternRequired"));
+            return Failure.From(RoslynResultCodes.ByName("PatternRequired"), Logger);
         }
 
-        SearchTextTranslatorLog.Searching(Logger, command.Pattern, command.IsRegex, command.CaseSensitive, command.MaxResults);
+        SearchTextTranslatorLog<RoslynCommandTranslatorBase>.Searching(Logger, command.Pattern, command.IsRegex, command.CaseSensitive, command.MaxResults);
 
         var matches = new List<TextMatchInfo>();
         var filesWithMatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -60,21 +59,21 @@ public sealed class SearchTextTranslator : RoslynCommandTranslatorBase<SearchTex
             }
             catch (ArgumentException ex)
             {
-                SearchTextTranslatorLog.InvalidRegexPattern(Logger, command.Pattern, ex.Message);
-                return GenericResult<QueryResult<IReadOnlyList<TextMatchInfo>>>.Failure(
-                RoslynResultCodes.ByName("InvalidRegexPattern"),
+                return Failure.From(RoslynResultCodes.ByName("InvalidRegexPattern"), Logger,
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
             }
         }
 
         foreach (var project in solution.Projects)
         {
-            if (cancellationToken.IsCancellationRequested || matches.Count >= command.MaxResults)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (matches.Count >= command.MaxResults)
                 break;
 
             foreach (var document in project.Documents)
             {
-                if (cancellationToken.IsCancellationRequested || matches.Count >= command.MaxResults)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (matches.Count >= command.MaxResults)
                     break;
 
                 var sourceText = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
@@ -105,9 +104,9 @@ public sealed class SearchTextTranslator : RoslynCommandTranslatorBase<SearchTex
             $"Found {matches.Count} matches in {filesWithMatches.Count} files",
             matches);
 
-        SearchTextTranslatorLog.Found(Logger, matches.Count, filesWithMatches.Count);
+        SearchTextTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, matches.Count, filesWithMatches.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<TextMatchInfo>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<TextMatchInfo>>>.Succeeded(result);
     }
 
     private static IEnumerable<(int Index, int Length, string Value)> FindMatches(

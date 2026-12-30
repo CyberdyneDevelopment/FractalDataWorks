@@ -28,8 +28,8 @@ public sealed class FromUnixMillisecondsFieldTransformerTests
         var result = await transformer.Transform(1700000000000L, EmptyContext, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var value = result.Value.ShouldBeOfType<DateTimeOffset>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var value = resultValue.ShouldBeOfType<DateTimeOffset>();
         value.ShouldBe(expected);
     }
 
@@ -46,8 +46,8 @@ public sealed class FromUnixMillisecondsFieldTransformerTests
         var result = await transformer.Transform("1700000000000", EmptyContext, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class FromUnixMillisecondsFieldTransformerTests
         var result = await transformer.Transform(null, EmptyContext, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
     }
 
@@ -78,7 +78,7 @@ public sealed class FromUnixMillisecondsFieldTransformerTests
         var result = await transformer.Transform("not-a-number", EmptyContext, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
     }
 
@@ -94,7 +94,7 @@ public sealed class FromUnixMillisecondsFieldTransformerTests
         var result = await transformer.Transform(true, EmptyContext, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
     }
 
@@ -110,8 +110,8 @@ public sealed class FromUnixMillisecondsFieldTransformerTests
         var result = await transformer.Transform(0L, EmptyContext, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(DateTimeOffset.UnixEpoch);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(DateTimeOffset.UnixEpoch);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class FromUnixMillisecondsFieldTransformerTests
         var result = await transformer.Transform(1700000000.5, EmptyContext, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
     }
 

@@ -14,6 +14,8 @@ namespace Fdw.Services.Authentication.Abstractions.Methods;
 /// contract as <see cref="IPersonalAccessTokenService"/>. A link works once, until it expires, and only
 /// until a newer link is made for the same user.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPasswordLinkService
 {
     /// <summary>Creates a link for <paramref name="userId"/>, revoking any earlier unused one.</summary>
@@ -22,7 +24,7 @@ public interface IPasswordLinkService
     /// <param name="expiresAt">When the link stops working.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <returns>The raw token, returned this once, and the link's id and expiry.</returns>
-    Task<IGenericResult<PasswordLinkCreatedResult>> CreateLink(
+    Task<Result<PasswordLinkCreatedResult>> CreateLink(
         Guid userId, Guid createdBy, DateTimeOffset expiresAt, CancellationToken cancellationToken = default);
 
     /// <summary>Uses up the live link <paramref name="rawToken"/> names, if there is one.</summary>
@@ -33,5 +35,5 @@ public interface IPasswordLinkService
     /// or expired token is a success with <c>IsValid</c> false -- the caller refuses it without saying
     /// which, so a guesser learns nothing.
     /// </returns>
-    Task<IGenericResult<PasswordLinkRedemption>> Redeem(string rawToken, CancellationToken cancellationToken = default);
+    Task<Result<PasswordLinkRedemption>> Redeem(string rawToken, CancellationToken cancellationToken = default);
 }

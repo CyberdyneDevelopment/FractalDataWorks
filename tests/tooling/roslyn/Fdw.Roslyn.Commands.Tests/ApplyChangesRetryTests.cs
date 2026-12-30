@@ -57,7 +57,7 @@ public sealed class ApplyChangesRetryTests : IDisposable
 
         var first = await roslyn.ApplyChanges(deleteRemovedFiles: true, TestContext.Current.CancellationToken);
 
-        first.IsSuccess.ShouldBeFalse();
+        first.HasSucceeded(out _).ShouldBeFalse();
         File.Exists(filePath).ShouldBeTrue("the delete was correctly refused");
 
         // The retry is the point: restore the file to its loaded content and apply again. If the record
@@ -68,7 +68,7 @@ public sealed class ApplyChangesRetryTests : IDisposable
 
         var second = await roslyn.ApplyChanges(deleteRemovedFiles: true, TestContext.Current.CancellationToken);
 
-        second.IsSuccess.ShouldBeTrue();
+        second.HasSucceeded(out _).ShouldBeTrue();
         File.Exists(filePath).ShouldBeFalse("the retry should have completed the deletion");
     }
 

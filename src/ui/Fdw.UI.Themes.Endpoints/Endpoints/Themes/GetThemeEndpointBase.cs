@@ -1,6 +1,8 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Results;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -15,7 +17,7 @@ public abstract class GetThemeEndpointBase<TDetail> : Endpoint<ThemeNameRequest,
     where TDetail : class
 {
     /// <summary>Initializes a new instance of the <see cref="GetThemeEndpointBase{TDetail}"/> class.</summary>
-    protected GetThemeEndpointBase(ILogger logger)
+    protected GetThemeEndpointBase(ILogger<GetThemeEndpointBase<TDetail>> logger)
     {
         Logger = logger;
     }
@@ -27,7 +29,7 @@ public abstract class GetThemeEndpointBase<TDetail> : Endpoint<ThemeNameRequest,
     protected virtual string ReadPolicy => "configurations:read";
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<GetThemeEndpointBase<TDetail>> Logger { get; }
 
     /// <summary>Configures the endpoint route, policies, and OpenAPI metadata.</summary>
     public override void Configure()
@@ -45,20 +47,33 @@ public abstract class GetThemeEndpointBase<TDetail> : Endpoint<ThemeNameRequest,
         });
     }
 
-    /// <summary>Retrieves a theme by name, returning its configuration or 404 if not found.</summary>
+    /// <summary>
+    /// Retrieves a theme by name. A name no theme holds and every failure are answered through <see cref="ResultHttpStatusMapper"/> with their own code
+    /// and status (FDW-8232), not a hand-built body.
+    /// </summary>
     public override async Task HandleAsync(ThemeNameRequest req, CancellationToken ct)
     {
-        
-        var theme = FindTheme(req.Name);
-        if (theme == null)
+        var theme = await FindTheme(req.Name, ct).ConfigureAwait(false);
+        if (!theme.HasSucceeded(out var themeValue))
         {
-            await Send.ResultAsync(TypedResults.Json(new { errorCode = "NotFound", messages = new[] { $"themes '{req.Name}' was not found." } }, statusCode: 404)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(theme, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(theme, ct).ConfigureAwait(false);
+        if (themeValue is not { } found)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UIThemesAnswerLog<GetThemeEndpointBase<TDetail>>.ThemeNotFound(Logger, req.Name)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(found, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Finds a theme by name. Override to implement lookup logic.</summary>
-    protected virtual TDetail? FindTheme(string name) => null;
+    /// <summary>Finds a theme by name.</summary>
+    /// <param name="name">The theme's name.</param>
+    /// <param name="ct">The request's cancellation token.</param>
+    /// <returns>The theme; a success holding no value when no theme the caller can read has the name; a failure the route answers with its code.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail?>> FindTheme(string name, CancellationToken ct);
 }

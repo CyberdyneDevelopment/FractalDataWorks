@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Linq;
+using System.Threading;
+using Fdw.Results;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Services.Data.Clients.Models;
 using Fdw.Services.Data.Endpoints;
@@ -19,11 +22,11 @@ public sealed class TransformationKindsTests
 {
     private static TransformationKindContext Context()
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults, null, null)).Returns(500);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes, null, null)).Returns(20000);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth, null, null)).Returns(32);
-        return new TransformationKindContext(settings.Object, NullLogger.Instance);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(500)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(20000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(32)));
+        return new TransformationKindContext(settings.Object, NullLogger<TransformationKindContext>.Instance);
     }
 
     private static List<TransformationInputPayload> Inputs() => [new() { Name = "price", ValueType = "Number" }];
@@ -32,65 +35,57 @@ public sealed class TransformationKindsTests
         [new() { Name = "total", IsKept = true, Formula = new BuiltFormulaNodePayload { Op = "Field", Name = "price" } }];
 
     [Fact]
-    public void TheFieldAndBuiltKindsAreFoundByTheImplementationAName()
-    {
-        TransformationKinds.ByName("Field").ShouldBeOfType<FieldTransformationKind>();
-        TransformationKinds.ByName("Built").ShouldBeOfType<BuiltTransformationKind>();
-        ReferenceEquals(TransformationKinds.ByName("Map"), TransformationKinds.NotFound).ShouldBeTrue();
-    }
-
-    [Fact]
     public void ARequestThatNamesNoKindOrAnUnknownOneIsRefused()
     {
-        TransformationEndpointSupport.FindKind(null, NullLogger.Instance).IsFailure.ShouldBeTrue();
-        TransformationEndpointSupport.FindKind("  ", NullLogger.Instance).IsFailure.ShouldBeTrue();
-        TransformationEndpointSupport.FindKind("Map", NullLogger.Instance).IsFailure.ShouldBeTrue();
-        TransformationEndpointSupport.FindKind("Built", NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind(null, NullLogger<TransformationKindsTests>.Instance).IsFailure.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind("  ", NullLogger<TransformationKindsTests>.Instance).IsFailure.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind("Map", NullLogger<TransformationKindsTests>.Instance).IsFailure.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind("Built", NullLogger<TransformationKindsTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
-    public void ABuiltCreateBuildsABuiltConfigurationAndAFieldMemberIsRefused()
+    public async Task ABuiltCreateBuildsABuiltConfigurationAndAFieldMemberIsRefused()
     {
         var kind = new BuiltTransformationKind();
 
-        var built = kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", Inputs = Inputs(), Results = Results() }, Context());
-        var refused = kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", TransformationType = "Trim", Inputs = Inputs(), Results = Results() }, Context());
+        var built = await kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", Inputs = Inputs(), Results = Results() }, Context(), TestContext.Current.CancellationToken);
+        var refused = await kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", TransformationType = "Trim", Inputs = Inputs(), Results = Results() }, Context(), TestContext.Current.CancellationToken);
 
-        built.IsSuccess.ShouldBeTrue();
-        built.Value.ShouldBeOfType<BuiltTransformationConfiguration>().Inputs.Single().Name.ShouldBe("price");
+        built.HasSucceeded(out var builtValue).ShouldBeTrue();
+        builtValue.ShouldBeOfType<BuiltTransformationConfiguration>().Inputs.Single().Name.ShouldBe("price");
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("transformationType");
     }
 
     [Fact]
-    public void ABuiltCreateWithoutInputsOrResultsIsRefusedNamingWhatIsMissing()
+    public async Task ABuiltCreateWithoutInputsOrResultsIsRefusedNamingWhatIsMissing()
     {
         var kind = new BuiltTransformationKind();
 
-        var noInputs = kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", Results = Results() }, Context());
-        var noResults = kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", Inputs = Inputs() }, Context());
+        var noInputs = await kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", Results = Results() }, Context(), TestContext.Current.CancellationToken);
+        var noResults = await kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", Inputs = Inputs() }, Context(), TestContext.Current.CancellationToken);
 
         noInputs.CurrentMessage.ShouldNotBeNull().ShouldContain("inputs");
         noResults.CurrentMessage.ShouldNotBeNull().ShouldContain("results");
     }
 
     [Fact]
-    public void AFieldCreateRefusesTheMembersOfTheBuiltKind()
+    public async Task AFieldCreateRefusesTheMembersOfTheBuiltKind()
     {
         var kind = new FieldTransformationKind();
 
-        var refused = kind.Prepare(new CreateTransformationRequest { Name = "Trimmed", Implementation = "Field", TransformationType = "Trim", Inputs = Inputs() }, Context());
+        var refused = await kind.Prepare(new CreateTransformationRequest { Name = "Trimmed", Implementation = "Field", TransformationType = "Trim", Inputs = Inputs() }, Context(), TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("inputs");
     }
 
     [Fact]
-    public void AFieldCreateWithoutAnOperationIsRefused()
+    public async Task AFieldCreateWithoutAnOperationIsRefused()
     {
         var kind = new FieldTransformationKind();
 
-        var refused = kind.Prepare(new CreateTransformationRequest { Name = "Trimmed", Implementation = "Field" }, Context());
+        var refused = await kind.Prepare(new CreateTransformationRequest { Name = "Trimmed", Implementation = "Field" }, Context(), TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("transformationType");

@@ -33,18 +33,18 @@ internal sealed class FakeRuleNotifier : IRuleNotifier
     public List<RuleNotification> Sent { get; } = [];
 
     /// <inheritdoc />
-    public Task<IGenericResult> Exists(string ruleName, CancellationToken cancellationToken = default) =>
+    public Task<Result> Exists(string ruleName, CancellationToken cancellationToken = default) =>
         Task.FromResult(MissingRules.Contains(ruleName)
-            ? GenericResult.Failure(new GenericMessage($"rule '{ruleName}' was not found"))
-            : GenericResult.Success());
+            ? Failure.From(new GenericMessage($"rule '{ruleName}' was not found"))
+            : Result.Succeeded());
 
     /// <inheritdoc />
-    public Task<IGenericResult> Notify(RuleNotification notification, CancellationToken cancellationToken = default)
+    public Task<Result> Notify(RuleNotification notification, CancellationToken cancellationToken = default)
     {
         _events.Add($"notify:{notification.RuleName}:{notification.Message}");
         Sent.Add(notification);
         return Task.FromResult(FailingRules.Contains(notification.RuleName)
-            ? GenericResult.Failure(new GenericMessage($"channel of '{notification.RuleName}' refused"))
-            : GenericResult.Success());
+            ? Failure.From(new GenericMessage(MessageSeverity.Error, $"channel of '{notification.RuleName}' refused", "CHANNEL-71000"))
+            : Result.Succeeded());
     }
 }

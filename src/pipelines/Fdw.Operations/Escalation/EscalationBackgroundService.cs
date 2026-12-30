@@ -2,7 +2,10 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Escalation;
+using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.Logging;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -23,23 +26,26 @@ public sealed class EscalationBackgroundService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _clock;
-    private readonly ILogger _logger;
+    private readonly ISlotRole _role;
+    private readonly ILogger<EscalationBackgroundService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EscalationBackgroundService"/> class.</summary>
     /// <param name="scopes">Makes the scope each pass works in.</param>
     /// <param name="clock">The clock the timer and the passes use.</param>
+    /// <param name="role">Says before each pass whether this copy of the app is live; a standby copy advances no alert (FDW-5870).</param>
     /// <param name="logger">The logger.</param>
-    public EscalationBackgroundService(IServiceScopeFactory scopes, TimeProvider clock, ILogger<EscalationBackgroundService>? logger = null)
+    public EscalationBackgroundService(IServiceScopeFactory scopes, TimeProvider clock, ISlotRole role, ILogger<EscalationBackgroundService>? logger = null)
     {
-        _scopes = scopes ?? throw new ArgumentNullException(nameof(scopes));
-        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _scopes = scopes;
+        _clock = clock;
+        _role = role;
         _logger = logger ?? NullLogger<EscalationBackgroundService>.Instance;
     }
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (ReadInterval() is not { } interval)
+        if (await ReadInterval(stoppingToken).ConfigureAwait(false) is not { } interval)
         {
             return;
         }
@@ -51,23 +57,48 @@ public sealed class EscalationBackgroundService : BackgroundService
         }
     }
 
-    private TimeSpan? ReadInterval()
+    private async Task<TimeSpan?> ReadInterval(CancellationToken cancellationToken)
     {
         using var scope = _scopes.CreateScope();
         using (new SystemAuthenticationContextScope(scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>()))
         {
-            if (scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>().TryGetEffectiveValue<int>(SettingDefinitions.EscalationAdvanceIntervalSeconds, out var seconds) && seconds > 0)
+            var read = await scope.ServiceProvider.GetRequiredService<IEffectiveSettingsProvider>()
+                .Read<int>(SettingDefinitions.EscalationAdvanceIntervalSeconds, null, null, cancellationToken).ConfigureAwait(false);
+            if (read.IsFailure || read.IsCancelled)
+            {
+                // The timer has no caller; without an interval it does not start.
+                read.LogAndEnd(reason => EscalationAlertLog<EscalationBackgroundService>.AdvanceIntervalUnreadable(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds, reason.Message));
+                return null;
+            }
+
+            if (read.HasSucceeded(out var readValue) && readValue is { } stated && stated.TryGetValue(out var seconds) && seconds > 0)
             {
                 return TimeSpan.FromSeconds(seconds);
             }
         }
 
-        EscalationAlertLog.AdvanceIntervalMissing(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds);
+        EscalationAlertLog<EscalationBackgroundService>.AdvanceIntervalMissing(_logger, SettingDefinitions.EscalationAdvanceIntervalSeconds);
         return null;
     }
 
     private async Task Pass(CancellationToken stoppingToken)
     {
+        // Read on every pass, not once at start: a swap changes a running copy's role. A standby copy answers requests and advances
+        // no alert (the live copy does, in the shared store); a role that cannot be read is not live, and the gate has said why.
+        var mayRun = _role.BackgroundWorkMayRun();
+        if (!mayRun.HasSucceeded(out var mayRunValue))
+        {
+            // A pass has no caller; the slot role has logged why it could not be read.
+            mayRun.LogAndEnd(_ => SlotRoleLog<EscalationBackgroundService>.PassSkippedRoleUnknown(_logger, nameof(EscalationBackgroundService)));
+            return;
+        }
+
+        if (mayRunValue is not true)
+        {
+            SlotRoleLog<EscalationBackgroundService>.PassSkippedStandby(_logger, nameof(EscalationBackgroundService));
+            return;
+        }
+
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
@@ -76,7 +107,8 @@ public sealed class EscalationBackgroundService : BackgroundService
                 var advanced = await scope.ServiceProvider.GetRequiredService<IEscalationAlerts>().Advance(_clock.GetUtcNow(), stoppingToken).ConfigureAwait(false);
                 if (advanced.IsFailure)
                 {
-                    EscalationAlertLog.AlertsNotRead(_logger, advanced.CurrentMessage);
+                    // A pass has no caller; the next pass reads the alerts again.
+                    advanced.LogAndEnd(reason => EscalationAlertLog<EscalationBackgroundService>.AlertsNotRead(_logger, reason.Message));
                 }
             }
         }

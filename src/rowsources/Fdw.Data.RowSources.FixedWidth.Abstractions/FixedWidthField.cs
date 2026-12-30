@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Fdw.Data.Abstractions;
-using RecordParser.Builders.Writer;
+using Fdw.Data.RowSources.Abstractions.Logging;
+using Fdw.Messages;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Data.RowSources.FixedWidth.Abstractions;
 
@@ -12,8 +16,7 @@ namespace Fdw.Data.RowSources.FixedWidth.Abstractions;
 /// takes the same (startIndex, length, padding, paddingChar) tuple.
 /// </summary>
 /// <remarks>
-/// <see cref="Padding"/> is RecordParser's own <see cref="RecordParser.Builders.Writer.Padding"/>
-/// enum — the format options are exactly the underlying library's options, not a wrapper.
+/// <see cref="Padding"/> is one of <see cref="FixedWidthPaddings"/>.
 /// </remarks>
 public sealed class FixedWidthField
 {
@@ -33,10 +36,10 @@ public sealed class FixedWidthField
     public int Length { get; set; }
 
     /// <summary>
-    /// Gets or sets the padding alignment for this field (RecordParser's <see cref="Padding"/> enum).
-    /// Default is <see cref="Padding.Right"/> (value left-aligned, padded on the right).
+    /// Gets or sets the side this field is padded on, one of <see cref="FixedWidthPaddings"/>.
+    /// Default is <see cref="FixedWidthPaddings.Right"/> (value left-aligned, padded on the right).
     /// </summary>
-    public Padding Padding { get; set; } = Padding.Right;
+    public IFixedWidthPadding Padding { get; set; } = FixedWidthPaddings.Right;
 
     /// <summary>
     /// Gets or sets the character used to pad the field to its width. Default is space.
@@ -48,11 +51,9 @@ public sealed class FixedWidthField
     /// </summary>
     /// <param name="container">The container.</param>
     /// <returns>The fields that state both; none when the container declares no fields.</returns>
-    /// <remarks>A field that states no offset or width is left out, and a reader or writer given no fields refuses them rather than
-    /// guessing widths.</remarks>
+    /// <remarks>A field without an offset or a width is left out; <see cref="Refusal"/> refuses its container.</remarks>
     public static List<FixedWidthField> FromContainer(IStorageContainer container)
     {
-        ArgumentNullException.ThrowIfNull(container);
         var fields = new List<FixedWidthField>();
         foreach (var field in container.Schema?.Fields ?? [])
         {
@@ -69,4 +70,24 @@ public sealed class FixedWidthField
 
         return fields;
     }
+
+    /// <summary>Returns why a container cannot be read or written as fixed width: no fields, or fields without an offset or a width.</summary>
+    /// <param name="container">The container.</param>
+    /// <param name="format">The format, for the message.</param>
+    /// <returns>The reason, or null when every field has both.</returns>
+    [ReturnsResultCodeRange(61000, 61001)]
+    public static IGenericMessage? Refusal(IStorageContainer container, string format)
+    {
+        var declared = container.Schema?.Fields ?? [];
+        if (declared.Count == 0)
+            return RowSourceLog<FixedWidthField>.FieldsNotDeclared(NullLogger<FixedWidthField>.Instance, container.Name, format, "field with a StartIndex and a Length");
+
+        var without = declared.Where(field => !Has(field, "StartIndex") || !Has(field, "Length")).Select(field => field.Name).ToList();
+        return without.Count == 0
+            ? null
+            : RowSourceLog<FixedWidthField>.FieldsWithoutLayout(NullLogger<FixedWidthField>.Instance, container.Name, format, string.Join(", ", without));
+    }
+
+    private static bool Has(IField field, string key) =>
+        field.Metadata is { } meta && meta.TryGetValue(key, out var value) && value is not null;
 }

@@ -8,7 +8,7 @@ This package declares 5 interface(s), 3 service/provider type(s).
 
 | Type | Kind | Purpose |
 |---|---|---|
-| `IAccessTokenProvider` | interface | Abstracts how access tokens are obtained for HTTP requests. |
+| `IAccessTokenProvider` | interface | Abstracts how access tokens are obtained for HTTP requests. A None sends the request without a token; a failure stops it. |
 | `IApiKeyProvider` | interface | Abstracts how API keys are obtained for HTTP requests. Implement this interface to provide a static API… |
 | `IAuthExpirationNotifier` | interface | Notifies the authentication system when a session has expired (refresh token rejected). Implementations… |
 | `ITokenRefreshCoordinator` | interface | Coordinates token refresh operations to prevent concurrent refresh calls. When multiple callers request… |
@@ -22,10 +22,11 @@ This package declares 5 interface(s), 3 service/provider type(s).
 | `BearerTokenHandler` | class | A delegating handler that attaches a bearer token to outgoing HTTP requests. |
 | `RetryingBearerTokenHandler` | class | A delegating handler that attaches a bearer token to outgoing HTTP requests and retries once with a… |
 
-## Types (4)
+## Types (5)
 
 | Type | Kind | Purpose |
 |---|---|---|
+| `AccessTokenNotObtainedException` | class | The host did not send a request, because the token for it could not be obtained. Holds the failure or the cancel. |
 | `ApiKeyLog` | class | MessageLogging for API key HTTP handler operations. EventId range: 4430-4435 |
 | `BearerTokenLog` | class | MessageLogging for bearer token HTTP handler operations. EventId range: 4420-4425 |
 | `DefaultTokenRefreshCoordinator` | class | Default coordinator that serializes refresh operations via and skips redundant refreshes within a… |

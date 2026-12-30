@@ -30,7 +30,9 @@ public class AnalyticsApiClient : ApiClientBase
     /// <param name="request">The analytics request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the analytics response.</returns>
-    public virtual Task<IGenericResult<AnalyticsResponse>> GetAnalytics(AnalyticsRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<AnalyticsResponse>> GetAnalytics(AnalyticsRequest request, CancellationToken ct = default)
     {
         var path = $"analytics?startDate={Uri.EscapeDataString(request.StartDate.ToString("O"))}&endDate={Uri.EscapeDataString(request.EndDate.ToString("O"))}";
         if (!string.IsNullOrEmpty(request.CalculationType))
@@ -47,7 +49,9 @@ public class AnalyticsApiClient : ApiClientBase
     /// <param name="request">The top calculations request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the top calculations response.</returns>
-    public virtual Task<IGenericResult<TopCalculationsResponse>> GetTopCalculations(TopCalculationsRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<TopCalculationsResponse>> GetTopCalculations(TopCalculationsRequest request, CancellationToken ct = default)
     {
         var path = $"analytics/top-calculations?count={request.Count}&since={Uri.EscapeDataString(request.Since.ToString("O"))}";
         return Get<TopCalculationsResponse>(path, ct);

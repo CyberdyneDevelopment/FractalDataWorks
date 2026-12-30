@@ -12,6 +12,8 @@ namespace Fdw.Abstractions;
 /// with source generators, following the same pattern as IGenericCommand.
 /// Extended versions with command support are in Fdw.Services.Abstractions.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGenericService : IPlatformService
 {
 
@@ -22,12 +24,12 @@ public interface IGenericService : IPlatformService
     /// <param name="command">The data command to execute.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A result containing the command execution outcome and any data returned.</returns>
-    Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default);
     /// <summary>
     /// Executes a data command against the connection.
     /// </summary>
     /// <param name="command">The data command to execute.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A result containing the command execution outcome and any data returned.</returns>
-    Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default);
+    Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken = default);
 }

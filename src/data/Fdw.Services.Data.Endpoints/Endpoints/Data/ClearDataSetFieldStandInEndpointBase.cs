@@ -25,7 +25,7 @@ public abstract class ClearDataSetFieldStandInEndpointBase : Endpoint<DataSetFie
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<ClearDataSetFieldStandInEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="ClearDataSetFieldStandInEndpointBase"/> class.</summary>
     protected ClearDataSetFieldStandInEndpointBase(
         DataSetConfigurationProvider dataSets,
         IConfigurationGatewayProvider configurationGateways,
@@ -56,44 +56,44 @@ public abstract class ClearDataSetFieldStandInEndpointBase : Endpoint<DataSetFie
     /// <inheritdoc />
     public override async Task HandleAsync(DataSetFieldRequest req, CancellationToken ct)
     {
-        StandInEndpointLog.ClearingStandIn(_logger, req.Name, req.Field);
+        StandInEndpointLog<ClearDataSetFieldStandInEndpointBase>.ClearingStandIn(_logger, req.Name, req.Field);
 
-        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, ct).ConfigureAwait(false);
-        if (resolved.IsFailure) { await SendError(resolved, ct).ConfigureAwait(false); return; }
-        if (resolved.Value is not { } found)
+        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
+        if (!resolved.HasSucceeded(out var resolvedValue)) { await SendError(resolved.PassUp(), ct).ConfigureAwait(false); return; }
+        if (resolvedValue is not { } found)
         {
-            StandInEndpointLog.FieldNotFound(_logger, req.Name, req.Field);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(StandInEndpointLog.ClearDataSetFieldStandInNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            StandInEndpointLog<ClearDataSetFieldStandInEndpointBase>.FieldNotFound(_logger, req.Name, req.Field);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(StandInEndpointLog<ClearDataSetFieldStandInEndpointBase>.ClearDataSetFieldStandInNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
-        if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
+        if (!gateway.HasSucceeded(out var gatewayValue)) { await SendError(gateway.PassUp(), ct).ConfigureAwait(false); return; }
 
         var cleared = await DataSetFieldStandInWriter.Clear(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, found.Field.Id, ct)
+            gatewayValue!, _dataSets.DataStoreName, _dataSets.PathName, found.Field.Id, ct)
             .ConfigureAwait(false);
-        if (cleared.IsFailure)
+        if (!cleared.HasSucceeded(out var clearedValue))
         {
-            StandInEndpointLog.StandInWriteFailed(_logger, req.Name, req.Field);
-            await SendError(cleared, ct).ConfigureAwait(false);
+            StandInEndpointLog<ClearDataSetFieldStandInEndpointBase>.StandInWriteFailed(_logger, req.Name, req.Field);
+            await SendError(cleared.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        if (!cleared.Value)
+        if (!clearedValue)
         {
-            StandInEndpointLog.NoStandInToClear(_logger, req.Name, req.Field);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(StandInEndpointLog.ClearDataSetFieldStandInNotFound2(_logger)), HttpContext)).ConfigureAwait(false);
+            StandInEndpointLog<ClearDataSetFieldStandInEndpointBase>.NoStandInToClear(_logger, req.Name, req.Field);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(StandInEndpointLog<ClearDataSetFieldStandInEndpointBase>.ClearDataSetFieldStandInNotFound2(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        StandInEndpointLog.StandInCleared(_logger, req.Name, req.Field);
+        StandInEndpointLog<ClearDataSetFieldStandInEndpointBase>.StandInCleared(_logger, req.Name, req.Field);
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

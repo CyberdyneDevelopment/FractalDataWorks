@@ -12,9 +12,11 @@ namespace Fdw.StateCollections;
 /// alongside the transition's success.
 /// </summary>
 /// <typeparam name="TState">The state interface for this machine's domain.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IStateTransitionHandler<TState>
     where TState : IStateOption<TState>
 {
     /// <summary>Process a completed transition.</summary>
-    Task<IGenericResult> Handle(IStateTransition<TState> transition, CancellationToken cancellationToken);
+    Task<Result> Handle(IStateTransition<TState> transition, CancellationToken cancellationToken);
 }

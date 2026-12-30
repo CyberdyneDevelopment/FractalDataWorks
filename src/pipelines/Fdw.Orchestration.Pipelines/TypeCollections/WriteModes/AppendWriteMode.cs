@@ -34,10 +34,11 @@ public sealed class AppendWriteMode : WriteModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> Validate(
+    [ReturnsResultCodes]
+    public override Task<Result> Validate(
         IGenericConfiguration stageConfiguration,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 }

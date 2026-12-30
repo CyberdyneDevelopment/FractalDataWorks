@@ -26,7 +26,7 @@ public sealed class UserClientType : ApiClientTypeBase<UserApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class UserClientType : ApiClientTypeBase<UserApiClient>
                 var logger = sp.GetService<ILogger<UserApiClient>>() ?? NullLogger<UserApiClient>.Instance;
                 return new UserApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

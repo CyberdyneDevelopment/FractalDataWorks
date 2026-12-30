@@ -10,6 +10,7 @@ using Fdw.Results;
 using Fdw.Schema;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Builders;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -41,10 +42,10 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
             IDataNodePath parent,
             IReadOnlyList<IDataField> fields,
             IReadOnlyList<IContainerKey> keys,
-            IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
+            Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
             => new MsSqlTableContainer(
                 containerCfg.Name, containerCfg.Description, parent, fields.OfType<IMsSqlDataField>().ToList(), keys, referencingKeys,
-                new DatabasePath(null, parent.Name, containerCfg.Name), FormatTypes.Tabular, new Dictionary<string, object>(StringComparer.Ordinal));
+                new DatabasePath(null, PhysicalPathOf(parent), containerCfg.Name), FormatTypes.Tabular, new Dictionary<string, object>(StringComparer.Ordinal));
     }
 
     // The seeded NflTeams container's shape: a table with a Surrogate key on Code, cited by the field's id as a stored key does.
@@ -53,6 +54,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
         var attribute = DatumTypes.ByName("Attribute").Id;
         var store = new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.NewGuid(),
             Name = "NflDb",
             Paths =
@@ -61,6 +63,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "dbo",
+                    PathValue = "dbo",
                     Containers =
                     [
                         new DataContainerConfiguration
@@ -83,8 +86,8 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
         var builder = new TableStoreBuilder();
         builder.Configure(store).IsSuccess.ShouldBeTrue();
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!.Paths.Single().Containers.Single();
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!.Paths.Single().Containers.Single();
     }
 
     private static DataContainerKeyConfiguration SurrogateOnCode() => new()
@@ -105,11 +108,11 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
     {
         var container = await BuildTeam(SurrogateOnCode());
 
-        var result = await new MsSqlQueryTranslator().Translate(APage(), container, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(APage(), container, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("ORDER BY [Code] OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY");
-        result.Value.CommandText.ShouldNotContain("ORDER BY [Name]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain("ORDER BY [Code] OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY");
+        resultValue.CommandText.ShouldNotContain("ORDER BY [Name]");
     }
 
     [Fact]
@@ -119,7 +122,7 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
     {
         var container = await BuildTeam();
 
-        var result = await new MsSqlQueryTranslator().Translate(APage(), container, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(APage(), container, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldEndWith("-21020");
@@ -138,9 +141,9 @@ public sealed class MsSqlQueryTranslatorBuiltContainerTests
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.Ascending }] },
         };
 
-        var result = await new MsSqlQueryTranslator().Translate(page, container, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(page, container, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("ORDER BY [Name] ASC");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain("ORDER BY [Name] ASC");
     }
 }

@@ -42,18 +42,18 @@ public sealed class RemoveGlobalUsingsTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IRoslynCommandResult>> Translate(
+    [ReturnsResultCodes(21026, 31015)]
+    [ReturnsResultCodeRange(31030, 31031)]
+    [ReturnsResultCodeRange(31033, 31034)]
+    public override async Task<Result<IRoslynCommandResult>> Translate(
         RemoveGlobalUsingsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        if (command is null) throw new ArgumentNullException(nameof(command));
-        if (solution is null) throw new ArgumentNullException(nameof(solution));
-
-        RemoveGlobalUsingsTranslatorLog.Removing(Logger, command.Project ?? string.Empty, command.DryRun);
+        RemoveGlobalUsingsTranslatorLog<RoslynCommandTranslatorBase>.Removing(Logger, command.Project ?? string.Empty, command.DryRun);
 
         if (string.IsNullOrWhiteSpace(command.Project))
-            return Fail("ProjectNotSpecified", ResultDetails.Create());
+            return Fail("ProjectNameRequired", ResultDetails.Create());
 
         if (command.Namespaces.Length == 0)
             return Fail("NoGlobalUsingsMatched", ResultDetails.Create()
@@ -141,14 +141,12 @@ public sealed class RemoveGlobalUsingsTranslator
             (resolved.Count > 0 ? $"; {resolved.Count} diagnostic(s) RESOLVED by the removal" : string.Empty) +
             (command.DryRun ? " (preview)" : string.Empty);
 
-        RemoveGlobalUsingsTranslatorLog.Removed(Logger, project.Name, data.Removed.Count, repaired.Count);
+        RemoveGlobalUsingsTranslatorLog<RoslynCommandTranslatorBase>.Removed(Logger, project.Name, data.Removed.Count, repaired.Count);
 
         if (command.DryRun)
-            return GenericResult<IRoslynCommandResult>.Success(
-                new QueryResult<RemoveGlobalUsingsData>(summary, data));
+            return Result<IRoslynCommandResult>.Succeeded(new QueryResult<RemoveGlobalUsingsData>(summary, data));
 
-        return GenericResult<IRoslynCommandResult>.Success(
-            new MutationResult<RemoveGlobalUsingsData>(
+        return Result<IRoslynCommandResult>.Succeeded(new MutationResult<RemoveGlobalUsingsData>(
                 summary,
                 withRepairs,
                 changedFiles,
@@ -157,10 +155,11 @@ public sealed class RemoveGlobalUsingsTranslator
                 data));
     }
 
-    private IGenericResult<IRoslynCommandResult> Fail(string code, ResultDetails details)
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(code), Collection = typeof(RoslynResultCodes))]
+    private Result<IRoslynCommandResult> Fail(string code, ResultDetails details)
     {
-        RemoveGlobalUsingsTranslatorLog.Failed(Logger, code);
-        return GenericResult<IRoslynCommandResult>.Failure(RoslynResultCodes.ByName(code), details);
+        return Failure.From(RoslynResultCodes.ByName(code), Logger, details);
     }
 
     /// <summary>

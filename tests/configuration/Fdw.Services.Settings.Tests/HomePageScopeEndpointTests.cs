@@ -38,13 +38,13 @@ public sealed class HomePageScopeEndpointTests
     }
 
     private sealed class SaveTenant(IHomePages pages, IScopeAuthority authority, IAdministrativeAudit audit)
-        : SaveTenantHomePageDraftEndpointBase(pages, authority, audit, NullLogger.Instance)
+        : SaveTenantHomePageDraftEndpointBase(pages, authority, audit, NullLogger<SaveTenantHomePageDraftEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class PublishTenant(IHomePages pages, IScopeAuthority authority, IAdministrativeAudit audit)
-        : PublishTenantHomePageEndpointBase(pages, authority, audit, NullLogger.Instance)
+        : PublishTenantHomePageEndpointBase(pages, authority, audit, NullLogger<PublishTenantHomePageEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -55,19 +55,19 @@ public sealed class HomePageScopeEndpointTests
     }
 
     private sealed class SavePerson(IHomePages pages, IAuthenticationContextAccessor authContext, IAdministrativeAudit audit)
-        : SavePersonHomePageDraftEndpointBase(pages, authContext, audit, NullLogger.Instance)
+        : SavePersonHomePageDraftEndpointBase(pages, authContext, audit, NullLogger<SavePersonHomePageDraftEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class PublishPerson(IHomePages pages, IAuthenticationContextAccessor authContext, IAdministrativeAudit audit)
-        : PublishPersonHomePageEndpointBase(pages, authContext, audit, NullLogger.Instance)
+        : PublishPersonHomePageEndpointBase(pages, authContext, audit, NullLogger<PublishPersonHomePageEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class SaveOrganization(IHomePages pages, IOrganizationScope organizations, IAdministrativeAudit audit)
-        : SaveOrganizationHomePageDraftEndpointBase(pages, organizations, audit, NullLogger.Instance)
+        : SaveOrganizationHomePageDraftEndpointBase(pages, organizations, audit, NullLogger<SaveOrganizationHomePageDraftEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -76,7 +76,7 @@ public sealed class HomePageScopeEndpointTests
     {
         var authority = new Mock<IScopeAuthority>();
         authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(may ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the caller does not hold the right")));
+            .ReturnsAsync(may ? Result.Succeeded() : Failure.From(new GenericMessage("the caller does not hold the right")));
         return authority;
     }
 
@@ -85,7 +85,7 @@ public sealed class HomePageScopeEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
@@ -93,9 +93,9 @@ public sealed class HomePageScopeEndpointTests
     {
         var pages = new Mock<IHomePages>();
         pages.Setup(p => p.Get(It.IsAny<HomePageScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<HomePageSet>.Success(new HomePageSet(Page, null)));
-        pages.Setup(p => p.SaveDraft(It.IsAny<HomePageScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        pages.Setup(p => p.Publish(It.IsAny<HomePageScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<HomePageSet>.Succeeded(new HomePageSet(Page, null)));
+        pages.Setup(p => p.SaveDraft(It.IsAny<HomePageScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        pages.Setup(p => p.Publish(It.IsAny<HomePageScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return pages;
     }
 
@@ -113,7 +113,7 @@ public sealed class HomePageScopeEndpointTests
     private static Mock<IOrganizationScope> Organizations()
     {
         var organizations = new Mock<IOrganizationScope>();
-        organizations.Setup(o => o.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+        organizations.Setup(o => o.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
         return organizations;
     }
 

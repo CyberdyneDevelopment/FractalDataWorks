@@ -84,14 +84,9 @@ public sealed class ColumnFacts
     /// <param name="context">The request, for the collation and the logger.</param>
     /// <returns>The facts.</returns>
     public static ColumnFacts Of(SqlTableColumn column, SqlExecutionContext context)
-    {
-        ArgumentNullException.ThrowIfNull(column);
-        ArgumentNullException.ThrowIfNull(context);
-        var declared = SqlColumnTyping.Declared(column, context.Logger);
-        return declared.IsSuccess
-            ? Of(declared.Value!, context.Server.Collation)
+        => SqlColumnTyping.Declared(column, context.Logger) is { } declared
+            ? Of(declared, context.Server.Collation)
             : new ColumnFacts { TypeName = column.DeclaredTypeName };
-    }
 
     /// <summary>Describes a column of a known SQL type.</summary>
     /// <param name="type">The column's type.</param>
@@ -99,8 +94,6 @@ public sealed class ColumnFacts
     /// <returns>The facts.</returns>
     public static ColumnFacts Of(TdsColumnType type, TdsCollation collation)
     {
-        ArgumentNullException.ThrowIfNull(type);
-        ArgumentNullException.ThrowIfNull(collation);
         var isText = type.DataType.Holds(typeof(string));
         var (characters, octets) = Lengths(type, isText);
         var numbers = type.DataType.HasPrecision ? DecimalNumbers(type) : OtherNumbers(type);

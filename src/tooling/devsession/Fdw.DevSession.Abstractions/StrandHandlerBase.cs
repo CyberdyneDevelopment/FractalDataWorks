@@ -26,5 +26,7 @@ public abstract class StrandHandlerBase : TypeOptionBase<StrandHandlerBase>, ISt
     public abstract bool CanHandle(StrandInfo strand);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult> Handle(IDevSession session, StrandInfo strand, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Handle(IDevSession session, StrandInfo strand, CancellationToken cancellationToken = default);
 }

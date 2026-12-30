@@ -22,7 +22,6 @@ public sealed class CreateRolePayload
     /// <summary>
     /// Gets or sets the description for the new role.
     /// </summary>
-    [StringLength(500)]
     public string? Description { get; set; }
 
     /// <summary>

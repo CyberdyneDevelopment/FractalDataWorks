@@ -66,28 +66,30 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
         IAuthenticationFlowProvider flows,
         ILogger<DatabaseExecutionStore>? logger = null)
     {
-        _gateways = gateways ?? throw new ArgumentNullException(nameof(gateways));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
-        _encryption = encryption ?? throw new ArgumentNullException(nameof(encryption));
-        _flows = flows ?? throw new ArgumentNullException(nameof(flows));
+        _gateways = gateways;
+        _authContextAccessor = authContextAccessor;
+        _encryption = encryption;
+        _flows = flows;
         _logger = logger ?? NullLogger<DatabaseExecutionStore>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Suspend(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Suspend(
         ExecutionRecord record, CancellationToken cancellationToken = default)
     {
         if (record is null)
-            return GenericResult<string>.Failure(DatabaseExecutionStoreLog.RecordMissing(_logger));
+            return Failure.From(DatabaseExecutionStoreLog<DatabaseExecutionStore>.RecordMissing(_logger));
 
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var flow = await _flows.Get(record.FlowName, cancellationToken).ConfigureAwait(false);
-        if (flow.IsFailure)
-            return flow.ToNewResult<string>();
+        if (!flow.HasSucceeded(out var flowValue))
+            return flow.PassUp<string>();
 
-        if (flow.Value!.SecretManagerName is not { } secretManagerName || flow.Value.SecretKeyName is not { } secretKeyName)
-            return GenericResult<string>.Failure(DatabaseExecutionStoreLog.NoExecutionKey(_logger, record.FlowName));
+        if (flowValue!.SecretManagerName is not { } secretManagerName || flowValue.SecretKeyName is not { } secretKeyName)
+            return Failure.From(DatabaseExecutionStoreLog<DatabaseExecutionStore>.NoExecutionKey(_logger, record.FlowName));
 
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
         var hash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token));
@@ -100,8 +102,8 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
                 Plaintext = JsonSerializer.SerializeToUtf8Bytes(AuthenticationContextData.FromContext(record.Context)),
             },
             cancellationToken).ConfigureAwait(false);
-        if (contextData.IsFailure)
-            return contextData.ToNewResult<string>();
+        if (!contextData.HasSucceeded(out var contextDataValue))
+            return contextData.PassUp<string>();
 
         var call = Insert.Into<AuthenticationExecutionEntity>(ExecutionContainer)
             .DataStore(AuthenticationStepTypes.StateConnection)
@@ -111,28 +113,32 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
                 Id = record.Id,
                 FlowName = record.FlowName,
                 ResumeTokenHash = hash,
-                ContextData = contextData.Value!,
+                ContextData = contextDataValue!,
                 CurrentStepIndex = record.CurrentStepIndex,
                 ExpiresAt = record.ExpiresAt,
             });
 
         var result = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, call, cancellationToken).ConfigureAwait(false);
-        if (result.IsFailure)
+        if (result.IsCancelled) return result.PassUp<string>();
+
+        if (!result.HasSucceeded(out _))
         {
-            DatabaseExecutionStoreLog.SuspendWriteFailed(_logger, record.Id);
-            return result.ToNewResult<string>();
+            DatabaseExecutionStoreLog<DatabaseExecutionStore>.SuspendWriteFailed(_logger, record.Id);
+            return result.PassUp<string>();
         }
 
-        DatabaseExecutionStoreLog.Suspended(_logger, record.Id, record.FlowName, record.CurrentStepIndex);
-        return GenericResult<string>.Success(token);
+        DatabaseExecutionStoreLog<DatabaseExecutionStore>.Suspended(_logger, record.Id, record.FlowName, record.CurrentStepIndex);
+        return Result<string>.Succeeded(token);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ExecutionRecord>> TryConsume(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ExecutionRecord>> TryConsume(
         string resumeToken, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(resumeToken))
-            return GenericResult<ExecutionRecord>.Failure(DatabaseExecutionStoreLog.TokenMissing(_logger));
+            return Failure.From(DatabaseExecutionStoreLog<DatabaseExecutionStore>.TokenMissing(_logger));
 
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -148,11 +154,15 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
             .Value(new AuthenticationExecutionConsumeUpdate { ConsumedAt = now });
 
         var consumeResult = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, consumeCall, cancellationToken).ConfigureAwait(false);
-        if (consumeResult.IsFailure || consumeResult.Value != 1)
+        // An update that broke says nothing about the token: it passes up, never as a token that cannot be resumed (FDW-10742).
+        if (!consumeResult.HasSucceeded(out var consume))
+            return consumeResult.PassUp<ExecutionRecord>();
+
+        if (consume != 1)
         {
             // Missing, expired, and already-consumed all land here, identically — see the table's
             // own MS_Description. Distinguishing them would tell a caller a token was real, only stale.
-            return GenericResult<ExecutionRecord>.Failure(DatabaseExecutionStoreLog.NotResumable(_logger));
+            return Failure.From(DatabaseExecutionStoreLog<DatabaseExecutionStore>.NotResumable(_logger));
         }
 
         // Safe now, not a race: the row is exclusively ours the moment the guarded UPDATE above
@@ -163,15 +173,17 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
 
         var readResult = await _gateways.Execute<IEnumerable<AuthenticationExecutionEntity>>(AuthenticationStepTypes.StateConnection, readCall, cancellationToken)
             .ConfigureAwait(false);
-        if (readResult.IsFailure)
+        if (readResult.IsCancelled) return readResult.PassUp<ExecutionRecord>();
+
+        if (!readResult.HasSucceeded(out var read))
         {
-            DatabaseExecutionStoreLog.ConsumeReadBackFailed(_logger);
-            return readResult.ToNewResult<ExecutionRecord>();
+            DatabaseExecutionStoreLog<DatabaseExecutionStore>.ConsumeReadBackFailed(_logger);
+            return readResult.PassUp<ExecutionRecord>();
         }
 
-        var entity = readResult.Value!.FirstOrDefault();
+        var entity = read!.FirstOrDefault();
         if (entity is null)
-            return GenericResult<ExecutionRecord>.Failure(DatabaseExecutionStoreLog.ConsumeReadBackFailed(_logger));
+            return Failure.From(DatabaseExecutionStoreLog<DatabaseExecutionStore>.ConsumeReadBackFailed(_logger));
 
         var insertConsumed = Insert.Into<ConsumedResumeTokenEntity>(ConsumedTokenContainer)
             .DataStore(AuthenticationStepTypes.StateConnection)
@@ -179,20 +191,25 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
             .Value(new ConsumedResumeTokenEntity { ResumeTokenHash = hash, ExpiresAt = entity.ExpiresAt });
 
         var consumedTokenResult = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, insertConsumed, cancellationToken).ConfigureAwait(false);
-        if (consumedTokenResult.IsFailure)
-        {
-            // The execution row is already consumed and unresumable either way — this only affects
-            // whether a later replay is reported as "already consumed" instead of "never existed" once
-            // a future sweep removes the execution row. Logged, not fatal to this call.
-            DatabaseExecutionStoreLog.ConsumedTokenWriteFailed(_logger, entity.Id);
-        }
+        // The execution row is already consumed and unresumable either way — this only affects
+        // whether a later replay is reported as "already consumed" instead of "never existed" once
+        // a future sweep removes the execution row. Logged, not fatal to this call.
+        consumedTokenResult.LogAndEnd(reason => DatabaseExecutionStoreLog<DatabaseExecutionStore>.ConsumedTokenWriteFailed(_logger, entity.Id, reason.Message));
 
+        return await Restored(entity, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The consumed row's context, decrypted by its flow's execution key, as the record the flow resumes from.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ExecutionRecord>> Restored(AuthenticationExecutionEntity entity, CancellationToken cancellationToken)
+    {
         var flow = await _flows.Get(entity.FlowName, cancellationToken).ConfigureAwait(false);
-        if (flow.IsFailure)
-            return flow.ToNewResult<ExecutionRecord>();
+        if (!flow.HasSucceeded(out var flowValue))
+            return flow.PassUp<ExecutionRecord>();
 
-        if (flow.Value!.SecretManagerName is not { } secretManagerName || flow.Value.SecretKeyName is not { } secretKeyName)
-            return GenericResult<ExecutionRecord>.Failure(DatabaseExecutionStoreLog.NoExecutionKey(_logger, entity.FlowName));
+        if (flowValue!.SecretManagerName is not { } secretManagerName || flowValue.SecretKeyName is not { } secretKeyName)
+            return Failure.From(DatabaseExecutionStoreLog<DatabaseExecutionStore>.NoExecutionKey(_logger, entity.FlowName));
 
         var plaintext = await _encryption.Execute(
             new DecryptCommand
@@ -202,26 +219,25 @@ public sealed class DatabaseExecutionStore : IAuthenticationExecutionStore
                 Ciphertext = entity.ContextData,
             },
             cancellationToken).ConfigureAwait(false);
-        if (plaintext.IsFailure)
-            return plaintext.ToNewResult<ExecutionRecord>();
+        if (!plaintext.HasSucceeded(out var plaintextValue))
+            return plaintext.PassUp<ExecutionRecord>();
 
-        var contextData = JsonSerializer.Deserialize<AuthenticationContextData>(plaintext.Value!);
+        var contextData = JsonSerializer.Deserialize<AuthenticationContextData>(plaintextValue!);
         if (contextData is null)
         {
-            return GenericResult<ExecutionRecord>.Failure(
-                DatabaseExecutionStoreLog.ContextDataUnreadable(_logger, entity.Id));
+            return Failure.From(DatabaseExecutionStoreLog<DatabaseExecutionStore>.ContextDataUnreadable(_logger, entity.Id));
         }
 
         var context = contextData.ToContext();
-        if (context.IsFailure)
-            return context.ToNewResult<ExecutionRecord>();
+        if (!context.HasSucceeded(out var contextValue))
+            return context.PassUp<ExecutionRecord>();
 
-        DatabaseExecutionStoreLog.Consumed(_logger, entity.Id, entity.FlowName);
-        return GenericResult<ExecutionRecord>.Success(new ExecutionRecord
+        DatabaseExecutionStoreLog<DatabaseExecutionStore>.Consumed(_logger, entity.Id, entity.FlowName);
+        return Result<ExecutionRecord>.Succeeded(new ExecutionRecord
         {
             Id = entity.Id,
             FlowName = entity.FlowName,
-            Context = context.Value!,
+            Context = contextValue!,
             CurrentStepIndex = entity.CurrentStepIndex,
             ExpiresAt = entity.ExpiresAt,
         });

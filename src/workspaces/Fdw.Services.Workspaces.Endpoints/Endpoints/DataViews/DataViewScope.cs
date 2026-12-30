@@ -12,14 +12,14 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// </remarks>
 internal static class DataViewScope
 {
-    /// <summary>Gets the filter that keeps only data views.</summary>
-    internal static FilterExpression Filter { get; } = new()
+    /// <summary>Gets the condition only a data view meets, for a read that narrows it further.</summary>
+    internal static FilterCondition Condition { get; } = new()
     {
-        Root = new FilterCondition
-        {
-            PropertyName = nameof(DataSetVariationDomainConfiguration.VariationKind),
-            Operator = FilterOperators.ByName("Equal"),
-            Value = VariationKinds.DataView,
-        },
+        PropertyName = nameof(DataSetVariationDomainConfiguration.VariationKind),
+        Operator = FilterOperators.ByName("Equal"),
+        Value = VariationKinds.DataView,
     };
+
+    /// <summary>Gets the filter that keeps only data views.</summary>
+    internal static FilterExpression Filter { get; } = new() { Root = Condition };
 }

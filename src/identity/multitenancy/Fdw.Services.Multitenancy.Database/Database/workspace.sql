@@ -1,0 +1,2 @@
+CREATE SCHEMA workspace AUTHORIZATION dbo;
+GO

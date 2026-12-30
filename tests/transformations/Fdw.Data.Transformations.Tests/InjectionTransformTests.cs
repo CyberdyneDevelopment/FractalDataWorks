@@ -13,8 +13,8 @@ public sealed class InjectionTransformTests
         var result = await new ConstantFieldTransformer().Transform(
             "ignored", TransformTestContext.With(("value", "FIXED")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("FIXED");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("FIXED");
     }
 
     [Fact]
@@ -23,8 +23,8 @@ public sealed class InjectionTransformTests
         var result = await new ParameterFieldTransformer().Transform(
             null, TransformTestContext.With(("name", "operatingDate")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeOfType<System.DateOnly>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeOfType<System.DateOnly>();
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public sealed class InjectionTransformTests
         var result = await new ParameterFieldTransformer().Transform(
             null, TransformTestContext.With(("name", "now")), TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBeOfType<System.DateTimeOffset>();
+        result.ShouldHaveSucceeded().ShouldBeOfType<System.DateTimeOffset>();
     }
 
     [Fact]

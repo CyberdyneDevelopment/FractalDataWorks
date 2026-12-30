@@ -36,28 +36,34 @@ public sealed class DataSetSchemaService : IDataSetSchemaService
         DataSetConfigurationProvider provider,
         ILogger<DataSetSchemaService>? logger = null)
     {
-        _provider = provider ?? throw new ArgumentNullException(nameof(provider));
+        _provider = provider;
         _logger = logger ?? NullLogger<DataSetSchemaService>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<DataSetFieldDefinition>>> GetSchema(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<DataSetFieldDefinition>>> GetSchema(
         Guid dataSetId, CancellationToken cancellationToken = default)
     {
-        DataSetSchemaLog.GetSchemaStarted(_logger, dataSetId);
+        DataSetSchemaLog<DataSetSchemaService>.GetSchemaStarted(_logger, dataSetId);
 
         // A dataset's fields are its own child rows, so they arrive with the dataset -- there is no
         // separate field read to make.
         var loaded = await _provider.Get(dataSetId, cancellationToken).ConfigureAwait(false);
-        if (!loaded.IsSuccess || loaded.Value is null)
+        if (loaded.IsCancelled)
         {
-            return GenericResult<IReadOnlyList<DataSetFieldDefinition>>.Failure(
-                DataSetSchemaLog.GetSchemaFailed(_logger, dataSetId,
-                    loaded.NoValueReason().Message));
+            return loaded.PassUp<IReadOnlyList<DataSetFieldDefinition>>();
+        }
+
+        if (!loaded.HasSucceeded(out var loadedValue) || loadedValue is null)
+        {
+            return loaded.Caused(DataSetSchemaLog<DataSetSchemaService>.GetSchemaFailed(_logger, dataSetId,
+                    loaded.NoValueReason().Message)).PassUp<IReadOnlyList<DataSetFieldDefinition>>();
         }
 
         IReadOnlyList<DataSetFieldDefinition> fields =
-            [.. loaded.Value.Fields.Select(f => new DataSetFieldDefinition
+            [.. loadedValue.Fields.Select(f => new DataSetFieldDefinition
             {
                 DataSetId = dataSetId,
                 FieldName = f.Name,
@@ -67,33 +73,39 @@ public sealed class DataSetSchemaService : IDataSetSchemaService
                 Description = f.Description,
             })];
 
-        DataSetSchemaLog.GetSchemaSucceeded(_logger, dataSetId, fields.Count);
-        return GenericResult<IReadOnlyList<DataSetFieldDefinition>>.Success(fields);
+        DataSetSchemaLog<DataSetSchemaService>.GetSchemaSucceeded(_logger, dataSetId, fields.Count);
+        return Result<IReadOnlyList<DataSetFieldDefinition>>.Succeeded(fields);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> SaveSchema(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> SaveSchema(
         Guid dataSetId,
         IReadOnlyList<DataSetFieldDefinition> fields,
         CancellationToken cancellationToken = default)
     {
-        DataSetSchemaLog.SaveSchemaStarted(_logger, dataSetId, fields.Count);
+        DataSetSchemaLog<DataSetSchemaService>.SaveSchemaStarted(_logger, dataSetId, fields.Count);
 
         // A field's data type is a DataTypes option name (FDW-1159); a field that states none is not typed yet.
         var typed = DataTypeValidator.Validate(
             fields.Select(f => f.ScalarTypeName).Where(name => !string.IsNullOrEmpty(name)), _logger);
-        if (typed.IsFailure) return typed;
+        if (!typed.IsSuccess) return typed;
 
         // The fields hang from the dataset, so the write is a save of the dataset carrying them.
         var loaded = await _provider.Get(dataSetId, cancellationToken).ConfigureAwait(false);
-        if (!loaded.IsSuccess || loaded.Value is null)
+        if (loaded.IsCancelled)
         {
-            return GenericResult.Failure(
-                DataSetSchemaLog.SaveSchemaFailed(_logger, dataSetId,
-                    loaded.NoValueReason().Message));
+            return loaded.WithoutValue();
         }
 
-        var dataSet = loaded.Value;
+        if (!loaded.HasSucceeded(out var loadedValue) || loadedValue is null)
+        {
+            return loaded.Caused(DataSetSchemaLog<DataSetSchemaService>.SaveSchemaFailed(_logger, dataSetId,
+                    loaded.NoValueReason().Message)).PassUp();
+        }
+
+        var dataSet = loadedValue;
         dataSet.Fields = [.. fields.Select(f => new DataSetFieldConfiguration
         {
             Name = f.FieldName,
@@ -109,43 +121,60 @@ public sealed class DataSetSchemaService : IDataSetSchemaService
 
         if (!result.IsSuccess)
         {
-            return GenericResult.Failure(
-                DataSetSchemaLog.SaveSchemaFailed(_logger, dataSetId,
-                    result.FailureReason().Message));
+            // Only a failure is the save's failure; a cancelled save passes up as it is (FDW-6065).
+            if (result.IsFailure)
+            {
+                return result.Caused(DataSetSchemaLog<DataSetSchemaService>.SaveSchemaFailed(_logger, dataSetId,
+                        result.FailureReason().Message));
+            }
+
+            return result;
         }
 
-        DataSetSchemaLog.SaveSchemaSucceeded(_logger, dataSetId);
-        return GenericResult.Success();
+        DataSetSchemaLog<DataSetSchemaService>.SaveSchemaSucceeded(_logger, dataSetId);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> ValidateConformance(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> ValidateConformance(
         Guid physicalDataSetId, Guid abstractDataSetId,
         CancellationToken cancellationToken = default)
     {
-        DataSetSchemaLog.ConformanceCheckStarted(_logger, physicalDataSetId, abstractDataSetId);
+        DataSetSchemaLog<DataSetSchemaService>.ConformanceCheckStarted(_logger, physicalDataSetId, abstractDataSetId);
 
         var physicalResult = await GetSchema(physicalDataSetId, cancellationToken).ConfigureAwait(false);
 
-        if (!physicalResult.IsSuccess)
+        if (!physicalResult.HasSucceeded(out var physical))
         {
-            return GenericResult.Failure(
-                DataSetSchemaLog.GetSchemaFailed(_logger, physicalDataSetId,
-                    physicalResult.FailureReason().Message));
+            // Only a failure is the read's failure; a cancelled read passes up as it is (FDW-6065).
+            if (physicalResult.IsFailure)
+            {
+                return physicalResult.Caused(DataSetSchemaLog<DataSetSchemaService>.GetSchemaFailed(_logger, physicalDataSetId,
+                        physicalResult.FailureReason().Message)).PassUp();
+            }
+
+            return physicalResult.PassUp();
         }
 
         var abstractResult = await GetSchema(abstractDataSetId, cancellationToken).ConfigureAwait(false);
 
-        if (!abstractResult.IsSuccess)
+        if (!abstractResult.HasSucceeded(out var abstractResultValue))
         {
-            return GenericResult.Failure(
-                DataSetSchemaLog.GetSchemaFailed(_logger, abstractDataSetId,
-                    abstractResult.FailureReason().Message));
+            // Only a failure is the read's failure; a cancelled read passes up as it is (FDW-6065).
+            if (abstractResult.IsFailure)
+            {
+                return abstractResult.Caused(DataSetSchemaLog<DataSetSchemaService>.GetSchemaFailed(_logger, abstractDataSetId,
+                        abstractResult.FailureReason().Message)).PassUp();
+            }
+
+            return abstractResult.PassUp();
         }
 
-        var physicalFields = physicalResult.Value!;
+        var physicalFields = physical!;
 
-        foreach (var abstractField in abstractResult.Value!)
+        foreach (var abstractField in abstractResultValue!)
         {
             var match = physicalFields.FirstOrDefault(f =>
                 string.Equals(f.FieldName, abstractField.FieldName, StringComparison.OrdinalIgnoreCase) &&
@@ -153,12 +182,11 @@ public sealed class DataSetSchemaService : IDataSetSchemaService
 
             if (match is null)
             {
-                return GenericResult.Failure(
-                    DataSetSchemaLog.ConformanceCheckFailed(_logger, physicalDataSetId, abstractField.FieldName));
+                return Failure.From(DataSetSchemaLog<DataSetSchemaService>.ConformanceCheckFailed(_logger, physicalDataSetId, abstractField.FieldName));
             }
         }
 
-        DataSetSchemaLog.ConformanceCheckPassed(_logger, physicalDataSetId, abstractDataSetId);
-        return GenericResult.Success();
+        DataSetSchemaLog<DataSetSchemaService>.ConformanceCheckPassed(_logger, physicalDataSetId, abstractDataSetId);
+        return Result.Succeeded();
     }
 }

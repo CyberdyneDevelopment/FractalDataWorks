@@ -17,18 +17,24 @@ internal sealed class ConnectionRecordTree : IRecordTree
     /// <param name="runner">Sends the commands for the store's organization.</param>
     public ConnectionRecordTree(DocumentRecordCommandRunner runner)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner = runner;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IRecordNode>> Get(Guid organizationId, Guid id, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IRecordNode>> Get(Guid organizationId, Guid id, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new GetRecordNodeCommand(organizationId, id), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IRecordNode>>> Children(Guid organizationId, Guid? parentId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IRecordNode>>> Children(Guid organizationId, Guid? parentId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListRecordChildrenCommand(organizationId, parentId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<long>> Save(Guid organizationId, IRecordNode node, long expectedRevision, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<long>> Save(Guid organizationId, IRecordNode node, long expectedRevision, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new SaveRecordNodeCommand(organizationId, node, expectedRevision), cancellationToken);
 }

@@ -22,57 +22,62 @@ public static class ConnectionFailures
     /// <typeparam name="T">The type of value the lookup's caller returns when it succeeds.</typeparam>
     /// <param name="cause">The failed result the connection provider returned.</param>
     /// <param name="context">The data layer's message, which says which data store or connection was being resolved.</param>
-    /// <returns>A failed result whose messages are the cause's, then the context.</returns>
-    public static IGenericResult<T> Caused<T>(IGenericResult cause, IGenericMessage context)
+    /// <returns>
+    /// For a cause that did not succeed, the cause whole, its messages then the context: its status, code, inner result and details carry over, so a
+    /// connection that raised it is still named (FDW-4279) and a cancel stays a cancel (FDW-6064). For a cause that succeeded with no value, a failure of
+    /// its messages then the context, with its details.
+    /// </returns>
+    /// <remarks>
+    /// Why <see cref="Result.Caused"/> for a cause that did not succeed: a failure built from its messages turned a caller's cancel into a failure
+    /// and dropped the cause's code and inner result. A success with no value has nothing to pass up, so the lookup failed here.
+    /// </remarks>
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(cause), nameof(context))]
+    public static Result<T> Caused<T>(Result cause, IGenericMessage context)
+        => cause.IsSuccess ? NoValue<T>(cause, context) : cause.Caused(context).PassUp<T>();
+
+    // The lookup succeeded and gave nothing: the failure is the data layer's, after the provider's own messages, which keep their details (FDW-4279).
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(cause), nameof(context))]
+    private static Result<T> NoValue<T>(Result cause, IGenericMessage context)
     {
-        if (cause is null)
-        {
-            throw new System.ArgumentNullException(nameof(cause));
-        }
-
-        if (context is null)
-        {
-            throw new System.ArgumentNullException(nameof(context));
-        }
-
-        var messages = new List<IGenericMessage>(cause.Messages) { context };
-        var failure = GenericResult.Failure(messages);
-
-        // The cause's details travel with its messages: a connection that raised the failure is still named after the data layer adds its sentence (FDW-4279).
+        var failure = Failure.From(new List<IGenericMessage>(cause.Messages) { context });
         return cause.Details is { } details
-            ? GenericResult<T>.WithDetails(failure, details)
-            : failure.ToNewResult<T>();
+            ? failure.WithDetails(details)
+            : failure;
     }
 
     /// <summary>States that a connection raised a failure (FDW-4279).</summary>
     /// <typeparam name="T">The type of value the operation returns when it succeeds.</typeparam>
     /// <param name="failure">The failed result the connection returned.</param>
     /// <param name="connectionId">The Id of the connection that raised it.</param>
-    /// <returns>The failure with its Code, messages and chain unchanged and the connection named in its details.</returns>
-    public static IGenericResult<T> RaisedBy<T>(IGenericResult failure, Guid connectionId)
-    {
-        if (failure is null)
-        {
-            throw new ArgumentNullException(nameof(failure));
-        }
-
-        return GenericResult<T>.WithDetails(failure, ResultDetails.Create(ConnectionIdKey, connectionId.ToString("D")));
-    }
+    /// <returns>
+    /// The failure with its Code, messages and chain unchanged and the connection named in its details; a result whose status is not a failure (a cancel)
+    /// unchanged and naming no connection, because a connection is never blamed for a cancel (FDW-6064).
+    /// </returns>
+    [ReturnsCodesOfArgument(nameof(failure))]
+    [ReturnsResultCodes(91010)]
+    public static Result<T> RaisedBy<T>(Result failure, Guid connectionId)
+        => failure.IsFailure
+            ? failure.WithDetails(ResultDetails.Create(ConnectionIdKey, connectionId.ToString("D"))).PassUp<T>()
+            : failure.PassUp<T>();
 
     /// <summary>Reads the connection a failure names as its raiser (FDW-4279).</summary>
     /// <param name="failure">The failed result.</param>
-    /// <returns>The Id of the connection that raised it; null when the failure names none, which means a connection did not raise it.</returns>
-    public static Guid? ConnectionOf(IGenericResult failure)
+    /// <returns>
+    /// The Id of the connection that raised it; null when the failure names none, which means a connection did not raise it, and null for a result whose
+    /// status is not a failure (a cancel), which no connection raised (FDW-6064).
+    /// </returns>
+    public static Guid? ConnectionOf(Result failure)
     {
-        if (failure is null)
+        if (!failure.IsFailure)
         {
-            throw new ArgumentNullException(nameof(failure));
+            return null;
         }
 
-        for (var link = failure; link is not null; link = link.InnerResult)
+        foreach (var details in failure.DetailsChain)
         {
-            if (link.Details is { } details
-                && details.Data.TryGetValue(ConnectionIdKey, out var named)
+            if (details.Data.TryGetValue(ConnectionIdKey, out var named)
                 && named is string text
                 && Guid.TryParse(text, out var id))
             {

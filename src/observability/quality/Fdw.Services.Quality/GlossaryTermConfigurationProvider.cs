@@ -8,7 +8,8 @@ namespace Fdw.Services.Quality;
 /// <summary>Supplies the GlossaryTerm configuration: a term whole, and a page of terms from the domain table alone.</summary>
 public sealed class GlossaryTermConfigurationProvider
     : DomainConfigurationProviderBase<IGlossaryTermImplementationConfiguration, GlossaryTermDomainConfiguration>,
-      IGlossaryTermConfigurationProvider
+      IGlossaryTermConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="GlossaryTermConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

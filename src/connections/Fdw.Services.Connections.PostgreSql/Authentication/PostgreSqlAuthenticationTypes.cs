@@ -14,7 +14,7 @@ namespace Fdw.Services.Connections.PostgreSql.Authentication;
 ///   var prototype = PostgreSqlAuthenticationTypes.ByName("Password");
 ///   var instance = prototype.CreateInstance();
 ///   // bind instance properties from IConfiguration
-///   var fragment = instance.BuildAuthFragment(values, resolvedPassword);
+///   instance.ApplyAuthentication(builder, values, resolvedPassword, logger);
 /// </summary>
 [TypeCollection(
     typeof(PostgreSqlAuthenticationConfiguration),

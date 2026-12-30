@@ -8,7 +8,8 @@ namespace Fdw.Services.Quality;
 /// <summary>Supplies the GlossaryTermVersion configuration: a version whole, and a page of versions from the domain table alone (FDW-2331).</summary>
 public sealed class GlossaryTermVersionConfigurationProvider
     : DomainConfigurationProviderBase<IGlossaryTermVersionImplementationConfiguration, GlossaryTermVersionDomainConfiguration>,
-      IGlossaryTermVersionConfigurationProvider
+      IGlossaryTermVersionConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="GlossaryTermVersionConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

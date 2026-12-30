@@ -33,7 +33,7 @@ public sealed class FlowNotify : IFlowStep, IFlowFailureHook
     private readonly Guid _executionId;
     private readonly DateTimeOffset _startedAt;
     private readonly Func<long> _loaded;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowNotify"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -44,23 +44,22 @@ public sealed class FlowNotify : IFlowStep, IFlowFailureHook
     /// <param name="run">What the run is: its pipeline, its execution and when it started.</param>
     /// <param name="loaded">How many rows the run's destinations have loaded so far.</param>
     /// <param name="logger">The logger.</param>
-    public FlowNotify(string name, IRuleNotifier notifier, string ruleName, IRunPoint runPoint, string message, FlowNotifyRun run, Func<long> loaded, ILogger? logger = null)
+    public FlowNotify(string name, IRuleNotifier notifier, string ruleName, IRunPoint runPoint, string message, FlowNotifyRun run, Func<long> loaded, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(ruleName);
         ArgumentException.ThrowIfNullOrWhiteSpace(message);
-        ArgumentNullException.ThrowIfNull(run);
         Name = name;
-        _notifier = notifier ?? throw new ArgumentNullException(nameof(notifier));
+        _notifier = notifier;
         _ruleName = ruleName;
-        _runPoint = runPoint ?? throw new ArgumentNullException(nameof(runPoint));
+        _runPoint = runPoint;
         _message = message;
         _pipelineId = run.PipelineId;
         _pipelineName = run.PipelineName;
         _executionId = run.ExecutionId;
         _startedAt = run.StartedAt;
-        _loaded = loaded ?? throw new ArgumentNullException(nameof(loaded));
-        _logger = logger ?? NullLogger.Instance;
+        _loaded = loaded;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
         var unknown = NotifyTemplate.Unknown(message);
         if (unknown.Count > 0)
         {
@@ -72,38 +71,41 @@ public sealed class FlowNotify : IFlowStep, IFlowFailureHook
     public string Name { get; }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
         return _runPoint.FiresOnFailure
-            ? Task.FromResult<IGenericResult>(GenericResult.Success())
+            ? Task.FromResult<Result>(Result.Succeeded())
             : Send(context, "Succeeded", cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> OnFailure(FlowStepContext context, IGenericResult failure, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> OnFailure(FlowStepContext context, Result failure, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(failure);
         return _runPoint.FiresOnFailure
             ? await Send(context, "Failed", cancellationToken).ConfigureAwait(false)
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
-    private async Task<IGenericResult> Send(FlowStepContext context, string outcome, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Send(FlowStepContext context, string outcome, CancellationToken cancellationToken)
     {
         if (context.Executor is not IFlowRunCounts counts)
         {
-            return GenericResult.Failure(NotifyLog.NotifyStageInvalid(_logger, Name, "the run does not count its rows, so a message cannot say how many there were"));
+            return Failure.From(NotifyLog<Graphs.Building.FlowBuildContext>.NotifyStageInvalid(_logger, Name, "the run does not count its rows, so a message cannot say how many there were"));
         }
 
         var facts = new NotifyRunFacts(
             _pipelineId, _pipelineName, _executionId, Saturate(counts.Extracted), Saturate(counts.Rejected), Saturate(_loaded()),
             _startedAt, DateTimeOffset.UtcNow, outcome);
         var message = NotifyTemplate.Expand(Name, _message, facts, _logger);
-        if (message.IsFailure || message.Value is null)
+        if (!message.HasSucceeded(out var messageValue) || messageValue is null)
         {
-            return message;
+            return message.PassUp();
         }
 
         var sent = await _notifier.Notify(
@@ -111,7 +113,7 @@ public sealed class FlowNotify : IFlowStep, IFlowFailureHook
             {
                 RuleName = _ruleName,
                 Subject = $"{_pipelineName}: {Name}",
-                Message = message.Value,
+                Message = messageValue,
                 PipelineId = _pipelineId,
                 Metadata = Metadata(facts),
                 CorrelationId = _executionId.ToString(),
@@ -119,11 +121,11 @@ public sealed class FlowNotify : IFlowStep, IFlowFailureHook
             cancellationToken).ConfigureAwait(false);
         if (sent.IsFailure)
         {
-            NotifyLog.NotifyFailed(_logger, Name, _runPoint.Name, _ruleName, sent.CurrentMessage);
+            NotifyLog<Graphs.Building.FlowBuildContext>.NotifyFailed(_logger, Name, _runPoint.Name, _ruleName, sent.CurrentMessage);
             return sent;
         }
 
-        NotifyLog.NotifyFired(_logger, Name, _runPoint.Name, _ruleName);
+        NotifyLog<Graphs.Building.FlowBuildContext>.NotifyFired(_logger, Name, _runPoint.Name, _ruleName);
         return sent;
     }
 

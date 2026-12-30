@@ -11,10 +11,12 @@ namespace Fdw.Services.Tags;
 /// the API host registers. The tag endpoint group registers <see cref="TagOwners"/> where they exist and <see cref="UnavailableTagOwners"/> where
 /// they do not, as it does for <see cref="ITagScope"/>, so a host that maps the tag endpoints still starts.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITagOwners
 {
     /// <summary>Lists the tenant the caller acts in, then the organizations and the workspaces the tenant-scoped providers return.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The owners, or a failure when the tenant is unknown, a provider could not be read, or this host cannot list them.</returns>
-    Task<IGenericResult<IReadOnlyList<TagOwner>>> List(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<TagOwner>>> List(CancellationToken cancellationToken = default);
 }

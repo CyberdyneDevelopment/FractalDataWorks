@@ -33,21 +33,30 @@ public abstract class DeleteNotificationEndpointBase : CrudDeleteEndpointBase<No
     protected override string GetResourceIdentifier(NotificationNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(NotificationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(NotificationNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return GenericResult<bool>.Success(existing.IsSuccess && existing.Value != null);
+        return !existing.HasSucceeded(out var existingValue) ? existing.PassUp<bool>() : Result<bool>.Succeeded(existingValue is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(NotificationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(NotificationNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (!existing.IsSuccess || existing.Value is null)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return GenericResult.Failure(EndpointLogger.ResourceNotFound(Logger, "Notification", request.Name));
+            return existing.PassUp();
         }
 
-        return await _provider.Delete(existing.Value.Id, ct).ConfigureAwait(false);
+        if (existingValue is null)
+        {
+            return Failure.From(EndpointLogger<CrudDeleteEndpointBase<NotificationNameRequest>>.ResourceNotFound(Logger, "Notification", request.Name));
+        }
+
+        return await _provider.Delete(existingValue.Id, ct).ConfigureAwait(false);
     }
 }

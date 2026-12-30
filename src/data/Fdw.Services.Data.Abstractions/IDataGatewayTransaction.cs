@@ -59,7 +59,9 @@ public interface IDataGatewayTransaction : System.IAsyncDisposable
     /// The <paramref name="target"/> must address a container on the same connection this
     /// transaction was opened on.
     /// </summary>
-    Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(
         IDataCommand command,
         DataStoreTarget target,
         CancellationToken cancellationToken = default);
@@ -69,7 +71,9 @@ public interface IDataGatewayTransaction : System.IAsyncDisposable
     /// The <paramref name="target"/> must address a container on the same connection this
     /// transaction was opened on.
     /// </summary>
-    Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Execute(
         IDataCommand command,
         DataStoreTarget target,
         CancellationToken cancellationToken = default);
@@ -77,10 +81,17 @@ public interface IDataGatewayTransaction : System.IAsyncDisposable
     /// <summary>
     /// Commits all operations performed within this transaction.
     /// </summary>
-    Task<IGenericResult> Commit(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(70000, 99999)]
+    [ReturnsResultCodeRange(110000, 119999)]
+    Task<Result> Commit(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Rolls back all operations performed within this transaction.
     /// </summary>
-    Task<IGenericResult> Rollback(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsResultCodeRange(110000, 119999)]
+    Task<Result> Rollback(CancellationToken cancellationToken = default);
 }

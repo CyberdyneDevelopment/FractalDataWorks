@@ -28,7 +28,7 @@ public sealed class RecordRowValidatorTests
         var container = ContainerStub.Build("EnvironmentVariableSecretManager", ("Prefix", false));
         var rows = new List<IReadOnlyDictionary<string, object?>> { Row(("SecretManagerId", Guid.NewGuid())) };
 
-        var result = RecordRowValidator.Validate(rows, container, NullLogger.Instance);
+        var result = RecordRowValidator.Validate(rows, container, NullLogger<RecordRowValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -41,7 +41,7 @@ public sealed class RecordRowValidatorTests
         var container = ContainerStub.Build("EnvironmentVariableSecretManager", ("Prefix", false));
         var rows = new List<IReadOnlyDictionary<string, object?>> { Row(("Prefix", null)) };
 
-        var result = RecordRowValidator.Validate(rows, container, NullLogger.Instance);
+        var result = RecordRowValidator.Validate(rows, container, NullLogger<RecordRowValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -53,7 +53,7 @@ public sealed class RecordRowValidatorTests
         var container = ContainerStub.Build("SecretManager", ("Name", false), ("Description", true));
         var rows = new List<IReadOnlyDictionary<string, object?>> { Row(("Name", "EnvSecrets")) };
 
-        var result = RecordRowValidator.Validate(rows, container, NullLogger.Instance);
+        var result = RecordRowValidator.Validate(rows, container, NullLogger<RecordRowValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -65,7 +65,7 @@ public sealed class RecordRowValidatorTests
         var container = ContainerStub.Build("SecretManager", ("Name", false), ("Description", true));
         var rows = new List<IReadOnlyDictionary<string, object?>> { Row(("Name", "EnvSecrets")) };
 
-        var result = RecordRowValidator.Validate(rows, container, NullLogger.Instance);
+        var result = RecordRowValidator.Validate(rows, container, NullLogger<RecordRowValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -82,7 +82,7 @@ public sealed class RecordRowValidatorTests
             Row(("SomeOtherColumn", "x")),
         };
 
-        var result = RecordRowValidator.Validate(rows, container, NullLogger.Instance);
+        var result = RecordRowValidator.Validate(rows, container, NullLogger<RecordRowValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -93,7 +93,7 @@ public sealed class RecordRowValidatorTests
     {
         var container = ContainerStub.Build("SecretManager", ("Name", false));
 
-        var result = RecordRowValidator.Validate([], container, NullLogger.Instance);
+        var result = RecordRowValidator.Validate([], container, NullLogger<RecordRowValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }

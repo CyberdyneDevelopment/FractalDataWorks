@@ -20,8 +20,8 @@ public sealed class SqlWorkspaceTests
     {
         var result = await SqlWorkspace.Load(SqlProjPath, cancellationToken: TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var ws = result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var ws = resultValue!;
         ws.ProjectPath.ShouldBe(Path.GetFullPath(SqlProjPath));
         ws.ScriptPaths.Count.ShouldBeGreaterThanOrEqualTo(5);
         ws.ScriptPaths.ShouldContain(p => p.EndsWith("dbo.Customer.sql"));
@@ -41,7 +41,7 @@ public sealed class SqlWorkspaceTests
     [Fact]
     public async Task TSqlModel_contains_table_and_view_objects()
     {
-        var ws = (await SqlWorkspace.Load(SqlProjPath, cancellationToken: TestContext.Current.CancellationToken)).Value!;
+        var ws = (await SqlWorkspace.Load(SqlProjPath, cancellationToken: TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         var tables = ws.Model.GetObjects(DacQueryScopes.Default, ModelSchema.Table).ToList();
         tables.ShouldContain(t => t.Name.Parts.Last() == "Customer");
@@ -54,7 +54,7 @@ public sealed class SqlWorkspaceTests
     [Fact]
     public async Task CreateSnapshot_RestoreSnapshot_round_trip()
     {
-        var ws = (await SqlWorkspace.Load(SqlProjPath, cancellationToken: TestContext.Current.CancellationToken)).Value!;
+        var ws = (await SqlWorkspace.Load(SqlProjPath, cancellationToken: TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         var customerPath = ws.ScriptPaths.First(p => p.EndsWith("dbo.Customer.sql", System.StringComparison.Ordinal));
         var originalText = ws.GetScriptText(customerPath);
@@ -76,7 +76,7 @@ public sealed class SqlWorkspaceTests
     [Fact]
     public async Task SetBaseline_then_RevertToBaseline_undoes_intermediate_edits()
     {
-        var ws = (await SqlWorkspace.Load(SqlProjPath, cancellationToken: TestContext.Current.CancellationToken)).Value!;
+        var ws = (await SqlWorkspace.Load(SqlProjPath, cancellationToken: TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
         var path = ws.ScriptPaths.First(p => p.EndsWith("dbo.Customer.sql", System.StringComparison.Ordinal));
         var baselineText = ws.GetScriptText(path)!;
 
@@ -101,14 +101,14 @@ public sealed class SqlWorkspaceTests
             CopyDirectory(Path.GetDirectoryName(SqlProjPath)!, tempRoot);
             var tempSqlproj = Path.Combine(tempRoot, "SampleSqlProject.sqlproj");
 
-            var ws = (await SqlWorkspace.Load(tempSqlproj, cancellationToken: TestContext.Current.CancellationToken)).Value!;
+            var ws = (await SqlWorkspace.Load(tempSqlproj, cancellationToken: TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
             var path = ws.ScriptPaths.First(p => p.EndsWith("dbo.Customer.sql", System.StringComparison.Ordinal));
             var marker = "-- ApplyChanges test " + System.Guid.NewGuid().ToString("N");
             ws.UpdateScript(path, (ws.GetScriptText(path) ?? string.Empty) + "\n" + marker);
 
             var apply = await ws.ApplyChanges(TestContext.Current.CancellationToken);
-            apply.IsSuccess.ShouldBeTrue(apply.CurrentMessage);
-            apply.Value!.ShouldContain(path);
+            apply.HasSucceeded(out var applyValue).ShouldBeTrue(apply.CurrentMessage);
+            applyValue!.ShouldContain(path);
 
             var onDisk = await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken);
             onDisk.ShouldContain(marker);

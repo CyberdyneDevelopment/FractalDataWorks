@@ -9,7 +9,7 @@ public interface IMutableOrgContext : IOrgContext
     /// <summary>
     /// Sets the current organization.
     /// </summary>
-    void SetOrg(OrganizationConfiguration org);
+    void SetOrg(IOrganizationImplementationConfiguration org);
 
     /// <summary>
     /// Clears the current org context.

@@ -17,7 +17,7 @@ public abstract class ListConnectionHealthEndpointBase : CrudListEndpointBase<Co
 {
     private readonly IConnectionHealthService _healthService;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="ListConnectionHealthEndpointBase"/> class.</summary>
     protected ListConnectionHealthEndpointBase(ILogger<ListConnectionHealthEndpointBase> logger, IConnectionHealthService healthService) : base(logger)
     {
         _healthService = healthService;
@@ -31,17 +31,19 @@ public abstract class ListConnectionHealthEndpointBase : CrudListEndpointBase<Co
     protected override string Route => "/connections/health";
 
     /// <summary>Loads the latest health status for every connection.</summary>
-    protected override async Task<IGenericResult<List<ConnectionHealthSummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<ConnectionHealthSummaryDto>>> LoadItems(CancellationToken ct)
     {
         var allResult = await _healthService.GetAllCurrent(ct).ConfigureAwait(false);
-        if (!allResult.IsSuccess)
-            return allResult.ToNewResult<List<ConnectionHealthSummaryDto>>();
+        if (!allResult.HasSucceeded(out var all) || all is null)
+            return allResult.PassUp<List<ConnectionHealthSummaryDto>>();
 
-        var items = (allResult.Value ?? [])
+        var items = all
             .Select(MapToSummary)
             .ToList();
 
-        return GenericResult<List<ConnectionHealthSummaryDto>>.Success(items);
+        return Result<List<ConnectionHealthSummaryDto>>.Succeeded(items);
     }
 
     /// <summary>Maps one current-health record to its DTO.</summary>

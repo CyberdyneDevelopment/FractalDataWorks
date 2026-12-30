@@ -37,7 +37,9 @@ public static class McpRequestResponse
     /// caller that stops reports nothing at all. There is no timeout this layer could pick on the
     /// caller's behalf that would be right for every tool, so the caller states it.
     /// </remarks>
-    public static async Task<IGenericResult<McpEvent>> InvokeAndAwait<TArgs>(
+    [ReturnsResultCodes(81000)]
+    [ReturnsResultCodeRange(91004, 91005)]
+    public static async Task<Result<McpEvent>> InvokeAndAwait<TArgs>(
         IMcpEventBus bus,
         string serverName,
         string toolName,
@@ -48,7 +50,6 @@ public static class McpRequestResponse
         ulong? causation = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(bus);
         if (timeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(timeout), timeout, "A positive timeout is required.");
 
@@ -72,12 +73,10 @@ public static class McpRequestResponse
             {
                 if (evt.CorrelationId != correlationId) continue;
                 if (string.Equals(evt.Topic, resultPattern, StringComparison.Ordinal))
-                    return GenericResult<McpEvent>.Success(evt);
+                    return Result<McpEvent>.Succeeded(evt);
                 if (string.Equals(evt.Topic, errorPattern, StringComparison.Ordinal))
                 {
-                    return GenericResult<McpEvent>.Failure(
-                        McpBusResultCodes.ByName("ToolReportedError"), log,
-                        ResultDetails.Create("server", serverName, "tool", toolName,
+                    return Failure.From(McpBusResultCodes.ByName("ToolReportedError"), log, ResultDetails.Create("server", serverName, "tool", toolName,
                                 "error", System.Text.Encoding.UTF8.GetString(evt.Payload.Span))
                             .With("correlationId", correlationId));
                 }
@@ -90,9 +89,7 @@ public static class McpRequestResponse
             // cannot tell an unanswered invocation from their own cancellation. The exception itself is
             // carried in the details rather than discarded — it is the only record of where the wait
             // was when it was abandoned.
-            return GenericResult<McpEvent>.Failure(
-                McpBusResultCodes.ByName("InvocationTimedOut"), log,
-                ResultDetails.Create("server", serverName, "tool", toolName, "timeout", timeout)
+            return Failure.From(McpBusResultCodes.ByName("InvocationTimedOut"), log, ResultDetails.Create("server", serverName, "tool", toolName, "timeout", timeout)
                     .With("correlationId", correlationId)
                     .With("cancellation", ex.Message));
         }
@@ -101,9 +98,7 @@ public static class McpRequestResponse
             await subscriptionCts.CancelAsync().ConfigureAwait(false);
         }
 
-        return GenericResult<McpEvent>.Failure(
-            McpBusResultCodes.ByName("SubscriptionClosedBeforeResponse"), log,
-            ResultDetails.Create("server", serverName, "tool", toolName, "correlationId", correlationId));
+        return Failure.From(McpBusResultCodes.ByName("SubscriptionClosedBeforeResponse"), log, ResultDetails.Create("server", serverName, "tool", toolName, "correlationId", correlationId));
     }
 }
 

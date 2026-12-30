@@ -1,8 +1,11 @@
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Operations.Execution;
 using Fdw.Results;
 using Fdw.Services.Etl.Execution;
+using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -24,17 +27,20 @@ public sealed class OpenRunRecordsTests
     private readonly Mock<IExecutionTracker> _tracker = new();
     private readonly List<Guid> _closed = [];
 
+    private static readonly IExecutionItemType Stage = Mock.Of<IExecutionItemType>(type => type.Name == "Stage");
+
     private static IExecutionItem Item(Guid id, IExecutionStateType state)
     {
         var item = new Mock<IExecutionItem>();
         item.SetupGet(i => i.Id).Returns(id);
         item.SetupGet(i => i.State).Returns(state);
+        item.SetupGet(i => i.ItemType).Returns(Stage);
         return item.Object;
     }
 
     private void Tree()
     {
-        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(Item(Run, ExecutionStateTypes.Running)));
+        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(Item(Run, ExecutionStateTypes.Running)));
         _tracker.Setup(t => t.GetChildren(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Children(Item(StageOne, ExecutionStateTypes.Running), Item(StageTwo, ExecutionStateTypes.Completed), Item(NoStage, ExecutionStateTypes.Failed)));
         _tracker.Setup(t => t.GetChildren(StageOne, It.IsAny<CancellationToken>())).ReturnsAsync(Children(Item(ActionOne, ExecutionStateTypes.Running)));
         _tracker.Setup(t => t.GetChildren(ActionOne, It.IsAny<CancellationToken>())).ReturnsAsync(Children());
@@ -45,13 +51,13 @@ public sealed class OpenRunRecordsTests
             .ReturnsAsync((Guid id, IExecutionStateType _, string? _, string? _, CancellationToken _) =>
             {
                 _closed.Add(id);
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
     }
 
-    private static IGenericResult<IReadOnlyList<IExecutionItem>> Children(params IExecutionItem[] items) => GenericResult<IReadOnlyList<IExecutionItem>>.Success(items);
+    private static Result<IReadOnlyList<IExecutionItem>> Children(params IExecutionItem[] items) => Result<IReadOnlyList<IExecutionItem>>.Succeeded(items);
 
-    private OpenRunRecords Sut() => new(_tracker.Object, NullLogger.Instance);
+    private OpenRunRecords Sut() => new(_tracker.Object, Mock.Of<IExecutionItemTransactions>(), new PipelineRunControl(), Mock.Of<IEffectiveSettingsProvider>(), "OpsDb", NullLogger<OpenRunRecords>.Instance);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -89,7 +95,7 @@ public sealed class OpenRunRecordsTests
         Tree();
         _tracker
             .Setup(t => t.Close(StageOne, It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         var result = await Sut().Close(Run, ExecutionStateTypes.Interrupted, "ServerStopped", "the host stopped", TestContext.Current.CancellationToken);
 
@@ -103,7 +109,7 @@ public sealed class OpenRunRecordsTests
     public async Task ARunWhoseChildrenCannotBeReadIsReportedAndItsOwnRecordIsStillClosed()
     {
         Tree();
-        _tracker.Setup(t => t.GetChildren(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionItem>>.Failure(new GenericMessage("the store is down")));
+        _tracker.Setup(t => t.GetChildren(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         var result = await Sut().Close(Run, ExecutionStateTypes.Interrupted, "ServerStopped", "the host stopped", TestContext.Current.CancellationToken);
 
@@ -117,7 +123,7 @@ public sealed class OpenRunRecordsTests
     public async Task ARunThatAlreadyEndedIsNotClosedAgain()
     {
         Tree();
-        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(Item(Run, ExecutionStateTypes.Completed)));
+        _tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(Item(Run, ExecutionStateTypes.Completed)));
 
         var result = await Sut().Close(Run, ExecutionStateTypes.Interrupted, "ServerStopped", "the host stopped", TestContext.Current.CancellationToken);
 

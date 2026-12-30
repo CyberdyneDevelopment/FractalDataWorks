@@ -17,5 +17,8 @@ public interface IAssembledExpandableDataCommand<TResult> : IExpandableDataComma
     /// <summary>Puts the command's result together from what each step answered.</summary>
     /// <param name="answers">One answer for each step, in the order the steps ran.</param>
     /// <returns>The command's result; or why the answers cannot make one.</returns>
-    IGenericResult<TResult> Assemble(IReadOnlyList<ExpansionAnswer> answers);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<TResult> Assemble(IReadOnlyList<ExpansionAnswer> answers);
 }

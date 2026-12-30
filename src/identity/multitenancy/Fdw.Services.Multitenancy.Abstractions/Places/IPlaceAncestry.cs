@@ -18,6 +18,8 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 /// already checked, as an endpoint does with <c>IOrganizationScope</c> or <c>IScopeAuthority</c>.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPlaceAncestry
 {
     /// <summary>Reads the places at or above a place.</summary>
@@ -28,5 +30,5 @@ public interface IPlaceAncestry
     /// The place itself at depth 0 and each place above it, nearest first; or the failure: a kind that is not known, a place that does not exist, or a
     /// read of the configuration that failed.
     /// </returns>
-    Task<IGenericResult<IReadOnlyList<PlaceStep>>> Get(string placeKind, Guid placeId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<PlaceStep>>> Get(string placeKind, Guid placeId, CancellationToken cancellationToken = default);
 }

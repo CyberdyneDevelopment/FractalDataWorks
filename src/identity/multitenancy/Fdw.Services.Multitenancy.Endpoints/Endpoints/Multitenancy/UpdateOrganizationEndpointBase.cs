@@ -4,12 +4,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Multitenancy.Logging;
+using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
+using Fdw.Services.Organizations.Logging;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -21,16 +25,16 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizationRequest, OrganizationSummaryResponse>
 {
     private readonly IOrganizationWriter _writer;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IAdministrativeAudit _audit;
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<UpdateOrganizationEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="UpdateOrganizationEndpointBase"/> class.</summary>
     protected UpdateOrganizationEndpointBase(
-        ILogger logger, IOrganizationWriter writer, IOrganizationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+        ILogger<UpdateOrganizationEndpointBase> logger, IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _writer = writer;
@@ -52,32 +56,56 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
     /// <inheritdoc />
     public override async Task HandleAsync(UpdateOrganizationRequest req, CancellationToken ct)
     {
-        var before = await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false);
-        if (before.IsFailure || before.Value is null)
+        var before = (await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(OrganizationLookupLog<UpdateOrganizationEndpointBase>.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
+        if (!before.HasSucceeded(out var beforeValue) || beforeValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(before, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(before.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (!FeatureCaller.MayActFor(User, before.Value.TenantId, _systemRoles))
+        if (!FeatureCaller.MayActFor(User, beforeValue.TenantId, _systemRoles))
         {
-            OrganizationAdminEndpointLog.OtherTenant(EndpointLogger, before.Value.TenantId);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OrganizationAdminEndpointLog.UpdateOrganizationForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            OrganizationAdminEndpointLog<UpdateOrganizationEndpointBase>.OtherTenant(EndpointLogger, beforeValue.TenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OrganizationAdminEndpointLog<UpdateOrganizationEndpointBase>.UpdateOrganizationForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
+        }
+
+        // Sign-ins end on every request that sets it inactive, so one sent again after a failure ends them then (FDW-8406).
+        IReadOnlyList<Guid> people = [];
+        if (req.IsActive == false)
+        {
+            var affected = await Affected(beforeValue.TenantId, req.OrganizationId, ct).ConfigureAwait(false);
+            if (!affected.HasSucceeded(out var affectedValue) || affectedValue is null)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(affected, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            people = affectedValue;
         }
 
         var written = await _writer.Update(req.OrganizationId, new OrganizationChange(req.Name, req.IsActive), ct).ConfigureAwait(false);
-        if (written.IsFailure)
+        if (written.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(written, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!written.IsSuccess)
         {
             await Send.ResultAsync(TenantProblem.Of(written, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Answer(before.Value, req, ct).ConfigureAwait(false);
+        var ended = req.IsActive == false
+            ? await EndSignIns(req.OrganizationId, people, ct).ConfigureAwait(false)
+            : Result.Succeeded();
+        await Answer(beforeValue, req, ended, ct).ConfigureAwait(false);
     }
 
     // The parts of the request that change the organization, as (kind, old, new); a part equal to what the organization has is not a change.
-    private static List<(string Kind, string? Old, string New)> Changes(OrganizationConfiguration before, UpdateOrganizationRequest req)
+    private static List<(string Kind, string? Old, string New)> Changes(IOrganizationImplementationConfiguration before, UpdateOrganizationRequest req)
     {
         var changes = new List<(string, string?, string)>();
         if (req.Name is { } name && !string.Equals(name, before.Name, StringComparison.Ordinal))
@@ -88,28 +116,61 @@ public abstract class UpdateOrganizationEndpointBase : Endpoint<UpdateOrganizati
     }
 
     // Records each change, then answers with the organization as the rest of the system reads it now.
-    private async Task Answer(OrganizationConfiguration before, UpdateOrganizationRequest req, CancellationToken ct)
+    private async Task Answer(IOrganizationImplementationConfiguration before, UpdateOrganizationRequest req, Result ended, CancellationToken ct)
     {
         var changes = Changes(before, req);
         foreach (var (kind, oldValue, newValue) in changes)
         {
-            var audited = await OrganizationChangeAudit.Record(_audit, kind, req.OrganizationId, oldValue, newValue, ct).ConfigureAwait(false);
-            if (audited.IsFailure)
+            var audited = await OrganizationChangeAudit.Record(_audit, kind, req.OrganizationId, oldValue, newValue).ConfigureAwait(false);
+            if (!audited.IsSuccess)
             {
-                OrganizationAdminEndpointLog.ChangeNotAudited(EndpointLogger, req.OrganizationId, audited.CurrentMessage);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
+                OrganizationAdminEndpointLog<UpdateOrganizationEndpointBase>.ChangeNotAudited(EndpointLogger, req.OrganizationId, audited.CurrentMessage);
+                Result answer = ended.IsSuccess ? audited : Failure.Combine([ended, audited]);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
                 return;
             }
         }
 
-        OrganizationAdminEndpointLog.OrganizationChanged(EndpointLogger, req.OrganizationId, string.Join(", ", changes.ConvertAll(change => change.Kind)));
-        var after = await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false);
-        if (after.IsFailure || after.Value is null)
+        // Recorded even when not every sign-in ended: the change is stored.
+        if (!ended.IsSuccess)
         {
-            await Send.ResultAsync(TenantProblem.Of(after, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(ended, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(OrganizationMap.Of(after.Value), ct).ConfigureAwait(false);
+        OrganizationAdminEndpointLog<UpdateOrganizationEndpointBase>.OrganizationChanged(EndpointLogger, req.OrganizationId, string.Join(", ", changes.ConvertAll(change => change.Kind)));
+        var after = (await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(OrganizationLookupLog<UpdateOrganizationEndpointBase>.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
+        if (!after.HasSucceeded(out var afterValue) || afterValue is null)
+        {
+            await Send.ResultAsync(TenantProblem.Of(after.PassUp(), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.OkAsync(OrganizationMap.Of(afterValue), ct).ConfigureAwait(false);
+    }
+
+    // What must be there, and who is affected, before the change is written (FDW-8406).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<Guid>>> Affected(Guid tenantId, Guid organizationId, CancellationToken ct)
+    {
+        if (TryResolve<ITokenRevocationStore>() is null)
+            return Failure.From(TenantEndpointLog<UpdateOrganizationEndpointBase>.SignInStoreMissing(EndpointLogger, organizationId));
+
+        if (TryResolve<ITenantMembers>() is not { } members)
+            return Failure.From(TenantEndpointLog<UpdateOrganizationEndpointBase>.TenantMembersMissing(EndpointLogger, organizationId));
+
+        return await members.OfOrganization(tenantId, organizationId, ct).ConfigureAwait(false);
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> EndSignIns(Guid organizationId, IReadOnlyList<Guid> people, CancellationToken ct)
+    {
+        var ended = await TenantSignIns.End(Resolve<ITokenRevocationStore>(), people, ct).ConfigureAwait(false);
+        return ended.IsSuccess
+            ? ended
+            : ended.Caused(TenantEndpointLog<UpdateOrganizationEndpointBase>.SignInsNotEnded(EndpointLogger, organizationId, ended.CurrentMessage));
     }
 }

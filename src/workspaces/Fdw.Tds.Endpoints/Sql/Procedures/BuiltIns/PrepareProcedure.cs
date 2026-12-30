@@ -22,11 +22,12 @@ public sealed class PrepareProcedure : SqlProcedureBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20001, 91010)]
+    public override Task<Result<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
     {
         var prepared = Prepared.Keep(call);
-        return Task.FromResult(prepared.IsFailure
-            ? prepared.ToNewResult<SqlProcedureResult>()
-            : GenericResult<SqlProcedureResult>.Success(new SqlProcedureResult([ProcedureArguments.HandleOutput(call, prepared.Value.Handle)])));
+        return Task.FromResult(!prepared.HasSucceeded(out var preparedValue)
+            ? prepared.PassUp<SqlProcedureResult>()
+            : Result<SqlProcedureResult>.Succeeded(new SqlProcedureResult([ProcedureArguments.HandleOutput(call, preparedValue.Handle)])));
     }
 }

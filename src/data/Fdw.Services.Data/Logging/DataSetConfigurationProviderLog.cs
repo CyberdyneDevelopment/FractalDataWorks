@@ -8,8 +8,9 @@ namespace Fdw.Services.Data.Logging;
 /// MessageLogging for DataSetConfigurationProvider operations.
 /// EventId range: 9351, 9380-9399
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class DataSetConfigurationProviderLog
+public static partial class DataSetConfigurationProviderLog<T>
 {
     /// <summary>
     /// Logs that the DataSet child hierarchy was loaded, reporting the number of sources.
@@ -20,7 +21,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11051, Level = LogLevel.Debug,
         Message = "Loading DataSet child hierarchy for '{dataSetName}': {sourceCount} sources")]
-    public static partial IGenericMessage ChildHierarchyLoaded(ILogger logger, string dataSetName, int sourceCount);
+    public static partial IGenericMessage ChildHierarchyLoaded(ILogger<T> logger, string dataSetName, int sourceCount);
 
     /// <summary>
     /// Logs that field mappings were loaded for a DataSet source.
@@ -31,7 +32,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11052, Level = LogLevel.Trace,
         Message = "Loading field mappings for DataSet source '{sourceName}': {mappingCount} mappings")]
-    public static partial IGenericMessage FieldMappingsLoaded(ILogger logger, string sourceName, int mappingCount);
+    public static partial IGenericMessage FieldMappingsLoaded(ILogger<T> logger, string sourceName, int mappingCount);
 
     /// <summary>
     /// Logs that loading the child hierarchy for a DataSet failed.
@@ -42,7 +43,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71011, Level = LogLevel.Warning,
         Message = "Failed to load child hierarchy for DataSet '{dataSetName}': {reason}")]
-    public static partial IGenericMessage ChildHierarchyLoadFailed(ILogger logger, string dataSetName, string reason);
+    public static partial IGenericMessage ChildHierarchyLoadFailed(ILogger<T> logger, string dataSetName, string reason);
 
     /// <summary>
     /// Logs that a DataSet was assembled, reporting the number of sources and total field mappings.
@@ -54,7 +55,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11053, Level = LogLevel.Debug,
         Message = "DataSet '{dataSetName}' assembled with {sourceCount} sources, {totalMappings} total field mappings")]
-    public static partial IGenericMessage HierarchyAssembled(ILogger logger, string dataSetName, int sourceCount, int totalMappings);
+    public static partial IGenericMessage HierarchyAssembled(ILogger<T> logger, string dataSetName, int sourceCount, int totalMappings);
 
     /// <summary>
     /// Logs that all DataSet child caches (sources and field mappings) are being loaded.
@@ -63,7 +64,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11054, Level = LogLevel.Trace,
         Message = "Loading all DataSet child caches: sources, field mappings")]
-    public static partial IGenericMessage LoadingAllChildCaches(ILogger logger);
+    public static partial IGenericMessage LoadingAllChildCaches(ILogger<T> logger);
 
     /// <summary>
     /// Logs that all DataSet child caches were loaded, reporting the source and field mapping counts.
@@ -74,7 +75,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11055, Level = LogLevel.Debug,
         Message = "All DataSet child caches loaded: {sourceCount} sources, {mappingCount} field mappings")]
-    public static partial IGenericMessage AllChildCachesLoaded(ILogger logger, int sourceCount, int mappingCount);
+    public static partial IGenericMessage AllChildCachesLoaded(ILogger<T> logger, int sourceCount, int mappingCount);
 
     // Fields read/write — 9386-9393
 
@@ -86,7 +87,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11056, Level = LogLevel.Trace,
         Message = "Reading fields for DataSet {dataSetId}")]
-    public static partial IGenericMessage GetFieldsTrace(ILogger logger, System.Guid dataSetId);
+    public static partial IGenericMessage GetFieldsTrace(ILogger<T> logger, System.Guid dataSetId);
 
     /// <summary>
     /// Logs that fields were read for a DataSet, reporting the field count.
@@ -97,7 +98,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11057, Level = LogLevel.Information,
         Message = "Fields read for DataSet {dataSetId}: {count} fields")]
-    public static partial IGenericMessage GetFieldsLoaded(ILogger logger, System.Guid dataSetId, int count);
+    public static partial IGenericMessage GetFieldsLoaded(ILogger<T> logger, System.Guid dataSetId, int count);
 
     /// <summary>
     /// Logs that reading fields for a DataSet failed.
@@ -108,7 +109,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71012, Level = LogLevel.Error,
         Message = "Failed to read fields for DataSet {dataSetId}")]
-    public static partial IGenericMessage GetFieldsFailed(ILogger logger, System.Guid dataSetId, System.Exception ex);
+    public static partial IGenericMessage GetFieldsFailed(ILogger<T> logger, System.Guid dataSetId, System.Exception ex);
 
     /// <summary>
     /// Logs that fields are being saved for a DataSet, reporting the field count.
@@ -119,7 +120,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11058, Level = LogLevel.Trace,
         Message = "Saving fields for DataSet {dataSetId}: {count} fields")]
-    public static partial IGenericMessage SaveFieldsTrace(ILogger logger, System.Guid dataSetId, int count);
+    public static partial IGenericMessage SaveFieldsTrace(ILogger<T> logger, System.Guid dataSetId, int count);
 
     /// <summary>
     /// Logs that fields were saved for a DataSet.
@@ -129,7 +130,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11059, Level = LogLevel.Information,
         Message = "Fields saved for DataSet {dataSetId}")]
-    public static partial IGenericMessage SaveFieldsSaved(ILogger logger, System.Guid dataSetId);
+    public static partial IGenericMessage SaveFieldsSaved(ILogger<T> logger, System.Guid dataSetId);
 
     /// <summary>
     /// Logs that retiring field rows for a DataSet failed.
@@ -140,7 +141,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71013, Level = LogLevel.Error,
         Message = "Failed to retire field rows for DataSet {dataSetId}")]
-    public static partial IGenericMessage RetireFieldsFailed(ILogger logger, System.Guid dataSetId, System.Exception ex);
+    public static partial IGenericMessage RetireFieldsFailed(ILogger<T> logger, System.Guid dataSetId, System.Exception ex);
 
     /// <summary>
     /// Logs that inserting field rows for a DataSet failed.
@@ -151,7 +152,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71014, Level = LogLevel.Error,
         Message = "Failed to insert field rows for DataSet {dataSetId}")]
-    public static partial IGenericMessage InsertFieldsFailed(ILogger logger, System.Guid dataSetId, System.Exception ex);
+    public static partial IGenericMessage InsertFieldsFailed(ILogger<T> logger, System.Guid dataSetId, System.Exception ex);
 
     // Sources, KeyFields save — 9393-9399
 
@@ -164,7 +165,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11060, Level = LogLevel.Trace,
         Message = "Saving {count} source(s) for DataSet {dataSetId}")]
-    public static partial IGenericMessage SaveSourcesTrace(ILogger logger, System.Guid dataSetId, int count);
+    public static partial IGenericMessage SaveSourcesTrace(ILogger<T> logger, System.Guid dataSetId, int count);
 
     /// <summary>
     /// Logs that sources were saved for a DataSet, reporting the record count.
@@ -175,7 +176,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11061, Level = LogLevel.Information,
         Message = "Sources saved for DataSet {dataSetId}: {count} record(s)")]
-    public static partial IGenericMessage SaveSourcesSaved(ILogger logger, System.Guid dataSetId, int count);
+    public static partial IGenericMessage SaveSourcesSaved(ILogger<T> logger, System.Guid dataSetId, int count);
 
     /// <summary>
     /// Logs that retiring source rows for a DataSet failed.
@@ -186,7 +187,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71015, Level = LogLevel.Error,
         Message = "Failed to retire source rows for DataSet {dataSetId}")]
-    public static partial IGenericMessage RetireSourcesFailed(ILogger logger, System.Guid dataSetId, System.Exception ex);
+    public static partial IGenericMessage RetireSourcesFailed(ILogger<T> logger, System.Guid dataSetId, System.Exception ex);
 
     /// <summary>
     /// Logs that inserting source rows for a DataSet failed.
@@ -197,7 +198,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71016, Level = LogLevel.Error,
         Message = "Failed to insert source rows for DataSet {dataSetId}")]
-    public static partial IGenericMessage InsertSourcesFailed(ILogger logger, System.Guid dataSetId, System.Exception ex);
+    public static partial IGenericMessage InsertSourcesFailed(ILogger<T> logger, System.Guid dataSetId, System.Exception ex);
 
     /// <summary>
     /// Logs that key fields are being saved for a DataSet, reporting the key field count.
@@ -208,7 +209,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11062, Level = LogLevel.Trace,
         Message = "Saving {count} key field(s) for DataSet {dataSetId}")]
-    public static partial IGenericMessage SaveKeyFieldsTrace(ILogger logger, System.Guid dataSetId, int count);
+    public static partial IGenericMessage SaveKeyFieldsTrace(ILogger<T> logger, System.Guid dataSetId, int count);
 
     /// <summary>
     /// Logs that key fields were saved for a DataSet, reporting the record count.
@@ -219,7 +220,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11063, Level = LogLevel.Information,
         Message = "Key fields saved for DataSet {dataSetId}: {count} record(s)")]
-    public static partial IGenericMessage SaveKeyFieldsSaved(ILogger logger, System.Guid dataSetId, int count);
+    public static partial IGenericMessage SaveKeyFieldsSaved(ILogger<T> logger, System.Guid dataSetId, int count);
 
     /// <summary>
     /// Logs that retiring key field rows for a DataSet failed.
@@ -230,7 +231,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71017, Level = LogLevel.Error,
         Message = "Failed to retire key field rows for DataSet {dataSetId}")]
-    public static partial IGenericMessage RetireKeyFieldsFailed(ILogger logger, System.Guid dataSetId, System.Exception ex);
+    public static partial IGenericMessage RetireKeyFieldsFailed(ILogger<T> logger, System.Guid dataSetId, System.Exception ex);
 
     /// <summary>
     /// Logs that inserting key field rows for a DataSet failed.
@@ -241,7 +242,7 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71018, Level = LogLevel.Error,
         Message = "Failed to insert key field rows for DataSet {dataSetId}")]
-    public static partial IGenericMessage InsertKeyFieldsFailed(ILogger logger, System.Guid dataSetId, System.Exception ex);
+    public static partial IGenericMessage InsertKeyFieldsFailed(ILogger<T> logger, System.Guid dataSetId, System.Exception ex);
 
     /// <summary>
     /// Logs that querying field mappings for a DataSet source failed.
@@ -253,5 +254,5 @@ public static partial class DataSetConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71019, Level = LogLevel.Error,
         Message = "Failed to query field mappings for source '{sourceName}' of DataSet '{dataSetName}'")]
-    public static partial IGenericMessage FieldMappingQueryFailed(ILogger logger, string sourceName, string dataSetName, System.Exception ex);
+    public static partial IGenericMessage FieldMappingQueryFailed(ILogger<T> logger, string sourceName, string dataSetName, System.Exception ex);
 }

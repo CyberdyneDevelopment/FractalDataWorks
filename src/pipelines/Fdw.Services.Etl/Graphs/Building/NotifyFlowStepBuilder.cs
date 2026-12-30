@@ -21,7 +21,8 @@ public sealed class NotifyFlowStepBuilder : FlowStepBuilderBase
     public override bool HasOutsideEffect => true;
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954, 20962)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.NotificationRuleName is not { } rule || component.RunPoint is not { } runPoint || component.NotificationMessage is not { } message)
         {
@@ -31,15 +32,15 @@ public sealed class NotifyFlowStepBuilder : FlowStepBuilderBase
         var point = RunPoints.ByName(runPoint);
         if (ReferenceEquals(point, RunPoints.NotFound))
         {
-            return GenericResult<IFlowStep>.Failure(GraphLog.StepInvalid(context.Logger, component.Name, component.ComponentType, $"the run point '{runPoint}' is not a run point"));
+            return Failure.From(GraphLog<FlowBuildContext>.StepInvalid(context.Logger, component.Name, component.ComponentType, $"the run point '{runPoint}' is not a run point"));
         }
 
         if (context.Notifier is not { } notifier)
         {
-            return GenericResult<IFlowStep>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the notification service"));
+            return Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the notification service"));
         }
 
-        return GenericResult<IFlowStep>.Success(new FlowNotify(
+        return Result<IFlowStep>.Succeeded(new FlowNotify(
             component.Name,
             notifier,
             rule,

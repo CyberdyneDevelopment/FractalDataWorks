@@ -23,11 +23,11 @@ public sealed class PipelineParameterDefaultTests
     [Trait("Category", "Etl")]
     public void AParameterTheRunDidNotGiveTakesItsDefaultReadAsItsType()
     {
-        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64", "25"), Declared("File", "String", "orders.csv")], Supplied(), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64", "25"), Declared("File", "String", "orders.csv")], Supplied(), NullLogger<PipelineParameterDefaultTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!["Limit"].ShouldBe(25L);
-        result.Value["File"].ShouldBe("orders.csv");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!["Limit"].ShouldBe(25L);
+        resultValue["File"].ShouldBe("orders.csv");
     }
 
     [Fact]
@@ -35,10 +35,10 @@ public sealed class PipelineParameterDefaultTests
     [Trait("Category", "Etl")]
     public void AValueTheRunGaveBeatsTheDefault()
     {
-        var result = PipelineRunParameterValues.Resolve([Declared("File", "String", "orders.csv")], Supplied(("file", "feed.csv")), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("File", "String", "orders.csv")], Supplied(("file", "feed.csv")), NullLogger<PipelineParameterDefaultTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!["File"].ShouldBe("feed.csv");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!["File"].ShouldBe("feed.csv");
     }
 
     [Fact]
@@ -46,10 +46,10 @@ public sealed class PipelineParameterDefaultTests
     [Trait("Category", "Etl")]
     public void AParameterWithNoDefaultStaysAbsent()
     {
-        var result = PipelineRunParameterValues.Resolve([Declared("File", "String")], Supplied(), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("File", "String")], Supplied(), NullLogger<PipelineParameterDefaultTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.ContainsKey("File").ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.ContainsKey("File").ShouldBeFalse();
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class PipelineParameterDefaultTests
     [Trait("Category", "Etl")]
     public void ADefaultThatIsNotAValueOfTheTypeRefusesTheRunNamingTheParameter()
     {
-        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64", "many")], Supplied(), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("Limit", "Int64", "many")], Supplied(), NullLogger<PipelineParameterDefaultTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Limit");
@@ -68,7 +68,7 @@ public sealed class PipelineParameterDefaultTests
     [Trait("Category", "Etl")]
     public void ARequiredParameterIsStillRefusedWhenNotGiven()
     {
-        var result = PipelineRunParameterValues.Resolve([Declared("File", "String", required: true)], Supplied(), NullLogger.Instance);
+        var result = PipelineRunParameterValues.Resolve([Declared("File", "String", required: true)], Supplied(), NullLogger<PipelineParameterDefaultTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("File");

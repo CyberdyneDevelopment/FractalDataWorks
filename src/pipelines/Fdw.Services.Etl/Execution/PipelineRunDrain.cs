@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,17 +25,16 @@ internal static class PipelineRunDrain
     /// <param name="stopRuns">Stops every run still running.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>How many runs finished in the time and how many were stopped.</returns>
-    public static async Task<PipelineRunDrained> Wait(IReadOnlyList<Task> runs, TimeSpan grace, Action stopRuns, ILogger? logger = null)
+    [RunsToCompletion("Waits out the grace period and stops the runs still under way, so each records its end")]
+    public static async Task<PipelineRunDrained> Wait(IReadOnlyList<Task> runs, TimeSpan grace, Action stopRuns, ILogger<PipelineExecutionBackgroundService>? logger = null)
     {
-        ArgumentNullException.ThrowIfNull(runs);
-        ArgumentNullException.ThrowIfNull(stopRuns);
-        var log = logger ?? NullLogger.Instance;
+        var log = logger ?? NullLogger<PipelineExecutionBackgroundService>.Instance;
 
         var inFlight = runs.Where(run => !run.IsCompleted).ToList();
-        PipelineRunRecoveryLog.StopDrainStarted(log, inFlight.Count, grace.TotalSeconds);
+        PipelineRunRecoveryLog<PipelineExecutionBackgroundService>.StopDrainStarted(log, inFlight.Count, grace.TotalSeconds);
         if (inFlight.Count == 0)
         {
-            PipelineRunRecoveryLog.StopDrainFinished(log, 0, 0);
+            PipelineRunRecoveryLog<PipelineExecutionBackgroundService>.StopDrainFinished(log, 0, 0);
             return new PipelineRunDrained(0, 0);
         }
 
@@ -45,14 +45,14 @@ internal static class PipelineRunDrain
         if (ReferenceEquals(first, all))
         {
             _ = await Task.WhenAny(all).ConfigureAwait(false);
-            PipelineRunRecoveryLog.StopDrainFinished(log, inFlight.Count, 0);
+            PipelineRunRecoveryLog<PipelineExecutionBackgroundService>.StopDrainFinished(log, inFlight.Count, 0);
             return new PipelineRunDrained(inFlight.Count, 0);
         }
 
         var stopped = inFlight.Count(run => !run.IsCompleted);
         stopRuns();
         _ = await Task.WhenAny(all).ConfigureAwait(false);
-        PipelineRunRecoveryLog.StopDrainFinished(log, inFlight.Count - stopped, stopped);
+        PipelineRunRecoveryLog<PipelineExecutionBackgroundService>.StopDrainFinished(log, inFlight.Count - stopped, stopped);
         return new PipelineRunDrained(inFlight.Count - stopped, stopped);
     }
 }

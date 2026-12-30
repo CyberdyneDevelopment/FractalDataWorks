@@ -16,6 +16,9 @@ public sealed class DataSetFieldMappingPayload
     /// <summary>Gets or sets the source field name.</summary>
     /// <remarks>Null when the source has no physical field to name (a DataSet or Calculation source).</remarks>
     public string? SourceFieldName { get; set; }
-    /// <summary>Gets or sets the ordinal position.</summary>
-    public int Ordinal { get; set; }
+    /// <summary>
+    /// Gets or sets the ordinal position. A create or an update that sends a mapping states it: there is no default (FDW-8005). An answer
+    /// always carries it.
+    /// </summary>
+    public int? Ordinal { get; set; }
 }

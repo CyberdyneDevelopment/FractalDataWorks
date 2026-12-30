@@ -24,6 +24,12 @@ public sealed class CategoryNodePayload
     /// <summary>Gets or sets the display names from the top of the tree down to this category, joined by " / ".</summary>
     public string Path { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Gets or sets whether the request's search found this category (FDW-8147): true for a category found, false for one answered only because a category below it
+    /// was found; null when the request searched nothing.
+    /// </summary>
+    public bool? Found { get; set; }
+
     /// <summary>Gets or sets the categories under this one, in display-name order.</summary>
     public IList<CategoryNodePayload> Children { get; set; } = [];
 

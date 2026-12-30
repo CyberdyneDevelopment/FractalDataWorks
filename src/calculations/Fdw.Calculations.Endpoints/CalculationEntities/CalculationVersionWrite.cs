@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Calculations.Configuration;
 using Fdw.Services.Workspaces;
@@ -15,43 +16,43 @@ namespace Fdw.Calculations.Endpoints.CalculationEntities;
 /// </summary>
 internal static class CalculationVersionWrite
 {
-    private const int MaxDescription = 2000;
-
-    internal static async Task<IGenericResult<SavedCalculationVersionResponse>> Save(
-        CalculationVersionServices services, SaveCalculationVersionRequest request, Guid callerTenantId, string writeRight, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<SavedCalculationVersionResponse>> Save<TOwner>(
+        CalculationVersionServices services, SaveCalculationVersionRequest request, Guid callerTenantId, string writeRight, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var calculation = await services.Calculations.Get(request.Id, cancellationToken).ConfigureAwait(false);
-        if (calculation.IsFailure)
+        if (!calculation.HasSucceeded(out var calculationValue))
         {
-            return calculation.ToNewResult<SavedCalculationVersionResponse>();
+            return calculation.PassUp<SavedCalculationVersionResponse>();
         }
 
-        if (calculation.Value is not { } baseCalculation)
+        if (calculationValue is not { } baseCalculation)
         {
-            return GenericResult<SavedCalculationVersionResponse>.Failure(CalculationVersionLog.CalculationNotFound(logger, request.Id.ToString("D")));
+            return Failure.From(CalculationVersionLog<TOwner>.CalculationNotFound(logger, request.Id.ToString("D")));
         }
 
-        if (Invalid(request.Description) is { } reason)
+        if (string.IsNullOrWhiteSpace(request.Description))
         {
-            return GenericResult<SavedCalculationVersionResponse>.Failure(CalculationVersionLog.VersionInvalid(logger, baseCalculation.Name, reason));
+            return Failure.From(CalculationVersionLog<TOwner>.DescriptionEmpty(logger, baseCalculation.Name));
         }
 
         var allowed = await CallerPlaces.CanWrite(
             services.Ancestry, services.Authority, request.PlaceKind, request.PlaceId, callerTenantId, writeRight, logger, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
-            return allowed.ToNewResult<SavedCalculationVersionResponse>();
+            return allowed.PassUp<SavedCalculationVersionResponse>();
         }
 
         var name = NameOf(baseCalculation.Name, request);
         var existing = await services.Versions.Get(name, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return existing.ToNewResult<SavedCalculationVersionResponse>();
+            return existing.PassUp<SavedCalculationVersionResponse>();
         }
 
         ICalculationVersionImplementationConfiguration version;
-        if (existing.Value is { } held)
+        if (existingValue is { } held)
         {
             version = held;
         }
@@ -70,52 +71,54 @@ internal static class CalculationVersionWrite
         version.Description = request.Description;
 
         var saved = await services.Versions.Save(version, "CalculationVersion", "CalculationVersion", name, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            return saved.ToNewResult<SavedCalculationVersionResponse>();
+            return saved.PassUp<SavedCalculationVersionResponse>();
         }
 
-        CalculationVersionLog.Saved(logger, baseCalculation.Name, PlaceText(request));
-        return GenericResult<SavedCalculationVersionResponse>.Success(new SavedCalculationVersionResponse(request.PlaceKind, request.PlaceId, request.Description));
+        CalculationVersionLog<TOwner>.Saved(logger, baseCalculation.Name, PlaceText(request));
+        return Result<SavedCalculationVersionResponse>.Succeeded(new SavedCalculationVersionResponse(request.PlaceKind, request.PlaceId, request.Description));
     }
 
-    internal static async Task<IGenericResult> Delete(
-        CalculationVersionServices services, CalculationVersionPlaceRequest request, Guid callerTenantId, string writeRight, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Delete<TOwner>(
+        CalculationVersionServices services, CalculationVersionPlaceRequest request, Guid callerTenantId, string writeRight, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var calculation = await services.Calculations.Get(request.Id, cancellationToken).ConfigureAwait(false);
-        if (calculation.IsFailure)
+        if (!calculation.HasSucceeded(out var calculationValue))
         {
-            return calculation;
+            return calculation.PassUp();
         }
 
-        if (calculation.Value is not { } baseCalculation)
+        if (calculationValue is not { } baseCalculation)
         {
-            return GenericResult.Failure(CalculationVersionLog.CalculationNotFound(logger, request.Id.ToString("D")));
+            return Failure.From(CalculationVersionLog<TOwner>.CalculationNotFound(logger, request.Id.ToString("D")));
         }
 
         var allowed = await CallerPlaces.CanWrite(
             services.Ancestry, services.Authority, request.PlaceKind, request.PlaceId, callerTenantId, writeRight, logger, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
             return allowed;
         }
 
         var name = NameOf(baseCalculation.Name, request);
         var existing = await services.Versions.Get(name, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return existing;
+            return existing.PassUp();
         }
 
-        if (existing.Value is null)
+        if (existingValue is null)
         {
-            return GenericResult.Failure(CalculationVersionLog.VersionNotFound(logger, baseCalculation.Name, PlaceText(request)));
+            return Failure.From(CalculationVersionLog<TOwner>.VersionNotFound(logger, baseCalculation.Name, PlaceText(request)));
         }
 
         var deleted = await services.Versions.Delete(name, cancellationToken).ConfigureAwait(false);
         if (deleted.IsSuccess)
         {
-            CalculationVersionLog.Deleted(logger, baseCalculation.Name, PlaceText(request));
+            CalculationVersionLog<TOwner>.Deleted(logger, baseCalculation.Name, PlaceText(request));
         }
 
         return deleted;
@@ -127,16 +130,4 @@ internal static class CalculationVersionWrite
 
     private static string PlaceText(CalculationVersionPlaceRequest place)
         => string.Create(CultureInfo.InvariantCulture, $"{place.PlaceKind} '{place.PlaceId:D}'");
-
-    private static string? Invalid(string description)
-    {
-        if (string.IsNullOrWhiteSpace(description))
-        {
-            return "the description is empty";
-        }
-
-        return description.Length > MaxDescription
-            ? $"the description is {description.Length} characters; at most {MaxDescription} are kept"
-            : null;
-    }
 }

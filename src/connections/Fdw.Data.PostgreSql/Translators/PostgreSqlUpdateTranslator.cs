@@ -5,12 +5,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Rows;
 using Fdw.Data.PostgreSql.Logging;
 using Fdw.Data.PostgreSql.Results;
 using Fdw.Data.PostgreSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -47,20 +49,22 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
     /// <summary>
     /// Base Translate - dispatches to typed overload or returns error for invalid command types.
     /// </summary>
-    public override Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodes(20000, 21000, 21007, 91000, 91002, 20101)]
+    [ReturnsResultCodeRange(21004, 21005)]
+    public override Task<Result<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger.ForOwner<PostgreSqlUpdateTranslator>(), cancellationToken);
         }
 
-        return Task.FromResult(
-            GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlTranslatorLog.InvalidCommandType(
-                    NullLogger<PostgreSqlUpdateTranslator>.Instance,
+        return Task.FromResult<Result<NpgsqlCommand>>(
+            Failure.From(PostgreSqlTranslatorLog<PostgreSqlUpdateTranslator>.InvalidCommandType(
+                    logger.ForOwner<PostgreSqlUpdateTranslator>(),
                     "PostgreSqlUpdateTranslator",
                     "IFilterableCommand with IDataCommandWithInput",
                     command.GetType().Name)));
@@ -70,23 +74,26 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
     /// Translates an IFilterableCommand with input data to a PostgreSQL UPDATE statement.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static - overload resolution pattern requires instance method")]
-    public Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodes(20000, 21000, 21007, 91002, 20101)]
+    [ReturnsResultCodeRange(21004, 21005)]
+    public Task<Result<NpgsqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger<PostgreSqlUpdateTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull")));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             if (container.Path is not IDatabasePath dbPath)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath")));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             RefuseSoftDeleteOnUpdate(command, container);
@@ -94,36 +101,34 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
             var dataObj = GetCommandData(command);
             if (dataObj == null)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(
-                        PostgreSqlDataResultCodes.ByName("MissingInputData"),
-                        ResultDetails.Create("CommandType", "UpdateCommand")));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", "UpdateCommand")));
             }
 
-            var npgsqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container));
+            // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
+            // its default is refused, never sent (FDW-8698).
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
+            if (choice.Problem is { } problem)
+                return Task.FromResult<Result<NpgsqlCommand>>(Failure.From(UpdateScopeLog<PostgreSqlUpdateTranslator>.Refused(logger, container.Name, problem)));
 
-            return Task.FromResult(GenericResult<NpgsqlCommand>.Success(npgsqlCommand));
+            var npgsqlCommand = BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields);
+
+            return Task.FromResult(Result<NpgsqlCommand>.Succeeded(npgsqlCommand));
         }
         catch (MissingPrimaryKeyException ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("MissingPrimaryKeyValue"),
-                    ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("MissingPrimaryKeyValue"), logger, ResultDetails.Create("Container", ex.ContainerName, "PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (NullPrimaryKeyException ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("NullPrimaryKeyValue"),
-                    ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("NullPrimaryKeyValue"), logger, ResultDetails.Create("PrimaryKeyField", ex.PrimaryKeyField)));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"),
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("UpdateTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
@@ -136,15 +141,10 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
         IDatabasePath dbPath,
         object data,
         IFilterExpression? filter,
-        IReadOnlyList<string> returned)
+        IReadOnlyList<string> returned,
+        IReadOnlyList<IField> updateFields)
     {
         var dialect = dbPath.Dialect;
-
-        var pkFieldName = container.GetPrimaryKeyFieldName();
-        // Get columns from schema (exclude PK, identity, and computed columns)
-        var updateFields = container.Schema.Fields
-            .Where(f => !string.Equals(f.Name, pkFieldName, StringComparison.OrdinalIgnoreCase) && !f.IsIdentity && !f.IsComputed)
-            .ToList();
 
         if (updateFields.Count == 0)
         {
@@ -183,26 +183,41 @@ public sealed class PostgreSqlUpdateTranslator : PostgreSqlDataCommandTranslator
         }
         else
         {
-            var pkName = container.GetPrimaryKeyFieldName();
-            var pkField = pkName != null ? container.Schema?.Fields?.FirstOrDefault(f => string.Equals(f.Name, pkName, StringComparison.OrdinalIgnoreCase)) : null;
-            if (pkField == null)
+            // The statement states no rows, so the container's primary key does: every column of it, never the first alone, or an UPDATE
+            // writes every row that shares one column's value (FDW-6309). The key columns are the WHERE and so are not in SET.
+            var keyNames = container.PrimaryKeyFieldNames();
+            if (keyNames.Count == 0)
             {
                 throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
             }
 
-            // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
-            if (!RowValues.TryRead(data, pkField.Name, out var pkValue, out _))
+            var conditions = new List<string>(keyNames.Count);
+            for (var i = 0; i < keyNames.Count; i++)
             {
-                throw new MissingPrimaryKeyException(container.Name, pkField.Name);
+                var keyName = keyNames[i];
+                var keyField = container.Schema.Fields.FirstOrDefault(f => string.Equals(f.Name, keyName, StringComparison.OrdinalIgnoreCase));
+                if (keyField == null)
+                {
+                    throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
+                }
+
+                // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
+                if (!RowValues.TryRead(data, keyField.Name, out var keyValue, out _))
+                {
+                    throw new MissingPrimaryKeyException(container.Name, keyField.Name);
+                }
+
+                if (keyValue == null)
+                {
+                    throw new NullPrimaryKeyException(keyField.Name);
+                }
+
+                var parameterName = keyNames.Count == 1 ? "where_pk" : $"where_pk{i}";
+                AddParameter(command, parameterName, keyValue);
+                conditions.Add($"{dialect.QuoteIdentifier(keyField.Name)} = {p}{parameterName}");
             }
 
-            if (pkValue == null)
-            {
-                throw new NullPrimaryKeyException(pkField.Name);
-            }
-
-            AddParameter(command, "where_pk", pkValue);
-            command.CommandText += $" WHERE {dialect.QuoteIdentifier(pkField.Name)} = {p}where_pk";
+            command.CommandText += $" WHERE {string.Join(" AND ", conditions)}";
         }
 
         if (returned.Count > 0)

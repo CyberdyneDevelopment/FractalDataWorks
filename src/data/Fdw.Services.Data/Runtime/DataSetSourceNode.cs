@@ -24,7 +24,6 @@ internal sealed class DataSetSourceNode : IDataNode
     /// <param name="config">The source configuration record.</param>
     public DataSetSourceNode(DataSetSourceConfiguration config)
     {
-        ArgumentNullException.ThrowIfNull(config);
         Name = config.SourceName;
         Description = null;
     }
@@ -39,7 +38,7 @@ internal sealed class DataSetSourceNode : IDataNode
     public IReadOnlyList<IDataNode> Nodes => [];
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) =>
-        GenericResult<IDataNode>.Failure(
-            DataNodeTreeLog.LeafFieldHasNoChild(NullLogger.Instance, Name, name));
+    [ReturnsResultCodes(31040)]
+    public Result<IDataNode> Node(string name) =>
+        Failure.From(DataNodeTreeLog<DataSetSourceNode>.LeafFieldHasNoChild(NullLogger<DataSetSourceNode>.Instance, Name, name));
 }

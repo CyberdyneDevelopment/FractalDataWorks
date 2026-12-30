@@ -29,26 +29,24 @@ public sealed class WriteMigrationGuideTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<MigrationGuideResult>>> Translate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<QueryResult<MigrationGuideResult>>> Translate(
         WriteMigrationGuideCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (command.Ledger is null)
         {
-            WriteMigrationGuideTranslatorLog.LedgerNotAvailable(Logger);
-            return GenericResult<QueryResult<MigrationGuideResult>>.Failure(
-                RoslynResultCodes.ByName("LedgerNotAvailable"));
+            return Failure.From(RoslynResultCodes.ByName("LedgerNotAvailable"), Logger);
         }
 
         if (string.IsNullOrWhiteSpace(command.OutputPath))
         {
-            WriteMigrationGuideTranslatorLog.OutputPathRequired(Logger);
-            return GenericResult<QueryResult<MigrationGuideResult>>.Failure(
-                RoslynResultCodes.ByName("OutputPathRequired"));
+            return Failure.From(RoslynResultCodes.ByName("OutputPathRequired"), Logger);
         }
 
-        WriteMigrationGuideTranslatorLog.Writing(Logger, command.OutputPath);
+        WriteMigrationGuideTranslatorLog<RoslynCommandTranslatorBase>.Writing(Logger, command.OutputPath);
 
         var solutionName = solution.FilePath is null
             ? null
@@ -60,9 +58,7 @@ public sealed class WriteMigrationGuideTranslator
             var solutionDirectory = solution.FilePath is null ? null : Path.GetDirectoryName(solution.FilePath);
             if (string.IsNullOrEmpty(solutionDirectory))
             {
-                WriteMigrationGuideTranslatorLog.RelativeOutputPathNeedsSolutionPath(Logger, command.OutputPath);
-                return GenericResult<QueryResult<MigrationGuideResult>>.Failure(
-                    RoslynResultCodes.ByName("RelativeOutputPathNeedsSolutionPath"),
+                return Failure.From(RoslynResultCodes.ByName("RelativeOutputPathNeedsSolutionPath"), Logger,
                     ResultDetails.Create().With("OutputPath", command.OutputPath));
             }
 
@@ -73,18 +69,18 @@ public sealed class WriteMigrationGuideTranslator
             .WriteMarkdown(outputPath, solutionName, command.Overwrite, command.SectionTitle, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!writeResult.IsSuccess || writeResult.Value is null)
+        if (!writeResult.HasSucceeded(out var write) || write is null)
         {
-            WriteMigrationGuideTranslatorLog.WriteFailed(Logger, outputPath);
-            return writeResult.ToNewResult<QueryResult<MigrationGuideResult>>();
+            WriteMigrationGuideTranslatorLog<RoslynCommandTranslatorBase>.WriteFailed(Logger, outputPath);
+            return writeResult.PassUp<QueryResult<MigrationGuideResult>>();
         }
 
         var result = new QueryResult<MigrationGuideResult>(
-            $"Migration guide written to '{command.OutputPath}' with {writeResult.Value.EntryCount} entries",
-            writeResult.Value);
+            $"Migration guide written to '{command.OutputPath}' with {write.EntryCount} entries",
+            write);
 
-        WriteMigrationGuideTranslatorLog.Written(Logger, command.OutputPath, writeResult.Value.EntryCount);
+        WriteMigrationGuideTranslatorLog<RoslynCommandTranslatorBase>.Written(Logger, command.OutputPath, write.EntryCount);
 
-        return GenericResult<QueryResult<MigrationGuideResult>>.Success(result);
+        return Result<QueryResult<MigrationGuideResult>>.Succeeded(result);
     }
 }

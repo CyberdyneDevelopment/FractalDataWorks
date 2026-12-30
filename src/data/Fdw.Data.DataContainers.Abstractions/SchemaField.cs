@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataContainers.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataContainers.Abstractions;
 
@@ -19,8 +21,8 @@ public class SchemaField : ISchemaField
     /// <param name="ordinal">The ordinal position.</param>
     public SchemaField(string name, Type dataType, int ordinal)
     {
-        Name = name ?? throw new ArgumentNullException(nameof(name));
-        DataType = dataType ?? throw new ArgumentNullException(nameof(dataType));
+        Name = name;
+        DataType = dataType;
         Ordinal = ordinal;
     }
 
@@ -83,58 +85,58 @@ public class SchemaField : ISchemaField
     /// Validates a value for this field.
     /// </summary>
     /// <param name="value">The value to validate.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>A result indicating whether the value is valid.</returns>
-    public IGenericResult ValidateValue(object? value)
+    [ReturnsResultCodeRange(20000, 20001)]
+    public Result ValidateValue(object? value, ILogger logger)
     {
         // Basic validation
         if (value == null)
         {
             return IsRequired
-                ? GenericResult.Failure(
-                    DataContainerResultCodes.ByName("FieldRequired"),
-                    ResultDetails.Create("FieldName", Name))
-                : GenericResult.Success();
+                ? Failure.From(DataContainerResultCodes.ByName("FieldRequired"),
+                    logger, ResultDetails.Create("FieldName", Name))
+                : Result.Succeeded();
         }
 
         if (!DataType.IsInstanceOfType(value))
         {
-            return GenericResult.Failure(
-                DataContainerResultCodes.ByName("FieldTypeMismatch"),
-                ResultDetails.Create("FieldName", Name, "ExpectedType", DataType.Name, "ActualType", value.GetType().Name));
+            return Failure.From(DataContainerResultCodes.ByName("FieldTypeMismatch"),
+                logger, ResultDetails.Create("FieldName", Name, "ExpectedType", DataType.Name, "ActualType", value.GetType().Name));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
     /// Attempts to convert a value to the field's data type.
     /// </summary>
     /// <param name="value">The value to convert.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>A result containing the converted value or failure.</returns>
-    public IGenericResult<object?> ConvertValue(object? value)
+    [ReturnsResultCodes(20000, 90002)]
+    public Result<object?> ConvertValue(object? value, ILogger logger)
     {
         if (value == null)
         {
             return IsRequired
-                ? GenericResult<object?>.Failure(
-                    DataContainerResultCodes.ByName("FieldRequired"),
-                    ResultDetails.Create("FieldName", Name))
-                : GenericResult<object?>.Success(null);
+                ? Failure.From(DataContainerResultCodes.ByName("FieldRequired"),
+                    logger, ResultDetails.Create("FieldName", Name))
+                : Result<object?>.NoValue();
         }
 
         try
         {
             if (DataType.IsInstanceOfType(value))
-                return GenericResult<object?>.Success(value);
+                return Result<object?>.Succeeded(value);
 
-            var converted = Convert.ChangeType(value, DataType, System.Globalization.CultureInfo.InvariantCulture);
-            return GenericResult<object?>.Success(converted);
+            var converted = DecimalValues.ChangeType(value, DataType);
+            return converted is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(converted);
         }
         catch (Exception ex)
         {
-            return GenericResult<object?>.Failure(
-                DataContainerResultCodes.ByName("FieldConversionFailed"),
-                ResultDetails.Create("TargetType", DataType.Name, "ErrorMessage", ex.Message));
+            return Failure.From(DataContainerResultCodes.ByName("FieldConversionFailed"),
+                logger, ResultDetails.Create("TargetType", DataType.Name, "ErrorMessage", ex.Message));
         }
     }
 }

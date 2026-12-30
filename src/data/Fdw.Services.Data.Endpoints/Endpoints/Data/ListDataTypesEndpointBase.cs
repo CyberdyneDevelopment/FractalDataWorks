@@ -40,12 +40,14 @@ public abstract class ListDataTypesEndpointBase : CrudListEndpointBase<DataTypeR
         "Returns every portable data type: the names a container field's FrameworkDataType and a data set field's dataType take, each with the .NET type it stands for.";
 
     /// <summary>Loads the types from the DataTypes type collection.</summary>
-    protected override Task<IGenericResult<List<DataTypeResponse>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<DataTypeResponse>>> LoadItems(CancellationToken ct)
     {
         var items = DataTypes.All()
             .OrderBy(type => type.Name, StringComparer.Ordinal)
             .Select(type => new DataTypeResponse { Name = type.Name, FullName = type.FullName })
             .ToList();
-        return Task.FromResult(GenericResult<List<DataTypeResponse>>.Success(items));
+        return Task.FromResult(Result<List<DataTypeResponse>>.Succeeded(items));
     }
 }

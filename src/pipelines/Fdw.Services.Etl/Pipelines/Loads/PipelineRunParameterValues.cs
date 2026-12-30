@@ -29,31 +29,35 @@ public static class PipelineRunParameterValues
     /// <summary>
     /// Resolves the supplied name/value pairs to typed values.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="declared">The pipeline's declared parameters, or <see langword="null"/> when it declares none.</param>
     /// <param name="supplied">The name/value pairs a trigger or schedule supplies.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>The typed values by name (case-insensitive), or a failure naming the parameter and the reason.</returns>
-    public static IGenericResult<IReadOnlyDictionary<string, object?>> Resolve(
+    [ReturnsResultCodes(20253, 91010)]
+    [ReturnsResultCodeRange(20001, 20002)]
+    [ReturnsResultCodeRange(20201, 20204)]
+    public static Result<IReadOnlyDictionary<string, object?>> Resolve<TOwner>(
         IEnumerable<IPipelineRunParameter>? declared,
         IReadOnlyList<KeyValuePair<string, string>> supplied,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in supplied)
         {
             var read = ReadOne(declared, pair, values, logger);
-            if (read.IsFailure)
-                return read.ToNewResult<IReadOnlyDictionary<string, object?>>();
+            if (!read.IsSuccess)
+                return read.PassUp<IReadOnlyDictionary<string, object?>>();
         }
 
         var required = FirstRequiredMissing(declared, values);
         if (required is not null)
-            return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(PipelineRunLog.RunParameterRequiredMissing(logger, required));
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterRequiredMissing(logger, required));
 
         var defaulted = ApplyDefaults(declared, values, logger);
-        return defaulted.IsFailure
-            ? defaulted.ToNewResult<IReadOnlyDictionary<string, object?>>()
-            : GenericResult<IReadOnlyDictionary<string, object?>>.Success(values);
+        return !defaulted.IsSuccess
+            ? defaulted.PassUp<IReadOnlyDictionary<string, object?>>()
+            : Result<IReadOnlyDictionary<string, object?>>.Succeeded(values);
     }
 
     /// <summary>Lists the declared parameters a run did not give and that declare a default (FDW-1975): the ones whose value <see cref="Resolve"/> took from the pipeline.</summary>
@@ -62,7 +66,6 @@ public static class PipelineRunParameterValues
     /// <returns>The names of the parameters that got their default.</returns>
     public static IReadOnlySet<string> Defaulted(IEnumerable<IPipelineRunParameter>? declared, IEnumerable<string> supplied)
     {
-        ArgumentNullException.ThrowIfNull(supplied);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (declared is null)
             return names;
@@ -74,10 +77,11 @@ public static class PipelineRunParameterValues
 
     // A parameter the run did not give takes the default its pipeline declares, read as the parameter's own type; one with no default stays
     // absent, so a setting that names it fails the run saying so. The default is the designer's text, never a value chosen here.
-    private static IGenericResult ApplyDefaults(IEnumerable<IPipelineRunParameter>? declared, Dictionary<string, object?> values, ILogger logger)
+    [ReturnsResultCodeRange(20001, 20002)]
+    private static Result ApplyDefaults<TOwner>(IEnumerable<IPipelineRunParameter>? declared, Dictionary<string, object?> values, ILogger<TOwner> logger)
     {
         if (declared is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         foreach (var parameter in declared)
         {
@@ -86,29 +90,35 @@ public static class PipelineRunParameterValues
 
             var type = DataTypes.ByName(parameter.ParameterType);
             object? value = null;
+            JsonException? notJson = null;
             var readable = !ReferenceEquals(type, DataTypes.NotFound)
-                && (parameter.IsList ? TryReadList(type, text, out value) : TryReadSingle(type, text, out value));
+                && (parameter.IsList ? TryReadList(type, text, out value, out notJson) : TryReadSingle(type, text, out value));
+            if (notJson is not null)
+                return Failure.From(PipelineRunLog<TOwner>.RunParameterDefaultListNotJson(logger, notJson, parameter.Name));
             if (!readable)
-                return GenericResult.Failure(PipelineRunLog.RunParameterDefaultUnreadable(logger, parameter.Name, Words((parameter.ParameterType, parameter.IsList))));
+                return Failure.From(PipelineRunLog<TOwner>.RunParameterDefaultUnreadable(logger, parameter.Name, Words((parameter.ParameterType, parameter.IsList))));
 
             values[parameter.Name] = value;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
     /// Checks values that are already typed (the ones a request or the execution options carry) against the declared
     /// parameters: every name is declared or reserved, every value is of its declared type, every required one is present.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="declared">The pipeline's declared parameters, or <see langword="null"/> when it declares none.</param>
     /// <param name="values">The typed values by name, or <see langword="null"/> when none were supplied.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>Success, or a failure naming the parameter and the reason.</returns>
-    public static IGenericResult Verify(
+    [ReturnsResultCodes(20201)]
+    [ReturnsResultCodeRange(20203, 20204)]
+    public static Result Verify<TOwner>(
         IEnumerable<IPipelineRunParameter>? declared,
         IReadOnlyDictionary<string, object?>? values,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var held = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (values is not null)
@@ -116,7 +126,7 @@ public static class PipelineRunParameterValues
             foreach (var pair in values)
             {
                 var checkedOne = VerifyOne(declared, pair, logger);
-                if (checkedOne.IsFailure)
+                if (!checkedOne.IsSuccess)
                     return checkedOne;
                 held[pair.Key] = pair.Value;
             }
@@ -124,8 +134,8 @@ public static class PipelineRunParameterValues
 
         var required = FirstRequiredMissing(declared, held);
         return required is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(PipelineRunLog.RunParameterRequiredMissing(logger, required));
+            ? Result.Succeeded()
+            : Failure.From(PipelineRunLog<TOwner>.RunParameterRequiredMissing(logger, required));
     }
 
     /// <summary>
@@ -133,106 +143,114 @@ public static class PipelineRunParameterValues
     /// reserved, none repeats, and every required parameter is named (FDW-1381: a StartPipeline stage is judged when it is saved
     /// and when the run starts, and its values are only known when the run reaches it).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="declared">The pipeline's declared parameters, or <see langword="null"/> when it declares none.</param>
     /// <param name="names">The names the caller binds.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>Success, or a failure naming the parameter and the reason.</returns>
-    public static IGenericResult VerifyNames(
+    [ReturnsResultCodeRange(20201, 20203)]
+    public static Result VerifyNames<TOwner>(
         IEnumerable<IPipelineRunParameter>? declared,
         IReadOnlyList<string> names,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var held = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in names)
         {
             if (Find(declared, name) is null)
-                return GenericResult.Failure(PipelineRunLog.RunParameterUndeclared(logger, name));
+                return Failure.From(PipelineRunLog<TOwner>.RunParameterUndeclared(logger, name));
             if (!held.TryAdd(name, null))
-                return GenericResult.Failure(PipelineRunLog.RunParameterRepeated(logger, name));
+                return Failure.From(PipelineRunLog<TOwner>.RunParameterRepeated(logger, name));
         }
 
         var required = FirstRequiredMissing(declared, held);
         return required is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(PipelineRunLog.RunParameterRequiredMissing(logger, required));
+            ? Result.Succeeded()
+            : Failure.From(PipelineRunLog<TOwner>.RunParameterRequiredMissing(logger, required));
     }
 
-    private static IGenericResult VerifyOne(
+    [ReturnsResultCodes(20201, 20204)]
+    private static Result VerifyOne<TOwner>(
         IEnumerable<IPipelineRunParameter>? declared,
         KeyValuePair<string, object?> pair,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var found = Find(declared, pair.Key);
         if (found is not { } parameter)
-            return GenericResult.Failure(PipelineRunLog.RunParameterUndeclared(logger, pair.Key));
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterUndeclared(logger, pair.Key));
 
         var type = DataTypes.ByName(parameter.TypeName);
         var fits = !ReferenceEquals(type, DataTypes.NotFound) && pair.Value is not null
             && (parameter.IsList ? IsListOf(type, pair.Value) : type.ClrType == pair.Value.GetType());
         return fits
-            ? GenericResult.Success()
-            : GenericResult.Failure(PipelineRunLog.RunParameterUnreadable(logger, pair.Key, Words(parameter)));
+            ? Result.Succeeded()
+            : Failure.From(PipelineRunLog<TOwner>.RunParameterUnreadable(logger, pair.Key, Words(parameter)));
     }
 
     // A list value is the items in order, each already of the item type (FDW-1745).
     private static bool IsListOf(IDataType type, object value) =>
         value is IReadOnlyList<object> { Count: > 0 } items && items.All(item => type.ClrType == item.GetType());
 
-    private static IGenericResult ReadOne(
+    [ReturnsResultCodes(20204, 20253)]
+    [ReturnsResultCodeRange(20201, 20202)]
+    private static Result ReadOne<TOwner>(
         IEnumerable<IPipelineRunParameter>? declared,
         KeyValuePair<string, string> pair,
         Dictionary<string, object?> values,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var found = Find(declared, pair.Key);
         if (found is not { } parameter)
-            return GenericResult.Failure(PipelineRunLog.RunParameterUndeclared(logger, pair.Key));
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterUndeclared(logger, pair.Key));
         if (values.ContainsKey(pair.Key))
-            return GenericResult.Failure(PipelineRunLog.RunParameterRepeated(logger, pair.Key));
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterRepeated(logger, pair.Key));
 
         var type = DataTypes.ByName(parameter.TypeName);
         object? value = null;
+        JsonException? notJson = null;
         var readable = !ReferenceEquals(type, DataTypes.NotFound)
-            && (parameter.IsList ? TryReadList(type, pair.Value, out value) : TryReadSingle(type, pair.Value, out value));
+            && (parameter.IsList ? TryReadList(type, pair.Value, out value, out notJson) : TryReadSingle(type, pair.Value, out value));
+        if (notJson is not null)
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterListNotJson(logger, notJson, pair.Key));
         if (!readable)
-            return GenericResult.Failure(PipelineRunLog.RunParameterUnreadable(logger, pair.Key, Words(parameter)));
+            return Failure.From(PipelineRunLog<TOwner>.RunParameterUnreadable(logger, pair.Key, Words(parameter)));
 
         values[pair.Key] = value;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static bool TryReadSingle(IDataType type, string text, out object? value)
     {
-        var converted = type.Convert(text);
-        value = converted.IsFailure ? null : converted.Value;
-        return converted.IsSuccess;
+        return type.Reads(text, out value);
     }
 
     // A list arrives as the text of a JSON array of items (a schedule keeps every parameter as text). Each item is converted to the
     // item type; an empty list, an item that is not a value of the type, or text that is not an array is unreadable. Nothing is skipped.
-    private static bool TryReadList(IDataType type, string text, out object? value)
+    // Text that is not JSON at all comes back as the parser's exception, so the refusal can say so (FDW-5189).
+    private static bool TryReadList(IDataType type, string text, out object? value, out JsonException? notJson)
     {
         value = null;
-        var items = ArrayItems(text);
+        var items = ArrayItems(text, out notJson);
         if (items.Count == 0)
             return false;
 
         var typed = new List<object>(items.Count);
         foreach (var item in items)
         {
-            var converted = type.Convert(item);
-            if (converted.IsFailure || converted.Value is null)
+            if (!type.Reads(item, out var read))
                 return false;
-            typed.Add(converted.Value);
+            typed.Add(read);
         }
 
         value = typed;
         return true;
     }
 
-    // The items of a JSON array as text: JsonElement.ToString gives a string as itself and any other item (a number, true) as written. Not an array: no items.
-    private static List<string> ArrayItems(string text)
+    // The items of a JSON array as text: JsonElement.ToString gives a string as itself and any other item (a number, true) as written. Not an array: no
+    // items. Not JSON: no items, and the parser's exception.
+    private static List<string> ArrayItems(string text, out JsonException? notJson)
     {
+        notJson = null;
         try
         {
             using var document = JsonDocument.Parse(text);
@@ -240,8 +258,9 @@ public static class PipelineRunParameterValues
                 ? [.. document.RootElement.EnumerateArray().Select(item => item.ToString())]
                 : [];
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            notJson = ex;
             return [];
         }
     }

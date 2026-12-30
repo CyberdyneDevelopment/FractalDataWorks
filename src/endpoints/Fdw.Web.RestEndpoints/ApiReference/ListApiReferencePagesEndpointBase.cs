@@ -30,11 +30,11 @@ public abstract class ListApiReferencePagesEndpointBase : EndpointWithoutRequest
         ISystemRoleConfiguration systemRoles)
     {
         Logger = logger ?? NullLogger<ListApiReferencePagesEndpointBase>.Instance;
-        _systemRoles = systemRoles ?? throw new ArgumentNullException(nameof(systemRoles));
+        _systemRoles = systemRoles;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ListApiReferencePagesEndpointBase> Logger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -60,7 +60,7 @@ public abstract class ListApiReferencePagesEndpointBase : EndpointWithoutRequest
         foreach (var page in pages)
         {
             var offered = await page.Links(caller, HttpContext, ct).ConfigureAwait(false);
-            if (offered.IsFailure || offered.Value is not { } pageLinks)
+            if (!offered.HasSucceeded(out var offeredValue) || offeredValue is not { } pageLinks)
             {
                 var (statusCode, problem) = ResultHttpStatusMapper.Map(offered, HttpContext);
                 await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
@@ -70,7 +70,7 @@ public abstract class ListApiReferencePagesEndpointBase : EndpointWithoutRequest
             links.AddRange(pageLinks);
         }
 
-        ApiReferenceLog.PagesListed(Logger, links.Count, pages.Count);
+        ApiReferenceLog<ListApiReferencePagesEndpointBase>.PagesListed(Logger, links.Count, pages.Count);
         await Send.OkAsync(new ApiReferencePageListResponse { IsSignedIn = caller.IsAuthenticated, Items = links }, ct).ConfigureAwait(false);
     }
 }

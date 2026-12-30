@@ -17,7 +17,7 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
 
         namespace Microsoft.Extensions.Hosting { public interface IHostApplicationBuilder { } public interface IHost { } }
         namespace Microsoft.Extensions.Logging { public interface ILoggerFactory { } }
-        namespace Fdw.Results { public interface IGenericResult<out T> { } }
+        namespace Fdw.Results { public sealed class Result<T> { } }
 
         namespace Fdw.Collections.Attributes
         {
@@ -30,9 +30,9 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
         """;
 
     private const string AllThreePhases = """
-                public static Fdw.Results.IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
-                public static Fdw.Results.IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
-                public static Fdw.Results.IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory) => null!;
+                public static Fdw.Results.Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
+                public static Fdw.Results.Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
+                public static Fdw.Results.Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory) => null!;
         """;
 
     [Fact]
@@ -77,8 +77,8 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
                 [ServiceTypeCollection]
                 public partial class {|#0:MissingInitializeTypes|}
                 {
-                    public static Fdw.Results.IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
-                    public static Fdw.Results.IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
+                    public static Fdw.Results.Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
+                    public static Fdw.Results.Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
                 }
             }
             """;
@@ -87,7 +87,7 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
             test,
             new DiagnosticResult(ServiceTypeCollectionPhaseMethodsAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                 .WithLocation(0)
-                .WithArguments("MissingInitializeTypes", "IGenericResult<IHost> Initialize(IHost, ILoggerFactory?, bool force = false, bool defer = false)"));
+                .WithArguments("MissingInitializeTypes", "Result<IHost> Initialize(IHost, ILoggerFactory?, bool force = false, bool defer = false)"));
     }
 
     [Fact]
@@ -113,13 +113,13 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
             test,
             new DiagnosticResult(ServiceTypeCollectionPhaseMethodsAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                 .WithLocation(0)
-                .WithArguments("BareProvider", "IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder, ILoggerFactory?, bool force = false, bool defer = false)"),
+                .WithArguments("BareProvider", "Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder, ILoggerFactory?, bool force = false, bool defer = false)"),
             new DiagnosticResult(ServiceTypeCollectionPhaseMethodsAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                 .WithLocation(0)
-                .WithArguments("BareProvider", "IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder, ILoggerFactory?, bool force = false, bool defer = false)"),
+                .WithArguments("BareProvider", "Result<IHostApplicationBuilder> Register(IHostApplicationBuilder, ILoggerFactory?, bool force = false, bool defer = false)"),
             new DiagnosticResult(ServiceTypeCollectionPhaseMethodsAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                 .WithLocation(0)
-                .WithArguments("BareProvider", "IGenericResult<IHost> Initialize(IHost, ILoggerFactory?, bool force = false, bool defer = false)"));
+                .WithArguments("BareProvider", "Result<IHost> Initialize(IHost, ILoggerFactory?, bool force = false, bool defer = false)"));
     }
 
     [Fact]
@@ -139,9 +139,9 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
                 [ServiceTypeCollection]
                 public partial class {|#0:WrongShapeTypes|}
                 {
-                    public static Fdw.Results.IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
+                    public static Fdw.Results.Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) => null!;
                     public static void Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory) { }
-                    public static Fdw.Results.IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory) => null!;
+                    public static Fdw.Results.Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory) => null!;
                 }
             }
             """;
@@ -150,7 +150,7 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
             test,
             new DiagnosticResult(ServiceTypeCollectionPhaseMethodsAnalyzer.DiagnosticId, Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                 .WithLocation(0)
-                .WithArguments("WrongShapeTypes", "IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder, ILoggerFactory?, bool force = false, bool defer = false)"));
+                .WithArguments("WrongShapeTypes", "Result<IHostApplicationBuilder> Register(IHostApplicationBuilder, ILoggerFactory?, bool force = false, bool defer = false)"));
     }
 
     [Fact]
@@ -169,9 +169,9 @@ public class ServiceTypeCollectionPhaseMethodsAnalyzerTests
 
                 public abstract class CollectionBase
                 {
-                    public static Fdw.Results.IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null) => null!;
-                    public static Fdw.Results.IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null) => null!;
-                    public static Fdw.Results.IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null) => null!;
+                    public static Fdw.Results.Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null) => null!;
+                    public static Fdw.Results.Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null) => null!;
+                    public static Fdw.Results.Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null) => null!;
                 }
 
                 [ServiceTypeCollection]

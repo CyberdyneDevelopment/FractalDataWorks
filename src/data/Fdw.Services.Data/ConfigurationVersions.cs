@@ -29,7 +29,9 @@ public static class ConfigurationVersions
     /// <param name="id">The row's logical Id, shared by all of its versions.</param>
     /// <param name="writtenAt">The column each version was written at, used to order them oldest first.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    public static async Task<IGenericResult<IReadOnlyList<T>>> Read<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<T>>> Read<T>(
         IDataGateway gateway,
         DataStoreTarget target,
         Guid id,
@@ -46,9 +48,9 @@ public static class ConfigurationVersions
             },
             target,
             cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
-            return rows.ToNewResult<IReadOnlyList<T>>();
+        if (!rows.HasSucceeded(out var rowsValue))
+            return rows.PassUp<IReadOnlyList<T>>();
 
-        return GenericResult<IReadOnlyList<T>>.Success([.. rows.Value!.OrderBy(writtenAt)]);
+        return Result<IReadOnlyList<T>>.Succeeded([.. rowsValue!.OrderBy(writtenAt)]);
     }
 }

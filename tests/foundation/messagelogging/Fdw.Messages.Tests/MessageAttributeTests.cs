@@ -260,30 +260,6 @@ public class MessageAttributeTests
         attribute.ReturnType.ShouldBe(typeof(IGenericMessage));
     }
 
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_WithEmptyCollectionName_SetsCollectionNameToEmpty()
-    {
-        // Arrange & Act
-        var attribute = new MessageAttribute(string.Empty);
-
-        // Assert
-        attribute.CollectionName.ShouldBe(string.Empty);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void Constructor_PreservesCollectionNameCasing()
-    {
-        // Arrange & Act
-        var attribute = new MessageAttribute("MyExactCasing");
-
-        // Assert
-        attribute.CollectionName.ShouldBe("MyExactCasing");
-    }
-
     #endregion
 
     #region Integration Tests

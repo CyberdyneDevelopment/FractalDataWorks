@@ -23,7 +23,7 @@ namespace Fdw.Services.Connections.Tests;
 /// </summary>
 public sealed class NarrowedDocumentStoreTests
 {
-    private static DocumentPath Path(string text) => DocumentPath.Parse(text).Value;
+    private static DocumentPath Path(string text) => DocumentPath.Parse(text, NullLogger.Instance).ShouldHaveSucceeded();
 
     private static readonly DocumentPath Folder = Path("rayburn/finance");
 
@@ -46,14 +46,14 @@ public sealed class NarrowedDocumentStoreTests
         var connection = new Mock<IDocumentConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<DocumentInfo>>(), It.IsAny<CancellationToken>()))
             .Callback((IDocumentCommand<DocumentInfo> command, CancellationToken _) => sent = command as UploadCommand)
-            .ReturnsAsync(GenericResult<DocumentInfo>.Success(Info("rayburn/finance/reports/q1.pdf")));
+            .ReturnsAsync(Result<DocumentInfo>.Succeeded(Info("rayburn/finance/reports/q1.pdf")));
 
         var result = await Store(connection).Execute(
             new UploadCommand(Path("reports/q1.pdf"), new MemoryStream(), "application/pdf", true, new Dictionary<string, string>()),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Path.Value.ShouldBe("reports/q1.pdf");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Path.Value.ShouldBe("reports/q1.pdf");
         var upload = sent.ShouldNotBeNull();
         upload.Path.Value.ShouldBe("rayburn/finance/reports/q1.pdf");
         upload.CreateOnly.ShouldBeTrue();
@@ -68,7 +68,7 @@ public sealed class NarrowedDocumentStoreTests
     [Trait("Category", "Security")]
     public void APathThatClimbsOutOfTheFolderCannotEvenBeNamed(string text)
     {
-        DocumentPath.Parse(text).IsFailure.ShouldBeTrue();
+        DocumentPath.Parse(text, NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class NarrowedDocumentStoreTests
         var connection = new Mock<IDocumentConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<DocumentInfo>>(), It.IsAny<CancellationToken>()))
             .Callback((IDocumentCommand<DocumentInfo> command, CancellationToken _) => sent.Add(command))
-            .ReturnsAsync(GenericResult<DocumentInfo>.Success(Info("rayburn/finance/b.pdf")));
+            .ReturnsAsync(Result<DocumentInfo>.Succeeded(Info("rayburn/finance/b.pdf")));
         var store = Store(connection);
 
         await store.Execute(new CopyCommand(Path("a.pdf"), Path("b.pdf"), false), TestContext.Current.CancellationToken);
@@ -105,14 +105,14 @@ public sealed class NarrowedDocumentStoreTests
         var connection = new Mock<IDocumentConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<DocumentPage>>(), It.IsAny<CancellationToken>()))
             .Callback((IDocumentCommand<DocumentPage> command, CancellationToken _) => sent = command as ListCommand)
-            .ReturnsAsync(GenericResult<DocumentPage>.Success(new DocumentPage([Info("rayburn/finance/a.pdf"), Info("rayburn/finance/reports/b.pdf")], "next")));
+            .ReturnsAsync(Result<DocumentPage>.Succeeded(new DocumentPage([Info("rayburn/finance/a.pdf"), Info("rayburn/finance/reports/b.pdf")], "next")));
 
         var result = await Store(connection).Execute(new ListCommand(DocumentPath.Root, true, 50, null), TestContext.Current.CancellationToken);
 
         var list = sent.ShouldNotBeNull();
         list.Folder.Value.ShouldBe("rayburn/finance");
-        result.Value!.Items.Select(item => item.Path.Value).ShouldBe(["a.pdf", "reports/b.pdf"]);
-        result.Value.Continuation.ShouldBe("next");
+        result.ShouldHaveSucceeded()!.Items.Select(item => item.Path.Value).ShouldBe(["a.pdf", "reports/b.pdf"]);
+        result.ShouldHaveSucceeded().Continuation.ShouldBe("next");
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class NarrowedDocumentStoreTests
     {
         var connection = new Mock<IDocumentConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<DocumentInfo>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DocumentInfo>.Success(Info("rayburn/legal/secret.pdf")));
+            .ReturnsAsync(Result<DocumentInfo>.Succeeded(Info("rayburn/legal/secret.pdf")));
 
         var result = await Store(connection).Execute(new GetInfoCommand(Path("a.pdf")), TestContext.Current.CancellationToken);
 
@@ -138,7 +138,8 @@ public sealed class NarrowedDocumentStoreTests
 
         var result = await Store(connection).Execute(new UnknownCommand(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        // Not supported, an Internal failure: nothing the caller holds conflicts with it (FDW-10131).
+        result.FailureResultCode().ShouldBe(91994);
     }
 
     [Fact]
@@ -150,7 +151,7 @@ public sealed class NarrowedDocumentStoreTests
         var connection = new Mock<IDocumentConnection>();
         connection.SetupGet(c => c.Capabilities).Returns([capability]);
         connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("the storage refused")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the storage refused")));
         var store = Store(connection);
 
         var result = await store.Execute(new DeleteCommand(Path("a.pdf")), TestContext.Current.CancellationToken);

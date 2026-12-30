@@ -10,6 +10,8 @@ namespace Fdw.Data.Abstractions.FieldAccessors;
 /// Part of the FieldAccessors TypeCollection for reflection-free field value extraction.
 /// Key is the type name for O(1) lookup.
 /// </summary>
+[ReturnsResultCodeRange(20000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IFieldAccessor : ITypeOption<string, FieldAccessorBase>
 {
     /// <summary>
@@ -28,7 +30,7 @@ public interface IFieldAccessor : ITypeOption<string, FieldAccessorBase>
     /// <param name="instance">The object instance to extract the value from.</param>
     /// <param name="fieldName">The name of the field/property to access.</param>
     /// <returns>Result containing the value (possibly null) or failure information.</returns>
-    IGenericResult<object?> GetValue(object instance, string fieldName);
+    Result<object?> GetValue(object instance, string fieldName);
 
     /// <summary>
     /// Gets a field/property value as decimal from an instance by name.
@@ -37,5 +39,5 @@ public interface IFieldAccessor : ITypeOption<string, FieldAccessorBase>
     /// <param name="instance">The object instance to extract the value from.</param>
     /// <param name="fieldName">The name of the field/property to access.</param>
     /// <returns>Result containing the decimal value or failure information.</returns>
-    IGenericResult<decimal> GetDecimalValue(object instance, string fieldName);
+    Result<decimal> GetDecimalValue(object instance, string fieldName);
 }

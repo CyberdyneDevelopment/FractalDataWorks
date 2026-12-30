@@ -25,10 +25,10 @@ internal sealed class FlowMappingRefusedException : Exception
     /// <summary>Initializes a new instance of the <see cref="FlowMappingRefusedException"/> class.</summary>
     /// <param name="message">Why the row was refused, as the log of the refusal says it.</param>
     /// <param name="failure">The failed result of the mapping, with the cause's messages first.</param>
-    public FlowMappingRefusedException(string? message, IGenericResult failure)
+    public FlowMappingRefusedException(string? message, Result failure)
         : base(message)
     {
-        Failure = failure ?? throw new ArgumentNullException(nameof(failure));
+        Failure = failure;
     }
 
     /// <summary>Initializes a new instance of the <see cref="FlowMappingRefusedException"/> class.</summary>
@@ -39,6 +39,6 @@ internal sealed class FlowMappingRefusedException : Exception
     {
     }
 
-    /// <summary>Gets the failed result of the mapping; none for an exception made without one.</summary>
-    public IGenericResult? Failure { get; }
+    /// <summary>Gets the failed result of the mapping; a success for an exception made without one.</summary>
+    public Result Failure { get; } = Result.Succeeded();
 }

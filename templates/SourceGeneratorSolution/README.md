@@ -102,7 +102,7 @@ the solution restores whether or not the repo around it manages versions central
 The generator's sources use the shared FractalDataWorks helpers (`Fdw.SourceGenerators`,
 `Fdw.CodeBuilder.CSharp`, `Fdw.CodeBuilder.Abstractions`). Inside an FDW source tree they are referenced
 as projects from `src\`. Anywhere else they come from the published packages, at the version in
-`FdwVersion` in `Directory.Packages.props` (a floating version, `1.4.1-rc*` at the time of writing, so the
+`FdwVersion` in `Directory.Packages.props` (a floating version, `2.0.*` at the time of writing, so the
 newest published match is used). A project gets each helper once, from source or from the package, never both.
 
 If you generate with `UseExistingRuntime=true`, the existing runtime package is referenced without a
@@ -141,7 +141,7 @@ When `MyFeature.Abstractions` is published as a NuGet package:
 ✅ **Automatic Packaging** - `GeneratePackageOnBuild=true` creates packages on build
 ✅ **Local Package Feed** - Outputs to `artifacts/packages` for testing
 ✅ **Debug Support** - `EmitCompilerGeneratedFiles` enabled for viewing generated code
-✅ **Multi-Targeting** - Runtime targets both netstandard2.0 and net10.0
+✅ **Multi-Targeting** - Runtime targets both netstandard2.0 and net11.0
 
 ## Customization
 

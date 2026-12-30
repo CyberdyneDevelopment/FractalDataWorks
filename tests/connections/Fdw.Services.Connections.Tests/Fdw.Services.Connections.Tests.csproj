@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -9,7 +8,7 @@
     <!-- <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner> -->
     <!-- Note: to use Microsoft.Testing.Platform correctly with dotnet test: -->
     <!-- 1. You must add dotnet.config specifying the test runner to be Microsoft.Testing.Platform -->
-    <!-- 2. You must use .NET 10 SDK or later -->
+    <!-- 2. You must use .NET 11 SDK or later -->
     <!-- For more information, see https://aka.ms/dotnet-test/mtp and https://xunit.net/docs/getting-started/v3/microsoft-testing-platform -->
     <!-- To enable code coverage with Microsoft.Testing.Platform, add a package reference to Microsoft.Testing.Extensions.CodeCoverage -->
     <!-- https://learn.microsoft.comdotnet/core/testing/microsoft-testing-platform-extensions-code-coverage -->
@@ -24,11 +23,21 @@
     <ProjectReference Include="..\..\..\src\data\Fdw.Services.Data\Fdw.Services.Data.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.MsSql\Fdw.Services.Connections.MsSql.csproj" />
     <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Endpoints\Fdw.Services.Connections.Endpoints.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Http\Fdw.Services.Connections.Http.csproj" />
+    <ProjectReference Include="..\Fdw.Services.Connections.TestDouble\Fdw.Services.Connections.TestDouble.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Http\Fdw.Data.Http.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Why: the scenarios in Features/ run in this process; the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\Shared\GatewayWriteTransaction.cs" Link="TestSupport\GatewayWriteTransaction.cs" />
+    <Compile Include="..\..\Shared\TenantRows.cs" Link="TestSupport\TenantRows.cs" />
+    <Compile Include="..\..\Shared\TenantSaveTestsBase.cs" Link="TestSupport\TenantSaveTestsBase.cs" />
   </ItemGroup>
 </Project>

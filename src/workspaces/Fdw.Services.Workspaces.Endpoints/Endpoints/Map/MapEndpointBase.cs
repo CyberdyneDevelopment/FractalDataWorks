@@ -26,13 +26,13 @@ public abstract class MapEndpointBase<TRequest> : Endpoint<TRequest, StreamedMap
 {
     /// <summary>Initializes a new instance of the <see cref="MapEndpointBase{TRequest}"/> class.</summary>
     /// <param name="logger">The logger.</param>
-    private protected MapEndpointBase(ILogger logger)
+    private protected MapEndpointBase(ILogger<MapEndpointBase<TRequest>> logger)
     {
-        MapLogger = logger ?? NullLogger.Instance;
+        MapLogger = logger ?? NullLogger<MapEndpointBase<TRequest>>.Instance;
     }
 
     /// <summary>Gets the logger.</summary>
-    private protected ILogger MapLogger { get; }
+    private protected ILogger<MapEndpointBase<TRequest>> MapLogger { get; }
 
     /// <summary>Configures the route, policy and streaming marker every map endpoint has.</summary>
     /// <param name="route">The route.</param>
@@ -64,20 +64,20 @@ public abstract class MapEndpointBase<TRequest> : Endpoint<TRequest, StreamedMap
     /// other request gets the single JSON object it always got.
     /// </remarks>
     private protected async Task SendStream(
-        Func<CancellationToken, Task<IGenericResult<MapStream>>> open, CancellationToken ct, int? maxNodes = null)
+        Func<CancellationToken, Task<Result<MapStream>>> open, CancellationToken ct, int? maxNodes = null)
     {
         var started = Stopwatch.GetTimestamp();
-        EndpointLogger.ExecutingEndpoint(MapLogger, GetType().Name, typeof(TRequest).Name);
+        EndpointLogger<MapEndpointBase<TRequest>>.ExecutingEndpoint(MapLogger, GetType().Name, typeof(TRequest).Name);
         try
         {
             var opened = await open(ct).ConfigureAwait(false);
-            if (opened.IsFailure)
+            if (!opened.HasSucceeded(out var openedValue))
             {
-                await SendError(opened, ct).ConfigureAwait(false);
+                await SendError(opened.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            var stream = opened.Value!;
+            var stream = openedValue!;
             if (MapNdjsonWriter.Wanted(HttpContext.Request))
             {
                 // Asks a buffering proxy (nginx) to pass each line on as it is written.
@@ -90,11 +90,11 @@ public abstract class MapEndpointBase<TRequest> : Endpoint<TRequest, StreamedMap
                 await Send.ResultAsync(TypedResults.Json(new StreamedMapResponse(stream, () => Error(stream.State.Outcome)))).ConfigureAwait(false);
             }
 
-            EndpointLogger.EndpointExecuted(MapLogger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            EndpointLogger<MapEndpointBase<TRequest>>.EndpointExecuted(MapLogger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(MapLogger, ex, GetType().Name);
+            var msg = EndpointLogger<MapEndpointBase<TRequest>>.EndpointError(MapLogger, ex, GetType().Name);
 
             // Once the first byte is out the status code is fixed; a cut connection is what tells the client the
             // map is incomplete, where a closed body would read as a whole one.
@@ -104,22 +104,22 @@ public abstract class MapEndpointBase<TRequest> : Endpoint<TRequest, StreamedMap
                 return;
             }
 
-            await SendError(GenericResult.Failure(msg), ct).ConfigureAwait(false);
+            await SendError(Failure.From(msg), ct).ConfigureAwait(false);
         }
     }
 
     /// <summary>The refusal for a request the map cannot draw.</summary>
     /// <typeparam name="T">The value type of the result.</typeparam>
     /// <param name="reason">The part of the request at fault.</param>
-    private protected IGenericResult<T> Invalid<T>(string reason)
-        => GenericResult<T>.Failure(
-            WorkspacesResultCodes.ByName("MapRequestInvalid"), MapLogger, ResultDetails.Create("reason", reason));
+    [ReturnsResultCodes(20004)]
+    private protected Result<T> Invalid<T>(string reason)
+        => Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), MapLogger, ResultDetails.Create("reason", reason));
 
-    private ProblemDetails? Error(IGenericResult outcome)
+    private ProblemDetails? Error(Result outcome)
         => outcome.IsFailure ? MapProblemDetails.From(outcome, HttpContext) : null;
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
-        await Send.ResultAsync(MapProblemDetails.From(result, HttpContext)).ConfigureAwait(false);
+        await Send.ResultAsync(MapProblemDetails.From(result, HttpContext)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

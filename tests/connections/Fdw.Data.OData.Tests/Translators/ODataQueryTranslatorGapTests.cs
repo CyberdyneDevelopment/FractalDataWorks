@@ -9,6 +9,7 @@ using Fdw.Data.OData;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData.Tests.Translators;
 
@@ -24,7 +25,7 @@ public sealed class ODataQueryTranslatorGapTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -53,11 +54,11 @@ public sealed class ODataQueryTranslatorGapTests
         command.Setup(c => c.Metadata).Returns((IReadOnlyDictionary<string, object>?)null!);
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - should still produce a valid GET without query params
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers");
     }
 
     [Fact]
@@ -82,11 +83,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$filter=");
         // Should contain "or" logical operator
         uri.ShouldContain("or");
@@ -113,11 +114,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$filter=");
         uri.ShouldContain("Name");
     }
@@ -136,11 +137,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Ordering"] = ordering });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$orderby=");
         uri.ShouldContain("desc");
     }
@@ -163,11 +164,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Ordering"] = ordering });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$orderby=");
     }
 
@@ -182,11 +183,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Paging"] = paging });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$skip=50");
         uri.ShouldNotContain("$top=");
     }
@@ -210,11 +211,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$filter=");
         uri.ShouldContain("DeletedDate");
     }
@@ -249,11 +250,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Filter"] = filter });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$filter=");
     }
 
@@ -268,11 +269,11 @@ public sealed class ODataQueryTranslatorGapTests
         var command = CreateCommand(new Dictionary<string, object> { ["Projection"] = projection });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldNotContain("$select");
     }
 }

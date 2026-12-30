@@ -4,7 +4,7 @@ namespace Fdw.Orchestration.Abstractions.Resilience;
 
 /// <summary>
 /// A circuit breaker's values. Whoever turns one on states every one of them; nothing assumes a ratio, a throughput or a duration
-/// (FDW-3931: "you are defining a resilience policy. why in the fuck would you have a default?").
+/// (FDW-3931): a resilience policy has no default.
 /// </summary>
 public sealed class CircuitBreakerOptions
 {

@@ -6,8 +6,10 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Graphs.Describing;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -25,7 +27,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// </remarks>
 public abstract class DescribeGraphEndpointBase : Endpoint<GraphPayload, GraphDescriptionPayload>
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<DescribeGraphEndpointBase> _logger;
     private readonly IDataSetConfigurationProvider _dataSets;
     private readonly StageChainLookup _chains;
 
@@ -38,7 +40,7 @@ public abstract class DescribeGraphEndpointBase : Endpoint<GraphPayload, GraphDe
     {
         _logger = logger;
         _dataSets = dataSets;
-        _chains = new StageChainLookup(transformations, logger);
+        _chains = new StageChainLookup(transformations, logger.ForOwner<StageChainLookup>());
     }
 
     /// <summary>Gets the authorization policy the description needs.</summary>
@@ -65,55 +67,46 @@ public abstract class DescribeGraphEndpointBase : Endpoint<GraphPayload, GraphDe
     public override async Task HandleAsync(GraphPayload req, CancellationToken ct)
     {
         var unread = new List<GraphProblem>();
-        var graph = GraphPayloadReader.ReadDraft(req, Guid.Empty, unread, await GraphChainLookup.Resolve(_chains, req, ct).ConfigureAwait(false));
-        if (graph.IsFailure || graph.Value is null)
+        var notes = new List<Fdw.Messages.IGenericMessage>();
+        var graph = GraphPayloadReader.ReadDraft(req, Guid.Empty, unread, notes, await GraphChainLookup.Resolve(_chains, req, ct).ConfigureAwait(false), _logger);
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is null)
         {
             await Send.OkAsync(
-                new GraphDescriptionPayload { Problems = [new GraphProblemPayload { Path = [], Reason = PipelineProblems.ReasonOf(graph.CurrentMessage, "reading the graph") }] },
+                new GraphDescriptionPayload { Problems = [PipelineProblems.OfUnreadGraph(graph)] },
                 ct).ConfigureAwait(false);
             return;
         }
 
-        var context = new DescribeContext((name, token) => GraphDataSetFields.Read(_dataSets, name, token));
-        var described = await GraphDescriber.Describe(graph.Value, context, _logger, ct).ConfigureAwait(false);
-        if (described.IsFailure)
+        // Why the data store provider is resolved here: the save routes of this domain reach it the same way, and a describe that holds one more constructor parameter would change every host that derives it.
+        var sources = new GraphDataSetSources(_dataSets, Resolve<IDataStoreConfigurationProvider>());
+        var context = new DescribeContext(
+            (name, token) => GraphDataSetFields.Read(_dataSets, name, token),
+            (request, token) => GraphContainerFields.Read(sources, request, _logger, token));
+        var described = await GraphDescriber.Describe(graphValue, context, _logger, ct).ConfigureAwait(false);
+        if (!described.HasSucceeded(out var describedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(described, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (described.Value is null)
+        if (describedValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelinesAnswerLog.DescribeGraphDescribeReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelinesAnswerLog<DescribeGraphEndpointBase>.DescribeGraphDescribeReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(
             new GraphDescriptionPayload
             {
-                Nodes = [.. described.Value.Select(Payload)],
-                Scope = [.. GraphScopeEntries.Of(graph.Value)],
+                Nodes = [.. describedValue.Select(GraphNodePayloads.Of)],
+                Scope = [.. GraphScopeEntries.Of(graphValue)],
                 Problems =
                 [
-                    .. unread.Concat(GraphShapeValidator.Problems(graph.Value, _logger)).Concat(context.Problems)
+                    .. unread.Concat(GraphShapeValidator.Problems(graphValue, _logger)).Concat(context.Problems)
                         .Select(problem => new GraphProblemPayload { Path = [.. problem.Path], Reason = problem.Reason }),
                 ],
+                Warnings = [.. notes.Select(note => new GraphProblemPayload { Path = ["implementation"], Reason = $"{note.Code}: {note.Message}" })],
             },
             ct).ConfigureAwait(false);
     }
-
-    private static GraphNodeDescriptionPayload Payload(GraphNodeFields node) => new()
-    {
-        Component = node.Component,
-        Node = node.Node,
-        IsInput = node.IsInput,
-        Fields = node.Fields is null
-            ? null
-            : [.. node.Fields.Select(field => new GraphFieldPayload
-            {
-                Name = field.Name,
-                Type = field.Type,
-                Origin = field.Origin is { } origin ? new GraphFieldOriginPayload { DataSet = origin.DataSet, Field = origin.Field } : null,
-            })],
-    };
 }

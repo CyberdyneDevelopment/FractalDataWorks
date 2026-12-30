@@ -52,7 +52,7 @@ public interface IGenericMessage<TSeverity> : IGenericMessage where TSeverity : 
 | `Code` | TypeCode-EventId string (e.g., `"FDW-8001"`) |
 | `Source` | Logger class name |
 
-The `Code` property uses the format `"{TypeCode}-{EventId}"` where TypeCode defaults to `"FDW"` and can be customized via the `TypeCode` property on `[MessageLogging]`. See [MessageLogging Attribute](07-02-MessageLogging-Attribute.md#typecode) for details.
+The `Code` property uses the format `"{TypeCode}-{EventId}"` where TypeCode is stated on the method (`TypeCode` on `[MessageLogging]`) or once on its class (`[MessageLoggingTypeCode]`); a method with neither does not build (FDW081). See [MessageLogging Attribute](07-02-MessageLogging-Attribute.md#typecode) for details.
 
 ## Usage
 
@@ -66,7 +66,7 @@ From Reference Solution [`OrderLog.cs:127-134`](../samples/ReferenceSolution/con
     Level = LogLevel.Error,
     Message = "Order '{orderId}' not found")]
 public static partial IGenericMessage OrderNotFound(
-    ILogger logger,
+    ILogger<T> logger,
     string orderId);
 ```
 
@@ -75,16 +75,16 @@ public static partial IGenericMessage OrderNotFound(
 From Reference Solution [`OrderService.cs`](../samples/ReferenceSolution/concepts/03-message-logging/src/Reference.MessageLogging/Services/OrderService.cs):
 
 ```csharp
-public IGenericResult<Order> GetOrder(string orderId)
+public Result<Order> GetOrder(string orderId)
 {
     if (orderId == "NOT_FOUND")
     {
-        return GenericResult<Order>.Failure(
-            OrderLog.OrderNotFound(_logger, orderId));
+        return Failure.From(
+            OrderLog<OrderService>.OrderNotFound(_logger, orderId));
     }
 
     var order = new Order(orderId, "customer-1", "product-1", 1);
-    return GenericResult<Order>.Success(order);
+    return Result<Order>.Succeeded(order);
 }
 ```
 
@@ -98,4 +98,4 @@ Console.WriteLine($"   Error: {result.Messages[0].Message}");
 
 ## Next Steps
 
-- [Result Integration](07-05-Result-Integration.md) - Using messages with GenericResult
+- [Result Integration](07-05-Result-Integration.md) - Using messages with Result

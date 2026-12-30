@@ -10,6 +10,8 @@ namespace Fdw.Services.Resiliency.Abstractions;
 /// Provider for resiliency policy configurations.
 /// Reads server defaults and tenant-scoped policies from ConfigurationDb via DataGateway.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IResiliencyPolicyProvider
 {
     /// <summary>
@@ -18,7 +20,7 @@ public interface IResiliencyPolicyProvider
     /// <param name="policyId">The policy identifier.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The policy configuration, or failure if not found.</returns>
-    Task<IGenericResult<IGenericConfiguration>> Get(
+    Task<Result<IGenericConfiguration>> Get(
         Guid policyId,
         CancellationToken cancellationToken = default);
 

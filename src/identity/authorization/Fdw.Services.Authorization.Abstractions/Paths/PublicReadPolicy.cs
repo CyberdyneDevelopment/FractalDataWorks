@@ -17,6 +17,7 @@ public sealed class PublicReadPolicy : PathAuthorizationPolicyBase
     public PublicReadPolicy() : base("PublicRead") { }
 
     /// <inheritdoc />
-    public override IGenericResult<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
-        => GenericResult<IPathAuthorizationDecision>.Success(PathAuthorizationDecision.Allow(Name));
+    [ReturnsResultCodes]
+    public override Result<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
+        => Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Allow(Name));
 }

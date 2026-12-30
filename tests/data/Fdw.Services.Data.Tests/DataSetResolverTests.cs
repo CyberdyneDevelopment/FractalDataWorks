@@ -27,11 +27,11 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("AfcPlayers", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.DataSet.ShouldBeSameAs(Players);
-        result.Value.Kind.ShouldBe(ResolvedDataSet.DataSetKind);
-        result.Value.Name.ShouldBe("AfcPlayers");
-        result.Value.ParentName.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.DataSet.ShouldBeSameAs(Players);
+        resultValue.Kind.ShouldBe(ResolvedDataSet.DataSetKind);
+        resultValue.Name.ShouldBe("AfcPlayers");
+        resultValue.ParentName.ShouldBeNull();
     }
 
     [Fact]
@@ -42,13 +42,13 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("weekly-totals", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.DataSet.ShouldBeSameAs(Players);
-        result.Value.Variation.ShouldBeSameAs(view);
-        result.Value.Kind.ShouldBe("DataView");
-        result.Value.Name.ShouldBe("weekly-totals");
-        result.Value.Id.ShouldBe(view.Id);
-        result.Value.ParentName.ShouldBe("AfcPlayers");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.DataSet.ShouldBeSameAs(Players);
+        resultValue.Variation.ShouldBeSameAs(view);
+        resultValue.Kind.ShouldBe("DataView");
+        resultValue.Name.ShouldBe("weekly-totals");
+        resultValue.Id.ShouldBe(view.Id);
+        resultValue.ParentName.ShouldBe("AfcPlayers");
     }
 
     [Fact]
@@ -60,9 +60,9 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("weekly-totals-east", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.DataSet.ShouldBeSameAs(Players);
-        result.Value.ParentName.ShouldBe("weekly-totals");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.DataSet.ShouldBeSameAs(Players);
+        resultValue.ParentName.ShouldBe("weekly-totals");
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("AfcPlayers", TestContext.Current.CancellationToken);
 
-        result.Value!.ViewFilters.ShouldBeEmpty();
+        result.ShouldHaveSucceeded()!.ViewFilters.ShouldBeEmpty();
     }
 
     [Fact]
@@ -85,9 +85,9 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("leaf", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.ViewFilters.ShouldBe(new[] { "TOP", "MIDDLE", "LEAF" });
-        result.Value.ParentName.ShouldBe("middle");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.ViewFilters.ShouldBe(new[] { "TOP", "MIDDLE", "LEAF" });
+        resultValue.ParentName.ShouldBe("middle");
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("leaf", TestContext.Current.CancellationToken);
 
-        result.Value!.ViewFilters.ShouldBe(new[] { "LEAF" });
+        result.ShouldHaveSucceeded()!.ViewFilters.ShouldBe(new[] { "LEAF" });
     }
 
     [Fact]
@@ -133,8 +133,8 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("nothing-here", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -145,8 +145,8 @@ public sealed class DataSetResolverTests
 
         var result = await resolver.Resolve("weekly-totals", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Variation.ShouldBeSameAs(view);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Variation.ShouldBeSameAs(view);
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class DataSetResolverTests
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(new GenericMessage("data sets unavailable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("data sets unavailable")));
         var resolver = new DataSetResolver(dataSets.Object, new Mock<IDataSetVariationConfigurationProvider>().Object, NullLogger<DataSetResolver>.Instance);
 
         var result = await resolver.Resolve("AfcPlayers", TestContext.Current.CancellationToken);
@@ -185,22 +185,22 @@ public sealed class DataSetResolverTests
         var sets = new Mock<IDataSetConfigurationProvider>();
         sets.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((string name, int _, CancellationToken _) =>
-                Task.FromResult<IGenericResult<IDataSetImplementationConfiguration>>(
-                    GenericResult<IDataSetImplementationConfiguration>.Success(Array.Find(everyDataSet, d => d.Name == name)!)));
+                Task.FromResult<Result<IDataSetImplementationConfiguration>>(
+                    (Array.Find(everyDataSet, d => d.Name == name) is { } match ? Result<IDataSetImplementationConfiguration>.Succeeded(match) : Result<IDataSetImplementationConfiguration>.NoValue())));
         sets.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int _, CancellationToken _) =>
-                Task.FromResult<IGenericResult<IDataSetImplementationConfiguration>>(
-                    GenericResult<IDataSetImplementationConfiguration>.Success(Array.Find(everyDataSet, d => d.Id == id)!)));
+                Task.FromResult<Result<IDataSetImplementationConfiguration>>(
+                    (Array.Find(everyDataSet, d => d.Id == id) is { } match ? Result<IDataSetImplementationConfiguration>.Succeeded(match) : Result<IDataSetImplementationConfiguration>.NoValue())));
 
         var views = new Mock<IDataSetVariationConfigurationProvider>();
         views.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((string name, int _, CancellationToken _) =>
-                Task.FromResult<IGenericResult<IDataSetVariationImplementationConfiguration?>>(
-                    GenericResult<IDataSetVariationImplementationConfiguration?>.Success(Array.Find(variations, v => v.Name == name))));
+                Task.FromResult<Result<IDataSetVariationImplementationConfiguration?>>(
+                    Result<IDataSetVariationImplementationConfiguration?>.Succeeded(Array.Find(variations, v => v.Name == name))));
         views.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int _, CancellationToken _) =>
-                Task.FromResult<IGenericResult<IDataSetVariationImplementationConfiguration?>>(
-                    GenericResult<IDataSetVariationImplementationConfiguration?>.Success(Array.Find(variations, v => v.Id == id))));
+                Task.FromResult<Result<IDataSetVariationImplementationConfiguration?>>(
+                    Result<IDataSetVariationImplementationConfiguration?>.Succeeded(Array.Find(variations, v => v.Id == id))));
 
         return new DataSetResolver(sets.Object, views.Object, NullLogger<DataSetResolver>.Instance);
     }

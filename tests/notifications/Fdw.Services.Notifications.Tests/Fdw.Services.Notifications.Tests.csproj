@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -9,6 +8,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\Shared\NotificationChannelRows.cs" Link="TestSupport\NotificationChannelRows.cs" />
+    <Compile Include="..\..\Shared\TenantRows.cs" Link="TestSupport\TenantRows.cs" />
+    <Compile Include="..\..\Shared\TenantSaveTestsBase.cs" Link="TestSupport\TenantSaveTestsBase.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\notifications\Fdw.Services.Notifications\Fdw.Services.Notifications.csproj" />

@@ -6,6 +6,9 @@ namespace Fdw.Roslyn.Commands.Abstractions;
 /// <summary>
 /// Registry for looking up command translators.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface ITranslatorRegistry
 {
     /// <summary>
@@ -14,7 +17,7 @@ public interface ITranslatorRegistry
     /// <typeparam name="TCommand">The type of command.</typeparam>
     /// <typeparam name="TResult">The type of result.</typeparam>
     /// <returns>A result containing the translator or an error if not found.</returns>
-    IGenericResult<IRoslynCommandTranslator<TCommand, TResult>> GetTranslator<TCommand, TResult>()
+    Result<IRoslynCommandTranslator<TCommand, TResult>> GetTranslator<TCommand, TResult>()
         where TCommand : IRoslynCommand
         where TResult : IRoslynCommandResult;
 
@@ -23,7 +26,7 @@ public interface ITranslatorRegistry
     /// </summary>
     /// <param name="commandType">The type of command.</param>
     /// <returns>A result containing the translator or an error if not found.</returns>
-    IGenericResult<IRoslynCommandTranslator> GetTranslator(Type commandType);
+    Result<IRoslynCommandTranslator> GetTranslator(Type commandType);
 
     /// <summary>
     /// Registers a translator.

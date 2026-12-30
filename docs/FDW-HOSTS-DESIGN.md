@@ -36,10 +36,10 @@ The centralization the instinct actually wants is a single central **mechanism**
 | `Fdw.Hosting.Api` **(NEW)** | net10.0 | `FdwApiHost` / `FdwApiHostBuilder`. Refs Fdw.Hosting, Fdw.Web.Api, Fdw.Web.RestEndpoints, FastEndpoints.Swagger, Scalar, Fdw.SignalR, Fdw.Services.Multitenancy. |
 | `Fdw.Hosting.Worker` **(NEW)** | net10.0 | `FdwWorkerHost` / `FdwWorkerHostBuilder`. Refs Fdw.Hosting, FastEndpoints.Swagger, Scalar, Fdw.SignalR. |
 | `Fdw.Hosting.Ui` **(NEW)** | net10.0 | `FdwUiHost` / `FdwUiHostBuilder`. Refs **`Fdw.Hosting.Core` only** plus `Fdw.Web.Http.Authentication.Blazor`, `Fdw.UI.Navigation`. **No ConfigurationGateway path exists in this package** — the UI-never-touches-ConfigurationDb seam is structural, not a runtime flag. |
-| `Fdw.Hosting.AuthServer` **(NEW)** | net10.0 | `AddTokenIssuer(this FdwApiHostBuilder)` (co-hosted issuance, today's topology) and `FdwAuthServerHost` (standalone issuer, future). Refs Fdw.Services.Authentication.OpenIddict. Owns `AuthAndTagDocumentProcessor` (moves out of Reference.Api), TokenSwitch loopback client wiring (base URL from **required** config — the `?? "http://localhost:5020"` chain dies). |
+| `Fdw.Hosting.AuthServer` **(NEW)** | net10.0 | `AddTokenIssuer(this FdwApiHostBuilder)` (co-hosted issuance, today's topology) and `FdwAuthServerHost` (standalone issuer, future). Refs Fdw.Services.Authentication.OpenIddict. Owns `AuthAndTagDocumentProcessor` (moves out of Reference.Api), TokenSwitch loopback client wiring (base URL from **required** config — the `?? "http://<local-address>"` chain dies). |
 | `Fdw.Hosting.MsSql` (existing) | net10.0 | Unchanged role: backend-flavor meta-package (transitive refs for `MsSqlConnectionFactory` + friends). |
 | `Fdw.Hosting.Abstractions` (existing, **shrinks**) | netstandard2.0 | **DELETE** `IFdwHost`, `IFdwHostBuilder`, `IFdwHostBuilderContext`, `IFdwHostLifetime`, `IFdwHostApplicationLifetime`, `FdwHostOptions`, `FeatureOptions`, and the unconsumed `LogLevels`/`Sinks`/`TelemetryExporters` catalogs (all grep-confirmed dead). |
-| `Fdw.Services.Registration` (+ `.SourceGenerators`) (in-flight, extended) | netstandard2.0 | `Group` attribute argument, async `Initialize` returning `IGenericResult`, `Verify` member, `InitializeAllAsync`/`VerifyAllAsync`, `Entries()` (§5). `SetGroup` **deleted** — one mechanism. |
+| `Fdw.Services.Registration` (+ `.SourceGenerators`) (in-flight, extended) | netstandard2.0 | `Group` attribute argument, async `Initialize` returning `Result`, `Verify` member, `InitializeAllAsync`/`VerifyAllAsync`, `Entries()` (§5). `SetGroup` **deleted** — one mechanism. |
 | `Fdw.Services.HostRegistry.Abstractions` **(NEW)** | netstandard2.0 | `MonitoredHostTypes` `[ServiceTypeCollection(ServiceCategory = "MonitoredHost")]`, `IHostRegistryClient`, registration payload records. |
 | `Fdw.Services.HostRegistry.Client` **(NEW)** | net10.0 | `ApiRegisteredHostType` `[Implementation]` + `MonitoredHostRegistrar : IHostedService` (registered by the **option's** `RegisterRequiredServices`, never by the spine). |
 | `Fdw.Services.HostRegistry` **(NEW)** | net10.0 | Server side: registration endpoints, storage, `LocalRegisteredHostType` option (in-process registration for the host that hosts the registry), permission seed `hostregistry.register`. |
@@ -62,11 +62,11 @@ public interface IServiceTypeCollection
                          // everything else defaults to 10 — each declared BY that domain, not by a spine table.
     Action<IHostApplicationBuilder, ILoggerFactory?> Configure { get; }
     Action<IServiceCollection, ILoggerFactory?> Register { get; }
-    Func<IServiceProvider, ILoggerFactory?, CancellationToken, Task<IGenericResult>> Initialize { get; }
-                         // NEW: async + IGenericResult. Generator wraps today's sync Initialize methods.
+    Func<IServiceProvider, ILoggerFactory?, CancellationToken, Task<Result>> Initialize { get; }
+                         // NEW: async + Result. Generator wraps today's sync Initialize methods.
                          // Absorbs the two awaited-init irregularities (DataStoreProvider.Initialize,
                          // TransformationConfigurationProvider.InitializeDomainServices) into the uniform sweep.
-    Func<IServiceProvider, ILoggerFactory?, CancellationToken, Task<IGenericResult>>? Verify { get; }
+    Func<IServiceProvider, ILoggerFactory?, CancellationToken, Task<Result>>? Verify { get; }
                          // NEW: post-Initialize fail-loud gate, generator-detected. Domain-owned startup
                          // validation lives HERE (SchedulerTypes.Verify), not in app code.
 }
@@ -75,14 +75,14 @@ public static class PlatformServices
 {
     public static IHostApplicationBuilder Configure(IHostApplicationBuilder builder, ILoggerFactory? lf = null);
     public static void Register(IServiceCollection services, ILoggerFactory? lf = null);
-    public static Task<IGenericResult> InitializeAllAsync(IServiceProvider provider, ILoggerFactory? lf = null, CancellationToken ct = default);
-    public static Task<IGenericResult> VerifyAllAsync(IServiceProvider provider, ILoggerFactory? lf = null, CancellationToken ct = default);
+    public static Task<Result> InitializeAllAsync(IServiceProvider provider, ILoggerFactory? lf = null, CancellationToken ct = default);
+    public static Task<Result> VerifyAllAsync(IServiceProvider provider, ILoggerFactory? lf = null, CancellationToken ct = default);
     public static IReadOnlyList<IServiceTypeCollection> Entries();
     // generated per-category dot-walk properties stay (tests, tooling, diagnostics)
 }
 ```
 
-Both sweeps return `IGenericResult` so there is **one** fail-loud exit path (Initialize failure and Verify failure are both `HostLog.BootStepFailed` + exit 1). Additional uniformity fixes riding on the same branch: `ConnectionTypes.RegisterAdditionalInterfaces` folds into its `Register`; `DataStoreProvider`/`DataSetProvider` get conforming `[ServiceTypeCollection]` descriptors registered by module initializer in their own packages; the three hardcoded root `RegisterDomainServices("ConfigurationDb","sec"/"data"/"notify")` calls finish their migration into the owning domains' Implementations.
+Both sweeps return `Result` so there is **one** fail-loud exit path (Initialize failure and Verify failure are both `HostLog.BootStepFailed` + exit 1). Additional uniformity fixes riding on the same branch: `ConnectionTypes.RegisterAdditionalInterfaces` folds into its `Register`; `DataStoreProvider`/`DataSetProvider` get conforming `[ServiceTypeCollection]` descriptors registered by module initializer in their own packages; the three hardcoded root `RegisterDomainServices("ConfigurationDb","sec"/"data"/"notify")` calls finish their migration into the owning domains' Implementations.
 
 ### 2.3 Public API — bootstrap, context, builders
 
@@ -117,7 +117,7 @@ public abstract class FdwHostBuilderBase<TSelf> where TSelf : FdwHostBuilderBase
     // Every With* validates eagerly; duplicate non-repeatable calls throw FdwHostCompositionException.
     public TSelf WithDomainServices(Action<FdwDomainRegistrationContext> register);   // at-most-once
     public TSelf WithStartupGate(string gateName,
-        Func<IServiceProvider, ILoggerFactory, CancellationToken, Task<IGenericResult>> gate);
+        Func<IServiceProvider, ILoggerFactory, CancellationToken, Task<Result>> gate);
         // APP-OWNED gates only (e.g. validating an app-owned Options section). DOMAIN gates belong on
         // the descriptor's Verify (§2.2). Repeatable, keyed; duplicate key throws.
     public Task<WebApplication> BuildAsync(CancellationToken cancellationToken = default);  // WebApplicationFactory test seam
@@ -353,7 +353,7 @@ Topologies, all config-selected via `AuthenticationServices` rows:
 
 - Spine step 5 drives `Configure` + `Register` (group-ordered from attribute-declared `Group` — the framework owns the *ordering mechanism*, each domain owns its *layer value*; no spine-side table, `SetGroup` deleted).
 - Spine step 9 validates archetype `RequiredServiceCategories` against `PlatformServices.Entries()`.
-- Spine steps 11–12 drive `InitializeAllAsync` then `VerifyAllAsync`, both returning `IGenericResult`, both exit-1 on failure.
+- Spine steps 11–12 drive `InitializeAllAsync` then `VerifyAllAsync`, both returning `Result`, both exit-1 on failure.
 
 Neither owns the other: `PlatformServices` knows *what* is present; the archetype knows *when* each phase runs and what the pipeline looks like. The generated per-category dot-walk properties stay for tests/tooling/diagnostics. The two visible `PlatformServices` phases from the *minimalist* design are intentionally **not** visible in Program.cs here — the spine is framework code with its own integration tests; hiding the sweep inside a *tested, versioned package* is not the "hidden magic" risk that hiding it inside copy-pasted app code was.
 
@@ -387,7 +387,7 @@ There are **no** `Action<WebApplicationBuilder>` / `Action<WebApplication>` hook
 ## 7. Migration path (ordering only)
 
 **Prerequisites (FDW repo, branch off `feature/platform-services-generator`; worktrees with the same branch name across every affected repo, per protocol):**
-- **P1** — `Fdw.Services.Registration` mechanism: `Group` attribute arg (generator-emitted; delete `SetGroup`), async `Initialize` → `Task<IGenericResult>`, `Verify` member, `InitializeAllAsync`/`VerifyAllAsync`, `Entries()`; conforming descriptors for `DataStoreProvider`/`DataSetProvider`; fold `ConnectionTypes.RegisterAdditionalInterfaces` into `Register`.
+- **P1** — `Fdw.Services.Registration` mechanism: `Group` attribute arg (generator-emitted; delete `SetGroup`), async `Initialize` → `Task<Result>`, `Verify` member, `InitializeAllAsync`/`VerifyAllAsync`, `Entries()`; conforming descriptors for `DataStoreProvider`/`DataSetProvider`; fold `ConnectionTypes.RegisterAdditionalInterfaces` into `Register`.
 - **P2** — OpenIddict option split with required explicit `Mode`; then **flip etl + scheduler `AuthenticationServices` rows to `OpenIddictValidation Mode: Remote`** — standalone security win, deployable ahead of all host work, live-proves the split.
 - **P3** — `OutboundIdentityTypes` (`ClientCredentials`, `ForwardedUser`) in `Fdw.Services.Credentials`; `AddFdwDownstreamClient`; migrate `PipelineJobHttpClient`/`ScheduleHttpClient`/`CalculationApiClient` to `ApiClientTypes` config rows.
 - **P4** — D-bucket relocations: scheduler mechanism → `Fdw.Services.Scheduling` (incl. `SchedulerTypes.Verify`, delete the DI-factory throw); PreCompute job + client → `Fdw.Calculations.PreCompute`; Scalar theming → `Fdw.UI.Themes.Scalar` (preview hosts → config); UI cookie/ROPC + login/logout → `Fdw.Web.Http.Authentication.Blazor`; theme/catalog one-off singletons → owning options; finish sec/data/notify `RegisterDomainServices` migration; unify `AddFrameworkOperations` → `OperationsTypes`.

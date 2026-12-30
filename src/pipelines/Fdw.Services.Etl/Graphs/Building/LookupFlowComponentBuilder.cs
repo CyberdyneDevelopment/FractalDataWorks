@@ -21,7 +21,9 @@ public sealed class LookupFlowComponentBuilder : FlowComponentBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20001, 20956, 91010)]
+    [ReturnsResultCodeRange(20958, 20959)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.BatchSize is not { } batchSize)
         {
@@ -29,12 +31,18 @@ public sealed class LookupFlowComponentBuilder : FlowComponentBuilderBase
         }
 
         var bring = Maps(component, "bring", null, context);
-        if (bring.IsFailure || bring.Value is null)
+        if (!bring.HasSucceeded(out var bringValue) || bringValue is null)
         {
-            return bring.ToNewResult<IFlowComponent>();
+            return bring.PassUp<IFlowComponent>();
         }
 
-        return GenericResult<IFlowComponent>.Success(new FlowLookup(
-            component.Name, Columns(component, "keys"), Columns(component, "referenceKeys"), bring.Value, Unmatched(component), batchSize, context.Logger));
+        var joinIgnoresCase = context.JoinIgnoresCase;
+        if (!joinIgnoresCase.HasSucceeded(out var joinIgnoresCaseValue))
+        {
+            return joinIgnoresCase.PassUp<IFlowComponent>();
+        }
+
+        return Result<IFlowComponent>.Succeeded(new FlowLookup(
+            component.Name, Columns(component, "keys"), Columns(component, "referenceKeys"), bringValue, Unmatched(component), batchSize, joinIgnoresCaseValue, context.Logger));
     }
 }

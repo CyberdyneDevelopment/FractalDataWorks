@@ -30,22 +30,21 @@ public sealed class RemoveDocumentTranslator : RoslynCommandTranslatorBase<Remov
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<RemoveDocumentResult>>> Translate(
+    [ReturnsResultCodes(31015)]
+    public override Task<Result<MutationResult<RemoveDocumentResult>>> Translate(
         RemoveDocumentCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        RemoveDocumentTranslatorLog.Removing(Logger, command.ProjectName, command.DocumentPath);
+        RemoveDocumentTranslatorLog<RoslynCommandTranslatorBase>.Removing(Logger, command.ProjectName, command.DocumentPath);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            RemoveDocumentTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
-            return Task.FromResult<IGenericResult<MutationResult<RemoveDocumentResult>>>(
-                GenericResult<MutationResult<RemoveDocumentResult>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
+            return Task.FromResult<Result<MutationResult<RemoveDocumentResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -56,7 +55,7 @@ public sealed class RemoveDocumentTranslator : RoslynCommandTranslatorBase<Remov
 
         if (document is null)
         {
-            RemoveDocumentTranslatorLog.NotFound(Logger, command.ProjectName, command.DocumentPath);
+            RemoveDocumentTranslatorLog<RoslynCommandTranslatorBase>.NotFound(Logger, command.ProjectName, command.DocumentPath);
 
             var notFoundResult = new RemoveDocumentResult(
                 projectName: command.ProjectName,
@@ -70,7 +69,7 @@ public sealed class RemoveDocumentTranslator : RoslynCommandTranslatorBase<Remov
                 solution,
                 notFoundResult);
 
-            return Task.FromResult(GenericResult<MutationResult<RemoveDocumentResult>>.Success(notFoundMutationResult));
+            return Task.FromResult(Result<MutationResult<RemoveDocumentResult>>.Succeeded(notFoundMutationResult));
         }
 
         // Remove the document
@@ -87,8 +86,8 @@ public sealed class RemoveDocumentTranslator : RoslynCommandTranslatorBase<Remov
             newSolution,
             result);
 
-        RemoveDocumentTranslatorLog.Removed(Logger, command.ProjectName, document.Name);
+        RemoveDocumentTranslatorLog<RoslynCommandTranslatorBase>.Removed(Logger, command.ProjectName, document.Name);
 
-        return Task.FromResult(GenericResult<MutationResult<RemoveDocumentResult>>.Success(mutationResult));
+        return Task.FromResult(Result<MutationResult<RemoveDocumentResult>>.Succeeded(mutationResult));
     }
 }

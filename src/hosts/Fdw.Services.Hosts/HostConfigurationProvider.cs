@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Hosts;
 
 /// <summary>Supplies the Host configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class HostConfigurationProvider
     : DomainConfigurationProviderBase<IHostImplementationConfiguration>,
       IHostConfigurationProvider

@@ -17,14 +17,18 @@ internal sealed class ConnectionDocumentMedia : IDocumentMedia
     /// <param name="runner">Sends the commands for the store's organization.</param>
     public ConnectionDocumentMedia(DocumentRecordCommandRunner runner)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner = runner;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IStoredMedia>>> List(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IStoredMedia>>> List(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListStoredMediaCommand(organizationId, documentId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<long>> Add(Guid organizationId, IStoredMedia media, long expectedRevision, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<long>> Add(Guid organizationId, IStoredMedia media, long expectedRevision, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new AddStoredMediaCommand(organizationId, media, expectedRevision), cancellationToken);
 }

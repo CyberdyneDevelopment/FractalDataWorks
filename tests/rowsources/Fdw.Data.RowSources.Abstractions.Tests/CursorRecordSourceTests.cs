@@ -51,8 +51,8 @@ public class CursorRecordSourceTests
 
         records.Count.ShouldBe(2);
         records[0].IsSuccess.ShouldBeTrue();
-        records[0].Value["Name"].ShouldBe("Alice");
-        records[1].Value["Id"].ShouldBe(2L);
+        records[0].ShouldHaveSucceeded()["Name"].ShouldBe("Alice");
+        records[1].ShouldHaveSucceeded()["Id"].ShouldBe(2L);
     }
 
     [Fact]
@@ -65,8 +65,8 @@ public class CursorRecordSourceTests
 
         var records = await ReadAllAsync(sut.Read(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
-        ReferenceEquals(records[0].Value.Schema, sut.Schema).ShouldBeTrue();
-        ReferenceEquals(records[1].Value.Schema, sut.Schema).ShouldBeTrue();
+        ReferenceEquals(records[0].ShouldHaveSucceeded().Schema, sut.Schema).ShouldBeTrue();
+        ReferenceEquals(records[1].ShouldHaveSucceeded().Schema, sut.Schema).ShouldBeTrue();
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class CursorRecordSourceTests
         var records = new List<DataRecord>();
         await foreach (var r in sut.Read(TestContext.Current.CancellationToken))
         {
-            records.Add(r.Value);
+            records.Add(r.ShouldHaveSucceeded());
         }
 
         records.Count.ShouldBe(1);

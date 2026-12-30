@@ -42,7 +42,10 @@ public sealed class FixedWidthRowWriterType : RecordWriterTypeBase
     public override string FileExtension => "txt";
 
     /// <inheritdoc />
-    public override IGenericResult<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner)
     {
         var choices = new RowFormatChoices(stated, owner, Format);
         return choices.Result<RowWriterOptions>(new FixedWidthRowWriterOptions
@@ -55,11 +58,19 @@ public sealed class FixedWidthRowWriterType : RecordWriterTypeBase
 
     /// <inheritdoc />
     /// <remarks>A fixed-width file also takes each field's offset and width from the container's field metadata.</remarks>
-    public override IGenericResult<RowWriterOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowWriterOptions> CreateOptions(IStorageContainer container)
     {
         var options = base.CreateOptions(container);
-        if (options.IsSuccess && options.Value is FixedWidthRowWriterOptions fixedWidth)
-            fixedWidth.Fields = FixedWidthField.FromContainer(container);
+        if (!options.HasSucceeded(out var optionsValue) || optionsValue is not FixedWidthRowWriterOptions fixedWidth)
+            return options;
+
+        if (FixedWidthField.Refusal(container, Format) is { } refusal)
+            return Failure.From(refusal);
+
+        fixedWidth.Fields = FixedWidthField.FromContainer(container);
         return options;
     }
 

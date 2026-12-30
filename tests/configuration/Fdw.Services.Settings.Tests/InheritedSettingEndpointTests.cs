@@ -31,31 +31,31 @@ public sealed class InheritedSettingEndpointTests
     private static readonly Guid Finance = new("44444444-0000-0000-0000-000000000001");
 
     private sealed class SetTenant(IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : SetTenantInheritedSettingEndpointBase(NullLogger.Instance, settings, audit, roles)
+        : SetTenantInheritedSettingEndpointBase(NullLogger<SetTenantInheritedSettingEndpointBase>.Instance, settings, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class LiftTenant(IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : LiftTenantSettingLockEndpointBase(NullLogger.Instance, settings, audit, roles)
+        : LiftTenantSettingLockEndpointBase(NullLogger<LiftTenantSettingLockEndpointBase>.Instance, settings, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class ListTenant(IInheritedSettings settings, ISystemRoleConfiguration roles)
-        : ListTenantInheritedSettingsEndpointBase(NullLogger.Instance, settings, roles)
+        : ListTenantInheritedSettingsEndpointBase(NullLogger<ListTenantInheritedSettingsEndpointBase>.Instance, settings, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class SetOrganization(IInheritedSettings settings, IAdministrativeAudit audit)
-        : SetOrganizationInheritedSettingEndpointBase(NullLogger.Instance, settings, audit)
+        : SetOrganizationInheritedSettingEndpointBase(NullLogger<SetOrganizationInheritedSettingEndpointBase>.Instance, settings, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class SetPlatform(IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : SetPlatformInheritedSettingEndpointBase(NullLogger.Instance, settings, audit, roles)
+        : SetPlatformInheritedSettingEndpointBase(NullLogger<SetPlatformInheritedSettingEndpointBase>.Instance, settings, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -75,7 +75,7 @@ public sealed class InheritedSettingEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
@@ -86,10 +86,12 @@ public sealed class InheritedSettingEndpointTests
     {
         var settings = new Mock<IInheritedSettings>();
         settings.Setup(s => s.Get(It.IsAny<SettingScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveSetting>.Success(Setting("500", SettingScope.PlatformLevel)));
+            .ReturnsAsync(Result<EffectiveSetting>.Succeeded(Setting("500", SettingScope.PlatformLevel)));
+        settings.Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded([Setting("500", SettingScope.PlatformLevel)]));
         var result = setFails
-            ? GenericResult<EffectiveSetting>.Failure(new GenericMessage("the setting is locked at the Platform level"))
-            : GenericResult<EffectiveSetting>.Success(after!);
+            ? Failure.From(new GenericMessage("the setting is locked at the Platform level"))
+            : (after is null ? Result<EffectiveSetting>.NoValue() : Result<EffectiveSetting>.Succeeded(after));
         settings.Setup(s => s.Set(It.IsAny<SettingScope>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(result);
         settings.Setup(s => s.Lift(It.IsAny<SettingScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(result);
         return settings;
@@ -197,7 +199,7 @@ public sealed class InheritedSettingEndpointTests
     {
         var settings = new Mock<IInheritedSettings>();
         settings.Setup(s => s.List(It.IsAny<SettingScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success([Setting("500", SettingScope.PlatformLevel)]));
+            .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded([Setting("500", SettingScope.PlatformLevel)]));
         var own = Factory.Create<ListTenant>(ActingIn(Tenant), settings.Object, Roles(false));
         var other = Factory.Create<ListTenant>(ActingIn(OtherTenant), settings.Object, Roles(false));
 
@@ -240,5 +242,22 @@ public sealed class InheritedSettingEndpointTests
         refused.HttpContext.Response.StatusCode.ShouldBe(403);
         allowed.HttpContext.Response.StatusCode.ShouldBe(200);
         recorded.ShouldHaveSingleItem().Level.Name.ShouldBe("Platform");
+    }
+
+    // FDW-7895: the setting was written, so its audit runs to the end whatever the caller's token says, and the set is answered as done.
+    [Fact]
+    public async Task ATenantSetWhoseAuditTheCallerCancelsIsStillRecordedAndAnswered200()
+    {
+        var audit = new Mock<IAdministrativeAudit>(MockBehavior.Strict);
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => t.CanBeCanceled)))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled))).ReturnsAsync(Result.Succeeded());
+        var endpoint = Factory.Create<SetTenant>(ActingIn(Tenant), Settings(after: Setting("300", SettingScope.TenantLevel)).Object, audit.Object, Roles(false));
+        using var caller = new CancellationTokenSource();
+
+        await endpoint.HandleAsync(new SetTenantInheritedSettingRequest { TenantId = Tenant, SettingName = "MaxRows", Value = "300" }, caller.Token);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(200);
+        audit.Verify(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled)), Times.Once);
     }
 }

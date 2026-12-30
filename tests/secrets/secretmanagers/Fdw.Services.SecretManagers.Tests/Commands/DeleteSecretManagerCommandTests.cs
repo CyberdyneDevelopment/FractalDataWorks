@@ -21,7 +21,7 @@ public class DeleteSecretManagerCommandTests
         cmd.SecretKey.ShouldBe("mySecret");
         cmd.CommandType.ShouldBe("DeleteSecret");
         cmd.IsSecretModifying.ShouldBeTrue();
-        cmd.ExpectedResultType.ShouldBe(typeof(IGenericResult));
+        cmd.ExpectedResultType.ShouldBe(typeof(Result));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class DeleteSecretManagerCommandTests
     [Trait("Category", "Security")]
     public void TypedWithParametersCreatesNewCommand()
     {
-        ISecretManagerCommand<IGenericResult> cmd = DeleteSecretManagerCommand.SoftDelete("vault", "key");
+        ISecretManagerCommand<Result> cmd = DeleteSecretManagerCommand.SoftDelete("vault", "key");
         var newParams = new Dictionary<string, object?> { ["custom"] = "value" };
 
         var updated = cmd.WithParameters(newParams);
@@ -132,7 +132,7 @@ public class DeleteSecretManagerCommandTests
     [Trait("Category", "Security")]
     public void TypedWithMetadataCreatesNewCommand()
     {
-        ISecretManagerCommand<IGenericResult> cmd = DeleteSecretManagerCommand.SoftDelete("vault", "key");
+        ISecretManagerCommand<Result> cmd = DeleteSecretManagerCommand.SoftDelete("vault", "key");
         var newMeta = new Dictionary<string, object> { ["source"] = "test" };
 
         var updated = cmd.WithMetadata(newMeta);

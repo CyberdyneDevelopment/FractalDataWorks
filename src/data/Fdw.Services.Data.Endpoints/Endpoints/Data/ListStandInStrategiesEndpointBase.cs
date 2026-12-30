@@ -12,7 +12,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// <summary>Lists the stand-in strategies a data set field can be given, with their parameter schemas.</summary>
 public abstract class ListStandInStrategiesEndpointBase : CrudListEndpointBase<StandInStrategyDto>
 {
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="ListStandInStrategiesEndpointBase"/> class.</summary>
     protected ListStandInStrategiesEndpointBase(ILogger<ListStandInStrategiesEndpointBase> logger) : base(logger)
     {
     }
@@ -25,7 +25,9 @@ public abstract class ListStandInStrategiesEndpointBase : CrudListEndpointBase<S
     protected override string ReadPolicy => "datasets:read";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<StandInStrategyDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<StandInStrategyDto>>> LoadItems(CancellationToken ct)
     {
         var strategies = StandInStrategies.All()
             .Select(s => new StandInStrategyDto
@@ -36,6 +38,6 @@ public abstract class ListStandInStrategiesEndpointBase : CrudListEndpointBase<S
             })
             .ToList();
 
-        return Task.FromResult(GenericResult<List<StandInStrategyDto>>.Success(strategies));
+        return Task.FromResult(Result<List<StandInStrategyDto>>.Succeeded(strategies));
     }
 }

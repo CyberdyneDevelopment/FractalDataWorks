@@ -48,7 +48,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         ILogger<WorkspaceManager>? logger = null,
         TimeSpan? sleepTimeout = null)
     {
-        _workspaceFactory = workspaceFactory ?? throw new ArgumentNullException(nameof(workspaceFactory));
+        _workspaceFactory = workspaceFactory;
         _logger = logger ?? NullLogger<WorkspaceManager>.Instance;
         SleepTimeout = sleepTimeout ?? DefaultSleepTimeout;
 
@@ -115,7 +115,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         {
             if (_workspaces.TryGetValue(existingId, out var existingState))
             {
-                RoslynWorkspaceLog.SolutionAlreadyOpen(_logger, fullPath);
+                RoslynWorkspaceLog<WorkspaceManager>.SolutionAlreadyOpen(_logger, fullPath);
 
                 // Wake if sleeping — under the same gate as every other wake path. A second
                 // load_solution for an already-open path is one of the ways two callers ended up
@@ -145,7 +145,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         }
 
         // Open new solution
-        RoslynWorkspaceLog.SolutionOpening(_logger, fullPath);
+        RoslynWorkspaceLog<WorkspaceManager>.SolutionOpening(_logger, fullPath);
         var workspace = await _workspaceFactory.CreateFromSolution(fullPath, cancellationToken).ConfigureAwait(false);
 
         var id = Guid.NewGuid().ToString("N");
@@ -162,7 +162,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         _workspaces[id] = state;
         _pathToId[fullPath] = id;
 
-        RoslynWorkspaceLog.SolutionOpenedWithId(_logger, fullPath, state.ProjectCount, id);
+        RoslynWorkspaceLog<WorkspaceManager>.SolutionOpenedWithId(_logger, fullPath, state.ProjectCount, id);
 
         if (setAsActive)
         {
@@ -203,21 +203,19 @@ public sealed class WorkspaceManager : IWorkspaceManager
     }
 
     /// <inheritdoc/>
-    public IGenericResult<IRoslynWorkspace> GetWorkspaceSync(string workspaceId)
+    [ReturnsResultCodes(31006, 41000)]
+    public Result<IRoslynWorkspace> GetWorkspaceSync(string workspaceId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (string.IsNullOrEmpty(workspaceId))
         {
-            return GenericResult<IRoslynWorkspace>.Failure(
-                WorkspaceResultCodes.ByName("NoSolutionLoaded"));
+            return Failure.From(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger);
         }
 
         if (!_workspaces.TryGetValue(workspaceId, out var state))
         {
-            return GenericResult<IRoslynWorkspace>.Failure(
-                WorkspaceResultCodes.ByName("WorkspaceNotFound"),
-                ResultDetails.Create().With("WorkspaceId", workspaceId));
+            return Failure.From(WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger, ResultDetails.Create().With("WorkspaceId", workspaceId));
         }
 
 #pragma warning disable VSTHRD002 // Avoid problematic synchronous waits — documented sync-over-async.
@@ -239,7 +237,11 @@ public sealed class WorkspaceManager : IWorkspaceManager
 #pragma warning restore VSTHRD002
 
         state.LastAccessedAt = DateTime.UtcNow;
-        return GenericResult<IRoslynWorkspace>.Success(state.Workspace!);
+
+        // A wake that loaded nothing leaves no workspace: the caller is told no solution is loaded, never handed a success with nothing (FDW-8862).
+        return state.Workspace is { } workspace
+            ? Result<IRoslynWorkspace>.Succeeded(workspace)
+            : Failure.From(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger, ResultDetails.Create().With("WorkspaceId", workspaceId));
     }
 
     /// <inheritdoc/>
@@ -276,7 +278,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
             _activeWorkspaceId = workspaceId;
         }
 
-        RoslynWorkspaceLog.ActiveWorkspaceSet(_logger, workspaceId);
+        RoslynWorkspaceLog<WorkspaceManager>.ActiveWorkspaceSet(_logger, workspaceId);
         return true;
     }
 
@@ -301,7 +303,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
             }
         }
 
-        RoslynWorkspaceLog.WorkspaceClosed(_logger, state.SolutionPath, workspaceId);
+        RoslynWorkspaceLog<WorkspaceManager>.WorkspaceClosed(_logger, state.SolutionPath, workspaceId);
         return true;
     }
 
@@ -316,7 +318,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
             CloseWorkspace(id);
         }
 
-        RoslynWorkspaceLog.AllWorkspacesClosed(_logger);
+        RoslynWorkspaceLog<WorkspaceManager>.AllWorkspacesClosed(_logger);
     }
 
     /// <inheritdoc/>
@@ -349,7 +351,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
 
         if (!state.Gate.Wait(TimeSpan.Zero))
         {
-            RoslynWorkspaceLog.WorkspaceSleepSkippedBusy(_logger, workspaceId);
+            RoslynWorkspaceLog<WorkspaceManager>.WorkspaceSleepSkippedBusy(_logger, workspaceId);
             return false;
         }
 
@@ -361,12 +363,12 @@ public sealed class WorkspaceManager : IWorkspaceManager
             var pending = state.Workspace!.GetChangesFromBaseline().Count;
             if (pending > 0)
             {
-                RoslynWorkspaceLog.WorkspaceSleepRefusedPendingChanges(_logger, workspaceId, pending);
+                RoslynWorkspaceLog<WorkspaceManager>.WorkspaceSleepRefusedPendingChanges(_logger, workspaceId, pending);
                 return false;
             }
 
             state.Workspace = null;
-            RoslynWorkspaceLog.WorkspaceSleeping(_logger, workspaceId, state.SolutionPath);
+            RoslynWorkspaceLog<WorkspaceManager>.WorkspaceSleeping(_logger, workspaceId, state.SolutionPath);
             return true;
         }
         finally
@@ -430,7 +432,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         ManagedWorkspaceState state,
         CancellationToken cancellationToken)
     {
-        RoslynWorkspaceLog.WorkspaceWaking(_logger, state.Id);
+        RoslynWorkspaceLog<WorkspaceManager>.WorkspaceWaking(_logger, state.Id);
 
         var workspace = await _workspaceFactory.CreateFromSolution(
             state.SolutionPath,
@@ -440,7 +442,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         state.ProjectCount = workspace.CurrentSolution.Projects.Count();
         state.LastAccessedAt = DateTime.UtcNow;
 
-        RoslynWorkspaceLog.WorkspaceAwakened(_logger, state.Id, state.ProjectCount);
+        RoslynWorkspaceLog<WorkspaceManager>.WorkspaceAwakened(_logger, state.Id, state.ProjectCount);
     }
 
     /// <inheritdoc/>

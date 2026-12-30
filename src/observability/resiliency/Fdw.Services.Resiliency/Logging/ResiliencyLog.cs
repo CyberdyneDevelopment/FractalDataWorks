@@ -10,8 +10,9 @@ namespace Fdw.Services.Resiliency.Logging;
 /// MessageLogging methods for resiliency operations.
 /// Every log message is returned in the result AND logged.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("RESILIENCY")]
-public static partial class ResiliencyLog
+public static partial class ResiliencyLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Retry Events (6101-6110)
@@ -25,7 +26,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Warning,
         Message = "Retry attempt {attempt}/{maxRetries} for operation '{operation}'")]
     public static partial IGenericMessage RetryAttempt(
-        ILogger logger,
+        ILogger<T> logger,
         int attempt,
         int maxRetries,
         string operation);
@@ -38,7 +39,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "All retry attempts exhausted for '{operation}': {error}")]
     public static partial IGenericMessage RetriesExhausted(
-        ILogger logger,
+        ILogger<T> logger,
         string operation,
         string error);
 
@@ -50,7 +51,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Debug,
         Message = "Applying retry delay of {delayMs}ms for operation '{operation}'")]
     public static partial IGenericMessage RetryDelayApplied(
-        ILogger logger,
+        ILogger<T> logger,
         double delayMs,
         string operation);
 
@@ -62,7 +63,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Information,
         Message = "Operation '{operation}' succeeded after {attempts} attempt(s)")]
     public static partial IGenericMessage OperationSucceededAfterRetry(
-        ILogger logger,
+        ILogger<T> logger,
         string operation,
         int attempts);
 
@@ -78,7 +79,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Warning,
         Message = "Circuit breaker opened for '{operation}', duration: {durationSeconds}s")]
     public static partial IGenericMessage CircuitBreakerOpened(
-        ILogger logger,
+        ILogger<T> logger,
         string operation,
         int durationSeconds);
 
@@ -90,7 +91,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Information,
         Message = "Circuit breaker closed for '{operation}', resuming normal operation")]
     public static partial IGenericMessage CircuitBreakerClosed(
-        ILogger logger,
+        ILogger<T> logger,
         string operation);
 
     /// <summary>
@@ -101,7 +102,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Information,
         Message = "Circuit breaker half-open for '{operation}', testing recovery")]
     public static partial IGenericMessage CircuitBreakerHalfOpen(
-        ILogger logger,
+        ILogger<T> logger,
         string operation);
 
     /// <summary>
@@ -112,7 +113,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Warning,
         Message = "Request rejected by circuit breaker for '{operation}'")]
     public static partial IGenericMessage CircuitBreakerRejected(
-        ILogger logger,
+        ILogger<T> logger,
         string operation);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -127,7 +128,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Debug,
         Message = "Creating resiliency pipeline for policy '{policyName}'")]
     public static partial IGenericMessage CreatingPipeline(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName);
 
     /// <summary>
@@ -138,7 +139,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Information,
         Message = "Resiliency policy '{policyName}' registered with {maxRetries} retries")]
     public static partial IGenericMessage PolicyRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         int maxRetries);
 
@@ -150,7 +151,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Debug,
         Message = "Retrieved cached pipeline for policy '{policyName}'")]
     public static partial IGenericMessage PipelineRetrievedFromCache(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName);
 
     /// <summary>
@@ -161,7 +162,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Debug,
         Message = "Pipeline created and cached for policy '{policyName}'")]
     public static partial IGenericMessage PipelineCreatedAndCached(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -176,7 +177,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Operation '{operation}' timed out after {timeoutSeconds}s")]
     public static partial IGenericMessage OperationTimedOut(
-        ILogger logger,
+        ILogger<T> logger,
         string operation,
         int timeoutSeconds);
 
@@ -188,7 +189,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Debug,
         Message = "Timeout of {timeoutSeconds}s configured for operation '{operation}'")]
     public static partial IGenericMessage TimeoutConfigured(
-        ILogger logger,
+        ILogger<T> logger,
         int timeoutSeconds,
         string operation);
 
@@ -204,7 +205,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Exception during pipeline execution for '{operation}'")]
     public static partial IGenericMessage PipelineExecutionException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string operation);
 
@@ -216,7 +217,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Resiliency policy '{policyName}' not found")]
     public static partial IGenericMessage PolicyNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName);
 
     /// <summary>
@@ -227,7 +228,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Failed to create pipeline for policy '{policyName}': {error}")]
     public static partial IGenericMessage PipelineCreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         string error);
 
@@ -239,7 +240,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Invalid resiliency policy configuration for '{policyName}': {error}")]
     public static partial IGenericMessage InvalidPolicyConfiguration(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         string error);
 
@@ -255,7 +256,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Debug,
         Message = "Policy '{policyName}' configuration - MaxRetries: {maxRetries}, InitialDelay: {initialDelayMs}ms, MaxDelay: {maxDelayMs}ms, CircuitBreakerThreshold: {cbThreshold}")]
     public static partial IGenericMessage PolicyConfiguration(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         int maxRetries,
         double initialDelayMs,
@@ -270,7 +271,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Information,
         Message = "ResiliencyPipelineFactory initialized with {policyCount} available policies")]
     public static partial IGenericMessage FactoryInitialized(
-        ILogger logger,
+        ILogger<T> logger,
         int policyCount);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -285,7 +286,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Trace,
         Message = "ResiliencyExecutor started: executionId={executionId}, stageId={stageId}, policyId={policyId}")]
     public static partial IGenericMessage ResiliencyExecutorStarted(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         Guid stageId,
         Guid? policyId);
@@ -298,7 +299,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Information,
         Message = "Resiliency policy resolved: executionId={executionId}, policyId={policyId}, strategyType={strategyType}")]
     public static partial IGenericMessage PolicyResolved(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         Guid policyId,
         string strategyType);
@@ -311,7 +312,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Resiliency policy not found: executionId={executionId}, policyRef='{policyRef}'")]
     public static partial IGenericMessage PolicyNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string policyRef);
 
@@ -323,7 +324,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Trace,
         Message = "Resiliency strategy dispatched: executionId={executionId}, strategyType={strategyType}")]
     public static partial IGenericMessage StrategyDispatched(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string strategyType);
 
@@ -335,7 +336,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Information,
         Message = "Resiliency attempt succeeded: executionId={executionId}, attempt={attemptNumber}")]
     public static partial IGenericMessage AttemptSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         int attemptNumber);
 
@@ -347,7 +348,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Warning,
         Message = "Resiliency attempt failed: executionId={executionId}, attempt={attemptNumber}, reason='{reason}'")]
     public static partial IGenericMessage AttemptFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         int attemptNumber,
         string reason);
@@ -360,7 +361,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Max retries exceeded: executionId={executionId}, maxRetries={maxRetries}")]
     public static partial IGenericMessage MaxRetriesExceeded(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         int maxRetries);
 
@@ -372,7 +373,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Warning,
         Message = "Backup source activated: executionId={executionId}, backupDataSetId={backupDataSetId}")]
     public static partial IGenericMessage BackupSourceActivated(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         Guid backupDataSetId);
 
@@ -380,13 +381,26 @@ public static partial class ResiliencyLog
     /// Logs when RetryNotify strategy sends a terminal-failure notification.
     /// </summary>
     [MessageLogging(
-        EventId = 81008,
+        EventId = 11015,
         Level = LogLevel.Information,
         Message = "Resiliency failure notification sent: executionId={executionId}, targetId={notificationTargetId}")]
     public static partial IGenericMessage NotificationSent(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         Guid notificationTargetId);
+
+    /// <summary>
+    /// Logs when the caller cancels a stage while a resiliency strategy runs it. A cancel is not a failure (FDW-6065): it is not retried and
+    /// passes up as cancelled.
+    /// </summary>
+    [MessageLogging(
+        EventId = 11016,
+        Level = LogLevel.Information,
+        Message = "The caller cancelled the stage under resiliency: executionId={executionId}, stageId={stageId}")]
+    public static partial IGenericMessage StageCancelled(
+        ILogger<T> logger,
+        Guid executionId,
+        Guid stageId);
 
     /// <summary>
     /// Logs when a strategy type is not registered in ResiliencyTypes.
@@ -396,7 +410,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Resiliency strategy type not found: executionId={executionId}, strategyType='{strategyType}'")]
     public static partial IGenericMessage StrategyNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string strategyType);
 
@@ -408,7 +422,7 @@ public static partial class ResiliencyLog
         Level = LogLevel.Error,
         Message = "Unhandled exception in ResiliencyExecutor: executionId={executionId}, stageId={stageId}")]
     public static partial IGenericMessage ResiliencyExecutorException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         Guid executionId,
         Guid stageId);

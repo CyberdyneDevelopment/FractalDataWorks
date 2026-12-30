@@ -1,6 +1,6 @@
 using System;
 using System.Collections;
-using System.Globalization;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Fdw.Data;
@@ -21,7 +21,11 @@ public static class FilterValueComparer
     /// "5", because the filter came off a wire or a form and carries no type. Strings compare
     /// case-insensitively, matching what SQL Server does under its default collation, so the same
     /// filter does not mean two things depending on the source.
+    /// Dates compare as dates when at least one side is a date value (FDW-10361): two that carry an offset as moments, two that
+    /// carry none as written. Two texts compare as text even when both look like a date, as a text column does in SQL Server: the
+    /// codes "1-2" and "1/2" are not equal.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">One date carries an offset and the other none; ask <see cref="EqualityMixesOffsets"/> first.</exception>
     public static bool AreEqual(object? left, object? right)
     {
         if (left is null || right is null)
@@ -29,9 +33,14 @@ public static class FilterValueComparer
             return left is null && right is null;
         }
 
-        if (TryAsDecimal(left, out var l) && TryAsDecimal(right, out var r))
+        if (FilterNumberKinds.Read(left) is { } l && FilterNumberKinds.Read(right) is { } r)
         {
             return l == r;
+        }
+
+        if ((left is not string || right is not string) && FilterMomentKinds.Read(left) is { } ld && FilterMomentKinds.Read(right) is { } rd)
+        {
+            return Comparable(ld, rd) && ld.Time == rd.Time;
         }
 
         return string.Equals(AsText(left), AsText(right), StringComparison.OrdinalIgnoreCase);
@@ -41,8 +50,9 @@ public static class FilterValueComparer
     /// <remarks>
     /// A null on either side yields 0, so an ordering comparison against a missing value never
     /// matches rather than throwing. Anything not numeric and not a date falls back to an ordinal
-    /// string comparison.
+    /// string comparison. Two dates that carry an offset compare as moments, two that carry none as written.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">One date carries an offset and the other none; ask <see cref="MixesOffsets"/> first.</exception>
     public static int Compare(object? left, object? right)
     {
         if (left is null || right is null)
@@ -50,14 +60,14 @@ public static class FilterValueComparer
             return 0;
         }
 
-        if (TryAsDecimal(left, out var l) && TryAsDecimal(right, out var r))
+        if (FilterNumberKinds.Read(left) is { } l && FilterNumberKinds.Read(right) is { } r)
         {
             return l.CompareTo(r);
         }
 
-        if (TryAsDateTimeOffset(left, out var ld) && TryAsDateTimeOffset(right, out var rd))
+        if (FilterMomentKinds.Read(left) is { } ld && FilterMomentKinds.Read(right) is { } rd && Comparable(ld, rd))
         {
-            return ld.CompareTo(rd);
+            return ld.Time.CompareTo(rd.Time);
         }
 
         return string.Compare(AsText(left), AsText(right), StringComparison.OrdinalIgnoreCase);
@@ -68,61 +78,49 @@ public static class FilterValueComparer
     /// The right side of an In is a collection when it came from code and a comma-separated string
     /// when it came off a wire. Both are accepted because both arrive.
     /// </remarks>
-    public static bool IsIn(object? left, object? right)
-    {
-        if (right is null)
-        {
-            return false;
-        }
+    public static bool IsIn(object? left, object? right) => Items(right).Any(item => AreEqual(left, item));
 
-        if (right is string text)
-        {
-            return text.Split(',').Any(part => AreEqual(left, part.Trim()));
-        }
+    /// <summary>Whether two values are dates of which one carries a time zone offset and the other none, so no order of them is known.</summary>
+    /// <param name="left">The value from the row.</param>
+    /// <param name="right">The value from the filter.</param>
+    /// <returns>True when they cannot be compared without assuming a time zone, which nothing does (FDW-10361).</returns>
+    public static bool MixesOffsets(object? left, object? right) =>
+        (FilterNumberKinds.Read(left) is null || FilterNumberKinds.Read(right) is null)
+        && FilterMomentKinds.Read(left) is { } ld && FilterMomentKinds.Read(right) is { } rd
+        && ld.CarriesOffset != rd.CarriesOffset;
 
-        if (right is IEnumerable items)
-        {
-            return items.Cast<object?>().Any(item => AreEqual(left, item));
-        }
+    /// <summary>As <see cref="MixesOffsets"/>, for equality: two texts compare as text, so they never mix.</summary>
+    /// <param name="left">The value from the row.</param>
+    /// <param name="right">The value from the filter.</param>
+    /// <returns>True when their equality cannot be judged without assuming a time zone.</returns>
+    public static bool EqualityMixesOffsets(object? left, object? right) =>
+        (left is not string || right is not string) && MixesOffsets(left, right);
 
-        return AreEqual(left, right);
-    }
+    /// <summary>As <see cref="EqualityMixesOffsets"/>, for a list: whether any of its values mixes with the row's.</summary>
+    /// <param name="left">The value from the row.</param>
+    /// <param name="right">The list, as <see cref="IsIn"/> takes it.</param>
+    /// <returns>True when membership cannot be judged without assuming a time zone.</returns>
+    public static bool AnyMixesOffsets(object? left, object? right) => Items(right).Any(item => EqualityMixesOffsets(left, item));
 
     /// <summary>The value as text, invariant, never null.</summary>
-    public static string AsText(object? value) =>
-        value switch
-        {
-            null => string.Empty,
-            string s => s,
-            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? string.Empty,
-        };
+    public static string AsText(object? value) => FilterTextKinds.Of(value);
 
-    private static bool TryAsDecimal(object value, out decimal result)
+    private static IEnumerable<object?> Items(object? list) => list switch
     {
-        switch (value)
-        {
-            case decimal d: result = d; return true;
-            case int or long or short or byte or sbyte or uint or ulong or ushort:
-                result = Convert.ToDecimal(value, CultureInfo.InvariantCulture); return true;
-            case double or float:
-                result = Convert.ToDecimal(value, CultureInfo.InvariantCulture); return true;
-            case string s:
-                return decimal.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
-            default: result = 0; return false;
-        }
-    }
+        null => [],
+        string text => text.Split(',').Select(part => part.Trim()),
+        IEnumerable items => items.Cast<object?>(),
+        _ => [list],
+    };
 
-    private static bool TryAsDateTimeOffset(object value, out DateTimeOffset result)
+    // Reached with a mixed pair only by a caller that did not ask MixesOffsets: it must not get an answer that assumes a time zone.
+    private static bool Comparable(FilterMoment left, FilterMoment right)
     {
-        switch (value)
+        if (left.CarriesOffset != right.CarriesOffset)
         {
-            case DateTimeOffset dto: result = dto; return true;
-            case DateTime dt: result = new DateTimeOffset(dt); return true;
-            case DateOnly d: result = new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue)); return true;
-            case string s:
-                return DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out result);
-            default: result = default; return false;
+            throw new InvalidOperationException("A date with a time zone offset cannot be compared with one without; the caller refuses such a filter before it judges a row.");
         }
+
+        return true;
     }
 }

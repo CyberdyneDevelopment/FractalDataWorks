@@ -8,6 +8,7 @@ using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Binding;
 using Fdw.Services.Configuration;
 using Fdw.Services.ExternalIdentityProviders.Binding;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -32,8 +33,9 @@ public class InvitationRedemptionTests
 
         var result = await binding.RedeemInvitation(Issuer, "oid-123", "Vendor@Partner.example", TestContext.Current.CancellationToken);
 
-        result.Value.ShouldNotBeNull().Id.ShouldBe(VendorId);
-        result.Value.TenantId.ShouldBe(VendorTenant);
+        var redeemed = result.ShouldHaveSucceeded().ShouldNotBeNull();
+        redeemed.Id.ShouldBe(VendorId);
+        redeemed.TenantId.ShouldBe(VendorTenant);
         invitation.ExternalSubject.ShouldBe("oid-123");
         invitation.BoundAt.ShouldNotBeNull();
         identities.Verify(i => i.Update(invitation, "ExternalIdentity", "ExternalIdentity", invitation.Name, It.IsAny<CancellationToken>()), Times.Once);
@@ -48,8 +50,8 @@ public class InvitationRedemptionTests
 
         var result = await binding.RedeemInvitation(Issuer, "oid-someone-else", "vendor@partner.example", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -59,7 +61,7 @@ public class InvitationRedemptionTests
 
         var result = await binding.RedeemInvitation("https://other.example", "oid-123", "vendor@partner.example", TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBeNull();
+        result.ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]
@@ -67,11 +69,27 @@ public class InvitationRedemptionTests
     {
         var (binding, identities) = Build(Invitation("vendor@partner.example"));
         identities.Setup(i => i.Update(It.IsAny<IExternalIdentityImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("write failed")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage(Fdw.Messages.MessageSeverity.Error, "write failed", "TEST-81010", "Test")));
 
         var result = await binding.RedeemInvitation(Issuer, "oid-123", "vendor@partner.example", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages[0].Code.ShouldBe("TEST-81010");
+        result.Messages.Count.ShouldBe(2);
+    }
+
+    // FDW-6830: a cancel at the write is not InvitationNotRedeemed; the caller gets the cancel whole.
+    [Fact]
+    public async Task AnInvitationWhoseWriteWasCancelledPassesTheCancelUp()
+    {
+        var (binding, identities) = Build(Invitation("vendor@partner.example"));
+        identities.Setup(i => i.Update(It.IsAny<IExternalIdentityImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+
+        var result = await binding.RedeemInvitation(Issuer, "oid-123", "vendor@partner.example", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 
     [Fact]
@@ -82,7 +100,23 @@ public class InvitationRedemptionTests
 
         var result = await binding.Resolve(Issuer, "oid-123", TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBeNull();
+        result.ShouldHaveSucceeded().ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AFirstUseThatCannotBeRecordedSignsInAndLogsTheReason()
+    {
+        var bound = Invitation("vendor@partner.example");
+        bound.ExternalSubject = "oid-123";
+        var lines = new Lines<ExternalIdentityBinding>();
+        var (binding, identities) = Build(lines, bound);
+        identities.Setup(i => i.Update(It.IsAny<IExternalIdentityImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("write failed")));
+
+        var result = await binding.Resolve(Issuer, "oid-123", TestContext.Current.CancellationToken);
+
+        result.ShouldHaveSucceeded().ShouldNotBeNull();
+        lines.Written.ShouldContain(line => line.Contains("first-use stamp was not recorded", StringComparison.Ordinal) && line.Contains("write failed", StringComparison.Ordinal));
     }
 
     private static ExternalIdentityConfiguration Invitation(string email) => new()
@@ -96,15 +130,31 @@ public class InvitationRedemptionTests
     };
 
     private static (ExternalIdentityBinding Binding, Mock<IExternalIdentityConfigurationProvider> Identities) Build(
-        params ExternalIdentityConfiguration[] rows)
+        params ExternalIdentityConfiguration[] rows) => Build(null, rows);
+
+    private static (ExternalIdentityBinding Binding, Mock<IExternalIdentityConfigurationProvider> Identities) Build(
+        ILogger<ExternalIdentityBinding>? logger, params ExternalIdentityConfiguration[] rows)
     {
         var identities = new Mock<IExternalIdentityConfigurationProvider>();
         identities.Setup(i => i.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IExternalIdentityImplementationConfiguration>>.Success(rows));
+            .ReturnsAsync(Result<IReadOnlyList<IExternalIdentityImplementationConfiguration>>.Succeeded(rows));
         identities.Setup(i => i.Update(It.IsAny<IExternalIdentityImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var tenants = new Mock<ITenantResolver>();
-        tenants.Setup(t => t.LandingFor(VendorId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Landing>.Success(new Landing(VendorTenant, null)));
-        return (new ExternalIdentityBinding(identities.Object, tenants.Object, new AuthenticationContextAccessor()), identities);
+        tenants.Setup(t => t.LandingFor(VendorId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Landing>.Succeeded(new Landing(VendorTenant, null)));
+        return (new ExternalIdentityBinding(identities.Object, tenants.Object, new AuthenticationContextAccessor(), logger), identities);
+    }
+
+    /// <summary>Keeps the text of every log line.</summary>
+    private sealed class Lines<T> : ILogger<T>
+    {
+        public List<string> Written { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Written.Add(formatter(state, exception));
     }
 }

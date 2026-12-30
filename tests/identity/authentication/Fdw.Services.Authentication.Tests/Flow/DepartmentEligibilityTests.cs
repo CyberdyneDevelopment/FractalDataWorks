@@ -29,21 +29,21 @@ public sealed class DepartmentEligibilityTests
     {
         public Principal Principal { get; } = new() { Id = Guid.NewGuid(), TenantId = Tenant, OrganizationId = Finance };
 
-        public Mock<ITenantProvider> Tenants { get; } = new();
+        public Mock<ITenantAccess> Tenants { get; } = new();
 
         private readonly Mock<IUserConfigurationProvider> _users = new();
 
-        public Rig(IGenericResult<bool> departmentAccess)
+        public Rig(Result<bool> departmentAccess)
         {
             _users.Setup(u => u.Get(Principal.Id, It.IsAny<CancellationToken>())).ReturnsAsync(
-                GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = Principal.Id, TenantId = Tenant, IsActive = true }));
+                Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = Principal.Id, TenantId = Tenant, IsActive = true }));
             Tenants.Setup(t => t.ValidateTenantAccess(Tenant, Principal.Id.ToString(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<bool>.Success(true));
+                .ReturnsAsync(Result<bool>.Succeeded(true));
             Tenants.Setup(t => t.ValidateOrganizationAccess(Tenant, Finance, Principal.Id.ToString(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(departmentAccess);
         }
 
-        public Task<IGenericResult<Decision>> Decide(bool stateDepartment = true)
+        public Task<Result<Decision>> Decide(bool stateDepartment = true)
             => new UserAccountEligibility(_users.Object, new AuthenticationContextAccessor())
                 .MayBeIssued(stateDepartment ? Principal : Principal with { OrganizationId = null }, Tenants.Object, TestContext.Current.CancellationToken);
     }
@@ -53,10 +53,10 @@ public sealed class DepartmentEligibilityTests
     [Trait("Category", "Security")]
     public async Task APersonWhoMayActInTheDepartmentMayBeIssuedATokenForIt()
     {
-        var decision = await new Rig(GenericResult<bool>.Success(true)).Decide();
+        var decision = await new Rig(Result<bool>.Succeeded(true)).Decide();
 
-        decision.IsSuccess.ShouldBeTrue();
-        decision.Value!.Permitted.ShouldBeTrue();
+        decision.HasSucceeded(out var decisionValue).ShouldBeTrue();
+        decisionValue!.Permitted.ShouldBeTrue();
     }
 
     [Fact]
@@ -64,10 +64,10 @@ public sealed class DepartmentEligibilityTests
     [Trait("Category", "Security")]
     public async Task APersonWhoMayNotActInTheDepartmentIsRefused()
     {
-        var decision = await new Rig(GenericResult<bool>.Success(false)).Decide();
+        var decision = await new Rig(Result<bool>.Succeeded(false)).Decide();
 
-        decision.IsSuccess.ShouldBeTrue();
-        decision.Value!.Permitted.ShouldBeFalse();
+        decision.HasSucceeded(out var decisionValue).ShouldBeTrue();
+        decisionValue!.Permitted.ShouldBeFalse();
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class DepartmentEligibilityTests
     [Trait("Category", "Security")]
     public async Task ADepartmentQuestionThatCannotBeAnsweredFailsLoudInsteadOfIssuing()
     {
-        var decision = await new Rig(GenericResult<bool>.Failure(new GenericMessage("the departments could not be read"))).Decide();
+        var decision = await new Rig(Failure.From(new GenericMessage("the departments could not be read"))).Decide();
 
         decision.IsFailure.ShouldBeTrue();
     }
@@ -84,11 +84,11 @@ public sealed class DepartmentEligibilityTests
     [Trait("Priority", "P0")]
     public async Task NoDepartmentStatedIsTheOrdinaryTokenAndAsksNothingAboutDepartments()
     {
-        var rig = new Rig(GenericResult<bool>.Success(false));
+        var rig = new Rig(Result<bool>.Succeeded(false));
 
         var decision = await rig.Decide(stateDepartment: false);
 
-        decision.Value!.Permitted.ShouldBeTrue();
+        decision.ShouldHaveSucceeded()!.Permitted.ShouldBeTrue();
         rig.Tenants.Verify(
             t => t.ValidateOrganizationAccess(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }

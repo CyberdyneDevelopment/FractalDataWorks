@@ -13,6 +13,8 @@ namespace Fdw.Services.Credentials.Abstractions;
 /// runs the KDF on arrival so plaintext never crosses the vault boundary (DataVault README §4). No verb
 /// returns stored hash/salt material.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICredentialVault : IDataVault
 {
     /// <summary>
@@ -23,7 +25,7 @@ public interface ICredentialVault : IDataVault
     /// <param name="userId">The user whose current secret to compare against.</param>
     /// <param name="derivedHash">The KDF output of the presented credential (never plaintext).</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<ICredentialOutcome>> Validate(Guid userId, byte[] derivedHash, CancellationToken cancellationToken = default);
+    Task<Result<ICredentialOutcome>> Validate(Guid userId, byte[] derivedHash, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Stores a new current secret for the user (version-on-write: retire any prior current row,
@@ -32,7 +34,7 @@ public interface ICredentialVault : IDataVault
     /// <param name="userId">The owning user.</param>
     /// <param name="derivedHash">The KDF output to pepper and store (never plaintext).</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult> Create(Guid userId, byte[] derivedHash, CancellationToken cancellationToken = default);
+    Task<Result> Create(Guid userId, byte[] derivedHash, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Verifies the user's current secret against <paramref name="oldDerivedHash"/> and, on a match,
@@ -42,14 +44,14 @@ public interface ICredentialVault : IDataVault
     /// <param name="oldDerivedHash">The KDF output of the current credential, verified first.</param>
     /// <param name="newDerivedHash">The KDF output of the new credential to store.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult> Change(Guid userId, byte[] oldDerivedHash, byte[] newDerivedHash, CancellationToken cancellationToken = default);
+    Task<Result> Change(Guid userId, byte[] oldDerivedHash, byte[] newDerivedHash, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Soft-retires the user's current secret (no current secret remains; no verb returns it).
     /// </summary>
     /// <param name="userId">The owning user.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult> Disable(Guid userId, CancellationToken cancellationToken = default);
+    Task<Result> Disable(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Answers whether the user currently holds a secret in this vault.
@@ -61,5 +63,5 @@ public interface ICredentialVault : IDataVault
     /// </remarks>
     /// <param name="userId">The owning user.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<bool>> Exists(Guid userId, CancellationToken cancellationToken = default);
+    Task<Result<bool>> Exists(Guid userId, CancellationToken cancellationToken = default);
 }

@@ -30,7 +30,7 @@ public sealed class LoggerProbeTranslator : RoslynCommandTranslatorBase<FakeRosl
     public ILogger AttachedLogger => Logger;
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<FakeCommandResult>> Translate(
+    public override Task<Result<FakeCommandResult>> Translate(
         FakeRoslynCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
@@ -41,6 +41,6 @@ public sealed class LoggerProbeTranslator : RoslynCommandTranslatorBase<FakeRosl
         Logger.LogInformation(Marker);
 #pragma warning restore CA1848
 
-        return Task.FromResult(GenericResult<FakeCommandResult>.Success(new FakeCommandResult()));
+        return Task.FromResult(Result<FakeCommandResult>.Succeeded(new FakeCommandResult()));
     }
 }

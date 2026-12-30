@@ -23,33 +23,35 @@ public sealed class RequestedDataSetKindsTests
     [Fact]
     public void WithNoKindNothingIsNarrowed()
     {
-        RequestedDataSetKinds.Of(Request(string.Empty), NullLogger.Instance).Value.ShouldBeEmpty();
+        RequestedDataSetKinds.Of(Request(string.Empty), NullLogger<RequestedDataSetKindsTests>.Instance).ShouldHaveSucceeded().ShouldBeEmpty();
     }
 
     [Fact]
     public void KindsAreReadFromACommaListAndFromRepeatedParametersEachOnce()
     {
-        var kinds = RequestedDataSetKinds.Of(Request("?kind=Variation,Simple&kind=variation"), NullLogger.Instance);
+        var kinds = RequestedDataSetKinds.Of(Request("?kind=Variation,Simple&kind=variation"), NullLogger<RequestedDataSetKindsTests>.Instance);
 
-        kinds.IsSuccess.ShouldBeTrue();
-        kinds.Value!.Count.ShouldBe(2);
-        RequestedDataSetKinds.ImplementationNames(kinds.Value).ShouldBe(["Variation", "Simple"]);
+        kinds.HasSucceeded(out var kindsValue).ShouldBeTrue();
+        kindsValue!.Count.ShouldBe(2);
+        RequestedDataSetKinds.ImplementationNames(kindsValue).ShouldBe(["Variation", "Simple"]);
     }
 
     [Fact]
     public void AKindDataSetTypesDoesNotHoldIsRefusedAndNeverIgnored()
     {
-        RequestedDataSetKinds.Of(Request("?kind=Variation,Planet"), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        RequestedDataSetKinds.Of(Request("?kind=Variation,Planet"), NullLogger<RequestedDataSetKindsTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
     public void NarrowingKeepsTheCallersFilterAndAddsTheKinds()
     {
         var caller = new FilterCondition { PropertyName = "Name", Operator = FilterOperators.ByName("Equal"), Value = "x" };
-        var query = new DomainQuery(new FilterExpression { Root = caller }, null, 0, 10, false);
+        var search = new DomainSearch("premium", FilterOperators.ByName("Contains"));
+        var query = new DomainQuery(new FilterExpression { Root = caller }, null, 0, 10, false, search);
 
         var narrowed = RequestedDataSetKinds.Narrow(query, ["Variation"]);
 
+        narrowed.Search.ShouldBeSameAs(search);
         var group = narrowed.Filter!.Root.ShouldBeOfType<FilterGroup>();
         group.Nodes.Count.ShouldBe(2);
         group.Nodes.ShouldContain(caller);

@@ -1,3 +1,4 @@
+using Fdw.Results;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -38,6 +39,8 @@ public abstract class SqlErrorHandlerBase : TypeOptionBase<SqlErrorHandlerBase>,
     public abstract bool IsRetryable { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
     public abstract IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText);
 
     /// <inheritdoc />

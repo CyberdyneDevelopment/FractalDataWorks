@@ -17,6 +17,9 @@ internal sealed class MapState
     /// <summary>Gets the logical ids of the data stores sent, by name.</summary>
     public Dictionary<string, Guid> DataStoresByName { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Gets the connection of each data store sent that states one, by the store's name (FDW-9967).</summary>
+    public Dictionary<string, Guid> DataStoreConnections { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Gets the logical ids of the data sets sent, by name.</summary>
     public Dictionary<string, Guid> DataSetsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -36,7 +39,7 @@ internal sealed class MapState
     public int Unresolved { get; private set; }
 
     /// <summary>Gets how the stream ended: success, or the first failure that cut it short.</summary>
-    public IGenericResult Outcome { get; private set; } = GenericResult.Success();
+    public Result Outcome { get; private set; } = Result.Succeeded();
 
     /// <summary>Records a node as sent.</summary>
     /// <param name="id">The node's id.</param>
@@ -57,7 +60,7 @@ internal sealed class MapState
 
     /// <summary>Records the failure that cut the stream short. The first one stands.</summary>
     /// <param name="failure">The failed result.</param>
-    public void Fail(IGenericResult failure)
+    public void Fail(Result failure)
     {
         if (Outcome.IsSuccess) Outcome = failure;
     }

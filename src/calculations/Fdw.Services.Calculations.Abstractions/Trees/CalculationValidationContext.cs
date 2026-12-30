@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.CalculationNodeOptions;
 using Fdw.Services.Calculations.Abstractions.TreeResultCodes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Trees;
 
@@ -18,10 +19,13 @@ internal sealed class CalculationValidationContext : ICalculationScope
     private readonly CalculationLimits _limits;
     private int _nodes;
 
-    public CalculationValidationContext(CalculationLimits limits)
+    public CalculationValidationContext(CalculationLimits limits, ILogger logger)
     {
         _limits = limits;
+        Logger = logger;
     }
+
+    public ILogger Logger { get; }
 
     public HashSet<string> Defined => _defined;
 
@@ -40,7 +44,8 @@ internal sealed class CalculationValidationContext : ICalculationScope
     }
 
     // Counts a node and refuses the array when the node count or the nesting depth passes a stated limit.
-    public IGenericResult Enter(CalculationNode node, int depth)
+    [ReturnsResultCodes(22017)]
+    public Result Enter(CalculationNode node, int depth)
     {
         _nodes++;
         if (_nodes > _limits.MaxNodes)
@@ -50,11 +55,11 @@ internal sealed class CalculationValidationContext : ICalculationScope
 
         return depth > _limits.MaxDepth
             ? Exceeded(node, $"a tree is nested deeper than {_limits.MaxDepth}")
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
-    private static IGenericResult Exceeded(CalculationNode node, string reason) =>
-        GenericResult.Failure(
-            CalculationTreeResultCodes.ByName("LimitExceeded"),
+    [ReturnsResultCodes(22017)]
+    private Result Exceeded(CalculationNode node, string reason) =>
+        Failure.From(CalculationTreeResultCodes.ByName("LimitExceeded"), Logger,
             ResultDetails.Create("node", node.Describe(), "reason", reason));
 }

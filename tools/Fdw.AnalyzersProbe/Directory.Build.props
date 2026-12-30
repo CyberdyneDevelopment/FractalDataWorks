@@ -1,0 +1,4 @@
+<Project>
+  <!-- FDW-9054: empty on purpose. The probe must get the Fdw analyzers from the Fdw.Analyzers PACKAGE only; FDW's own public/Directory.Build.props
+       would add them as a project reference and prove nothing about a consumer. -->
+</Project>

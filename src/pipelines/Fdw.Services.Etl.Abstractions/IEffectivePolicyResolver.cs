@@ -18,6 +18,8 @@ namespace Fdw.Services.Etl.Projects.Abstractions;
 /// <see cref="IServerPolicyDefaultConfigurationProvider"/> when the policy is resolved (FDW-3580).</item>
 /// </list>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IEffectivePolicyResolver
 {
     /// <summary>
@@ -26,7 +28,7 @@ public interface IEffectivePolicyResolver
     /// <param name="project">The project configuration.</param>
     /// <param name="cancellationToken">Cancels the read of the server defaults.</param>
     /// <returns>The fully resolved policy snapshot with no null values, or the failed read of the server defaults.</returns>
-    Task<IGenericResult<ExecutionPolicySnapshot>> ResolveForProject(ProjectConfiguration project, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionPolicySnapshot>> ResolveForProject(ProjectConfiguration project, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resolves the effective policy for a stage, inheriting from the parent project's effective policy for NULL fields.
@@ -61,5 +63,5 @@ public interface IEffectivePolicyResolver
     /// <param name="node">The root orchestration node configuration.</param>
     /// <param name="cancellationToken">Cancels the read of the server defaults.</param>
     /// <returns>The fully resolved policy snapshot with no null values, or the failed read of the server defaults.</returns>
-    Task<IGenericResult<ExecutionPolicySnapshot>> ResolveForRootNode(IOrchestrationNodeImplementationConfiguration node, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionPolicySnapshot>> ResolveForRootNode(IOrchestrationNodeImplementationConfiguration node, CancellationToken cancellationToken = default);
 }

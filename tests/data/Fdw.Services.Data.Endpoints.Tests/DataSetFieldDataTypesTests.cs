@@ -61,6 +61,6 @@ public class DataSetFieldDataTypesTests
             [],
             new DataSetRequestValues("Stock", NullLogger.Instance));
 
-        mapped.Value!.Single().TypeName.ShouldBe("Int32");
+        mapped.ShouldHaveSucceeded()!.Single().TypeName.ShouldBe("Int32");
     }
 }

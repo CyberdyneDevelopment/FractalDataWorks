@@ -35,8 +35,8 @@ public sealed class ConfiguredTransformTests
             ContextWith(("trueLabel", "Yes"), ("falseLabel", "No")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("Yes");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("Yes");
     }
 
     [Fact]
@@ -49,8 +49,8 @@ public sealed class ConfiguredTransformTests
             ContextWith(("trueLabel", "Yes"), ("falseLabel", "No")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("No");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("No");
     }
 
     [Fact]
@@ -63,8 +63,8 @@ public sealed class ConfiguredTransformTests
             new TransformationContext(),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(string.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(string.Empty);
     }
 
     [Fact]

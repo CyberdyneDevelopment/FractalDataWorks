@@ -34,28 +34,26 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21018, 91003, 91009)]
+    [ReturnsResultCodeRange(31000, 31001)]
+    public override async Task<Result<MutationResult>> Translate(
         EncapsulateFieldCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        EncapsulateFieldTranslatorLog.Encapsulating(Logger, command.FilePath, command.Line, command.Column);
+        EncapsulateFieldTranslatorLog<RoslynCommandTranslatorBase>.Encapsulating(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            EncapsulateFieldTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -64,9 +62,7 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -75,9 +71,7 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
 
         if (symbol is not IFieldSymbol fieldSymbol)
         {
-            EncapsulateFieldTranslatorLog.SymbolNotField(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("SymbolNotField"));
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotField"), Logger);
         }
 
         var fieldName = fieldSymbol.Name;
@@ -105,18 +99,14 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
         var renamedDocument = renamedSolution.GetDocument(documentId);
         if (renamedDocument is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var renamedRoot = await renamedDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         var renamedText = await renamedDocument.GetTextAsync(cancellationToken).ConfigureAwait(false);
         if (renamedRoot is null)
         {
-            EncapsulateFieldTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         // Position may have shifted by rename, so locate the renamed field by the new name.
@@ -127,9 +117,7 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
 
         if (fieldDeclaration is null)
         {
-            EncapsulateFieldTranslatorLog.CouldNotFindFieldDeclaration(Logger, command.FilePath, propertyName);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("CouldNotFindFieldDeclaration"));
+            return Failure.From(RoslynResultCodes.ByName("CouldNotFindFieldDeclaration"), Logger);
         }
 
         var propertyDecl = BuildAutoPropertyDeclaration(fieldSymbol, propertyName);
@@ -178,10 +166,9 @@ public sealed class EncapsulateFieldTranslator : RoslynCommandTranslatorBase<Enc
                 NamespaceLayout.RelativePosition(document.Project, document.FilePath))
         };
 
-        EncapsulateFieldTranslatorLog.Encapsulated(Logger, fieldName, propertyName, changeCount, fileChanges.Count);
+        EncapsulateFieldTranslatorLog<RoslynCommandTranslatorBase>.Encapsulated(Logger, fieldName, propertyName, changeCount, fileChanges.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Encapsulated field '{fieldName}' as property '{propertyName}' with {changeCount} changes across {fileChanges.Count} files",
                 newSolution,
                 fileChanges,

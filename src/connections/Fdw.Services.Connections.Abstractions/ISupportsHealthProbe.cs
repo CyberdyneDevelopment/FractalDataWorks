@@ -10,7 +10,7 @@ namespace Fdw.Services.Connections.Abstractions;
 /// <remarks>
 /// Connection types implement this interface to expose a cheap, bounded liveness check of the
 /// underlying backend (e.g. <c>SELECT 1</c>, an HTTP HEAD request, a path existence check).
-/// Consistent with the <c>ISupportsContainerTypes</c> capability pattern. A connection whose type
+/// Consistent with the <c>ISupportsWriteModes</c> capability pattern. A connection whose type
 /// does NOT implement this interface is reported by the health-check domain as unprobed rather
 /// than assumed healthy.
 /// </remarks>
@@ -29,5 +29,8 @@ public interface ISupportsHealthProbe
     /// here, where the reason is known. Cancellation of <paramref name="cancellationToken"/> is not a
     /// failure of the backend and may surface as cancellation.
     /// </remarks>
-    Task<IGenericResult> Probe(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(50000, 119999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Probe(CancellationToken cancellationToken = default);
 }

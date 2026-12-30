@@ -26,19 +26,18 @@ public static class ConfigurationValidatorResolver
     }
 
     /// <summary>Finds the option that speaks for a configuration class.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="configurationType">The class being written.</param>
     /// <param name="logger">The logger a refusal is logged to.</param>
     /// <returns>The option, or a coded failure when none or several speak for the class.</returns>
-    public static IGenericResult<IConfigurationValidator> Find(Type configurationType, ILogger logger)
+    [ReturnsResultCodeRange(60001, 60002)]
+    public static Result<IConfigurationValidator> Find<TOwner>(Type configurationType, ILogger<TOwner> logger)
     {
-        if (configurationType is null)
-            throw new ArgumentNullException(nameof(configurationType));
-
         for (var type = configurationType; type is not null; type = type.BaseType)
         {
             var option = Speaking(type);
             if (option is not null)
-                return GenericResult<IConfigurationValidator>.Success(option);
+                return Result<IConfigurationValidator>.Succeeded(option);
         }
 
         var matches = configurationType.GetInterfaces()
@@ -48,11 +47,9 @@ public static class ConfigurationValidatorResolver
 
         return matches.Count switch
         {
-            1 => GenericResult<IConfigurationValidator>.Success(matches[0]),
-            0 => GenericResult<IConfigurationValidator>.Failure(
-                ConfigurationValidatorLog.NoValidatorDeclared(logger, configurationType.Name)),
-            _ => GenericResult<IConfigurationValidator>.Failure(
-                ConfigurationValidatorLog.AmbiguousValidatorDeclared(
+            1 => Result<IConfigurationValidator>.Succeeded(matches[0]),
+            0 => Failure.From(ConfigurationValidatorLog<TOwner>.NoValidatorDeclared(logger, configurationType.Name)),
+            _ => Failure.From(ConfigurationValidatorLog<TOwner>.AmbiguousValidatorDeclared(
                     logger, configurationType.Name, string.Join(", ", matches.Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal)))),
         };
     }

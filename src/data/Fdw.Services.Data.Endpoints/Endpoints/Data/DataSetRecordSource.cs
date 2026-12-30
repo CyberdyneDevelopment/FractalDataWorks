@@ -57,13 +57,10 @@ public sealed class DataSetRecordSource : IRecordSource<DataRecord>
     /// <param name="rowCap">The most rows a read that filters or sorts on a calculated field may read (FDW-1045).</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The record source, or the refusal the caller is answered with.</returns>
-    public static IGenericResult<IRecordSource<DataRecord>> Open(
+    [ReturnsResultCodes(20003)]
+    public static Result<IRecordSource<DataRecord>> Open(
         DataSetQuery query, IDataSetImplementationConfiguration dataSet, int pageSize, int rowCap, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(dataSet);
-        ArgumentNullException.ThrowIfNull(logger);
-
         var declared = dataSet.Fields.Where(f => f.IsCurrent && !f.IsDeleted).OrderBy(f => f.Ordinal).ToList();
         var order = declared
             .Where(f => f.IsKey && !f.IsCalculated)
@@ -74,29 +71,29 @@ public sealed class DataSetRecordSource : IRecordSource<DataRecord>
                 "a data set is streamed page by page in the order of its key fields, and it declares none; mark the field or fields that identify a row as keys");
 
         var schema = new RecordSchema([.. declared.Select(f => (Fdw.Data.Abstractions.IDataField)new DataSetRuntimeField(f))]);
-        return GenericResult<IRecordSource<DataRecord>>.Success(new DataSetRecordSource(query, dataSet, schema, order, pageSize, rowCap));
+        return Result<IRecordSource<DataRecord>>.Succeeded(new DataSetRecordSource(query, dataSet, schema, order, pageSize, rowCap));
     }
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+    public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var skip = 0;
         while (true)
         {
             var request = new DataQueryRequest { DataSetName = _dataSet.Name, Skip = skip, Take = _pageSize, Sort = [.. _order] };
             var page = await _query.Run(_dataSet, request, _pageSize, _rowCap, DataSetQuery.Unscoped, cancellationToken).ConfigureAwait(false);
-            if (page.IsFailure)
+            if (!page.HasSucceeded(out var pageValue))
             {
-                yield return page.ToNewResult<DataRecord>();
+                yield return page.PassUp<DataRecord>();
                 yield break;
             }
 
-            var read = page.Value!;
+            var read = pageValue!;
             foreach (var row in read.Rows)
-                yield return GenericResult<DataRecord>.Success(Record(row));
+                yield return Result<DataRecord>.Succeeded(Record(row));
 
             if (!read.HasMoreRows)
                 yield break;

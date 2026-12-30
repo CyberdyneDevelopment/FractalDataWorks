@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Settings.Logging;
 using Microsoft.Extensions.Logging;
@@ -11,14 +13,15 @@ namespace Fdw.Services.Settings;
 /// assumed in code, so one that has neither is a failure naming the owner, the field and the setting.
 /// </summary>
 /// <remarks>
-/// Mike, 2026-11-04: "I don't care what you set the default to as long as it is in configuration and not hardcoded", and "it should probably be
-/// set in the configuration provider somehow so you don't have scope issues". A create path calls this for each value its request may leave
+/// A default is in configuration, never hardcoded, and is read through the configuration provider so that the scope chain applies.
+/// A create path calls this for each value its request may leave
 /// out, so the stored row always states the value it was given.
 /// </remarks>
 public static class InstanceDefault
 {
     /// <summary>Resolves a value type.</summary>
     /// <typeparam name="T">The value's type, as the setting's value reads.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stated">The value the caller states, or <see langword="null"/> when it states none.</param>
     /// <param name="settings">The host's settings; <see langword="null"/> in a host that registers no settings.</param>
     /// <param name="setting">The name of the setting that holds the default.</param>
@@ -27,17 +30,22 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The value; a failure naming the owner, the field and the setting when neither is there.</returns>
-    public static IGenericResult<T> Resolve<T>(
-        T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<T>> Resolve<T, TOwner>(
+        T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger<TOwner> logger,
+        CancellationToken cancellationToken = default)
         where T : struct
-        => ResolveForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger);
+        => ResolveForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger, cancellationToken);
 
     /// <summary>
     /// Resolves a value type whose default is layered by type (FDW-3823): the stated value, else the type's setting
     /// (<see cref="ForType"/>), else the server-wide setting.
     /// </summary>
     /// <typeparam name="T">The value's type, as the setting's value reads.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stated">The value the caller states, or <see langword="null"/> when it states none.</param>
     /// <param name="settings">The host's settings; <see langword="null"/> in a host that registers no settings.</param>
     /// <param name="setting">The name of the server-wide setting that holds the default.</param>
@@ -47,44 +55,62 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The value; a failure naming the owner, the field and the server-wide setting when none is there.</returns>
     /// <remarks>
-    /// Mike, 2026-11-04: "clearly you should have a default server value ... connection type should override those for each connection type or
-    /// maybe service type". A type that needs its own value gets a row named <c>{setting}.{typeName}</c>; every other type reads the server's.
+    /// There is a server-wide default value, and a type can override it. A type that needs its own value gets a row named <c>{setting}.{typeName}</c>; every other type reads the server's.
     /// </remarks>
-    public static IGenericResult<T> ResolveForType<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<T>> ResolveForType<T, TOwner>(
         T? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, string? typeName, Guid? tenantId, string ownerKind, string ownerName, string field,
-        ILogger logger)
+        ILogger<TOwner> logger, CancellationToken cancellationToken = default)
         where T : struct
     {
         if (stated is { } own)
         {
-            return GenericResult<T>.Success(own);
+            return Result<T>.Succeeded(own);
         }
 
         var provider = Provider(settings, setting, ownerKind, ownerName, field, logger);
-        if (provider.IsFailure)
+        if (!provider.HasSucceeded(out var providerValue))
         {
-            return provider.ToNewResult<T>();
+            return provider.PassUp<T>();
         }
 
-        if (provider.Value is { } read)
+        if (providerValue is { } read)
         {
-            if (!string.IsNullOrWhiteSpace(typeName) && read.TryGetEffectiveValue<T>(ForType(setting, typeName), out var typed, tenantId))
+            if (!string.IsNullOrWhiteSpace(typeName))
             {
-                return GenericResult<T>.Success(typed);
+                var typed = await read.Read<T>(ForType(setting, typeName), tenantId, null, cancellationToken).ConfigureAwait(false);
+                if (!typed.HasSucceeded(out var typedRead) || typedRead is not { } ofType)
+                {
+                    return typed.PassUp<T>();
+                }
+
+                if (ofType.TryGetValue(out var typedValue))
+                {
+                    return Result<T>.Succeeded(typedValue);
+                }
             }
 
-            if (read.TryGetEffectiveValue<T>(setting, out var server, tenantId))
+            var ofServer = await read.Read<T>(setting, tenantId, null, cancellationToken).ConfigureAwait(false);
+            if (!ofServer.HasSucceeded(out var ofServerValue) || ofServerValue is not { } server)
             {
-                return GenericResult<T>.Success(server);
+                return ofServer.PassUp<T>();
+            }
+
+            if (server.TryGetValue(out var serverValue))
+            {
+                return Result<T>.Succeeded(serverValue);
             }
         }
 
-        return GenericResult<T>.Failure(InstanceDefaultLog.NotStated(logger, ownerKind, ownerName, field, setting));
+        return Failure.From(InstanceDefaultLog<TOwner>.NotStated(logger, ownerKind, ownerName, field, setting));
     }
 
     /// <summary>Resolves text: an empty or blank value counts as not stated.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stated">The text the caller states, or <see langword="null"/> or blank when it states none.</param>
     /// <param name="settings">The host's settings; <see langword="null"/> in a host that registers no settings.</param>
     /// <param name="setting">The name of the setting that holds the default.</param>
@@ -93,12 +119,17 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The text, not blank; a failure naming the owner, the field and the setting when neither is there.</returns>
-    public static IGenericResult<string> ResolveText(
-        string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger logger)
-        => ResolveTextForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<string>> ResolveText<TOwner>(
+        string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, Guid? tenantId, string ownerKind, string ownerName, string field, ILogger<TOwner> logger,
+        CancellationToken cancellationToken = default)
+        => ResolveTextForType(stated, settings, setting, typeName: null, tenantId, ownerKind, ownerName, field, logger, cancellationToken);
 
     /// <summary>Resolves text whose default is layered by type (FDW-3823): an empty or blank value counts as not stated.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stated">The text the caller states, or <see langword="null"/> or blank when it states none.</param>
     /// <param name="settings">The host's settings; <see langword="null"/> in a host that registers no settings.</param>
     /// <param name="setting">The name of the server-wide setting that holds the default.</param>
@@ -108,37 +139,54 @@ public static class InstanceDefault
     /// <param name="ownerName">The name of what is being made.</param>
     /// <param name="field">The value's name, as a person says it.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The text, not blank; a failure naming the owner, the field and the server-wide setting when none is there.</returns>
-    public static IGenericResult<string> ResolveTextForType(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<string>> ResolveTextForType<TOwner>(
         string? stated, Lazy<IEffectiveSettingsProvider>? settings, string setting, string? typeName, Guid? tenantId, string ownerKind, string ownerName,
-        string field, ILogger logger)
+        string field, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         if (!string.IsNullOrWhiteSpace(stated))
         {
-            return GenericResult<string>.Success(stated);
+            return Result<string>.Succeeded(stated);
         }
 
         var provider = Provider(settings, setting, ownerKind, ownerName, field, logger);
-        if (provider.IsFailure)
+        if (!provider.HasSucceeded(out var providerValue))
         {
-            return provider.ToNewResult<string>();
+            return provider.PassUp<string>();
         }
 
-        if (provider.Value is { } read)
+        if (providerValue is { } read)
         {
-            if (!string.IsNullOrWhiteSpace(typeName) && read.TryGetEffectiveValue<string>(ForType(setting, typeName), out var typed, tenantId)
-                && !string.IsNullOrWhiteSpace(typed))
+            if (!string.IsNullOrWhiteSpace(typeName))
             {
-                return GenericResult<string>.Success(typed);
+                var typed = await read.Read<string>(ForType(setting, typeName), tenantId, null, cancellationToken).ConfigureAwait(false);
+                if (!typed.HasSucceeded(out var typedRead) || typedRead is not { } ofType)
+                {
+                    return typed.PassUp<string>();
+                }
+
+                if (ofType.TryGetValue(out var typedValue) && !string.IsNullOrWhiteSpace(typedValue))
+                {
+                    return Result<string>.Succeeded(typedValue);
+                }
             }
 
-            if (read.TryGetEffectiveValue<string>(setting, out var server, tenantId) && !string.IsNullOrWhiteSpace(server))
+            var ofServer = await read.Read<string>(setting, tenantId, null, cancellationToken).ConfigureAwait(false);
+            if (!ofServer.HasSucceeded(out var ofServerValue) || ofServerValue is not { } server)
             {
-                return GenericResult<string>.Success(server);
+                return ofServer.PassUp<string>();
+            }
+
+            if (server.TryGetValue(out var serverValue) && !string.IsNullOrWhiteSpace(serverValue))
+            {
+                return Result<string>.Succeeded(serverValue);
             }
         }
 
-        return GenericResult<string>.Failure(InstanceDefaultLog.NotStated(logger, ownerKind, ownerName, field, setting));
+        return Failure.From(InstanceDefaultLog<TOwner>.NotStated(logger, ownerKind, ownerName, field, setting));
     }
 
     /// <summary>The name of a type's own default setting, which overrides the server-wide <paramref name="setting"/>: <c>{setting}.{typeName}</c>.</summary>
@@ -147,29 +195,24 @@ public static class InstanceDefault
     /// <returns>The type's setting name.</returns>
     public static string ForType(string setting, string typeName) => setting + "." + typeName;
 
-    private static IGenericResult<IEffectiveSettingsProvider> Provider(
-        Lazy<IEffectiveSettingsProvider>? settings, string setting, string ownerKind, string ownerName, string field, ILogger logger)
+    [ReturnsResultCodes(62051, 62058)]
+    private static Result<IEffectiveSettingsProvider> Provider<TOwner>(
+        Lazy<IEffectiveSettingsProvider>? settings, string setting, string ownerKind, string ownerName, string field, ILogger<TOwner> logger)
     {
-        ArgumentNullException.ThrowIfNull(setting);
-        ArgumentNullException.ThrowIfNull(ownerKind);
-        ArgumentNullException.ThrowIfNull(ownerName);
-        ArgumentNullException.ThrowIfNull(field);
-        ArgumentNullException.ThrowIfNull(logger);
-
         if (settings is null)
         {
-            return GenericResult<IEffectiveSettingsProvider>.Failure(InstanceDefaultLog.NoSettings(logger, ownerKind, ownerName, field, setting));
+            return Failure.From(InstanceDefaultLog<TOwner>.NoSettings(logger, ownerKind, ownerName, field, setting));
         }
 
         try
         {
-            return GenericResult<IEffectiveSettingsProvider>.Success(settings.Value);
+            return Result<IEffectiveSettingsProvider>.Succeeded(settings.Value);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
             // Why: the settings are read through connections, so a connection that states no value while the connection the settings are read
             // through is being made asks for the provider it is itself a part of. That is a defect of its configuration, and it says so.
-            return GenericResult<IEffectiveSettingsProvider>.Failure(InstanceDefaultLog.ReadThroughItself(logger, ownerKind, ownerName, field, setting));
+            return Failure.From(InstanceDefaultLog<TOwner>.ReadThroughItselfThrew(logger, ex, ownerKind, ownerName, field, setting));
         }
     }
 }

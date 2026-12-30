@@ -20,5 +20,7 @@ public interface IDataSetWriterRuns
     /// The data set's name (compared ignoring case) to its writers. A data set no visible pipeline writes is absent. The read costs a fixed number of statements however many
     /// pipelines there are, plus one for each chunk of pipelines whose latest runs are read.
     /// </returns>
-    Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>> ByDataSet(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriterRun>>>> ByDataSet(CancellationToken cancellationToken = default);
 }

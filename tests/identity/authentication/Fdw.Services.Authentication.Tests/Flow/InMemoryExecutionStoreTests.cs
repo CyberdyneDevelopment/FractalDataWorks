@@ -29,7 +29,7 @@ public sealed class InMemoryExecutionStoreTests
     public async Task ConsumingTwiceFailsTheSecondTime()
     {
         var store = new InMemoryExecutionStore();
-        var token = (await store.Suspend(Record(), TestContext.Current.CancellationToken)).Value!;
+        var token = (await store.Suspend(Record(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         var first = await store.TryConsume(token, TestContext.Current.CancellationToken);
         var second = await store.TryConsume(token, TestContext.Current.CancellationToken);
@@ -42,7 +42,7 @@ public sealed class InMemoryExecutionStoreTests
     public async Task ConcurrentConsumersYieldExactlyOneWinner()
     {
         var store = new InMemoryExecutionStore();
-        var token = (await store.Suspend(Record(), TestContext.Current.CancellationToken)).Value!;
+        var token = (await store.Suspend(Record(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         // a check-then-act implementation lets more than one of these through
         var attempts = await Task.WhenAll(Enumerable.Range(0, 64)
@@ -55,7 +55,7 @@ public sealed class InMemoryExecutionStoreTests
     public async Task ExpiredRecordFailsAndIsIndistinguishableFromAMissingOne()
     {
         var store = new InMemoryExecutionStore();
-        var token = (await store.Suspend(Record(TimeSpan.FromMilliseconds(-1)), TestContext.Current.CancellationToken)).Value!;
+        var token = (await store.Suspend(Record(TimeSpan.FromMilliseconds(-1)), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         var expired = await store.TryConsume(token, TestContext.Current.CancellationToken);
         var neverExisted = await store.TryConsume("not-a-real-token", TestContext.Current.CancellationToken);
@@ -71,7 +71,7 @@ public sealed class InMemoryExecutionStoreTests
         var store = new InMemoryExecutionStore();
 
         var tokens = await Task.WhenAll(Enumerable.Range(0, 100)
-            .Select(async _ => (await store.Suspend(Record(), TestContext.Current.CancellationToken)).Value!));
+            .Select(async _ => (await store.Suspend(Record(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!));
 
         tokens.Distinct(StringComparer.Ordinal).Count().ShouldBe(100);
         tokens.ShouldAllBe(t => t.Length >= 40);

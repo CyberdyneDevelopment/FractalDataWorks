@@ -9,7 +9,7 @@ namespace Fdw.Services.Connections.Results;
 /// A connection was asked for while it is disabled (FDW-3951).
 /// </summary>
 /// <remarks>
-/// A connection is disabled by a threshold that fired or by a person, and stays so until a person enables it again.
+/// A connection is disabled by an evaluation that fired or by a person, and stays so until a person enables it again.
 /// Everything that resolves a connection (data access, pipelines, schema discovery, the health monitor) is refused with this
 /// code. The details name the connection, when it was disabled and why, so the caller can tell the operator what to look at.
 /// The number puts the code in the Refused category (12, FDW-4005): a run refused because its connection is disabled is not the fault of the pipeline that ran, so the failure

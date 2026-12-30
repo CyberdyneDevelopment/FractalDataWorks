@@ -29,7 +29,9 @@ public class AuditApiClient : ApiClientBase
     /// <param name="filter">The filter criteria.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of audit records.</returns>
-    public Task<IGenericResult<IReadOnlyList<AuditRecordPayload>>> GetAuditRecords(AuditFilterRequest filter, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<AuditRecordPayload>>> GetAuditRecords(AuditFilterRequest filter, CancellationToken ct = default)
     {
         var path = $"audit?skip={filter.Skip}&take={filter.Take}";
         if (!string.IsNullOrEmpty(filter.EntityType))
@@ -57,6 +59,7 @@ public class AuditApiClient : ApiClientBase
             path += $"&to={filter.To.Value:O}";
         }
 
-        return GetList<AuditRecordPayload>(path, ct);
+        // The caller states the page (skip and take), so that one page is read and no other.
+        return GetPage<AuditRecordPayload>(path, ct);
     }
 }

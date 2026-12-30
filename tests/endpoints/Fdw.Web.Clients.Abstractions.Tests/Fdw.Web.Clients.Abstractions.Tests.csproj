@@ -7,10 +7,16 @@
     <ProjectReference Include="..\..\..\src\calculations\Fdw.Web.Calculations.Clients\Fdw.Web.Calculations.Clients.csproj" />
     <ProjectReference Include="..\..\..\src\observability\telemetry\Fdw.Web.Analytics.Clients\Fdw.Web.Analytics.Clients.csproj" />
     <ProjectReference Include="..\..\..\src\pipelines\Fdw.Operations.Clients\Fdw.Operations.Clients.csproj" />
+    <ProjectReference Include="..\..\..\src\data\Fdw.Services.Data\Fdw.Services.Data.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Why: the scenarios in Features/ run in this process; the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

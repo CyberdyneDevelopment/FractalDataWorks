@@ -15,7 +15,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class GetMessageEndpointBase : Endpoint<MessageIdRequest, MessagePayload>
 {
     private readonly IMessageService _messageService;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetMessageEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetMessageEndpointBase"/> class.
@@ -24,7 +24,7 @@ public abstract class GetMessageEndpointBase : Endpoint<MessageIdRequest, Messag
     /// <param name="logger">The logger.</param>
     protected GetMessageEndpointBase(
         IMessageService messageService,
-        ILogger logger)
+        ILogger<GetMessageEndpointBase> logger)
     {
         _messageService = messageService;
         _logger = logger;
@@ -59,21 +59,34 @@ public abstract class GetMessageEndpointBase : Endpoint<MessageIdRequest, Messag
     /// <inheritdoc/>
     public override async Task HandleAsync(MessageIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.FetchingMessage(_logger, req.Id.ToString());
+        MessagingEndpointLog<GetMessageEndpointBase>.FetchingMessage(_logger, req.Id.ToString());
 
         try
         {
             var result = await _messageService.GetMessage(req.Id, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            // A read that neither succeeded nor failed (a cancel) answers as itself, 499, never as the not-found below (FDW-6830).
+            if (result.IsCancelled)
             {
-                MessagingEndpointLog.MessageFetchFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.GetMessageNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.MessageRetrieved(_logger, req.Id.ToString());
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            if (!result.HasSucceeded(out var resultValue))
+            {
+                MessagingEndpointLog<GetMessageEndpointBase>.MessageFetchFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            if (resultValue is null)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<GetMessageEndpointBase>.GetMessageNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            MessagingEndpointLog<GetMessageEndpointBase>.MessageRetrieved(_logger, req.Id.ToString());
+            await Send.OkAsync(resultValue, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -81,8 +94,8 @@ public abstract class GetMessageEndpointBase : Endpoint<MessageIdRequest, Messag
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "get-message");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.GetMessageFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<GetMessageEndpointBase>.MessagingException(_logger, ex, "get-message");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<GetMessageEndpointBase>.GetMessageFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

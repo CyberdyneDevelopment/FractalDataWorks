@@ -16,7 +16,7 @@ namespace Fdw.Tds.Endpoints.Sql.Expressions;
 /// </remarks>
 public static class SqlPredicates
 {
-    private static readonly Dictionary<Type, Func<BooleanExpression, SqlScope, IGenericResult<bool?>>> Evaluators = new()
+    private static readonly Dictionary<Type, Func<BooleanExpression, SqlScope, Result<bool?>>> Evaluators = new()
     {
         [typeof(BooleanComparisonExpression)] = static (e, s) => Comparison((BooleanComparisonExpression)e, s),
         [typeof(BooleanBinaryExpression)] = static (e, s) => Logical((BooleanBinaryExpression)e, s),
@@ -46,10 +46,10 @@ public static class SqlPredicates
     /// <param name="condition">The condition as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>True, false or null (unknown), or the refusal.</returns>
-    public static IGenericResult<bool?> Evaluate(BooleanExpression condition, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<bool?> Evaluate(BooleanExpression condition, SqlScope scope)
     {
-        ArgumentNullException.ThrowIfNull(condition);
-        ArgumentNullException.ThrowIfNull(scope);
         return Evaluators.TryGetValue(condition.GetType(), out var evaluate)
             ? evaluate(condition, scope)
             : SqlRefusal.Refuse<bool?>(SqlServerErrors.NotSupported(SqlText.Of(condition), condition.StartLine), scope.Context.Logger);
@@ -74,29 +74,33 @@ public static class SqlPredicates
         return true;
     }
 
-    private static IGenericResult<bool?> Ok(bool? value) => GenericResult<bool?>.Success(value);
+    [ReturnsResultCodes]
+    private static Result<bool?> Ok(bool? value) => value is null ? Result<bool?>.NoValue() : Result<bool?>.Succeeded(value);
 
-    private static IGenericResult<bool?> Comparison(BooleanComparisonExpression comparison, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> Comparison(BooleanComparisonExpression comparison, SqlScope scope)
     {
         var left = SqlExpressions.Evaluate(comparison.FirstExpression, scope);
-        if (left.IsFailure)
-            return left.ToNewResult<bool?>();
+        if (!left.HasSucceeded(out var leftValue))
+            return left.PassUp<bool?>();
 
         var right = SqlExpressions.Evaluate(comparison.SecondExpression, scope);
-        if (right.IsFailure)
-            return right.ToNewResult<bool?>();
+        if (!right.HasSucceeded(out var rightValue))
+            return right.PassUp<bool?>();
 
         var type = comparison.ComparisonType;
         if (type is BooleanComparisonType.IsDistinctFrom or BooleanComparisonType.IsNotDistinctFrom)
-            return Distinct(type, left.Value, right.Value, comparison, scope);
+            return Distinct(type, leftValue, rightValue, comparison, scope);
 
-        return TryCompare(type, left.Value, right.Value, out var holds)
+        return TryCompare(type, leftValue, rightValue, out var holds)
             ? Ok(holds)
             : SqlRefusal.Refuse<bool?>(SqlServerErrors.ConversionFailed("the type compared with", comparison.StartLine), scope.Context.Logger);
     }
 
     // IS [NOT] DISTINCT FROM treats two NULLs as the same and is never unknown.
-    private static IGenericResult<bool?> Distinct(BooleanComparisonType type, object? left, object? right, BooleanComparisonExpression comparison, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<bool?> Distinct(BooleanComparisonType type, object? left, object? right, BooleanComparisonExpression comparison, SqlScope scope)
     {
         var same = left is null && right is null;
         if (left is not null && right is not null)
@@ -110,21 +114,23 @@ public static class SqlPredicates
         return Ok(type == BooleanComparisonType.IsNotDistinctFrom ? same : !same);
     }
 
-    private static IGenericResult<bool?> Logical(BooleanBinaryExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> Logical(BooleanBinaryExpression expression, SqlScope scope)
     {
         var left = Evaluate(expression.FirstExpression, scope);
-        if (left.IsFailure)
+        if (!left.HasSucceeded(out var leftValue))
             return left;
 
         var isAnd = expression.BinaryExpressionType == BooleanBinaryExpressionType.And;
-        if (left.Value == !isAnd)
+        if (leftValue == !isAnd)
             return left;
 
         var right = Evaluate(expression.SecondExpression, scope);
-        if (right.IsFailure)
+        if (!right.HasSucceeded(out var rightValue))
             return right;
 
-        return Ok(isAnd ? And(left.Value, right.Value) : Or(left.Value, right.Value));
+        return Ok(isAnd ? And(leftValue, rightValue) : Or(leftValue, rightValue));
     }
 
     private static bool? And(bool? left, bool? right)
@@ -133,31 +139,37 @@ public static class SqlPredicates
     private static bool? Or(bool? left, bool? right)
         => left == true || right == true ? true : left == false && right == false ? false : null;
 
-    private static IGenericResult<bool?> Not(BooleanExpression operand, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> Not(BooleanExpression operand, SqlScope scope)
     {
         var value = Evaluate(operand, scope);
-        return value.IsFailure || value.Value is null ? value : Ok(!value.Value);
+        return !value.HasSucceeded(out var valueValue) || valueValue is null ? value : Ok(!valueValue);
     }
 
-    private static IGenericResult<bool?> IsNull(BooleanIsNullExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> IsNull(BooleanIsNullExpression expression, SqlScope scope)
     {
         var value = SqlExpressions.Evaluate(expression.Expression, scope);
-        return value.IsFailure ? value.ToNewResult<bool?>() : Ok((value.Value is null) != expression.IsNot);
+        return !value.HasSucceeded(out var valueValue) ? value.PassUp<bool?>() : Ok((valueValue is null) != expression.IsNot);
     }
 
-    private static IGenericResult<bool?> In(InPredicate predicate, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> In(InPredicate predicate, SqlScope scope)
     {
         var value = SqlExpressions.Evaluate(predicate.Expression, scope);
-        if (value.IsFailure)
-            return value.ToNewResult<bool?>();
+        if (!value.HasSucceeded(out var valueValue))
+            return value.PassUp<bool?>();
 
         var candidates = predicate.Subquery is { } subquery
             ? InMemorySelect.Column(subquery.QueryExpression, scope)
             : Values(predicate.Values, scope);
-        if (candidates.IsFailure)
-            return candidates.ToNewResult<bool?>();
+        if (!candidates.HasSucceeded(out var candidatesValue))
+            return candidates.PassUp<bool?>();
 
-        var found = Member(value.Value, candidates.Value!);
+        var found = Member(valueValue, candidatesValue!);
         return Ok(predicate.NotDefined ? Negate(found) : found);
     }
 
@@ -181,28 +193,32 @@ public static class SqlPredicates
 
     private static bool? Negate(bool? value) => value is null ? null : !value;
 
-    private static IGenericResult<IReadOnlyList<object?>> Values(IList<ScalarExpression> expressions, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<object?>> Values(IList<ScalarExpression> expressions, SqlScope scope)
     {
         var values = new List<object?>(expressions.Count);
         foreach (var expression in expressions)
         {
             var value = SqlExpressions.Evaluate(expression, scope);
-            if (value.IsFailure)
-                return value.ToNewResult<IReadOnlyList<object?>>();
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<IReadOnlyList<object?>>();
 
-            values.Add(value.Value);
+            values.Add(valueValue);
         }
 
-        return GenericResult<IReadOnlyList<object?>>.Success(values);
+        return Result<IReadOnlyList<object?>>.Succeeded(values);
     }
 
-    private static IGenericResult<bool?> Like(LikePredicate predicate, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> Like(LikePredicate predicate, SqlScope scope)
     {
         var parts = Values([predicate.FirstExpression, predicate.SecondExpression, .. Optional(predicate.EscapeExpression)], scope);
-        if (parts.IsFailure)
-            return parts.ToNewResult<bool?>();
+        if (!parts.HasSucceeded(out var partsValue))
+            return parts.PassUp<bool?>();
 
-        var values = parts.Value!;
+        var values = partsValue!;
         if (values[0] is null || values[1] is null)
             return Ok(null);
 
@@ -213,13 +229,15 @@ public static class SqlPredicates
 
     private static ScalarExpression[] Optional(ScalarExpression? expression) => expression is null ? [] : [expression];
 
-    private static IGenericResult<bool?> Between(BooleanTernaryExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> Between(BooleanTernaryExpression expression, SqlScope scope)
     {
         var parts = Values([expression.FirstExpression, expression.SecondExpression, expression.ThirdExpression], scope);
-        if (parts.IsFailure)
-            return parts.ToNewResult<bool?>();
+        if (!parts.HasSucceeded(out var partsValue))
+            return parts.PassUp<bool?>();
 
-        var v = parts.Value!;
+        var v = partsValue!;
         if (!TryCompare(BooleanComparisonType.GreaterThanOrEqualTo, v[0], v[1], out var low) || !TryCompare(BooleanComparisonType.LessThanOrEqualTo, v[0], v[2], out var high))
             return SqlRefusal.Refuse<bool?>(SqlServerErrors.ConversionFailed("the type compared with", expression.StartLine), scope.Context.Logger);
 
@@ -227,9 +245,11 @@ public static class SqlPredicates
         return Ok(expression.TernaryExpressionType == BooleanTernaryExpressionType.NotBetween ? Negate(inside) : inside);
     }
 
-    private static IGenericResult<bool?> Exists(ExistsPredicate predicate, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool?> Exists(ExistsPredicate predicate, SqlScope scope)
     {
         var rows = InMemorySelect.Rows(predicate.Subquery.QueryExpression, scope);
-        return rows.IsFailure ? rows.ToNewResult<bool?>() : Ok(rows.Value!.Rows.Any());
+        return !rows.HasSucceeded(out var rowsValue) ? rows.PassUp<bool?>() : Ok(rowsValue!.Rows.Count > 0);
     }
 }

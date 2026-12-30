@@ -50,19 +50,19 @@ public sealed class PreAuthenticationReadContextTests
 
             // The account's home tenant is deliberately a different one: a user may act in any tenant
             // they are a member of, so the home tenant is not what eligibility checks (FDW-825).
-            return GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration
+            return Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration
             {
                 Id = principal.Id, TenantId = Guid.NewGuid(), IsActive = active,
             });
         });
-        var tenants = new Mock<ITenantProvider>();
+        var tenants = new Mock<ITenantAccess>();
         tenants.Setup(p => p.ValidateTenantAccess(tenantId, principal.Id.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(!notAMember));
+            .ReturnsAsync(Result<bool>.Succeeded(!notAMember));
 
         var result = await new UserAccountEligibility(users.Object, accessor).MayBeIssued(principal, tenants.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permitted.ShouldBe(permitted);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permitted.ShouldBe(permitted);
         accessor.Current.ShouldBeSameAs(previous);
     }
 
@@ -80,13 +80,13 @@ public sealed class PreAuthenticationReadContextTests
 
                 // The login lands in the DEFAULT membership, not the first one or the home tenant.
                 IReadOnlyList<HeldTenant> rows = [new HeldTenant(Guid.NewGuid(), false, null), new HeldTenant(tenantId, true, null)];
-                return Task.FromResult(GenericResult<IReadOnlyList<HeldTenant>>.Success(rows));
+                return Task.FromResult(Result<IReadOnlyList<HeldTenant>>.Succeeded(rows));
             });
 
         var result = await new UserTenantResolver(memberships.Object, accessor).TenantFor(userId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(tenantId);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(tenantId);
         accessor.Current.ShouldBeNull();
     }
 
@@ -98,12 +98,12 @@ public sealed class PreAuthenticationReadContextTests
         var finance = Guid.NewGuid();
         var memberships = new Mock<IUserTenantsHeld>();
         IReadOnlyList<HeldTenant> rows = [new HeldTenant(Guid.NewGuid(), false, Guid.NewGuid()), new HeldTenant(tenantId, true, finance)];
-        memberships.Setup(p => p.Get(userId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<HeldTenant>>.Success(rows));
+        memberships.Setup(p => p.Get(userId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<HeldTenant>>.Succeeded(rows));
 
         var landing = await new UserTenantResolver(memberships.Object, new AuthenticationContextAccessor()).LandingFor(userId, TestContext.Current.CancellationToken);
 
-        landing.IsSuccess.ShouldBeTrue();
-        landing.Value.ShouldBe(new Landing(tenantId, finance));
+        landing.HasSucceeded(out var landingValue).ShouldBeTrue();
+        landingValue.ShouldBe(new Landing(tenantId, finance));
     }
 
     [Fact]
@@ -113,11 +113,11 @@ public sealed class PreAuthenticationReadContextTests
         var tenantId = Guid.NewGuid();
         var memberships = new Mock<IUserTenantsHeld>();
         IReadOnlyList<HeldTenant> rows = [new HeldTenant(tenantId, true, null)];
-        memberships.Setup(p => p.Get(userId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<HeldTenant>>.Success(rows));
+        memberships.Setup(p => p.Get(userId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<HeldTenant>>.Succeeded(rows));
 
         var landing = await new UserTenantResolver(memberships.Object, new AuthenticationContextAccessor()).LandingFor(userId, TestContext.Current.CancellationToken);
 
-        landing.Value.ShouldBe(new Landing(tenantId, null));
+        landing.ShouldHaveSucceeded().ShouldBe(new Landing(tenantId, null));
     }
 
     [Theory]
@@ -133,8 +133,7 @@ public sealed class PreAuthenticationReadContextTests
         identities.Setup(p => p.Get(It.IsAny<CancellationToken>())).Returns(() =>
         {
             accessor.Current.ShouldNotBeNull().IsSystemContext.ShouldBeTrue();
-            return Task.FromResult(GenericResult<IReadOnlyList<IExternalIdentityImplementationConfiguration>>.Success(
-                [new ExternalIdentityConfiguration { UserId = userId, Issuer = "trusted-issuer", ExternalSubject = "known-subject", IsActive = true }]));
+            return Task.FromResult(Result<IReadOnlyList<IExternalIdentityImplementationConfiguration>>.Succeeded([new ExternalIdentityConfiguration { UserId = userId, Issuer = "trusted-issuer", ExternalSubject = "known-subject", IsActive = true }]));
         });
         // The binding stamps a resolved row's first use, and that write runs under the same system
         // context the read does.
@@ -144,21 +143,21 @@ public sealed class PreAuthenticationReadContextTests
             .Returns(() =>
             {
                 accessor.Current.ShouldNotBeNull().IsSystemContext.ShouldBeTrue();
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             });
 
         var tenants = new Mock<ITenantResolver>();
         tenants.Setup(p => p.LandingFor(userId, It.IsAny<CancellationToken>())).Returns(() =>
         {
             accessor.Current.ShouldNotBeNull().IsSystemContext.ShouldBeTrue();
-            return Task.FromResult(GenericResult<Landing>.Success(new Landing(tenantId, null)));
+            return Task.FromResult(Result<Landing>.Succeeded(new Landing(tenantId, null)));
         });
 
         var result = await new ExternalIdentityBinding(identities.Object, tenants.Object, accessor)
             .Resolve(issuer, subject, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        (result.Value is not null).ShouldBe(bound);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        (resultValue is not null).ShouldBe(bound);
         accessor.Current.ShouldBeNull();
         tenants.Verify(p => p.LandingFor(userId, It.IsAny<CancellationToken>()), bound ? Times.Once() : Times.Never());
         identities.Verify(

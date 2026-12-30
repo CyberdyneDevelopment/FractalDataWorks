@@ -32,37 +32,35 @@ public sealed class VectorMemoryStore : IVectorMemoryStore
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<VectorMemoryEntry?>> Get(Guid key, CancellationToken ct = default)
-    {
-        _store.TryGetValue(key, out var entry);
-        return Task.FromResult(GenericResult<VectorMemoryEntry?>.Success(entry));
-    }
+    [ReturnsResultCodes]
+    public Task<Result<VectorMemoryEntry>> Get(Guid key, CancellationToken ct = default) =>
+        Task.FromResult(_store.TryGetValue(key, out var entry) ? Result<VectorMemoryEntry>.Succeeded(entry) : Result<VectorMemoryEntry>.NoValue());
 
     /// <inheritdoc />
-    public Task<IGenericResult> Set(Guid key, VectorMemoryEntry value, CancellationToken ct = default)
+    [ReturnsResultCodes]
+    public Task<Result> Set(Guid key, VectorMemoryEntry value, CancellationToken ct = default)
     {
-        if (value == null) throw new ArgumentNullException(nameof(value));
         _store[key] = value;
-        IntelligenceLog.MemoryRecorded(_logger, key);
-        return Task.FromResult(GenericResult.Success());
+        IntelligenceLog<VectorMemoryStore>.MemoryRecorded(_logger, key);
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Remove(Guid key, CancellationToken ct = default)
+    [ReturnsResultCodes]
+    public Task<Result> Remove(Guid key, CancellationToken ct = default)
     {
         _store.TryRemove(key, out _);
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<VectorMemoryEntry>>> Get(CancellationToken ct = default)
-    {
-        var entries = _store.Values.ToList().AsReadOnly();
-        return Task.FromResult(GenericResult<IReadOnlyList<VectorMemoryEntry>>.Success(entries));
-    }
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<VectorMemoryEntry>>> Get(CancellationToken ct = default) =>
+        Task.FromResult(Result<IReadOnlyList<VectorMemoryEntry>>.Succeeded(_store.Values.ToList().AsReadOnly()));
 
     /// <inheritdoc />
-    public Task<IGenericResult> Record(string content, IReadOnlyDictionary<string, string>? metadata = null)
+    [ReturnsResultCodes]
+    public Task<Result> Record(string content, IReadOnlyDictionary<string, string>? metadata = null, CancellationToken cancellationToken = default)
     {
         var id = Guid.NewGuid();
         var entry = new VectorMemoryEntry
@@ -73,11 +71,12 @@ public sealed class VectorMemoryStore : IVectorMemoryStore
             Metadata = metadata ?? ImmutableDictionary<string, string>.Empty
         };
 
-        return Set(id, entry);
+        return Set(id, entry, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<VectorMemoryEntry>>> Recall(string query, int limit = 5)
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<VectorMemoryEntry>>> Recall(string query, int limit = 5, CancellationToken cancellationToken = default)
     {
         var results = _store.Values
             .Where(m => m.Content.Contains(query, StringComparison.OrdinalIgnoreCase))
@@ -86,7 +85,7 @@ public sealed class VectorMemoryStore : IVectorMemoryStore
             .ToList()
             .AsReadOnly();
 
-        IntelligenceLog.MemoryRecalled(_logger, query, results.Count);
-        return Task.FromResult(GenericResult<IReadOnlyList<VectorMemoryEntry>>.Success(results));
+        IntelligenceLog<VectorMemoryStore>.MemoryRecalled(_logger, query, results.Count);
+        return Task.FromResult(Result<IReadOnlyList<VectorMemoryEntry>>.Succeeded(results));
     }
 }

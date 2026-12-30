@@ -1,3 +1,5 @@
+using Fdw.Services.Descriptions;
+using Fdw.Services.Descriptions.Abstractions;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Abstractions;
@@ -14,6 +16,8 @@ using Fdw.Services.Pipelines.Webhooks;
 using Fdw.ServiceTypes;
 using Fdw.ServiceTypes.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Pipelines.Abstractions.Rights;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -24,8 +28,9 @@ using Fdw.Services.Results;
 namespace Fdw.Services.Pipelines;
 
 /// <summary>
-/// ServiceTypeCollection for the pipeline-service domain (gateway-backed pipeline
-/// configuration provider). Distinct from the EtlPipelineTypes engine collection.
+/// ServiceTypeCollection for the services a host gives pipelines (stored scripts, webhook triggers, the owner of a new
+/// pipeline). Distinct from <see cref="PipelineTypes"/>, the Pipeline domain, which registers the pipe.Pipeline
+/// configuration provider (FDW-6244).
 ///
 /// Why discovery is not restricted to this compilation: the orchestration domain
 /// (Fdw.Services.Etl.Projects) composes pipelines and so sits above this package, and its option
@@ -48,45 +53,42 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
     public static string ConfigurationConnection => PlatformConnection.Name;
 
     /// <summary>
-    /// The connection this domain's operational rows live in. The host must set it; there is no default.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately without an initializer, unlike <see cref="ConfigurationConnection"/>. That one may
-    /// default because <c>PlatformConfiguration</c> is declared in <c>configurationSchema.json</c> and
-    /// is therefore known before any row is read. An operational store is a row INSIDE that store, so a
-    /// default here would name a store the application merely hopes exists — the absence the
-    /// no-fallbacks rule exists to catch, rather than the ConfigurationConnection case it resembles.
-    /// Not proven at registration: every host registers this domain as part of the platform bootstrap,
-    /// including hosts that never touch its operational store, so refusing to start them would demand
-    /// a value a correct host cannot supply. The sites that read it report it instead.
-    /// </remarks>
-    public static string? OperationalConnection { get; set; }
-
-    /// <summary>
-    /// Sets this collection's Register body: the option collect, then this domain's configuration provider.
+    /// Sets this collection's Register body: the owner of a new pipeline, the stored scripts and webhook triggers, then the option collect.
     /// </summary>
     static PipelineServiceTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ScriptConfigurationProvider>();
+        AttachesAtStart<WebhookTriggerConfigurationProvider>();
+
+        var initializeOptions = InitializationFunc;
+
+        // The stored script and webhook trigger lists search the descriptions and read each member's own in their one query (FDW-8145): a store that holds either
+        // table and declares no descriptions is refused here, not at the first list.
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (!initialized.HasSucceeded(out _))
+                return initialized;
+
+            var queries = host.Services.GetRequiredService<IDescriptionQueries>();
+            var declared = queries.DeclaredBeside(ConfigurationConnection, "Script");
+            if (declared.IsSuccess)
+                declared = queries.DeclaredBeside(ConfigurationConnection, "WebhookTrigger");
+
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
+        });
+
         Registration((builder, loggerFactory) =>
         {
-            builder.Services.TryAddSingleton<IPipelineConfigurationProvider>(sp =>
-                new PipelineServiceConfigurationProvider(
-                    sp.GetRequiredService<ILogger<PipelineServiceConfigurationProvider>>(),
-                    sp.GetRequiredService<IConfigurationGatewayProvider>(), PipelineServiceTypes.ConfigurationConnection, "pipe", "Pipeline",
-                    ConfigurationPlacementSource.From(sp)));
-            // Also published as the concrete class because the list, lookup, query and templates bases read the domain's records
-            // (IDomainRecordProvider<DomainConfiguration>), which the netstandard2.0 interface cannot declare (FDW-4638).
-            builder.Services.TryAddSingleton<PipelineServiceConfigurationProvider>(
-                sp => (PipelineServiceConfigurationProvider)sp.GetRequiredService<IPipelineConfigurationProvider>());
-            builder.Services.TryAddSingleton<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>(
-                sp => sp.GetRequiredService<IPipelineConfigurationProvider>());
+            // The pipe.Pipeline configuration provider is the Pipeline domain's own and is registered by PipelineTypes (FDW-6244).
 
             // Decides which organization a new pipeline belongs to (FDW-4573). Scoped: it reads the caller's ambient authentication context and the scoped organization scope.
             builder.Services.TryAddScoped<PipelineOwner>(sp =>
                 new PipelineOwner(
                     sp.GetRequiredService<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(),
                     sp.GetRequiredService<Fdw.Services.Authorization.Abstractions.IOrganizationScope>(),
-                    sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.IOrganizationProvider>(),
+                    sp.GetRequiredService<Fdw.Services.Multitenancy.Abstractions.IOrganizationConfigurationProvider>(),
                     sp.GetService<ILogger<PipelineOwner>>()));
 
             // A stored SQL script is its own domain with one implementation, Sql (FDW-1442). It is registered beside the
@@ -101,7 +103,8 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
                 var domain = new ScriptConfigurationProvider(
                     sp.GetRequiredService<ILogger<ScriptConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
-                    PipelineServiceTypes.ConfigurationConnection, "pipe", "Script");
+                    PipelineServiceTypes.ConfigurationConnection, "pipe", "Script",
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("Sql", sp.GetRequiredService<SqlScriptConfigurationProvider>());
                 return domain;
             });
@@ -121,22 +124,26 @@ public partial class PipelineServiceTypes : ServiceTypeCollectionBase<PipelineSe
                 var domain = new WebhookTriggerConfigurationProvider(
                     sp.GetRequiredService<ILogger<WebhookTriggerConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(),
-                    PipelineServiceTypes.ConfigurationConnection, "pipe", "WebhookTrigger");
+                    PipelineServiceTypes.ConfigurationConnection, "pipe", "WebhookTrigger",
+                    sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>());
                 domain.Register("Webhook", sp.GetRequiredService<WebhookTriggerImplementationProvider>());
                 return domain;
             });
             builder.Services.TryAddSingleton<IWebhookTriggerConfigurationProvider>(sp => sp.GetRequiredService<WebhookTriggerConfigurationProvider>());
+            // The webhooks that carry run roles, which a save of a pipeline is judged against (FDW-11040).
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IRunRightsHolders, WebhookRunRightsHolders>(sp => new WebhookRunRightsHolders(
+                sp.GetRequiredService<WebhookTriggerConfigurationProvider>(), sp.GetRequiredService<IAuthenticationContextAccessor>())));
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IWebhookTriggerImplementationConfiguration>>(
                 sp => sp.GetRequiredService<IWebhookTriggerConfigurationProvider>());
 
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

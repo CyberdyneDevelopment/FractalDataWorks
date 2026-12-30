@@ -28,10 +28,10 @@ public sealed class MsSqlDdlGeneratorForeignKeyActionTests
 
         var result = _sut.GenerateSql(Table(onDelete: action, onUpdate: action));
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain($"ON DELETE {keyword}");
-        result.Value.ShouldContain($"ON UPDATE {keyword}");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain($"ON DELETE {keyword}");
+        resultValue.ShouldContain($"ON UPDATE {keyword}");
     }
 
     [Fact]

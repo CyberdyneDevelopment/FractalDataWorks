@@ -4,7 +4,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Fdw.Data.Abstractions.Rows;
+using Fdw.Data.MsSql.Logging;
+using Fdw.Messages;
 using Fdw.Services.Connections.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Translators;
 
@@ -44,13 +47,13 @@ internal static class MsSqlRowStaging
 
     /// <summary>
     /// Serializes <paramref name="columns"/> of every row to one JSON array. A row that lacks a column, or a binary
-    /// value, is refused with a reason instead of being sent as a NULL.
+    /// value, is refused with its own coded message instead of being sent as a NULL (FDW-6952).
     /// </summary>
     /// <param name="rows">The source rows: dictionaries of column values or entities with matching properties.</param>
     /// <param name="columns">The columns to read from each row.</param>
-    /// <param name="problem">Why the rows cannot be staged, or <see langword="null"/>.</param>
+    /// <param name="problem">The coded message that says why the rows cannot be staged, or <see langword="null"/>.</param>
     /// <returns>The JSON array, or <see langword="null"/> when <paramref name="problem"/> is set.</returns>
-    internal static string? Serialize(IEnumerable rows, IReadOnlyList<string> columns, out string? problem)
+    internal static string? Serialize(IEnumerable rows, IReadOnlyList<string> columns, out IGenericMessage? problem)
     {
         var all = new List<Dictionary<string, object?>>();
         var rowNumber = 0;
@@ -62,13 +65,13 @@ internal static class MsSqlRowStaging
             {
                 if (!RowValues.TryRead(row, column, out var value, out _))
                 {
-                    problem = $"source row {rowNumber} has no column '{column}'";
+                    problem = MsSqlRowStagingLog<MsSqlSetBasedBatch>.RowColumnMissing(NullLogger<MsSqlSetBasedBatch>.Instance, rowNumber, column);
                     return null;
                 }
 
                 if (value is byte[])
                 {
-                    problem = $"column '{column}' is binary, which a set-based load does not carry";
+                    problem = MsSqlRowStagingLog<MsSqlSetBasedBatch>.BinaryColumn(NullLogger<MsSqlSetBasedBatch>.Instance, column);
                     return null;
                 }
 

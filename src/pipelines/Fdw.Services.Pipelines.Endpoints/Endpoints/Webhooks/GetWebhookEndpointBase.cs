@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Etl.Execution;
@@ -27,7 +28,7 @@ public abstract class GetWebhookEndpointBase : CrudGetEndpointBase<WebhookNameRe
         IPipelineConfigurationProvider pipelines,
         IRoleGrants grants) : base(logger)
     {
-        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger);
+        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger.ForOwner<WebhookTriggers>());
     }
 
     /// <inheritdoc />
@@ -37,6 +38,8 @@ public abstract class GetWebhookEndpointBase : CrudGetEndpointBase<WebhookNameRe
     protected override string GetResourceIdentifier(WebhookNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<WebhookPayload?>> FindByIdentifier(WebhookNameRequest request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<WebhookPayload?>> FindByIdentifier(WebhookNameRequest request, CancellationToken ct) =>
         _triggers.FindPayload(request.Name, ct);
 }

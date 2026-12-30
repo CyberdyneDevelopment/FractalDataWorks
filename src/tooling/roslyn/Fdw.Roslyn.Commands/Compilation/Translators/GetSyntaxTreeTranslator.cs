@@ -34,36 +34,31 @@ public sealed class GetSyntaxTreeTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<SyntaxTreeData>>> Translate(
+    [ReturnsResultCodes(31001, 91007, 91009)]
+    public override async Task<Result<QueryResult<SyntaxTreeData>>> Translate(
         GetSyntaxTreeCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetSyntaxTreeTranslatorLog.Retrieving(Logger, command.FilePath, command.IncludeTrivia);
+        GetSyntaxTreeTranslatorLog<RoslynCommandTranslatorBase>.Retrieving(Logger, command.FilePath, command.IncludeTrivia);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetSyntaxTreeTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<SyntaxTreeData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetSyntaxTreeTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<SyntaxTreeData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxTree = await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxTree is null)
         {
-            GetSyntaxTreeTranslatorLog.FailedToGetSyntaxTree(Logger, command.FilePath);
-            return GenericResult<QueryResult<SyntaxTreeData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxTree"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxTree"), Logger);
         }
 
         var root = await syntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
@@ -109,8 +104,8 @@ public sealed class GetSyntaxTreeTranslator
             $"Retrieved syntax tree for {command.FilePath}",
             data);
 
-        GetSyntaxTreeTranslatorLog.Retrieved(Logger, command.FilePath, data.NodeCount);
+        GetSyntaxTreeTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, command.FilePath, data.NodeCount);
 
-        return GenericResult<QueryResult<SyntaxTreeData>>.Success(result);
+        return Result<QueryResult<SyntaxTreeData>>.Succeeded(result);
     }
 }

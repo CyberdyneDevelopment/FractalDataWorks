@@ -21,7 +21,8 @@ public sealed class TruncateLoadStepCommandBuilder : LoadStepCommandBuilderBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input) => Built(new DeleteCommand { AllRows = true });
+    [ReturnsResultCodes]
+    public override Result<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input) => Built(new DeleteCommand { AllRows = true });
 
     /// <inheritdoc/>
     public override IReadOnlyList<string> RequiredCapabilities(PipelineLoadStepConfiguration row) => [];

@@ -44,23 +44,27 @@ public abstract class GetRootConfigurationTypesEndpointBase : CrudListEndpointBa
         "Returns configuration types that are top-level (no parent configuration).";
 
     /// <summary>Loads all root configuration types.</summary>
-    protected override Task<IGenericResult<List<ConfigurationTypeSummaryDto>>> LoadItems(CancellationToken ct)
-    {
-        var items = MapRootTypes();
-        return Task.FromResult(GenericResult<List<ConfigurationTypeSummaryDto>>.Success(items.ToList()));
-    }
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<ConfigurationTypeSummaryDto>>> LoadItems(CancellationToken ct) => Task.FromResult(MapRootTypes());
 
     /// <summary>Maps all containers to summary DTOs, sorted by category and display name.</summary>
     /// <remarks>
     /// Why: All containers are roots — IDataNode owns parent-child structure.
     /// IConfigurationType.GetRoots() was removed in FDW-395 Phase 6.
     /// </remarks>
-    protected virtual IReadOnlyList<ConfigurationTypeSummaryDto> MapRootTypes()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Result<List<ConfigurationTypeSummaryDto>> MapRootTypes()
     {
-        return _containerLookup.All()
+        var containers = _containerLookup.All();
+        if (!containers.HasSucceeded(out var containersValue) || containersValue is null)
+            return containers.PassUp<List<ConfigurationTypeSummaryDto>>();
+
+        return Result<List<ConfigurationTypeSummaryDto>>.Succeeded(containersValue
             .Select(ConfigurationTypeMapper.ToSummary)
             .OrderBy(t => t.Category, StringComparer.Ordinal)
             .ThenBy(t => t.DisplayName, StringComparer.Ordinal)
-            .ToList();
+            .ToList());
     }
 }

@@ -20,16 +20,18 @@ public sealed class ObjectIdFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var name = call.Text(0);
-        if (name.IsFailure)
-            return name.ToNewResult<object?>();
+        if (!name.HasSucceeded(out var nameValue))
+            return name.PassUp<object?>();
 
-        var type = call.Arguments.Count > 1 ? call.Text(1) : GenericResult<string?>.Success(null);
-        if (type.IsFailure)
-            return type.ToNewResult<object?>();
+        var type = call.Arguments.Count > 1 ? call.Text(1) : Result<string?>.NoValue();
+        if (!type.HasSucceeded(out var typeValue))
+            return type.PassUp<object?>();
 
-        return CatalogLookup.ObjectId(call, name.Value, type.Value);
+        return CatalogLookup.ObjectId(call, nameValue, typeValue);
     }
 }

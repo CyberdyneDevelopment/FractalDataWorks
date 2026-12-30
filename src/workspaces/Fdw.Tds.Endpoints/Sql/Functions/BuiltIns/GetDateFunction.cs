@@ -20,7 +20,8 @@ public sealed class GetDateFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodes]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         return SqlFunctionCall.Ok(call.Context.RequestTime.LocalDateTime);
     }

@@ -78,19 +78,20 @@ public sealed class NearestCommandBuilder<T>
     /// Builds the search, or refuses naming the first part not given or not usable.
     /// </summary>
     /// <returns>The command and its target, or why it could not be built.</returns>
-    public IGenericResult<VectorizedDataGatewayCall<IReadOnlyList<NearestResult<T>>>> Build()
+    [ReturnsResultCodeRange(20000, 20001)]
+    public Result<VectorizedDataGatewayCall<IReadOnlyList<NearestResult<T>>>> Build()
     {
         var refusal = Refusal();
         if (refusal is not null)
-            return GenericResult<VectorizedDataGatewayCall<IReadOnlyList<NearestResult<T>>>>.Failure(refusal);
+            return Failure.From(refusal);
 
-        return GenericResult<VectorizedDataGatewayCall<IReadOnlyList<NearestResult<T>>>>.Success(
-            new VectorizedDataGatewayCall<IReadOnlyList<NearestResult<T>>>(
+        return Result<VectorizedDataGatewayCall<IReadOnlyList<NearestResult<T>>>>.Succeeded(new VectorizedDataGatewayCall<IReadOnlyList<NearestResult<T>>>(
                 new NearestCommand<T> { VectorField = _vectorField, Vector = _vector, Metric = _metric, Take = _take },
                 new DataStoreTarget(_dataStoreName, _pathName, _containerName)));
     }
 
     // The first part not given, or not usable; none when the search is whole.
+    [ReturnsResultCodeRange(20000, 20001)]
     private IGenericMessage? Refusal()
     {
         var logger = NullLogger<NearestCommandBuilder<T>>.Instance;
@@ -104,12 +105,12 @@ public sealed class NearestCommandBuilder<T>
         })
         {
             if (part.Missing)
-                return NearestCommandLog.RequiredValueMissing(logger, part.Name);
+                return NearestCommandLog<NearestCommandBuilder<T>>.RequiredValueMissing(logger, part.Name);
         }
 
         if (_vector.Count == 0)
-            return NearestCommandLog.InvalidInput(logger, "Vector", "a vector has at least one number");
+            return NearestCommandLog<NearestCommandBuilder<T>>.InvalidInput(logger, "Vector", "a vector has at least one number");
 
-        return _take < 1 ? NearestCommandLog.InvalidInput(logger, "Take", "at least one row is asked for") : null;
+        return _take < 1 ? NearestCommandLog<NearestCommandBuilder<T>>.InvalidInput(logger, "Take", "at least one row is asked for") : null;
     }
 }

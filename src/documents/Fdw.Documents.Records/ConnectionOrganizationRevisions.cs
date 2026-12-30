@@ -17,14 +17,18 @@ internal sealed class ConnectionOrganizationRevisions : IOrganizationRevisions
     /// <param name="runner">Sends the commands for the store's organization.</param>
     public ConnectionOrganizationRevisions(DocumentRecordCommandRunner runner)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner = runner;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IOrganizationRevision>> Current(Guid organizationId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IOrganizationRevision>> Current(Guid organizationId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new GetOrganizationRevisionCommand(organizationId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IOrganizationRevision>> Start(Guid organizationId, CancellationToken cancellationToken = default) =>
-        _runner.Run(organizationId, new StartOrganizationRevisionCommand(organizationId), cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IOrganizationRevision>> Start(Guid organizationId, CancellationToken cancellationToken = default) =>
+        _runner.Run(organizationId, new StartOrganizationRevisionCommand(organizationId, _runner.TenantId), cancellationToken);
 }

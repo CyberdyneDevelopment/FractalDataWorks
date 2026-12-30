@@ -33,28 +33,25 @@ public sealed class AnalyzeCouplingTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<CouplingAnalysisData>>> Translate(
+    [ReturnsResultCodes(21021, 31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<CouplingAnalysisData>>> Translate(
         AnalyzeCouplingCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AnalyzeCouplingTranslatorLog.Analyzing(Logger, command.FilePath, command.Line, command.Column);
+        AnalyzeCouplingTranslatorLog<RoslynCommandTranslatorBase>.Analyzing(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AnalyzeCouplingTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AnalyzeCouplingTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +60,7 @@ public sealed class AnalyzeCouplingTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            AnalyzeCouplingTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -74,9 +69,7 @@ public sealed class AnalyzeCouplingTranslator
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            AnalyzeCouplingTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<QueryResult<CouplingAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         // Calculate Efferent Coupling (Ce)
@@ -185,8 +178,8 @@ public sealed class AnalyzeCouplingTranslator
             $"Coupling for '{typeSymbol.Name}': Ce={ce}, Ca={ca}, Instability={instability:F2}",
             data);
 
-        AnalyzeCouplingTranslatorLog.Analyzed(Logger, typeSymbol.ToDisplayString(), ce, ca, instability);
+        AnalyzeCouplingTranslatorLog<RoslynCommandTranslatorBase>.Analyzed(Logger, typeSymbol.ToDisplayString(), ce, ca, instability);
 
-        return GenericResult<QueryResult<CouplingAnalysisData>>.Success(result);
+        return Result<QueryResult<CouplingAnalysisData>>.Succeeded(result);
     }
 }

@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.Types;
 
@@ -22,11 +24,16 @@ public sealed class WindowsAuthConfiguration : MsSqlAuthenticationConfiguration
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values) => GenericResult.Success();
+    [ReturnsResultCodes]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => Result.Succeeded();
 
     /// <inheritdoc/>
-    public override IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
-        => GenericResult<string>.Success("Integrated Security=True;");
+    [ReturnsResultCodes]
+    public override Result ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+    {
+        builder.IntegratedSecurity = true;
+        return Result.Succeeded();
+    }
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>

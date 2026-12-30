@@ -7,6 +7,7 @@ using Fdw.Data.DataStores.Abstractions;
 using Fdw.Data.Http.Results;
 using Fdw.Results;
 using IDataNodePath = Fdw.Data.DataStores.Abstractions.IDataPath;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Http.Paths;
 
@@ -32,7 +33,7 @@ public sealed class HttpPath : PathBase, IDataPath<IStorageContainer>, IReaddres
         IReadOnlyDictionary<string, PathParameter>? parameters = null)
         : base("HttpPath")
     {
-        PathValue = path ?? throw new ArgumentNullException(nameof(path));
+        PathValue = path;
         _containers = containers?.ToList() ?? [];
         _parameters = parameters != null
             ? parameters.ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.Ordinal)
@@ -61,7 +62,7 @@ public sealed class HttpPath : PathBase, IDataPath<IStorageContainer>, IReaddres
         var queryAt = address.IndexOf('?', StringComparison.Ordinal);
         var route = queryAt < 0 ? address : address[..queryAt];
         var query = queryAt < 0 ? string.Empty : address[queryAt..];
-        var prefix = route[..(route.LastIndexOf('/') + 1)];
+        var prefix = route[..(route.AsSpan().LastIndexOf('/') + 1)];
         return new HttpPath(prefix + namePart + query, _containers, _parameters);
     }
 
@@ -105,22 +106,21 @@ public sealed class HttpPath : PathBase, IDataPath<IStorageContainer>, IReaddres
         return new HttpPath(resolvedPath, _containers, _parameters);
     }
 
-    IGenericResult IDataNodePath.ValidateParameters(IDictionary<string, object> parameters)
+    [ReturnsResultCodes(20000)]
+    Result IDataNodePath.ValidateParameters(IDictionary<string, object> parameters, ILogger logger)
     {
         if (!((IDataNodePath)this).RequiresParameters)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         foreach (var param in _parameters.Values.Where(p => p.IsRequired))
         {
             if (parameters == null || !parameters.ContainsKey(param.Name))
             {
-                return GenericResult.Failure(
-                    DataHttpResultCodes.ByName("RequiredParameterMissing"),
-                    ResultDetails.Create().With("ParameterName", param.Name));
+                return Failure.From(DataHttpResultCodes.ByName("RequiredParameterMissing"), logger, ResultDetails.Create().With("ParameterName", param.Name));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     IDataNodePath? IDataNodePath.GetParent() => null;

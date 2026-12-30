@@ -15,7 +15,7 @@ internal static class RoleChangeRefusal
     /// <param name="refused">The failed result.</param>
     /// <param name="httpContext">The request, for the correlation id.</param>
     /// <returns>The response to send.</returns>
-    internal static IResult Of(IGenericResult refused, HttpContext httpContext)
+    internal static IResult Of(Result refused, HttpContext httpContext)
     {
         var (statusCode, problem) = ResultHttpStatusMapper.Map(refused, httpContext);
         return TypedResults.Json(problem, statusCode: statusCode);

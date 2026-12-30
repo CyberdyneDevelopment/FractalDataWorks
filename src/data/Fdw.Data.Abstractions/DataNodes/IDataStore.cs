@@ -13,12 +13,19 @@ namespace Fdw.Data.Abstractions;
 /// are its <see cref="Paths"/>. The tree is built complete by the per-transport builder and navigated
 /// synchronously; there is no eager/lazy split.
 /// </remarks>
+[ReturnsResultCodeRange(30000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataStore : IDataNode
 {
     /// <summary>
     /// Gets the identifier of the connection that provides physical access to this store.
     /// </summary>
-    Guid ConnectionId { get; }
+    /// <remarks>
+    /// Null for a store that states none (FDW-8771): one a host declares in its <c>configurationSchema.json</c> with only its name and implementation, which is
+    /// linked to its connection by its implementation, and a <see cref="DetachedDataStore"/>. A store configured at run time of a real type always states one;
+    /// the builder refuses it without. No empty or invented id stands in for the absence.
+    /// </remarks>
+    Guid? ConnectionId { get; }
 
     /// <summary>
     /// Gets whether the host declared this store in its <c>configurationSchema.json</c> for the platform's own use,
@@ -47,5 +54,5 @@ public interface IDataStore : IDataNode
     /// Success with the matching <see cref="IDataNodePath"/>, or Failure when no path with
     /// <paramref name="name"/> exists. Callers MUST check <c>IsSuccess</c> before using <c>.Value</c>.
     /// </returns>
-    IGenericResult<IDataNodePath> Path(string name);
+    Result<IDataNodePath> Path(string name);
 }

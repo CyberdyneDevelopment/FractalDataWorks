@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -56,19 +57,21 @@ public sealed class SortTransformType : TransformTypeBase
     public override IReadOnlyList<StageMember> Members => OwnedMembers;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodes(91015)]
+    public override Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
         CancellationToken cancellationToken = default)
     {
         var name = configuration is PipelineTransformConfiguration { Name: { } named } ? named : Kind;
-        return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-            EtlLog.TransformRequiresBatchExecution(context.Logger, name)));
+        return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<SortTransformType>.TransformRequiresBatchExecution(context.Logger.ForOwner<SortTransformType>(), name)));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodes(61003)]
+    [ReturnsResultCodeRange(20101, 20103)]
+    public override Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -76,15 +79,13 @@ public sealed class SortTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, Kind, configuration.GetType().Name)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<SortTransformType>.WrongConfigurationType(context.Logger.ForOwner<SortTransformType>(), Kind, configuration.GetType().Name)));
         }
 
         var problem = FirstProblem(config.SortFields.Select(f => (f.FieldName, f.Direction)).ToList());
         if (problem is not null)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                TransformLog.TransformParamsInvalid(context.Logger, config.Name, Kind, problem)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(TransformLog<SortTransformType>.TransformParamsInvalid(context.Logger.ForOwner<SortTransformType>(), config.Name, Kind, problem)));
         }
 
         var fields = config.SortFields.OrderBy(f => f.Ordinal).ToList();
@@ -92,42 +93,46 @@ public sealed class SortTransformType : TransformTypeBase
         var names = fields.Select(f => f.FieldName).ToList();
         foreach (var record in records)
         {
+            // Why per row (FDW-7428): this stage holds the whole input, so a cancel can land only in this loop and before and after the sort.
+            cancellationToken.ThrowIfCancellationRequested();
             if (!RecordKeyReader.TryRead(record, names, out _, out var missing))
             {
-                return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                    TransformLog.RecordFieldMissing(context.Logger, config.Name, Kind, missing!)));
+                return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(TransformLog<SortTransformType>.RecordFieldMissing(context.Logger.ForOwner<SortTransformType>(), config.Name, Kind, missing!)));
             }
         }
 
+        // The sort itself is one call in the framework, over a comparer, so the token is checked before it starts and after it ends and not during it.
+        cancellationToken.ThrowIfCancellationRequested();
         var values = new OrderValueComparer();
         var ordered = Order(records, fields, values);
+        cancellationToken.ThrowIfCancellationRequested();
         if (values.Problem is { } incomparable)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                TransformLog.ValuesNotComparable(context.Logger, config.Name, Kind, string.Join(",", names), incomparable.Left, incomparable.Right)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(TransformLog<SortTransformType>.ValuesNotComparable(context.Logger.ForOwner<SortTransformType>(), config.Name, Kind, string.Join(",", names), incomparable.Left, incomparable.Right)));
         }
 
-        TransformLog.SortApplied(context.Logger, config.Name, ordered.Count, string.Join(",", fields.Select(f => $"{f.FieldName} {f.Direction}")));
-        return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(ordered));
+        TransformLog<SortTransformType>.SortApplied(context.Logger.ForOwner<SortTransformType>(), config.Name, ordered.Count, string.Join(",", fields.Select(f => $"{f.FieldName} {f.Direction}")));
+        return Task.FromResult(Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(ordered));
     }
 
     /// <inheritdoc />
-    public override IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
+    [ReturnsResultCodes(20101, 61003)]
+    public override Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
     {
         if (target is not PipelineTransformConfiguration config)
         {
-            return GenericResult.Failure(EtlLog.WrongConfigurationType(logger, spec.Name, target.GetType().Name));
+            return Failure.From(EtlLog<SortTransformType>.WrongConfigurationType(logger.ForOwner<SortTransformType>(), spec.Name, target.GetType().Name));
         }
 
         if (spec is not ITransformOrderingSpec ordering)
         {
-            return GenericResult.Failure(TransformLog.TransformParamsInvalid(logger, spec.Name, Kind, "the request cannot carry sort fields"));
+            return Failure.From(TransformLog<SortTransformType>.TransformParamsInvalid(logger.ForOwner<SortTransformType>(), spec.Name, Kind, "the request cannot carry sort fields"));
         }
 
         var problem = FirstProblem(ordering.SortFields.Select(f => (f.FieldName, f.Direction)).ToList());
         if (problem is not null)
         {
-            return GenericResult.Failure(TransformLog.TransformParamsInvalid(logger, spec.Name, Kind, problem));
+            return Failure.From(TransformLog<SortTransformType>.TransformParamsInvalid(logger.ForOwner<SortTransformType>(), spec.Name, Kind, problem));
         }
 
         config.SortFields = ordering.SortFields
@@ -140,8 +145,8 @@ public sealed class SortTransformType : TransformTypeBase
             })
             .ToList();
 
-        EtlLog.TransformSpecMapped(logger, spec.Name, spec.OperationType);
-        return GenericResult.Success();
+        EtlLog<SortTransformType>.TransformSpecMapped(logger.ForOwner<SortTransformType>(), spec.Name, spec.OperationType);
+        return Result.Succeeded();
     }
 
     // Why stated here and shared by the runtime and the spec mapping: a Sort step that cannot run is refused when it is

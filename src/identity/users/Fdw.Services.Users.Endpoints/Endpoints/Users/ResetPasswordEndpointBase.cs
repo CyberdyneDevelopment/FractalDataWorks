@@ -32,7 +32,7 @@ public abstract class ResetPasswordEndpointBase : Endpoint<ResetPasswordRequest>
 {
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IUserCredentialService _credentialService;
-    private readonly ILogger _logger;
+    private readonly ILogger<ResetPasswordEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ResetPasswordEndpointBase"/> class.
@@ -43,7 +43,7 @@ public abstract class ResetPasswordEndpointBase : Endpoint<ResetPasswordRequest>
     protected ResetPasswordEndpointBase(
         IUserConfigurationProvider userProvider,
         IUserCredentialService credentialService,
-        ILogger logger)
+        ILogger<ResetPasswordEndpointBase> logger)
     {
         _userProvider = userProvider;
         _credentialService = credentialService;
@@ -90,8 +90,8 @@ public abstract class ResetPasswordEndpointBase : Endpoint<ResetPasswordRequest>
     {
         if (!Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User))
         {
-            UserEndpointLog.ResetPasswordRequiresPlatformAdmin(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ResetPasswordForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<ResetPasswordEndpointBase>.ResetPasswordRequiresPlatformAdmin(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ResetPasswordEndpointBase>.ResetPasswordForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -100,42 +100,42 @@ public abstract class ResetPasswordEndpointBase : Endpoint<ResetPasswordRequest>
             var userResult = Guid.TryParse(req.IdOrName, out var requestedId)
             ? await _userProvider.Get(requestedId, ct).ConfigureAwait(false)
             : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false);
-            if (userResult.IsFailure)
+            if (!userResult.HasSucceeded(out var user))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (userResult.Value is null)
+            if (user is null)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ResetPasswordUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ResetPasswordEndpointBase>.ResetPasswordUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             // Credentials key on the user's durable id -- the Users domain row's -- not on the
             // implementation row's own Id; the change-password path keys on the same one.
-            var userId = userResult.Value.Id;
+            var userId = user.Id;
 
             // A password nobody can sign in with is a credential that should not exist (FDW-910).
             var usable = await PasswordAdmission.Check(Resolve<ISignInMethodAdmission>(), userId, ct).ConfigureAwait(false);
-            if (usable.IsFailure)
+            if (!usable.HasSucceeded(out var usableValue))
             {
-                UserEndpointLog.PasswordAdmissionUndecided(_logger, req.IdOrName);
+                UserEndpointLog<ResetPasswordEndpointBase>.PasswordAdmissionUndecided(_logger, req.IdOrName);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(usable, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (!usable.Value)
+            if (!usableValue)
             {
-                UserEndpointLog.PasswordNotUsable(_logger, "reset the password", req.IdOrName);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ResetPasswordNoEnabledPasswordSignIn(_logger)), HttpContext)).ConfigureAwait(false);
+                UserEndpointLog<ResetPasswordEndpointBase>.PasswordNotUsable(_logger, "reset the password", req.IdOrName);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ResetPasswordEndpointBase>.ResetPasswordNoEnabledPasswordSignIn(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             var storeResult = await _credentialService.Store(userId, "Password", req.NewPassword, ct).ConfigureAwait(false);
             if (!storeResult.IsSuccess)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ResetPasswordFailedToResetPassword(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(storeResult.Caused(UserEndpointLog<ResetPasswordEndpointBase>.ResetPasswordFailedToResetPassword(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
@@ -156,8 +156,8 @@ public abstract class ResetPasswordEndpointBase : Endpoint<ResetPasswordRequest>
         }
         catch (Exception ex)
         {
-            UserEndpointLog.OperationFailed(_logger, ex, "reset-password", req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ResetPasswordFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<ResetPasswordEndpointBase>.OperationFailed(_logger, ex, "reset-password", req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ResetPasswordEndpointBase>.ResetPasswordFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

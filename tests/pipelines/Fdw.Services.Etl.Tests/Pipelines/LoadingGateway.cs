@@ -1,5 +1,6 @@
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data.RowSources.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
@@ -10,7 +11,7 @@ namespace Fdw.Services.Etl.Tests.Pipelines;
 /// <summary>
 /// A gateway fake for the load tests (FDW-1109): serves a source a page at a time, accepts the pipeline's inserts, upserts
 /// and truncates by data set, and serves and records the watermark row by data store. It records what happened, in order,
-/// in a shared event list ("read@2", "insert:2", "upsert:2", "truncate", "watermark:read", "watermark:insert").
+/// in a shared event list ("open", "closed after 5", "insert:2", "upsert:2", "truncate", "watermark:read", "watermark:insert").
 /// </summary>
 internal sealed class LoadingGateway
 {
@@ -30,16 +31,12 @@ internal sealed class LoadingGateway
         var gateway = new Mock<IDataGateway>();
 
         gateway
-            .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
-                It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataSetTarget target, CancellationToken cancellationToken) =>
             {
-                var paging = ((IQueryCommand)command).Paging;
-                var skip = paging is null ? 0 : paging.Skip;
-                events.Add($"read@{skip}");
-                IGenericResult<IEnumerable<Dictionary<string, object?>>> page =
-                    GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(source.Skip(skip).Take(paging?.Take ?? int.MaxValue).ToList());
-                return Task.FromResult(page);
+                events.Add("open");
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([.. source], events)));
             });
 
         gateway
@@ -55,8 +52,8 @@ internal sealed class LoadingGateway
                 events.Add(label == "truncate" ? "truncate" : $"{label}:{count}");
                 Loads.Add(command);
                 return Task.FromResult(failLoads && label != "truncate"
-                    ? GenericResult<int>.Failure(new GenericMessage("load refused"))
-                    : GenericResult<int>.Success(count));
+                    ? Failure.From(new GenericMessage("load refused"))
+                    : Result<int>.Succeeded(count));
             });
 
         gateway
@@ -65,8 +62,8 @@ internal sealed class LoadingGateway
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken) =>
             {
                 events.Add("watermark:read");
-                IGenericResult<IEnumerable<EtlPipelineWatermarkRecord>> rows =
-                    GenericResult<IEnumerable<EtlPipelineWatermarkRecord>>.Success(watermarks is null ? new List<EtlPipelineWatermarkRecord>() : watermarks.ToList());
+                Result<IEnumerable<EtlPipelineWatermarkRecord>> rows =
+                    Result<IEnumerable<EtlPipelineWatermarkRecord>>.Succeeded(watermarks is null ? new List<EtlPipelineWatermarkRecord>() : watermarks.ToList());
                 return Task.FromResult(rows);
             });
 
@@ -83,12 +80,12 @@ internal sealed class LoadingGateway
                 events.Add(command is InsertCommand<EtlPipelineWatermarkRecord> ? "watermark:insert" : "watermark:update");
                 WatermarkWrites.Add(record);
                 return Task.FromResult(failWatermarkWrite
-                    ? GenericResult<int>.Failure(new GenericMessage("watermark refused"))
-                    : GenericResult<int>.Success(1));
+                    ? Failure.From(new GenericMessage("watermark refused"))
+                    : Result<int>.Succeeded(1));
             });
 
         var provider = new Mock<IDataGatewayProvider>();
-        provider.Setup(p => p.ByName("Main")).Returns(gateway.Object);
+        provider.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
         Provider = provider.Object;
     }
 

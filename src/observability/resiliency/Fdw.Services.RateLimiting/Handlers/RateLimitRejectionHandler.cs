@@ -71,8 +71,8 @@ public static class RateLimitRejectionHandler
         // Log the rejection via MessageLogging
         if (logger != null)
         {
-            RateLimitLog.RequestRejected(logger, clientId);
-            RateLimitLog.RetryAfterSet(logger, retryAfterSeconds, clientId);
+            RateLimitLog<RateLimiterOptions>.RequestRejected(logger, clientId);
+            RateLimitLog<RateLimiterOptions>.RetryAfterSet(logger, retryAfterSeconds, clientId);
         }
 
         // Write JSON response body

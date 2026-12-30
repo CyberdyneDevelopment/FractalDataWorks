@@ -12,6 +12,7 @@ using Fdw.Web.RestEndpoints.Crud;
 using Fdw.Web.RestEndpoints.Models;
 using Fdw.Web.RestEndpoints.Pagination;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.RestEndpoints.Tests.Crud;
@@ -27,9 +28,15 @@ public sealed class LookupEndpointBaseTests
 {
     private static ListSearch Search(string query)
     {
-        var context = new DefaultHttpContext();
+        // The most ids one call states is the keys one statement carries (FDW-7106).
+        var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
+        gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddSingleton(gateways.Object).BuildServiceProvider(),
+        };
         context.Request.QueryString = new QueryString(query);
-        return ListSearch.Parse(context, NullLogger.Instance).Value!;
+        return ListSearch.Parse(context, NullLogger<LookupEndpointBaseTests>.Instance).ShouldHaveSucceeded()!;
     }
 
     [Fact]
@@ -94,10 +101,10 @@ public sealed class LookupEndpointBaseTests
 
         var item = await endpoint.Summarize(new DomainConfiguration { Id = id, Name = "Breweries", Domain = "DataSet", Implementation = "Simple" });
 
-        item.IsSuccess.ShouldBeTrue();
-        item.Value!.Id.ShouldBe(id);
-        item.Value.Name.ShouldBe("Breweries");
-        item.Value.Implementation.ShouldBe("Simple");
+        item.HasSucceeded(out var itemValue).ShouldBeTrue();
+        itemValue!.Id.ShouldBe(id);
+        itemValue.Name.ShouldBe("Breweries");
+        itemValue.Implementation.ShouldBe("Simple");
     }
 
     [Fact]
@@ -109,7 +116,7 @@ public sealed class LookupEndpointBaseTests
     private sealed class WidgetLookup : LookupEndpointBase<DomainConfiguration>
     {
         public WidgetLookup()
-            : base(NullLogger.Instance)
+            : base(NullLogger<LookupEndpointBase<DomainConfiguration>>.Instance)
         {
         }
 
@@ -123,18 +130,17 @@ public sealed class LookupEndpointBaseTests
 
         public void Ask(ListSearch search) => Search = search;
 
-        public Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> Load(PaginatedListRequest paging)
+        public Task<Result<ConfigurationPage<DomainConfiguration>>> Load(PaginatedListRequest paging)
             => LoadPage(paging, CancellationToken.None);
 
-        public Task<IGenericResult<LookupItem>> Summarize(DomainConfiguration row) => ToSummary(row, CancellationToken.None);
+        public Task<Result<LookupItem>> Summarize(DomainConfiguration row) => ToSummary(row, CancellationToken.None);
 
         public bool Offers(DomainConfiguration row) => Includes(row);
 
-        protected override Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
+        protected override Task<Result<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
         {
             Asked = query;
-            return Task.FromResult(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(query.Skip, query.Take, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+            return Task.FromResult(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(query.Skip, query.Take, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
         }
     }
 }

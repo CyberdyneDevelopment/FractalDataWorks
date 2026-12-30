@@ -10,10 +10,10 @@ using Fdw.Data.RowSources.Json;
 using Fdw.Results;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
-using Microsoft.Extensions.Logging;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Http.Abstractions.Tests;
 
@@ -96,8 +96,8 @@ public class HttpProtocolBaseRowExtractionTests
             flattenSeparator: ".");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var rows = result.Value.ShouldBeOfType<List<Dictionary<string, object?>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var rows = resultValue.ShouldBeOfType<List<Dictionary<string, object?>>>();
         rows.Count.ShouldBe(2);
     }
 
@@ -114,8 +114,8 @@ public class HttpProtocolBaseRowExtractionTests
             flattenSeparator: ".");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var rows = result.Value.ShouldBeOfType<List<Dictionary<string, object?>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var rows = resultValue.ShouldBeOfType<List<Dictionary<string, object?>>>();
         var row0 = rows[0];
         // Top-level "id" field on the Feature
         row0.ContainsKey("id").ShouldBeTrue();
@@ -135,8 +135,8 @@ public class HttpProtocolBaseRowExtractionTests
             flattenSeparator: ".");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var rows = result.Value.ShouldBeOfType<List<Dictionary<string, object?>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var rows = resultValue.ShouldBeOfType<List<Dictionary<string, object?>>>();
         var row0 = rows[0];
         // Flattened "properties.mag" — stored as double by JsonStreamRowSource
         row0.ContainsKey("properties.mag").ShouldBeTrue();
@@ -156,8 +156,8 @@ public class HttpProtocolBaseRowExtractionTests
             flattenSeparator: ".");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var rows = result.Value.ShouldBeOfType<List<Dictionary<string, object?>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var rows = resultValue.ShouldBeOfType<List<Dictionary<string, object?>>>();
         var row0 = rows[0];
         row0["properties.place"].ShouldBe("X");
     }
@@ -177,8 +177,8 @@ public class HttpProtocolBaseRowExtractionTests
             flattenSeparator: ".");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var rows = result.Value.ShouldBeOfType<List<Dictionary<string, object?>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var rows = resultValue.ShouldBeOfType<List<Dictionary<string, object?>>>();
         var row0 = rows[0];
         // geometry.type is flattened from the nested geometry object
         row0.ContainsKey("geometry.type").ShouldBeTrue();
@@ -200,7 +200,7 @@ public class HttpProtocolBaseRowExtractionTests
         var result = new TestableHttpProtocol().Extract(GeoJsonFeatureCollection, container);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("ContinueOnError");
     }
 
@@ -212,7 +212,7 @@ public class HttpProtocolBaseRowExtractionTests
         // The netstandard base knows no format; only a protocol that answers for one reads rows.
         var result = new TestHttpProtocol().ExtractForTest(GeoJsonFeatureCollection, BuildContainer(recordSelector: "features"));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // -----------------------------------------------------------------------
@@ -270,8 +270,8 @@ public class HttpProtocolBaseRowExtractionTests
             flattenSeparator: ".");
 
         // The row source returns 0 rows when the selector resolves to a non-array (no throw).
-        result.IsSuccess.ShouldBeTrue();
-        var rows = result.Value.ShouldBeOfType<List<Dictionary<string, object?>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var rows = resultValue.ShouldBeOfType<List<Dictionary<string, object?>>>();
         rows.Count.ShouldBe(0);
     }
 
@@ -291,7 +291,7 @@ public class HttpProtocolBaseRowExtractionTests
             flattenSeparator: ".");
 
         // Assert — must fail loud, not swallow or return empty rows
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -313,7 +313,7 @@ public class HttpProtocolBaseRowExtractionTests
         };
         var context = new HttpProtocolContext(
             new Mock<IGenericConfiguration>().Object,
-            new Mock<ILoggerFactory>().Object,
+            NullLoggerFactory.Instance,
             null, null, null);
 
         // Act
@@ -325,8 +325,8 @@ public class HttpProtocolBaseRowExtractionTests
             System.Threading.CancellationToken.None);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var rows = result.Value.ShouldBeOfType<List<Dictionary<string, object?>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var rows = resultValue.ShouldBeOfType<List<Dictionary<string, object?>>>();
         rows.Count.ShouldBe(2);
     }
 
@@ -345,7 +345,7 @@ public class HttpProtocolBaseRowExtractionTests
         };
         var context = new HttpProtocolContext(
             new Mock<IGenericConfiguration>().Object,
-            new Mock<ILoggerFactory>().Object,
+            NullLoggerFactory.Instance,
             null, null, null);
 
         // Act
@@ -357,8 +357,8 @@ public class HttpProtocolBaseRowExtractionTests
             System.Threading.CancellationToken.None);
 
         // Assert — falls through to JsonSerializer.Deserialize, not row extraction
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 }
 
@@ -375,26 +375,26 @@ internal sealed class TestableHttpProtocol : HttpProtocolBase
 
     private static readonly JsonRowSourceType Json = new();
 
-    public static IGenericResult<object?> ExtractRows(
+    public static Result<object?> ExtractRows(
         string content,
         string? recordSelector,
         bool flattenNestedObjects,
         string flattenSeparator)
         => new TestableHttpProtocol().ExtractRowsFromContent(
-            content, JsonContainer(recordSelector, flattenNestedObjects, flattenSeparator));
+            content, JsonContainer(recordSelector, flattenNestedObjects, flattenSeparator), NullLogger.Instance);
 
-    public IGenericResult<object?> Extract(string content, IStorageContainer container) => ExtractRowsFromContent(content, container);
+    public Result<object?> Extract(string content, IStorageContainer container) => ExtractRowsFromContent(content, container, NullLogger.Instance);
 
     public static bool CheckIsRowCollection(System.Type type) => IsRowCollectionType(type);
 
     protected override bool HasRowReaderForFormat(IStorageContainer container) => true;
 
-    protected override IGenericResult<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
+    protected override Result<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
     {
         var options = Json.CreateOptions(container);
-        return options.IsFailure
-            ? options.ToNewResult<IRowSourceReader?>()
-            : GenericResult<IRowSourceReader?>.Success(Json.CreateReader(content, options.Value!));
+        return !options.HasSucceeded(out var optionsValue)
+            ? options.PassUp<IRowSourceReader?>()
+            : Result<IRowSourceReader?>.Succeeded(Json.CreateReader(content, optionsValue!));
     }
 
     public static IStorageContainer JsonContainer(

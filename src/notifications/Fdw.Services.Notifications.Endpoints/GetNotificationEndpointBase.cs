@@ -17,7 +17,7 @@ public abstract class GetNotificationEndpointBase : CrudGetEndpointBase<Notifica
 {
     private readonly INotificationConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetNotificationEndpointBase"/> class.</summary>
     protected GetNotificationEndpointBase(ILogger<GetNotificationEndpointBase> logger, INotificationConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -36,18 +36,26 @@ public abstract class GetNotificationEndpointBase : CrudGetEndpointBase<Notifica
     protected override string GetResourceIdentifier(NotificationNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<NotificationDetailDto?>> FindByIdentifier(NotificationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<NotificationDetailDto?>> FindByIdentifier(NotificationNameRequest request, CancellationToken ct)
     {
-        NotificationEndpointLog.GettingNotification(Logger, request.Name);
+        NotificationEndpointLog<CrudGetEndpointBase<NotificationNameRequest, NotificationDetailDto>>.GettingNotification(Logger, request.Name);
 
         var notificationResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
-        if (!notificationResult.IsSuccess || notificationResult.Value is null)
+        // A failed read is passed up with its own code; only a notification that is not there answers with no value, which is the not-found answer (FDW-8952).
+        if (notificationResult.IsNone)
         {
-            NotificationEndpointLog.NotificationNotFound(Logger, request.Name);
-            return GenericResult<NotificationDetailDto?>.Success(null);
+            NotificationEndpointLog<CrudGetEndpointBase<NotificationNameRequest, NotificationDetailDto>>.NotificationNotFound(Logger, request.Name);
+            return Result<NotificationDetailDto?>.NoValue();
         }
 
-        return GenericResult<NotificationDetailDto?>.Success(NotificationMapper.ToDetail(notificationResult.Value));
+        if (!notificationResult.HasSucceeded(out var notificationValue) || notificationValue is null)
+        {
+            return notificationResult.PassUp<NotificationDetailDto?>();
+        }
+
+        return Result<NotificationDetailDto?>.Succeeded(NotificationMapper.ToDetail(notificationValue));
     }
 }

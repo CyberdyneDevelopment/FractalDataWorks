@@ -19,7 +19,7 @@ namespace Fdw.ServiceTypes.Analyzers;
 /// ends in <c>Provider</c>, except <c>IServiceProvider</c>, <c>IConfigurationGatewayProvider</c> and
 /// <c>IDataGatewayProvider</c>; a type marked <c>[EndpointCrossCutting]</c>; or a type whose full name is in the
 /// <c>fdw_endpoint_cross_cutting_types</c> .editorconfig key (comma-separated, generic types by metadata name such as
-/// <c>Ns.IFoo`1</c>). That key is the one declared list of cross-cutting types Mike has not ruled on yet; when it is
+/// <c>Ns.IFoo`1</c>). That key is the one declared list of cross-cutting types not yet ruled on; when it is
 /// absent nothing beyond the other three is allowed.</para>
 /// <para>The rule ships disabled. A repository turns it on with
 /// <c>dotnet_diagnostic.FDW060.severity = error</c> and switches it off per folder until that folder's domain story

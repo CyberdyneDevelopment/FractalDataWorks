@@ -8,6 +8,8 @@ namespace Fdw.Services.Notifications.Abstractions;
 /// Sends a notification through a named notification rule. The rule's own conditions (enabled, scope) decide whether
 /// it sends; a rule that declines is a success that sent nothing.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRuleNotifier
 {
     /// <summary>
@@ -16,7 +18,7 @@ public interface IRuleNotifier
     /// <param name="ruleName">The notification rule name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the rule exists; a RuleNotFound failure when it does not.</returns>
-    Task<IGenericResult> Exists(string ruleName, CancellationToken cancellationToken = default);
+    Task<Result> Exists(string ruleName, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Sends a notification through its named rule.
@@ -24,5 +26,5 @@ public interface IRuleNotifier
     /// <param name="notification">The notification to send.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the notification was sent or the rule declined it; a failure when the rule, its channel or its severity is unusable or the send failed.</returns>
-    Task<IGenericResult> Notify(RuleNotification notification, CancellationToken cancellationToken = default);
+    Task<Result> Notify(RuleNotification notification, CancellationToken cancellationToken = default);
 }

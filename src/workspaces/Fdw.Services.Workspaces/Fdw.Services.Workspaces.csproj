@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <RootNamespace>Fdw.Services.Workspaces</RootNamespace>
     <AssemblyName>Fdw.Services.Workspaces</AssemblyName>
     <Nullable>enable</Nullable>
@@ -9,7 +9,13 @@
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <!-- Suppress XML documentation warnings for source-generated members -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fdw.Services.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\foundation\abstractions\Fdw.Abstractions\Fdw.Abstractions.csproj" />
@@ -34,6 +40,13 @@
     <ProjectReference Include="..\..\identity\multitenancy\Fdw.Services.Multitenancy.Abstractions\Fdw.Services.Multitenancy.Abstractions.csproj" />
     <ProjectReference Include="..\..\data\Fdw.Data\Fdw.Data.csproj" />
     <ProjectReference Include="..\..\foundation\validation\Fdw.Validation\Fdw.Validation.csproj" />
+    <ProjectReference Include="..\..\data\Fdw.Services.Descriptions\Fdw.Services.Descriptions.csproj" />
+    <ProjectReference Include="..\..\data\Fdw.Services.Descriptions.Abstractions\Fdw.Services.Descriptions.Abstractions.csproj" />
+    <ProjectReference Include="..\..\documents\Fdw.Documents.Records.Abstractions\Fdw.Documents.Records.Abstractions.csproj" />
+    <ProjectReference Include="..\..\connections\Fdw.Services.Connections.Abstractions\Fdw.Services.Connections.Abstractions.csproj" />
+    <ProjectReference Include="..\..\configuration\Fdw.Services.Settings\Fdw.Services.Settings.csproj" />
+    <ProjectReference Include="..\..\identity\users\Fdw.Services.Users\Fdw.Services.Users.csproj" />
+    <ProjectReference Include="..\..\identity\multitenancy\Fdw.Services.Multitenancy.Database\Fdw.Services.Multitenancy.Database.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -42,4 +55,9 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 
+  <!-- FDW-6919: the database tables this package owns ship with it (see Fdw.Schema.Database.Build). -->
+  <ItemGroup>
+    <None Include="Database\**\*.sql" Pack="true" PackagePath="database\%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive\**\*" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
 </Project>

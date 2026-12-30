@@ -10,7 +10,7 @@ This guide documents the inter-service communication patterns used across the Fr
 ```
                                  +------------------+
                                  |   reference-ui   |
-                                 |   (port 5007)    |
+                                 |   (port <port>)    |
                                  +--------+---------+
                                           |
                                     HTTPS (JWT)
@@ -18,7 +18,7 @@ This guide documents the inter-service communication patterns used across the Fr
                                           v
                               +-----------+-----------+
                               |      reference-api      |
-                              |      (port 5001)      |
+                              |      (port <port>)      |
                               |                       |
                               |  FastEndpoints + JWT  |
                               |  SignalR Hubs         |
@@ -32,7 +32,7 @@ This guide documents the inter-service communication patterns used across the Fr
                    v                 v          +---+
          +---------+------+  +------+--------+
          | reference-scheduler|  |   reference-etl   |
-         |  (port 5004)   |  |  (port 5002)  |
+         |  (port <port>)   |  |  (port <port>)  |
          +--------+-------+  +---------------+
                   |                   ^
              HTTP | (dispatch)        |
@@ -62,8 +62,8 @@ reference-api discovers backend service URLs through the `ServiceEndpoints` conf
 ```json
 {
   "ServiceEndpoints": {
-    "Scheduler": "http://localhost:5004",
-    "Etl": "http://localhost:5002"
+    "Scheduler": "http://<local-address>",
+    "Etl": "http://<local-address>"
   }
 }
 ```
@@ -89,7 +89,7 @@ Inter-service communication uses **typed API client packages** instead of raw `H
 | `Fdw.Services.Pipelines.Clients.Abstractions` | `Fdw.Services.Pipelines.Clients` | `IPipelineJobClient` | `PipelineJobHttpClient` | ETL job execution (trigger, status) |
 | `Fdw.Services.Scheduling.Clients.Abstractions` | `Fdw.Services.Scheduling.Clients` | `IScheduleClient` | `ScheduleHttpClient` | Schedule management |
 
-This architecture follows the standard FDW dependency inversion pattern: proxy endpoints and services depend on the interface (from `.Abstractions`), and the DI container resolves the HTTP implementation. The HTTP implementations inherit from `ApiClientBase` (in `Fdw.Web.Clients.Abstractions`) which provides `Get<T>()`, `Post<TReq,TRes>()`, `Put<T>()`, and `Delete()` methods with structured error handling via `IGenericResult<T>`.
+This architecture follows the standard FDW dependency inversion pattern: proxy endpoints and services depend on the interface (from `.Abstractions`), and the DI container resolves the HTTP implementation. The HTTP implementations inherit from `ApiClientBase` (in `Fdw.Web.Clients.Abstractions`) which provides `Get<T>()`, `Post<TReq,TRes>()`, `Put<T>()`, and `Delete()` methods with structured error handling via `Result<T>`.
 
 ### Client Registration
 
@@ -227,7 +227,7 @@ Configuration via `WebhookOptions` in `Reference.Etl.Server/Configuration/Webhoo
 ```json
 {
   "Webhooks": {
-    "CompletionUrl": "http://localhost:5001/api/v1/etl/webhook/completion",
+    "CompletionUrl": "http://<local-address>/api/v1/etl/webhook/completion",
     "TimeoutSeconds": 30
   }
 }
@@ -302,7 +302,7 @@ Configuration via `EtlDispatchConfiguration` in `Reference.Scheduler.Server/Conf
 ```csharp
 public class EtlDispatchConfiguration
 {
-    public string BaseUrl { get; set; } = "http://localhost:5002";
+    public string BaseUrl { get; set; } = "http://<local-address>";
     public int TimeoutSeconds { get; set; } = 30;
     public int MaxRetries { get; set; } = 3;
     public int RetryDelaySeconds { get; set; } = 2;
@@ -320,7 +320,7 @@ public class EtlDispatchConfiguration
 
 The delay doubles after each attempt (`delaySeconds *= 2`). `OperationCanceledException` is always rethrown to respect cancellation tokens. All other exceptions trigger retry with structured logging via `reference-schedulerLog`. When a retry eventually succeeds, a `DispatchRetrySucceeded` log entry is emitted noting the successful attempt number.
 
-When all retries are exhausted, the service returns `GenericResult.Failure()` with a `reference-schedulerLog.DispatchFailed` message.
+When all retries are exhausted, the service returns `Failure.From()` with a `reference-schedulerLog.DispatchFailed` message.
 
 ### Typed Client Timeouts
 
@@ -340,7 +340,7 @@ All inter-service HTTP communication uses `IHttpClientFactory` with typed client
 - **Per-client configuration** -- each typed client (`PipelineHttpClient`, `PipelineJobHttpClient`, `ScheduleHttpClient`) has its own base address and timeout.
 - **Type safety** -- consumers depend on `IPipelineClient`, `IPipelineJobClient`, or `IScheduleClient` interfaces, not raw `HttpClient`.
 - **Testability** -- the typed client interfaces can be mocked directly in tests without HTTP infrastructure.
-- **Railway results** -- all client methods return `IGenericResult<T>`, enabling consistent error handling at the call site.
+- **Railway results** -- all client methods return `Result<T>`, enabling consistent error handling at the call site.
 
 ### Framework-Level Resiliency
 
@@ -378,7 +378,7 @@ SignalR connections use JWT bearer token authentication. The reference-ui's `Cal
 options.AccessTokenProvider = async () =>
 {
     var result = await _tokenStorage.GetAccessToken();
-    return result.IsSuccess ? result.Value : null;
+    return result.HasSucceeded(out var token) ? token : null;
 };
 ```
 

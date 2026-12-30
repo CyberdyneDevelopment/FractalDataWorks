@@ -20,16 +20,17 @@ public sealed class RowMappingContext : RowMappingContextBase
     /// Creates a mapping context from a row source and container schema.
     /// This method should be called ONCE before reading any rows.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="source">The record cursor to read from.</param>
     /// <param name="container">The container with schema metadata.</param>
     /// <param name="converterCollection">Optional converter collection for type conversion lookup.</param>
     /// <param name="logger">Optional logger for diagnostic messages.</param>
     /// <returns>A pre-computed mapping context.</returns>
-    public static RowMappingContext Create(
+    public static RowMappingContext Create<TOwner>(
         IRecordCursor source,
         IStorageContainer container,
         IDataTypeConverters? converterCollection = null,
-        ILogger? logger = null)
+        ILogger<TOwner>? logger = null)
     {
         var fields = container.Schema.Fields;
         var count = fields.Count;
@@ -48,7 +49,7 @@ public sealed class RowMappingContext : RowMappingContextBase
             // Log if field not found (ordinal -1)
             if (ordinals[i] < 0 && logger != null)
             {
-                RowSourceLog.FieldNotFound(logger, field.Name);
+                RowSourceLog<TOwner>.FieldNotFound(logger, field.Name);
             }
 
             // Look up converter if we have a converter collection and field has type info

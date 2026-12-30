@@ -25,11 +25,11 @@ public sealed class DestinationGuidColumnsTests
         return graph;
     }
 
-    private static Func<string, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>> Fields(params GraphField[] fields) =>
-        (_, _) => Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(GenericResult<IReadOnlyList<GraphField>>.Success(fields));
+    private static Func<string, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>> Fields(params GraphField[] fields) =>
+        (_, _) => Task.FromResult<Result<IReadOnlyList<GraphField>>>(Result<IReadOnlyList<GraphField>>.Succeeded(fields));
 
-    private static Task<IReadOnlyList<GraphProblem>> Check(GraphPipelineConfiguration graph, Func<string, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>> fields) =>
-        DestinationGuidColumns.Problems(graph, fields, NullLogger.Instance, TestContext.Current.CancellationToken);
+    private static Task<IReadOnlyList<GraphProblem>> Check(GraphPipelineConfiguration graph, Func<string, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>> fields) =>
+        DestinationGuidColumns.Problems(graph, fields, NullLogger<DestinationGuidColumnsTests>.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -115,7 +115,7 @@ public sealed class DestinationGuidColumnsTests
     {
         var problems = await Check(
             Graph(),
-            (_, _) => Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(GenericResult<IReadOnlyList<GraphField>>.Failure(PipelineLoadLog.ValueSourceColumnsNotChecked(NullLogger.Instance, "test", "Orders"))));
+            (_, _) => Task.FromResult<Result<IReadOnlyList<GraphField>>>(Failure.From(PipelineLoadLog<DestinationGuidColumnsTests>.ValueSourceColumnsNotChecked(NullLogger<DestinationGuidColumnsTests>.Instance, "test", "Orders", "the store is down"))));
 
         problems.ShouldBeEmpty();
     }

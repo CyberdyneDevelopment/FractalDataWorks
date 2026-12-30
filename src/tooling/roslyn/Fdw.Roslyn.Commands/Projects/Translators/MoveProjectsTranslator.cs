@@ -36,17 +36,19 @@ public sealed class MoveProjectsTranslator
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<MutationResult<MoveProjectsResult>>> Translate(
+    [ReturnsResultCodes(21008, 31015, 91010)]
+    [ReturnsResultCodeRange(41000, 41001)]
+    public override Task<Result<MutationResult<MoveProjectsResult>>> Translate(
         MoveProjectsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        MoveProjectsTranslatorLog.Computing(Logger, command.Moves.Count);
+        MoveProjectsTranslatorLog<RoslynCommandTranslatorBase>.Computing(Logger, command.Moves.Count);
 
         var validationFailure = Validate(command, solution, Logger);
-        if (validationFailure != null)
+        if (!validationFailure.IsSuccess)
         {
-            return Task.FromResult(validationFailure);
+            return Task.FromResult(validationFailure.PassUp<MutationResult<MoveProjectsResult>>());
         }
 
         var solutionDir = Path.GetDirectoryName(solution.FilePath)!;
@@ -74,11 +76,10 @@ public sealed class MoveProjectsTranslator
 
         var pathChanges = ComputePathChanges(projectMoves, csprojChanges, slnxChanges);
 
-        MoveProjectsTranslatorLog.Computed(Logger, projectMoves.Count, csprojChanges.Count, slnxChanges.ProjectPathChanges.Count);
+        MoveProjectsTranslatorLog<RoslynCommandTranslatorBase>.Computed(Logger, projectMoves.Count, csprojChanges.Count, slnxChanges.ProjectPathChanges.Count);
 
-        return Task.FromResult<IGenericResult<MutationResult<MoveProjectsResult>>>(
-            GenericResult<MutationResult<MoveProjectsResult>>.Success(
-                new MutationResult<MoveProjectsResult>(
+        return Task.FromResult<Result<MutationResult<MoveProjectsResult>>>(
+            Result<MutationResult<MoveProjectsResult>>.Succeeded(new MutationResult<MoveProjectsResult>(
                     summary,
                     solution,
                     Array.Empty<FileChange>(),
@@ -115,16 +116,16 @@ public sealed class MoveProjectsTranslator
         return pathChanges;
     }
 
-    private static IGenericResult<MutationResult<MoveProjectsResult>>? Validate(
+    [ReturnsResultCodes(21008, 31015)]
+    [ReturnsResultCodeRange(41000, 41001)]
+    private static Result Validate(
         MoveProjectsCommand command,
         Solution solution,
         ILogger logger)
     {
         if (command.Moves.Count == 0)
         {
-            MoveProjectsTranslatorLog.NoMovesSpecified(logger);
-            return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
-                RoslynResultCodes.ByName("NoMovesSpecified"));
+            return Failure.From(RoslynResultCodes.ByName("NoMovesSpecified"), logger);
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -132,9 +133,7 @@ public sealed class MoveProjectsTranslator
         {
             if (!seen.Add(move.ProjectName))
             {
-                MoveProjectsTranslatorLog.DuplicateProjectInBatch(logger, move.ProjectName);
-                return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
-                    RoslynResultCodes.ByName("DuplicateProjectInBatch"),
+                return Failure.From(RoslynResultCodes.ByName("DuplicateProjectInBatch"), logger,
                     ResultDetails.Create("ProjectName", move.ProjectName));
             }
         }
@@ -147,23 +146,19 @@ public sealed class MoveProjectsTranslator
         {
             if (!projectsByName.TryGetValue(move.ProjectName, out var project))
             {
-                MoveProjectsTranslatorLog.ProjectNotFound(logger, move.ProjectName);
-                return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
-                    RoslynResultCodes.ByName("ProjectNotFound"),
+                return Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), logger,
                     ResultDetails.Create("ProjectName", move.ProjectName));
             }
 
             var currentSubfolder = ProjectPathComputer.GetCurrentSubfolder(project.FilePath!, sourceRoot);
             if (string.Equals(currentSubfolder, move.TargetFolder, StringComparison.OrdinalIgnoreCase))
             {
-                MoveProjectsTranslatorLog.TargetSameAsCurrent(logger, move.ProjectName);
-                return GenericResult<MutationResult<MoveProjectsResult>>.Failure(
-                    RoslynResultCodes.ByName("TargetSameAsCurrent"),
+                return Failure.From(RoslynResultCodes.ByName("TargetSameAsCurrent"), logger,
                     ResultDetails.Create("ProjectName", move.ProjectName));
             }
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
     private static Dictionary<string, Microsoft.CodeAnalysis.Project> BuildProjectLookup(Solution solution)

@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Buffering;
 using Fdw.Services.Etl.Projects.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -32,22 +33,22 @@ public sealed class OrchestrationNodeOrchestratorBackgroundService : BackgroundS
         IServiceScopeFactory scopeFactory,
         ILogger<OrchestrationNodeOrchestratorBackgroundService>? logger = null)
     {
-        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
-        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        _queue = queue;
+        _scopeFactory = scopeFactory;
         _logger = logger ?? NullLogger<OrchestrationNodeOrchestratorBackgroundService>.Instance;
     }
 
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        OrchestrationNodeOrchestratorLog.OrchestratorStarted(_logger);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorStarted(_logger);
 
         await foreach (var request in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
         {
             await ProcessRequest(request, stoppingToken).ConfigureAwait(false);
         }
 
-        OrchestrationNodeOrchestratorLog.OrchestratorStopping(_logger);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorStopping(_logger);
     }
 
     private async Task ProcessRequest(OrchestrationNodeExecutionRequest request, CancellationToken stoppingToken)
@@ -64,13 +65,19 @@ public sealed class OrchestrationNodeOrchestratorBackgroundService : BackgroundS
             }
             catch (OperationCanceledException ex) when (stoppingToken.IsCancellationRequested)
             {
-                OrchestrationNodeOrchestratorLog.OrchestratorCancelledDuringShutdown(
+                OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorCancelledDuringShutdown(
                     _logger, ex, request.RootNodeId.ToString("N"), request.ExecutionId);
             }
             catch (Exception ex)
             {
-                OrchestrationNodeOrchestratorLog.OrchestratorException(
+                OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorException(
                     _logger, ex, request.RootNodeId.ToString("N"), request.ExecutionId);
+            }
+            finally
+            {
+                // Why drained here too (FDW-9639): a run that ended by a stop or a fault has not drained its node records; they are written before its scope, which
+                // holds their inner writer, is disposed. A run that ended has drained already, and a second drain returns at once. None: the drain limit ends the wait.
+                _ = await scope.ServiceProvider.GetRequiredService<BufferedRunWriters>().Drain(CancellationToken.None).ConfigureAwait(false);
             }
         }
     }
@@ -95,6 +102,6 @@ public sealed class OrchestrationNodeOrchestratorBackgroundService : BackgroundS
         accessor.Current = request.TenantId is { } tenantId
             ? new SystemAuthenticationContext(tenantId)
             : new SystemAuthenticationContext();
-        OrchestrationNodeOrchestratorLog.ExecutionElevatedToSystemContext(_logger, request.ExecutionId, request.TenantId);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.ExecutionElevatedToSystemContext(_logger, request.ExecutionId, request.TenantId);
     }
 }

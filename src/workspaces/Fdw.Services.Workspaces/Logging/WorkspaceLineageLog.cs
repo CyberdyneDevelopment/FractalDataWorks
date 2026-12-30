@@ -8,8 +8,9 @@ namespace Fdw.Services.Workspaces.Logging;
 /// MessageLogging for the lineage views: the neighbourhood of a node, the search for one and the path between two (FDW-1091).
 /// </summary>
 /// <remarks>Declared beside the map log, so the endpoint package logs through it.</remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("WORKSPACES")]
-public static partial class WorkspaceLineageLog
+public static partial class WorkspaceLineageLog<T>
 {
     /// <summary>Logs the neighbourhood a request walked.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -24,7 +25,7 @@ public static partial class WorkspaceLineageLog
     [MessageLogging(EventId = 11620, Level = LogLevel.Debug,
         Message = "Lineage neighbourhood of '{nodeId}' ({direction}, depth {depth}): {nodeCount} nodes, {edgeCount} edges, truncated {truncated}")]
     public static partial IGenericMessage NeighbourhoodWalked(
-        ILogger logger, string nodeId, string direction, int depth, int nodeCount, int edgeCount, bool truncated);
+        ILogger<T> logger, string nodeId, string direction, int depth, int nodeCount, int edgeCount, bool truncated);
 
     /// <summary>Logs the groups and lines a lineage groups answer holds.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -36,7 +37,7 @@ public static partial class WorkspaceLineageLog
     // Why Debug: one outcome per request, which an operator reads only when tracing a slow or oversized answer.
     [MessageLogging(EventId = 11623, Level = LogLevel.Debug,
         Message = "Lineage groups by {groupBy} (limited to '{limit}'): {groupCount} groups, {lineCount} lines")]
-    public static partial IGenericMessage GroupsBuilt(ILogger logger, string groupBy, string limit, int groupCount, int lineCount);
+    public static partial IGenericMessage GroupsBuilt(ILogger<T> logger, string groupBy, string limit, int groupCount, int lineCount);
 
     /// <summary>Logs how many matches a lineage search found.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -45,7 +46,7 @@ public static partial class WorkspaceLineageLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     // Why Debug: one outcome per request, as for the neighbourhood.
     [MessageLogging(EventId = 11621, Level = LogLevel.Debug, Message = "Lineage search for '{text}' found {count} matches")]
-    public static partial IGenericMessage SearchAnswered(ILogger logger, string text, int count);
+    public static partial IGenericMessage SearchAnswered(ILogger<T> logger, string text, int count);
 
     /// <summary>Logs whether a path between two nodes was found.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -57,5 +58,5 @@ public static partial class WorkspaceLineageLog
     // Why Debug: one outcome per request, as for the neighbourhood.
     [MessageLogging(EventId = 11622, Level = LogLevel.Debug,
         Message = "Lineage path from '{source}' to '{target}' within {maxDepth} steps: {outcome}")]
-    public static partial IGenericMessage PathSearched(ILogger logger, string source, string target, int maxDepth, string outcome);
+    public static partial IGenericMessage PathSearched(ILogger<T> logger, string source, string target, int maxDepth, string outcome);
 }

@@ -39,28 +39,27 @@ public sealed class ParameterFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes(61007, 61008)]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (!context.Parameters.TryGetValue("name", out var name) || string.IsNullOrWhiteSpace(name))
         {
-            return Task.FromResult(GenericResult<object?>.Failure(
-                FieldTransformerLog.ParameterNameMissing(NullLogger.Instance)));
+            return Task.FromResult<Result<object?>>(Failure.From(FieldTransformerLog<ParameterFieldTransformer>.ParameterNameMissing(NullLogger<ParameterFieldTransformer>.Instance)));
         }
 
         if (string.Equals(name, "operatingDate", StringComparison.OrdinalIgnoreCase))
         {
-            return Task.FromResult(GenericResult<object?>.Success((object)context.OperatingDate));
+            return Task.FromResult(Result<object?>.Succeeded((object)context.OperatingDate));
         }
 
         if (string.Equals(name, "now", StringComparison.OrdinalIgnoreCase))
         {
-            return Task.FromResult(GenericResult<object?>.Success((object)context.ExecutionTimestamp));
+            return Task.FromResult(Result<object?>.Succeeded((object)context.ExecutionTimestamp));
         }
 
-        return Task.FromResult(GenericResult<object?>.Failure(
-            FieldTransformerLog.ParameterNameUnknown(NullLogger.Instance, name)));
+        return Task.FromResult<Result<object?>>(Failure.From(FieldTransformerLog<ParameterFieldTransformer>.ParameterNameUnknown(NullLogger<ParameterFieldTransformer>.Instance, name)));
     }
 }

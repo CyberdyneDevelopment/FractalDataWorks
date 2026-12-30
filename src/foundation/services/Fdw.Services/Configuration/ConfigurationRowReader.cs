@@ -45,7 +45,7 @@ public sealed class ConfigurationRowReader
     private readonly string _pathName;
     private readonly string _containerName;
     private readonly string[]? _cacheTags;
-    private readonly ILogger _logger;
+    private readonly ILogger<ConfigurationRowReader> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ConfigurationRowReader"/> class.</summary>
     /// <param name="gateways">Supplies the gateway onto the configuration store.</param>
@@ -57,13 +57,9 @@ public sealed class ConfigurationRowReader
     /// For a view: the containers, in the same schema, whose rows the view is made of. Null for a table, which is tagged by itself.
     /// </param>
     public ConfigurationRowReader(
-        IConfigurationGatewayProvider gateways, string dataStoreName, string pathName, string containerName, ILogger? logger = null,
+        IConfigurationGatewayProvider gateways, string dataStoreName, string pathName, string containerName, ILogger<ConfigurationRowReader>? logger = null,
         IReadOnlyList<string>? alsoReads = null)
     {
-        ArgumentNullException.ThrowIfNull(gateways);
-        ArgumentNullException.ThrowIfNull(dataStoreName);
-        ArgumentNullException.ThrowIfNull(pathName);
-        ArgumentNullException.ThrowIfNull(containerName);
         _gateways = gateways;
         _dataStoreName = dataStoreName;
         _pathName = pathName;
@@ -71,7 +67,7 @@ public sealed class ConfigurationRowReader
         _cacheTags = alsoReads is null
             ? null
             : [.. alsoReads.Prepend(containerName).Select(container => string.Concat(pathName, ".", container))];
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<ConfigurationRowReader>.Instance;
     }
 
     /// <summary>Gets the name of the container the rows live in.</summary>
@@ -85,18 +81,53 @@ public sealed class ConfigurationRowReader
     /// <param name="current">True to read current, not deleted rows; false to read by physical key.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The rows, or the failure of the read.</returns>
-    public async Task<IGenericResult<IReadOnlyList<ConfigurationRow>>> Page(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<ConfigurationRow>>> Page(
         IFilterNode? condition,
         IReadOnlyList<string> orderBy,
         int skip,
         int take,
         bool current,
         CancellationToken cancellationToken = default)
+        => Read(condition, orderBy, skip, take, current, [], cancellationToken);
+
+    /// <summary>Reads one page of the rows a condition selects, each with the columns a join adds to it (FDW-8144).</summary>
+    /// <param name="condition">Which rows, or nothing for every row.</param>
+    /// <param name="orderBy">The columns to order by, most significant first, each ascending; the last should be a key, so two pages cannot overlap.</param>
+    /// <param name="skip">How many selected rows precede the page.</param>
+    /// <param name="take">How many rows the page holds at most.</param>
+    /// <param name="current">True to read current, not deleted rows; false to read by physical key.</param>
+    /// <param name="join">The join, which answers at most one row for each row read, such as a thing's own description gathered into one.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The rows, or the failure of the read.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<ConfigurationRow>>> JoinedPage(
+        IFilterNode? condition,
+        IReadOnlyList<string> orderBy,
+        int skip,
+        int take,
+        bool current,
+        IJoinExpression join,
+        CancellationToken cancellationToken = default)
+        => Read(condition, orderBy, skip, take, current, [join], cancellationToken);
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<ConfigurationRow>>> Read(
+        IFilterNode? condition,
+        IReadOnlyList<string> orderBy,
+        int skip,
+        int take,
+        bool current,
+        IReadOnlyList<IJoinExpression> joins,
+        CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway.ToNewResult<IReadOnlyList<ConfigurationRow>>();
+            return gateway.PassUp<IReadOnlyList<ConfigurationRow>>();
         }
 
         var ascending = SortDirections.ByName("Ascending");
@@ -108,23 +139,24 @@ public sealed class ConfigurationRowReader
                 OrderedFields = orderBy.Select(column => (IOrderedField)new OrderedField { PropertyName = column, Direction = ascending }).ToList(),
             },
             Paging = new PagingExpression { Skip = skip, Take = take },
+            Joins = [.. joins],
             Metadata = CacheMetadata(),
         };
 
-        var rows = await gateway.Value!.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        var rows = await gatewayValue!.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<IReadOnlyList<ConfigurationRow>>();
+            return rows.PassUp<IReadOnlyList<ConfigurationRow>>();
         }
 
-        if (rows.Value is null)
+        if (rowsValue is null)
         {
-            return GenericResult<IReadOnlyList<ConfigurationRow>>.Failure(ConfigurationRowReaderLog.PageReturnedNoResult(_logger, _containerName, skip, take));
+            return Failure.From(ConfigurationRowReaderLog<ConfigurationRowReader>.PageReturnedNoResult(_logger, _containerName, skip, take));
         }
 
-        var read = rows.Value.Select(row => new ConfigurationRow(row)).ToList();
-        ConfigurationRowReaderLog.PageRead(_logger, _containerName, skip, take, read.Count);
-        return GenericResult<IReadOnlyList<ConfigurationRow>>.Success(read);
+        var read = rowsValue.Select(row => new ConfigurationRow(row)).ToList();
+        ConfigurationRowReaderLog<ConfigurationRowReader>.PageRead(_logger, _containerName, skip, take, read.Count);
+        return Result<IReadOnlyList<ConfigurationRow>>.Succeeded(read);
     }
 
     /// <summary>Reads every current row a condition selects, in one statement.</summary>
@@ -135,12 +167,14 @@ public sealed class ConfigurationRowReader
     /// For the rows that hang from a set of owners already read: the condition names the owners (<c>IN</c> their keys), so the answer is
     /// the set's own and not a window over the container. The caller keeps the set under <see cref="IConfigurationGatewayProvider.KeyChunkSize"/>.
     /// </remarks>
-    public async Task<IGenericResult<IReadOnlyList<ConfigurationRow>>> All(IFilterNode? condition, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ConfigurationRow>>> All(IFilterNode? condition, CancellationToken cancellationToken = default)
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway.ToNewResult<IReadOnlyList<ConfigurationRow>>();
+            return gateway.PassUp<IReadOnlyList<ConfigurationRow>>();
         }
 
         var command = new QueryCommand<Dictionary<string, object?>>
@@ -149,32 +183,34 @@ public sealed class ConfigurationRowReader
             Metadata = CacheMetadata(),
         };
 
-        var rows = await gateway.Value!.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        var rows = await gatewayValue!.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<IReadOnlyList<ConfigurationRow>>();
+            return rows.PassUp<IReadOnlyList<ConfigurationRow>>();
         }
 
-        if (rows.Value is null)
+        if (rowsValue is null)
         {
-            return GenericResult<IReadOnlyList<ConfigurationRow>>.Failure(ConfigurationRowReaderLog.AllReturnedNoResult(_logger, _containerName));
+            return Failure.From(ConfigurationRowReaderLog<ConfigurationRowReader>.AllReturnedNoResult(_logger, _containerName));
         }
 
-        var read = rows.Value.Select(row => new ConfigurationRow(row)).ToList();
-        ConfigurationRowReaderLog.AllRead(_logger, _containerName, read.Count);
-        return GenericResult<IReadOnlyList<ConfigurationRow>>.Success(read);
+        var read = rowsValue.Select(row => new ConfigurationRow(row)).ToList();
+        ConfigurationRowReaderLog<ConfigurationRowReader>.AllRead(_logger, _containerName, read.Count);
+        return Result<IReadOnlyList<ConfigurationRow>>.Succeeded(read);
     }
 
     /// <summary>Counts the current rows a condition selects.</summary>
     /// <param name="condition">Which rows, or nothing for every row.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The number of rows, or the failure of the read.</returns>
-    public async Task<IGenericResult<int>> Count(IFilterNode? condition, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> Count(IFilterNode? condition, CancellationToken cancellationToken = default)
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway.ToNewResult<int>();
+            return gateway.PassUp<int>();
         }
 
         var command = new QueryCommand<Dictionary<string, object?>>
@@ -188,19 +224,19 @@ public sealed class ConfigurationRowReader
             Metadata = CacheMetadata(),
         };
 
-        var counted = await gateway.Value!.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target, cancellationToken).ConfigureAwait(false);
-        if (counted.IsFailure)
+        var counted = await gatewayValue!.Execute<IEnumerable<Dictionary<string, object?>>>(command, Target, cancellationToken).ConfigureAwait(false);
+        if (!counted.HasSucceeded(out var countedValue))
         {
-            return counted.ToNewResult<int>();
+            return counted.PassUp<int>();
         }
 
-        if (counted.Value?.FirstOrDefault() is { } row && new ConfigurationRow(row).Number(CountColumn) is { } number)
+        if (countedValue?.FirstOrDefault() is { } row && new ConfigurationRow(row).Number(CountColumn) is { } number)
         {
-            ConfigurationRowReaderLog.Counted(_logger, _containerName, number);
-            return GenericResult<int>.Success(checked((int)number));
+            ConfigurationRowReaderLog<ConfigurationRowReader>.Counted(_logger, _containerName, number);
+            return Result<int>.Succeeded(checked((int)number));
         }
 
-        return GenericResult<int>.Failure(ConfigurationRowReaderLog.CountReturnedNoResult(_logger, _containerName));
+        return Failure.From(ConfigurationRowReaderLog<ConfigurationRowReader>.CountReturnedNoResult(_logger, _containerName));
     }
 
     private DataStoreTarget Target => new(_dataStoreName, _pathName, _containerName);

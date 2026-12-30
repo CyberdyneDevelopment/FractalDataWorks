@@ -23,30 +23,37 @@ internal sealed class FakeRunStarter : IPipelineRunStarter
     /// <summary>Gets the pipelines that do not exist.</summary>
     public HashSet<string> MissingPipelines { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Gets or sets what <see cref="Await"/> answers: whether a started run succeeded.</summary>
-    public bool AwaitResult { get; set; } = true;
+    /// <summary>Gets or sets what <see cref="Await"/> answers: how a started run ended (FDW-6065). A run that succeeded unless a test says otherwise.</summary>
+    public Result AwaitResult { get; set; } = Result.Succeeded();
 
     /// <summary>Gets the pipelines whose start fails.</summary>
     public HashSet<string> FailingPipelines { get; } = new(StringComparer.Ordinal);
 
     /// <inheritdoc />
-    public Task<IGenericResult<Guid>> Start(PipelineRunStart start, CancellationToken cancellationToken = default)
+    public Task<Result<Guid>> Start(PipelineRunStart start, CancellationToken cancellationToken = default)
     {
         Started.Add(start);
         return Task.FromResult(FailingPipelines.Contains(start.PipelineName!)
-            ? GenericResult<Guid>.Failure(new GenericMessage($"pipeline '{start.PipelineName}' could not be started"))
-            : GenericResult<Guid>.Success(Guid.NewGuid()));
+            ? Failure.From(new GenericMessage($"pipeline '{start.PipelineName}' could not be started"))
+            : Result<Guid>.Succeeded(Guid.NewGuid()));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Check(string pipelineName, IReadOnlyList<string> parameterNames, CancellationToken cancellationToken = default)
+    public Task<Result> Check(string pipelineName, IReadOnlyList<string> parameterNames, CancellationToken cancellationToken = default)
     {
         Checked.Add((pipelineName, parameterNames));
         return Task.FromResult(MissingPipelines.Contains(pipelineName)
-            ? GenericResult.Failure(new GenericMessage($"pipeline '{pipelineName}' was not found"))
-            : GenericResult.Success());
+            ? Failure.From(new GenericMessage($"pipeline '{pipelineName}' was not found"))
+            : Result.Succeeded());
     }
 
     /// <inheritdoc />
-    public Task<bool> Await(Guid executionId, CancellationToken cancellationToken = default) => Task.FromResult(AwaitResult);
+    public Task<Result> Await(Guid executionId, CancellationToken cancellationToken = default) => Task.FromResult(AwaitResult);
+
+    /// <summary>Gets the outputs <see cref="Outputs"/> answers for every run.</summary>
+    public List<PipelineOutputValue> RecordedOutputs { get; } = [];
+
+    /// <inheritdoc />
+    public Task<Result<IReadOnlyList<PipelineOutputValue>>> Outputs(Guid executionId, Guid tenantId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<PipelineOutputValue>>.Succeeded([.. RecordedOutputs]));
 }

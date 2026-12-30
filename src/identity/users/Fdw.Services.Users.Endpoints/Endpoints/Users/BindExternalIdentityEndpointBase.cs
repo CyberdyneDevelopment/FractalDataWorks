@@ -28,11 +28,11 @@ public abstract class BindExternalIdentityEndpointBase : Endpoint<BindExternalId
 
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IExternalIdentityConfigurationProvider _externalIdentities;
-    private readonly ILogger _logger;
+    private readonly ILogger<BindExternalIdentityEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="BindExternalIdentityEndpointBase"/> class.</summary>
     protected BindExternalIdentityEndpointBase(
-        ILogger logger,
+        ILogger<BindExternalIdentityEndpointBase> logger,
         IUserConfigurationProvider userProvider,
         IExternalIdentityConfigurationProvider externalIdentities)
     {
@@ -66,34 +66,34 @@ public abstract class BindExternalIdentityEndpointBase : Endpoint<BindExternalId
     public override async Task HandleAsync(BindExternalIdentityRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.BindExternalIdentityUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<BindExternalIdentityEndpointBase>.BindExternalIdentityUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         // Exactly one: a subject binds now, an address invites. Both, or neither, is a request that
         // cannot say which the operator meant.
         if (string.IsNullOrWhiteSpace(req.Subject) == string.IsNullOrWhiteSpace(req.InvitedEmail))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.BindExternalIdentityNameExactlyOneOfSubject(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<BindExternalIdentityEndpointBase>.BindExternalIdentityNameExactlyOneOfSubject(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (!AccountAuthority.Administers(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.BindExternalIdentityForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<BindExternalIdentityEndpointBase>.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<BindExternalIdentityEndpointBase>.BindExternalIdentityForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -101,32 +101,32 @@ public abstract class BindExternalIdentityEndpointBase : Endpoint<BindExternalId
         // this deployment cannot resolve is inert: it writes, reads back, and the first real sign-in
         // ignores it and provisions a second account.
         var issuers = await Resolve<IExternalIssuerCatalog>().Read(ct).ConfigureAwait(false);
-        if (issuers.IsFailure)
+        if (!issuers.HasSucceeded(out var issuersValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(issuers, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (issuers.Value is null)
+        if (issuersValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.BindExternalIdentityReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<BindExternalIdentityEndpointBase>.BindExternalIdentityReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (!issuers.Value.Knows(req.Issuer))
+        if (!issuersValue.Knows(req.Issuer))
         {
             // An incomplete set cannot justify a refusal: the issuer may be configured on the one
             // authority that would not answer. Saying "cannot determine" is the honest answer, and
             // it is retryable; saying "unknown" would not be.
-            if (!issuers.Value.IsComplete)
+            if (!issuersValue.IsComplete)
             {
-                UserEndpointLog.ExternalIssuersUnreadable(_logger, req.Issuer);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.BindExternalIdentityWhetherThisPlatformCanResolve(_logger)), HttpContext)).ConfigureAwait(false);
+                UserEndpointLog<BindExternalIdentityEndpointBase>.ExternalIssuersUnreadable(_logger, req.Issuer);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<BindExternalIdentityEndpointBase>.BindExternalIdentityWhetherThisPlatformCanResolve(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            UserEndpointLog.ExternalIssuerUnknown(_logger, req.Issuer);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.BindExternalIdentityIssuerUnknown(_logger, req.Issuer, string.Join(", ", issuers.Value.Issuers))), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<BindExternalIdentityEndpointBase>.ExternalIssuerUnknown(_logger, req.Issuer);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<BindExternalIdentityEndpointBase>.BindExternalIdentityIssuerUnknown(_logger, req.Issuer, string.Join(", ", issuersValue.Issuers))), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -140,7 +140,7 @@ public abstract class BindExternalIdentityEndpointBase : Endpoint<BindExternalId
             return;
         }
 
-        UserEndpointLog.ExternalIdentityBound(_logger, req.Issuer, req.IdOrName);
+        UserEndpointLog<BindExternalIdentityEndpointBase>.ExternalIdentityBound(_logger, req.Issuer, req.IdOrName);
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

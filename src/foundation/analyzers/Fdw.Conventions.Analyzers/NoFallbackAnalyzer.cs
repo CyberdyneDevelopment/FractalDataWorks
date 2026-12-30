@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using Fdw.Conventions.Analyzers.Helpers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -8,8 +9,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Fdw.Conventions.Analyzers;
 
 /// <summary>
-/// FDW055: no fallbacks. A <c>??</c> or <c>??=</c> never falls back to a value that could be a real one (Mike,
-/// 2026-11-04). It reports every coalesce except:
+/// FDW055: no fallbacks. A <c>??</c> or <c>??=</c> never falls back to a value that could be a real one. It reports every coalesce except:
 /// <list type="bullet">
 /// <item><c>?? throw</c>, a null logger (<c>NullLogger&lt;T&gt;.Instance</c>, <c>NullLogger.Instance</c>,
 /// <c>NullLoggerFactory.Instance</c>), <c>?? string.Empty</c> and <c>?? []</c>, and for a dictionary, whose interfaces
@@ -21,7 +21,7 @@ namespace Fdw.Conventions.Analyzers;
 /// <item>a field of a <c>[PlaceholderText]</c> class, or a member marked <c>[PlatformDefault]</c>;</item>
 /// <item>the same field of another instance (<c>child.X ?? parent.X</c>, <c>request.X ?? existing.X</c>): an unset
 /// setting inherits its parent's value, and an update that leaves a field out keeps the stored one;</item>
-/// <item>any coalesce in a member Mike approved with <c>[ApprovedFallback("reason")]</c>.</item>
+/// <item>any coalesce in a member approved with <c>[ApprovedFallback("reason")]</c>.</item>
 /// </list>
 /// A property initializer on a connection, schedule, scheduler or notification configuration that is a valid value (<c>= 30</c>,
 /// <c>= true</c>, <c>= "localhost"</c>) is reported too: a row states that value, and the initializer is the fallback a row that leaves it
@@ -73,7 +73,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
         "Design",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A ?? never falls back to a value that could be a real one. Allowed: '?? throw', a null logger, '?? string.Empty', '?? []', '??=' on a field or local, a failure chain whose type is a result or message, a [PlaceholderText] constant, a [PlatformDefault] member, the same field of another instance (a parent or stored value), DBNull.Value, a static NotFound sentinel, ImmutableDictionary.Empty, and a member Mike approved with [ApprovedFallback(\"reason\")]. A default message is never allowed.");
+        description: "A ?? never falls back to a value that could be a real one. Allowed: '?? throw', a null logger, '?? string.Empty', '?? []', '??=' on a field or local, a failure chain whose type is a result or message, a [PlaceholderText] constant, a [PlatformDefault] member, the same field of another instance (a parent or stored value), DBNull.Value, a static NotFound sentinel, ImmutableDictionary.Empty, and a member approved with [ApprovedFallback(\"reason\")]. A default message is never allowed.");
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Rule];
@@ -88,7 +88,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
         {
             // Why compiler extensions are out of scope (FDW-3580): FDW055 guards values a running system reads. A source generator,
             // analyzer or code fix runs inside the compiler; its choices are conventions of the code it emits, reviewed as code.
-            if (IsCompilerExtension(start.Compilation))
+            if (CompilerExtensions.IsCompilerExtension(start.Compilation))
                 return;
 
             var known = new KnownSymbols(start.Compilation);
@@ -128,19 +128,6 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
 
         Evaluate(context, known, assignment.Target, assignment.Value);
     }
-
-    private static readonly ImmutableArray<string> CompilerExtensionAttributes =
-        ["Microsoft.CodeAnalysis.GeneratorAttribute", "Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzerAttribute", "Microsoft.CodeAnalysis.CodeFixes.ExportCodeFixProviderAttribute"];
-
-    /// <summary>Whether the compilation is a compiler extension: it references Roslyn and declares a generator, analyzer or code fix.</summary>
-    private static bool IsCompilerExtension(Compilation compilation) =>
-        compilation.ReferencedAssemblyNames.Any(reference => string.Equals(reference.Name, "Microsoft.CodeAnalysis", StringComparison.Ordinal)) &&
-        DeclaresExtension(compilation.Assembly.GlobalNamespace);
-
-    private static bool DeclaresExtension(INamespaceSymbol ns) =>
-        ns.GetTypeMembers().Any(type => type.GetAttributes().Any(a =>
-            a.AttributeClass is { } attribute && CompilerExtensionAttributes.Contains(attribute.ToDisplayString(), StringComparer.Ordinal))) ||
-        ns.GetNamespaceMembers().Any(DeclaresExtension);
 
     /// <summary>Reports a valid-value initializer on a property of a configuration whose values a row states.</summary>
     private static void AnalyzePropertyInitializer(OperationAnalysisContext context, KnownSymbols known)
@@ -189,7 +176,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
         if (IsApproved(context, out var reason))
         {
             if (string.IsNullOrWhiteSpace(reason))
-                Report(context, "[ApprovedFallback] needs the reason Mike gave for this fallback");
+                Report(context, "[ApprovedFallback] needs the reason this fallback was approved");
             return;
         }
 
@@ -232,7 +219,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        Report(context, $"'{Shown(right)}' is a fallback value: {FailLoud}, or have Mike approve it with [ApprovedFallback(\"reason\")]");
+        Report(context, $"'{Shown(right)}' is a fallback value: {FailLoud}, or approve it with [ApprovedFallback(\"reason\")]");
     }
 
     private static IOperation Unwrap(IOperation operation)
@@ -242,8 +229,11 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
         return operation;
     }
 
+    // Why the held type (FDW-8212): the 2.0 result unions are structs, so a chain of them reads `Result? first ?? second`.
     private static bool IsFailureCarrier(ITypeSymbol? type, KnownSymbols known) =>
-        type is not null && (IsOrImplements(type, known.GenericResult) || IsOrImplements(type, known.GenericMessage));
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var held] }
+            ? IsFailureCarrier(held, known)
+            : type is not null && known.FailureCarriers.Any(carrier => IsOrImplements(type, carrier));
 
     private static bool IsOrImplements(ITypeSymbol type, INamedTypeSymbol? target) =>
         target is not null &&
@@ -347,7 +337,7 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
     /// </summary>
     /// <remarks>
     /// Why by name: the two sides are often different types (a request and the stored configuration, a node and its
-    /// parent's snapshot). Mike, 2026-11-04 (FDW-3580): "just fall back to the parent value in each one", and an update
+    /// parent's snapshot). A setting falls back to the parent value (FDW-3580), and an update
     /// that omits a field keeps the stored value. A different field of the same record is a substitute, not the same
     /// value, and stays reported.
     /// </remarks>
@@ -438,9 +428,16 @@ public sealed class NoFallbackAnalyzer : DiagnosticAnalyzer
     /// <summary>The attribute and interface symbols FDW055 looks for, resolved once per compilation.</summary>
     private sealed class KnownSymbols(Compilation compilation)
     {
-        public INamedTypeSymbol? GenericResult { get; } = compilation.GetTypeByMetadataName("Fdw.Results.IGenericResult");
-
-        public INamedTypeSymbol? GenericMessage { get; } = compilation.GetTypeByMetadataName("Fdw.Messages.IGenericMessage");
+        // The result unions and their cases (FDW-8212): a chain of them is a chain of failures. A success is a result the caller already decided to
+        // pass on.
+        public ImmutableArray<INamedTypeSymbol> FailureCarriers { get; } =
+        [
+            .. new[]
+            {
+                "Fdw.Results.Result", "Fdw.Results.Result`1", "Fdw.Results.Unsuccessful", "Fdw.Results.Failure",
+                "Fdw.Results.Cancelled", "Fdw.Messages.IGenericMessage",
+            }.Select(compilation.GetTypeByMetadataName).OfType<INamedTypeSymbol>(),
+        ];
 
         public INamedTypeSymbol? PlaceholderText { get; } = compilation.GetTypeByMetadataName(PlaceholderTextName);
 

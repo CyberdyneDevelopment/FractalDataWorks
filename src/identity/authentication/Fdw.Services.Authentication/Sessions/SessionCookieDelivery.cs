@@ -43,118 +43,115 @@ public sealed class SessionCookieDelivery : ISessionCookieDelivery
         ISessionStore sessions,
         ILogger<SessionCookieDelivery>? logger = null)
     {
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+        _configuration = configuration;
+        _sessions = sessions;
         _logger = logger ?? NullLogger<SessionCookieDelivery>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Deliver(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Deliver(
         HttpContext context, AuthenticationFlow flow, IssuedToken session, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(flow);
-        ArgumentNullException.ThrowIfNull(session);
-
         if (flow.SessionServiceName is not { } serviceName)
-            return GenericResult.Failure(SessionLog.SessionServiceNotDeclared(_logger, flow.Name, "(none)"));
+            return Failure.From(SessionLog<SessionCookieDelivery>.SessionServiceNotDeclared(_logger, flow.Name, "(none)"));
 
         var service = await Service(serviceName, flow.Name, cancellationToken).ConfigureAwait(false);
-        if (service.IsFailure)
-            return service;
+        if (!service.HasSucceeded(out var serviceValue))
+            return service.PassUp();
 
-        var sameSite = SessionAuthenticationType.SameSiteOf(service.Value!, _logger);
-        if (sameSite.IsFailure)
-            return sameSite;
+        var sameSite = SessionAuthenticationType.SameSiteOf(serviceValue!, _logger);
+        if (!sameSite.HasSucceeded(out var sameSiteValue))
+            return sameSite.PassUp();
 
-        context.Response.Cookies.Append(service.Value!.CookieName, session.AccessToken, Cookie(sameSite.Value, session.ExpiresAt));
-        SessionLog.SessionCookieSet(_logger, service.Value.CookieName, serviceName, session.ExpiresAt);
-        return GenericResult.Success();
+        context.Response.Cookies.Append(serviceValue!.CookieName, session.AccessToken, Cookie(sameSiteValue, session.ExpiresAt));
+        SessionLog<SessionCookieDelivery>.SessionCookieSet(_logger, serviceValue.CookieName, serviceName, session.ExpiresAt);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Replace(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Replace(
         HttpContext context, AuthenticationFlow flow, IssuedToken session, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         if (SessionOf(context.User) is not { } current)
-            return GenericResult.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "replace"));
+            return Failure.From(SessionLog<SessionCookieDelivery>.NotASessionRequest(_logger, context.Request.Path, "replace"));
 
         // The new session is set only once the old one is ended: a caller who switched tenant must not
         // keep a live session in the tenant they left, however briefly.
         var revoked = await _sessions.Revoke(current.SessionId, cancellationToken).ConfigureAwait(false);
-        if (revoked.IsFailure)
+        if (!revoked.IsSuccess)
             return revoked;
 
         return await Deliver(context, flow, session, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Set(HttpContext context, IssuedToken session, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Set(HttpContext context, IssuedToken session, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(session);
-
         if (SessionOf(context.User) is not { } current)
-            return GenericResult.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "point the cookie of"));
+            return Failure.From(SessionLog<SessionCookieDelivery>.NotASessionRequest(_logger, context.Request.Path, "point the cookie of"));
 
         var service = await Service(current.ServiceName, "(set cookie)", cancellationToken).ConfigureAwait(false);
-        if (service.IsFailure)
-            return service;
+        if (!service.HasSucceeded(out var serviceValue))
+            return service.PassUp();
 
-        var sameSite = SessionAuthenticationType.SameSiteOf(service.Value!, _logger);
-        if (sameSite.IsFailure)
-            return sameSite;
+        var sameSite = SessionAuthenticationType.SameSiteOf(serviceValue!, _logger);
+        if (!sameSite.HasSucceeded(out var sameSiteValue))
+            return sameSite.PassUp();
 
-        context.Response.Cookies.Append(service.Value!.CookieName, session.AccessToken, Cookie(sameSite.Value, session.ExpiresAt));
-        SessionLog.SessionCookieSet(_logger, service.Value.CookieName, current.ServiceName, session.ExpiresAt);
-        return GenericResult.Success();
+        context.Response.Cookies.Append(serviceValue!.CookieName, session.AccessToken, Cookie(sameSiteValue, session.ExpiresAt));
+        SessionLog<SessionCookieDelivery>.SessionCookieSet(_logger, serviceValue.CookieName, current.ServiceName, session.ExpiresAt);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> End(HttpContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> End(HttpContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         if (SessionOf(context.User) is not { } current)
-            return GenericResult.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "end"));
+            return Failure.From(SessionLog<SessionCookieDelivery>.NotASessionRequest(_logger, context.Request.Path, "end"));
 
         var service = await Service(current.ServiceName, "(logout)", cancellationToken).ConfigureAwait(false);
-        if (service.IsFailure)
-            return service;
+        if (!service.HasSucceeded(out var serviceValue))
+            return service.PassUp();
 
-        var sameSite = SessionAuthenticationType.SameSiteOf(service.Value!, _logger);
-        if (sameSite.IsFailure)
-            return sameSite;
+        var sameSite = SessionAuthenticationType.SameSiteOf(serviceValue!, _logger);
+        if (!sameSite.HasSucceeded(out var sameSiteValue))
+            return sameSite.PassUp();
 
         var revoked = await _sessions.Revoke(current.SessionId, cancellationToken).ConfigureAwait(false);
-        if (revoked.IsFailure)
+        if (!revoked.IsSuccess)
             return revoked;
 
         // Cleared only once the server has ended it: clearing first and then failing to revoke would
         // leave a live session the browser can no longer see or end.
-        context.Response.Cookies.Delete(service.Value!.CookieName, Cookie(sameSite.Value, expires: null));
-        SessionLog.SessionCookieCleared(_logger, service.Value.CookieName, current.ServiceName);
-        return GenericResult.Success();
+        context.Response.Cookies.Delete(serviceValue!.CookieName, Cookie(sameSiteValue, expires: null));
+        SessionLog<SessionCookieDelivery>.SessionCookieCleared(_logger, serviceValue.CookieName, current.ServiceName);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> IssueCsrfToken(HttpContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> IssueCsrfToken(HttpContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         if (SessionOf(context.User) is not { } current)
-            return GenericResult<string>.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "issue a CSRF token for"));
+            return Failure.From(SessionLog<SessionCookieDelivery>.NotASessionRequest(_logger, context.Request.Path, "issue a CSRF token for"));
 
         var service = await Service(current.ServiceName, "(issue csrf token)", cancellationToken).ConfigureAwait(false);
-        if (service.IsFailure)
-            return service.ToNewResult<string>();
+        if (!service.HasSucceeded(out var serviceValue))
+            return service.PassUp<string>();
 
         // Most protections verify against material the session store already holds and issue
         // nothing of their own. Antiforgery is the exception (FDW-945): it mints its own token pair
         // through IAntiforgery, so issuance routes to it only when the configured protection opts in.
-        var protection = SessionCsrfProtectionTypes.ByName(service.Value!.CsrfProtection);
+        var protection = SessionCsrfProtectionTypes.ByName(serviceValue!.CsrfProtection);
         return protection is ICsrfTokenIssuer issuer
             ? issuer.IssueToken(context, current.SessionId, _logger)
             : await _sessions.IssueCsrfToken(current.SessionId, cancellationToken).ConfigureAwait(false);
@@ -163,7 +160,6 @@ public sealed class SessionCookieDelivery : ISessionCookieDelivery
     /// <inheritdoc />
     public bool IsSessionRequest(HttpContext context)
     {
-        ArgumentNullException.ThrowIfNull(context);
         return SessionOf(context.User) is not null;
     }
 
@@ -177,20 +173,23 @@ public sealed class SessionCookieDelivery : ISessionCookieDelivery
             ? (scheme[SessionAuthenticationType.SchemePrefix.Length..], sessionId)
             : null;
 
-    private async Task<IGenericResult<ISessionAuthenticationConfiguration>> Service(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ISessionAuthenticationConfiguration>> Service(
         string serviceName, string flowName, CancellationToken cancellationToken)
     {
         var entry = await _configuration.Get(serviceName, cancellationToken).ConfigureAwait(false);
-        if (entry.IsFailure)
+        if (entry.IsCancelled) return entry.PassUp<ISessionAuthenticationConfiguration>();
+
+        if (!entry.HasSucceeded(out var entryValue))
         {
-            SessionLog.SessionServiceNotDeclared(_logger, flowName, serviceName);
-            return entry.ToNewResult<ISessionAuthenticationConfiguration>();
+            SessionLog<SessionCookieDelivery>.SessionServiceNotDeclared(_logger, flowName, serviceName);
+            return entry.PassUp<ISessionAuthenticationConfiguration>();
         }
 
-        return entry.Value is ISessionAuthenticationConfiguration { Enabled: true } service
-            ? GenericResult<ISessionAuthenticationConfiguration>.Success(service)
-            : GenericResult<ISessionAuthenticationConfiguration>.Failure(
-                SessionLog.SessionServiceNotDeclared(_logger, flowName, serviceName));
+        return entryValue is ISessionAuthenticationConfiguration { Enabled: true } service
+            ? Result<ISessionAuthenticationConfiguration>.Succeeded(service)
+            : Failure.From(SessionLog<SessionCookieDelivery>.SessionServiceNotDeclared(_logger, flowName, serviceName));
     }
 
     private static CookieOptions Cookie(SameSiteMode sameSite, DateTimeOffset? expires)

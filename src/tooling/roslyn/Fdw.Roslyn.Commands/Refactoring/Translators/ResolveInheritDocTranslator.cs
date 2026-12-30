@@ -43,16 +43,17 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult<ResolveInheritDocResult>>> Translate(
+    [ReturnsResultCodes(31001, 31015)]
+    public override async Task<Result<MutationResult<ResolveInheritDocResult>>> Translate(
         ResolveInheritDocCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ResolveInheritDocTranslatorLog.Resolving(Logger, command.FilePath ?? string.Empty, command.ProjectName ?? string.Empty);
+        ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.Resolving(Logger, command.FilePath ?? string.Empty, command.ProjectName ?? string.Empty);
 
         var scope = SelectScope(command, solution);
         if (!scope.IsSuccess)
-            return GenericResult<MutationResult<ResolveInheritDocResult>>.Failure(scope.Code!, scope.Details);
+            return Failure.From(scope.Code!, Logger, scope.Details);
 
         var filesScanned = 0;
         var sitesResolved = 0;
@@ -91,10 +92,9 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
         var result = new ResolveInheritDocResult(filesScanned, changedFiles.Count, sitesResolved, unresolved.Count, unresolved);
         var summary = $"Resolved {sitesResolved} inheritdoc site(s) across {changedFiles.Count} file(s); {unresolved.Count} unresolved.";
 
-        ResolveInheritDocTranslatorLog.Resolved(Logger, sitesResolved, changedFiles.Count, unresolved.Count);
+        ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.Resolved(Logger, sitesResolved, changedFiles.Count, unresolved.Count);
 
-        return GenericResult<MutationResult<ResolveInheritDocResult>>.Success(
-            new MutationResult<ResolveInheritDocResult>(summary, currentSolution, changedFiles, result));
+        return Result<MutationResult<ResolveInheritDocResult>>.Succeeded(new MutationResult<ResolveInheritDocResult>(summary, currentSolution, changedFiles, result));
     }
 
     private ScopeSelection SelectScope(ResolveInheritDocCommand command, Solution solution)
@@ -104,7 +104,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
             var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
             if (documentId is null)
             {
-                ResolveInheritDocTranslatorLog.DocumentNotFound(Logger, command.FilePath);
+                ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.DocumentNotFound(Logger, command.FilePath);
                 return ScopeSelection.Fail(RoslynResultCodes.ByName("DocumentNotFound"), ResultDetails.Create().With("FilePath", command.FilePath));
             }
 
@@ -116,7 +116,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
             var project = solution.Projects.FirstOrDefault(p => string.Equals(p.Name, command.ProjectName, StringComparison.Ordinal));
             if (project is null)
             {
-                ResolveInheritDocTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
+                ResolveInheritDocTranslatorLog<RoslynCommandTranslatorBase>.ProjectNotFound(Logger, command.ProjectName);
                 return ScopeSelection.Fail(RoslynResultCodes.ByName("ProjectNotFound"), ResultDetails.Create().With("ProjectName", command.ProjectName));
             }
 
@@ -152,7 +152,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
             var symbol = GetDocumentedSymbol(docComment, model, cancellationToken);
             if (symbol is null)
             {
-                unresolved.AddRange(inheritNodes.Select(n => MakeSite(text, filePath, n, "(unknown)", UnresolvedReason.Other)));
+                unresolved.AddRange(inheritNodes.Select(n => MakeSite(text, filePath, n, "(unknown)", UnresolvedReasons.Other)));
                 continue;
             }
 
@@ -279,20 +279,20 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
         {
             var target = model.GetSymbolInfo(crefAttribute.Cref, cancellationToken).Symbol;
             return target is null
-                ? Resolution.Failed(UnresolvedReason.CrefTargetNotFound)
+                ? Resolution.Failed(UnresolvedReasons.CrefTargetNotFound)
                 : ResolveFrom(target, model.Compilation, visited, cancellationToken);
         }
 
         var baseMember = FindBaseMember(symbol);
         return baseMember is null
-            ? Resolution.Failed(UnresolvedReason.NoBaseMember)
+            ? Resolution.Failed(UnresolvedReasons.NoBaseMember)
             : ResolveFrom(baseMember, model.Compilation, visited, cancellationToken);
     }
 
     private static Resolution ResolveFrom(ISymbol target, MsCompilation compilation, HashSet<ISymbol> visited, CancellationToken cancellationToken)
     {
         if (!visited.Add(target))
-            return Resolution.Failed(UnresolvedReason.CircularInheritDoc);
+            return Resolution.Failed(UnresolvedReasons.CircularInheritDoc);
 
         var root = TryParseResolved(target.GetDocumentationCommentXml(preferredCulture: null, expandIncludes: true, cancellationToken));
         if (root is not null && HasMeaningfulDoc(root))
@@ -304,13 +304,13 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
         {
             var next = DocumentationCommentId.GetFirstSymbolForDeclarationId(crefFromXml, compilation);
             return next is null
-                ? Resolution.Failed(UnresolvedReason.CrefTargetNotFound)
+                ? Resolution.Failed(UnresolvedReasons.CrefTargetNotFound)
                 : ResolveFrom(next, compilation, visited, cancellationToken);
         }
 
         var nextBase = FindBaseMember(target);
         return nextBase is null
-            ? Resolution.Failed(UnresolvedReason.BaseHasNoDocs)
+            ? Resolution.Failed(UnresolvedReasons.BaseHasNoDocs)
             : ResolveFrom(nextBase, compilation, visited, cancellationToken);
     }
 
@@ -373,7 +373,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
         return attributes.OfType<XmlCrefAttributeSyntax>().FirstOrDefault();
     }
 
-    private static UnresolvedSite MakeSite(SourceText text, string filePath, SyntaxNode node, string symbolDisplayName, UnresolvedReason reason)
+    private static UnresolvedSite MakeSite(SourceText text, string filePath, SyntaxNode node, string symbolDisplayName, IUnresolvedReason reason)
     {
         var position = text.Lines.GetLinePosition(node.SpanStart);
         return new UnresolvedSite(filePath, position.Line + 1, position.Character + 1, symbolDisplayName, reason);
@@ -435,7 +435,7 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
 
     private sealed class Resolution
     {
-        private Resolution(XElement? doc, UnresolvedReason reason)
+        private Resolution(XElement? doc, IUnresolvedReason reason)
         {
             Doc = doc;
             Reason = reason;
@@ -443,10 +443,10 @@ public sealed class ResolveInheritDocTranslator : RoslynCommandTranslatorBase<Re
 
         public XElement? Doc { get; }
 
-        public UnresolvedReason Reason { get; }
+        public IUnresolvedReason Reason { get; }
 
-        public static Resolution Resolved(XElement doc) => new(doc, UnresolvedReason.Other);
+        public static Resolution Resolved(XElement doc) => new(doc, UnresolvedReasons.Other);
 
-        public static Resolution Failed(UnresolvedReason reason) => new(null, reason);
+        public static Resolution Failed(IUnresolvedReason reason) => new(null, reason);
     }
 }

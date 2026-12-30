@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using ValidationRuleTypesCollection = Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions.ValidationRuleTypes;
 
 namespace Fdw.Orchestration.Pipelines.TypeCollections.ValidationRuleTypes;
@@ -33,17 +34,18 @@ public sealed class UniqueValidationRuleType : ValidationRuleTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodes]
+    public override Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         // Single-record validation cannot check uniqueness across dataset.
         // This is deferred to batch validation at the pipeline level.
         // Return success here; the pipeline executor handles full uniqueness checks.
-        return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Success(
-                ValidationRuleResult.Success("Uniqueness deferred to batch validation")));
+        return Task.FromResult<Result<ValidationRuleResult>>(
+            Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Success("Uniqueness deferred to batch validation")));
     }
 }

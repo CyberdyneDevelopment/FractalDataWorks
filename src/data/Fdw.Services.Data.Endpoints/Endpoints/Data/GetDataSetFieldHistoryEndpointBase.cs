@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Data.DataSets;
 using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
@@ -29,7 +31,7 @@ public abstract class GetDataSetFieldHistoryEndpointBase : Endpoint<DataSetField
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<GetDataSetFieldHistoryEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetDataSetFieldHistoryEndpointBase"/> class.</summary>
     /// <remarks>
     /// The rows are configuration rows in the data set store the host declared, so they go through that store's
     /// configuration gateway: the main gateway refuses a request over a host-declared store.
@@ -64,48 +66,61 @@ public abstract class GetDataSetFieldHistoryEndpointBase : Endpoint<DataSetField
     /// <inheritdoc />
     public override async Task HandleAsync(DataSetFieldRequest req, CancellationToken ct)
     {
-        DataSetFieldHistoryEndpointLog.ReadingHistory(_logger, req.Name, req.Field);
+        DataSetFieldHistoryEndpointLog<GetDataSetFieldHistoryEndpointBase>.ReadingHistory(_logger, req.Name, req.Field);
 
-        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, ct).ConfigureAwait(false);
-        if (resolved.IsFailure) { await SendError(resolved, ct).ConfigureAwait(false); return; }
-        if (resolved.Value is not { } found)
+        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowHistory, _logger, ct).ConfigureAwait(false);
+        if (!resolved.HasSucceeded(out var resolvedValue)) { await SendError(resolved.PassUp(), ct).ConfigureAwait(false); return; }
+        if (resolvedValue is not { } found)
         {
-            DataSetFieldHistoryEndpointLog.FieldNotFound(_logger, req.Name, req.Field);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(DataSetFieldHistoryEndpointLog.GetDataSetFieldHistoryNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            DataSetFieldHistoryEndpointLog<GetDataSetFieldHistoryEndpointBase>.FieldNotFound(_logger, req.Name, req.Field);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(DataSetFieldHistoryEndpointLog<GetDataSetFieldHistoryEndpointBase>.GetDataSetFieldHistoryNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
-        if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
+        if (!gateway.HasSucceeded(out var gatewayValue)) { await SendError(gateway.PassUp(), ct).ConfigureAwait(false); return; }
 
         var versions = await ConfigurationVersions.Read<DataSetFieldConfiguration>(
-            gateway.Value!,
+            gatewayValue!,
             new DataStoreTarget(_dataSets.DataStoreName, _dataSets.PathName, FieldContainer),
             found.Field.Id,
             v => v.ModifyDate,
             ct).ConfigureAwait(false);
-        if (versions.IsFailure)
+        if (!versions.HasSucceeded(out var versionsValue))
         {
-            DataSetFieldHistoryEndpointLog.HistoryReadFailed(_logger, req.Name, req.Field);
-            await SendError(versions, ct).ConfigureAwait(false);
+            DataSetFieldHistoryEndpointLog<GetDataSetFieldHistoryEndpointBase>.HistoryReadFailed(_logger, req.Name, req.Field);
+            await SendError(versions.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var dtos = new List<DataSetFieldVersionDto>(versions.Value!.Count);
-        DataSetFieldConfiguration? previous = null;
-        foreach (var version in versions.Value)
+        // The text of each version is not a column of the field's row any more (FDW-6208): it is read from the descriptions table, beside the versions of the field.
+        var described = await _dataSets.FieldDescriptionVersions(found.Field.Id, ct).ConfigureAwait(false);
+        if (!described.HasSucceeded(out var describedValue))
         {
-            dtos.Add(ToDto(dtos.Count + 1, version, previous));
-            previous = version;
+            DataSetFieldHistoryEndpointLog<GetDataSetFieldHistoryEndpointBase>.HistoryReadFailed(_logger, req.Name, req.Field);
+            await SendError(described.PassUp(), ct).ConfigureAwait(false);
+            return;
         }
 
-        DataSetFieldHistoryEndpointLog.HistoryRead(_logger, req.Name, req.Field, dtos.Count);
+        var texts = DescriptionHistory.TextsOf([.. versionsValue!.Select(version => version.ModifyDate)], describedValue!);
+        var dtos = new List<DataSetFieldVersionDto>(versionsValue!.Count);
+        DataSetFieldConfiguration? previous = null;
+        string? previousText = null;
+        foreach (var version in versionsValue)
+        {
+            var text = texts[dtos.Count];
+            dtos.Add(ToDto(dtos.Count + 1, version, previous, text, previousText));
+            previous = version;
+            previousText = text;
+        }
+
+        DataSetFieldHistoryEndpointLog<GetDataSetFieldHistoryEndpointBase>.HistoryRead(_logger, req.Name, req.Field, dtos.Count);
         await Send.OkAsync(
             new DataSetFieldHistoryResponse { FieldId = found.Field.Id, Field = found.Field.Name, DataSet = req.Name, Versions = dtos },
             ct).ConfigureAwait(false);
     }
 
-    private static DataSetFieldVersionDto ToDto(int number, DataSetFieldConfiguration v, DataSetFieldConfiguration? previous) => new()
+    private static DataSetFieldVersionDto ToDto(int number, DataSetFieldConfiguration v, DataSetFieldConfiguration? previous, string description, string? previousDescription) => new()
     {
         Version = number,
         IsCurrent = v.IsCurrent,
@@ -113,10 +128,10 @@ public abstract class GetDataSetFieldHistoryEndpointBase : Endpoint<DataSetField
         ChangedAt = v.ModifyDate,
         ChangedBy = v.ModifyBy,
         ChangedOnBehalfOf = v.ModifyOnBehalfOf,
-        Changes = previous is null ? [] : Changed(previous, v),
+        Changes = previous is null ? [] : Changed(previous, v, previousDescription, description),
         Name = v.Name,
         TypeName = v.TypeName,
-        Description = v.Description,
+        Description = description,
         Role = v.Role,
         IsKey = v.IsKey,
         IsNullable = v.IsNullable,
@@ -130,12 +145,12 @@ public abstract class GetDataSetFieldHistoryEndpointBase : Endpoint<DataSetField
 
     // The properties a person edits. Audit and key columns change on every version by definition,
     // so they would make every version look changed.
-    private static List<string> Changed(DataSetFieldConfiguration a, DataSetFieldConfiguration b)
+    private static List<string> Changed(DataSetFieldConfiguration a, DataSetFieldConfiguration b, string? descriptionBefore, string descriptionAfter)
     {
         var changes = new List<string>();
         if (!string.Equals(a.Name, b.Name, StringComparison.Ordinal)) changes.Add(nameof(b.Name));
         if (!string.Equals(a.TypeName, b.TypeName, StringComparison.Ordinal)) changes.Add(nameof(b.TypeName));
-        if (!string.Equals(a.Description, b.Description, StringComparison.Ordinal)) changes.Add(nameof(b.Description));
+        if (!string.Equals(descriptionBefore, descriptionAfter, StringComparison.Ordinal)) changes.Add(nameof(b.Description));
         if (!string.Equals(a.Role, b.Role, StringComparison.Ordinal)) changes.Add(nameof(b.Role));
         if (a.IsKey != b.IsKey) changes.Add(nameof(b.IsKey));
         if (a.IsNullable != b.IsNullable) changes.Add(nameof(b.IsNullable));
@@ -149,9 +164,9 @@ public abstract class GetDataSetFieldHistoryEndpointBase : Endpoint<DataSetField
         return changes;
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

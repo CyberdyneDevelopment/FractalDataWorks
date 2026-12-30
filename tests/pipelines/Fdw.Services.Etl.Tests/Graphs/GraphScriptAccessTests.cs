@@ -72,6 +72,21 @@ public sealed class GraphScriptAccessTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
+    public async Task ACallerWhoMayNotWriteScriptsIsRefusedAMaintenanceStep()
+    {
+        var caller = new Caller(false);
+        var graph = Steps(new PipelineComponentConfiguration { Name = "cycle", ComponentType = "CycleErrorLog", DataStoreName = "Warehouse" });
+
+        var result = await GraphScriptAccess.Check(graph, caller.May, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("maintenance steps in 'cycle'");
+        caller.Asked.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
     public async Task EveryComponentThatHoldsAScriptIsNamedInTheRefusal()
     {
         var caller = new Caller(false);

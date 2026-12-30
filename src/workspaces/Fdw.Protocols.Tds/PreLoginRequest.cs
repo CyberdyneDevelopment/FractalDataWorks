@@ -27,10 +27,12 @@ public sealed class PreLoginRequest
     public bool AsksForFederatedAuthentication { get; }
 
     /// <summary>Parses a pre-login payload.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="payload">The message payload.</param>
     /// <param name="logger">The logger for a malformed message.</param>
     /// <returns>What the client offered, or the refusal.</returns>
-    public static IGenericResult<PreLoginRequest> Parse(byte[] payload, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<PreLoginRequest> Parse<TOwner>(byte[] payload, ILogger<TOwner> logger)
     {
         var reader = new TdsPayloadReader(payload);
         var offered = new Offered();
@@ -39,12 +41,12 @@ public sealed class PreLoginRequest
             more = ReadOption(reader, offered);
 
         if (reader.Overrun)
-            return GenericResult<PreLoginRequest>.Failure(TdsProtocolLog.Malformed(logger, "pre-login message", "an option runs past the end of the payload"));
+            return Failure.From(TdsProtocolLog<TOwner>.Malformed(logger, "pre-login message", "an option runs past the end of the payload"));
 
         if (offered.Encryption is not { } encryption)
-            return GenericResult<PreLoginRequest>.Failure(TdsProtocolLog.Malformed(logger, "pre-login message", "it carries no ENCRYPTION option"));
+            return Failure.From(TdsProtocolLog<TOwner>.Malformed(logger, "pre-login message", "it carries no ENCRYPTION option"));
 
-        return GenericResult<PreLoginRequest>.Success(new PreLoginRequest(encryption, offered.Mars, offered.Federated));
+        return Result<PreLoginRequest>.Succeeded(new PreLoginRequest(encryption, offered.Mars, offered.Federated));
     }
 
     // Reads one option into `offered`; false at the terminator or the end of the payload.

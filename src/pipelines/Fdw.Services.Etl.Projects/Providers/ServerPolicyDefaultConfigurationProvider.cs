@@ -17,6 +17,7 @@ namespace Fdw.Services.Etl.Projects.Providers;
 /// server config like the data gateway's own row, so a missing row is a failed read with its message at the point of use,
 /// not a value held from startup (FDW-3580).
 /// </remarks>
+[NotLimitedToTenant("The table has no tenant column.")]
 public sealed class ServerPolicyDefaultConfigurationProvider
     : DomainConfigurationProviderBase<IServerPolicyDefaultImplementationConfiguration>,
       IServerPolicyDefaultConfigurationProvider
@@ -41,20 +42,25 @@ public sealed class ServerPolicyDefaultConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IServerPolicyDefaultImplementationConfiguration>> GetCurrent(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IServerPolicyDefaultImplementationConfiguration>> GetCurrent(CancellationToken ct = default)
     {
         var rows = await Get(ct).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is not { } read)
+        if (rows.IsCancelled)
         {
-            return GenericResult<IServerPolicyDefaultImplementationConfiguration>.Failure(
-                ProjectConfigurationLog.ServerPolicyDefaultsUnreadable(_logger, rows.NoValueReason().Message));
+            return rows.PassUp<IServerPolicyDefaultImplementationConfiguration>();
+        }
+
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is not { } read)
+        {
+            return rows.Caused(ProjectConfigurationLog<ServerPolicyDefaultConfigurationProvider>.ServerPolicyDefaultsUnreadable(_logger, rows.NoValueReason().Message)).PassUp<IServerPolicyDefaultImplementationConfiguration>();
         }
 
         // Exactly one: which defaults the server runs on is the decision the row records, so two would make it depend on
         // read order and none leaves no baseline.
         return read.Count == 1
-            ? GenericResult<IServerPolicyDefaultImplementationConfiguration>.Success(read[0])
-            : GenericResult<IServerPolicyDefaultImplementationConfiguration>.Failure(
-                ProjectConfigurationLog.ServerPolicyDefaultsMissing(_logger, read.Count));
+            ? Result<IServerPolicyDefaultImplementationConfiguration>.Succeeded(read[0])
+            : Failure.From(ProjectConfigurationLog<ServerPolicyDefaultConfigurationProvider>.ServerPolicyDefaultsMissing(_logger, read.Count));
     }
 }

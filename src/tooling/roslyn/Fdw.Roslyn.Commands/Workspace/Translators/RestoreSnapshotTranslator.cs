@@ -34,29 +34,26 @@ public sealed class RestoreSnapshotTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<SnapshotData>>> Translate(
+    [ReturnsResultCodes(21012, 31017)]
+    public override Task<Result<MutationResult<SnapshotData>>> Translate(
         RestoreSnapshotCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(command.SnapshotId))
         {
-            RestoreSnapshotTranslatorLog.SnapshotIdRequired(Logger);
-            return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
-                GenericResult<MutationResult<SnapshotData>>.Failure(
-                RoslynResultCodes.ByName("SnapshotIdRequired")));
+            return Task.FromResult<Result<MutationResult<SnapshotData>>>(
+                Failure.From(RoslynResultCodes.ByName("SnapshotIdRequired"), Logger));
         }
 
-        RestoreSnapshotTranslatorLog.Restoring(Logger, command.SnapshotId);
+        RestoreSnapshotTranslatorLog<RoslynCommandTranslatorBase>.Restoring(Logger, command.SnapshotId);
 
         // Handler provides snapshot solution via command property
         var restoredSolution = command.SnapshotSolution;
         if (restoredSolution is null)
         {
-            RestoreSnapshotTranslatorLog.SnapshotNotFound(Logger, command.SnapshotId);
-            return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
-                GenericResult<MutationResult<SnapshotData>>.Failure(
-                    RoslynResultCodes.ByName("SnapshotNotFound"),
+            return Task.FromResult<Result<MutationResult<SnapshotData>>>(
+                Failure.From(RoslynResultCodes.ByName("SnapshotNotFound"), Logger,
                     ResultDetails.Create("SnapshotId", command.SnapshotId)));
         }
 
@@ -78,9 +75,9 @@ public sealed class RestoreSnapshotTranslator
             restoredSolution,
             data);
 
-        RestoreSnapshotTranslatorLog.Restored(Logger, command.SnapshotId, projectCount, documentCount);
+        RestoreSnapshotTranslatorLog<RoslynCommandTranslatorBase>.Restored(Logger, command.SnapshotId, projectCount, documentCount);
 
-        return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
-            GenericResult<MutationResult<SnapshotData>>.Success(mutationResult));
+        return Task.FromResult<Result<MutationResult<SnapshotData>>>(
+            Result<MutationResult<SnapshotData>>.Succeeded(mutationResult));
     }
 }

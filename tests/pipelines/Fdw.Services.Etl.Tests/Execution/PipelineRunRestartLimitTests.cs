@@ -1,3 +1,6 @@
+using Fdw.Results;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,7 +12,11 @@ public sealed class PipelineRunRestartLimitTests
 {
     private sealed class Settings(bool isSet, int value) : IEffectiveSettingsProvider
     {
-        public T GetEffectiveValue<T>(string settingName, Guid? tenantId = null, string? roleName = null) => throw new NotSupportedException();
+
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T found, Guid? tenantId = null, string? roleName = null)
         {
@@ -24,12 +31,12 @@ public sealed class PipelineRunRestartLimitTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(5)]
-    public void ANumberSomeoneSetsIsTheLimitAndZeroIsANumber(int set)
+    public async Task ANumberSomeoneSetsIsTheLimitAndZeroIsANumber(int set)
     {
-        var limit = PipelineRunRestartLimit.Read(new Settings(true, set), NullLogger.Instance);
+        var limit = await PipelineRunRestartLimit.Read(new Settings(true, set), NullLogger<PipelineRunRestartLimitTests>.Instance, TestContext.Current.CancellationToken);
 
-        limit.IsSuccess.ShouldBeTrue(limit.CurrentMessage);
-        limit.Value.ShouldBe(set);
+        limit.HasSucceeded(out var limitValue).ShouldBeTrue(limit.CurrentMessage);
+        limitValue.ShouldBe(set);
     }
 
     [Theory]
@@ -38,9 +45,9 @@ public sealed class PipelineRunRestartLimitTests
     [InlineData(false, 0)]
     [InlineData(false, 3)]
     [InlineData(true, -1)]
-    public void ASettingThatIsNotSetOrIsNegativeIsAFailureNamingItAndNeverAnAssumedNumber(bool isSet, int value)
+    public async Task ASettingThatIsNotSetOrIsNegativeIsAFailureNamingItAndNeverAnAssumedNumber(bool isSet, int value)
     {
-        var limit = PipelineRunRestartLimit.Read(new Settings(isSet, value), NullLogger.Instance);
+        var limit = await PipelineRunRestartLimit.Read(new Settings(isSet, value), NullLogger<PipelineRunRestartLimitTests>.Instance, TestContext.Current.CancellationToken);
 
         limit.IsFailure.ShouldBeTrue();
         limit.CurrentMessage.ShouldNotBeNull().ShouldContain("MaxPipelineRunRestarts");

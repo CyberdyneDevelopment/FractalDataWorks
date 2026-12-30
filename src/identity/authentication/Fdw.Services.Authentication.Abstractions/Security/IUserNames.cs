@@ -19,11 +19,13 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// where a name belongs is refused instead.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IUserNames
 {
     /// <summary>Reads the user name of a person.</summary>
     /// <param name="userId">The person's user id, the <c>sub</c> of their token.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The user name; a failure when the person has no account or their account has no name, or when the account could not be read.</returns>
-    Task<IGenericResult<string>> Get(Guid userId, CancellationToken cancellationToken = default);
+    Task<Result<string>> Get(Guid userId, CancellationToken cancellationToken = default);
 }

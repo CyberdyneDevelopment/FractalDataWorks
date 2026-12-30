@@ -1,6 +1,8 @@
+using System;
 using Fdw.Abstractions;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Authorization;
 using Fdw.Services.Configuration;
 using Fdw.ServiceTypes;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -10,6 +12,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces;
+using Fdw.Services.Organizations;
+using Fdw.Services.Organizations.Configuration;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Multitenancy;
 
@@ -54,6 +60,9 @@ public abstract class MultitenancyTypeBase<TFactory> :
     /// <inheritdoc/>
     public virtual bool EnablesTenantResolution => false;
 
+    /// <summary>Gets how many rows are read at a time when a tenant's or an organization's people are listed.</summary>
+    protected virtual int MemberPageSize => 500;
+
     private const string WorkspacePathName = "workspace";
     private const string OrganizationPathName = "tenant";
 
@@ -88,11 +97,50 @@ public abstract class MultitenancyTypeBase<TFactory> :
 
         services.TryAddSingleton<IConfigurationPlacement>(sp => new DefaultWorkspacePlacement(
             sp.GetRequiredService<IAuthenticationContextAccessor>(),
+            sp.GetRequiredService<IServiceScopeFactory>(),
             MultitenancyTypes.ConfigurationConnection,
             WorkspacePathName,
             OrganizationPathName,
             sp.GetService<ILogger<DefaultWorkspacePlacement>>()));
 
+        return services;
+    }
+
+    /// <summary>
+    /// States where the tenants are stored, which <see cref="TenantTypes"/> reads them from, and registers the <see cref="ITenantAccess"/> that answers who may act in a tenant (FDW-9988).
+    /// Every option calls this, so every host answers who may act in a tenant with the same code.
+    /// </summary>
+    /// <param name="services">The host's services.</param>
+    /// <param name="place">Says where the tenants are stored, asked the first time a row is read.</param>
+    /// <param name="tables">Says where the features, the roles and the memberships are stored, asked the first time one is read.</param>
+    /// <returns>The same services.</returns>
+    protected IServiceCollection RegisterTenants(
+        IServiceCollection services, Func<IServiceProvider, ConfigurationPlace> place, Func<IServiceProvider, TenantTables> tables)
+    {
+        services.TryAddSingleton(sp => new TenantStore(() => place(sp), () => tables(sp)));
+        services.AddScoped<ITenantAccess>(sp => new TenantAccess(
+            sp.GetRequiredService<ITenantConfigurationProvider>(),
+            sp.GetRequiredService<IOrganizationConfigurationProvider>(),
+            sp.GetRequiredService<IConfigurationGatewayProvider>(),
+            () => tables(sp),
+            sp.GetService<ILogger<TenantAccess>>(),
+            sp.GetService<IOrgAccessProvider>()));
+        services.AddScoped<ITenantMembers>(sp => new TenantMembers(
+            sp.GetRequiredService<IConfigurationGatewayProvider>(),
+            () => tables(sp),
+            MemberPageSize,
+            sp.GetService<TenantOrgAccessConfigurationProvider>(),
+            sp.GetService<ILogger<TenantMembers>>()));
+        return services;
+    }
+
+    /// <summary>States where the organizations are stored, which <see cref="OrganizationTypes"/> reads them from (FDW-9990). Every option calls this.</summary>
+    /// <param name="services">The host's services.</param>
+    /// <param name="place">Says where the organizations are stored, asked the first time a row is read.</param>
+    /// <returns>The same services.</returns>
+    protected IServiceCollection RegisterOrganizations(IServiceCollection services, Func<IServiceProvider, ConfigurationPlace> place)
+    {
+        services.TryAddSingleton(sp => new OrganizationStore(() => place(sp)));
         return services;
     }
 }

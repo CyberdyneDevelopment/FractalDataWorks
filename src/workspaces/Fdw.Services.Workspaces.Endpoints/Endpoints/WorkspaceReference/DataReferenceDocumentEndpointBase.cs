@@ -15,7 +15,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// </summary>
 /// <remarks>
 /// Each workspace is a group, and each data set attached to it is one operation. Gated like the data
-/// route itself: signed in to open it, then <see cref="IWorkspaceAccessPolicy.MayRead"/> for each
+/// route itself: signed in to open it, then <see cref="IWorkspaceAccessPolicy.MayReadItems"/> for each
 /// workspace it lists (FDW-937). The document also admits only a caller the <c>DataReference</c> page
 /// admits, by the policies the host configured for that page when it configured any
 /// (<see cref="ApiReferencePagePolicies"/>).
@@ -51,15 +51,17 @@ public abstract class DataReferenceDocumentEndpointBase : WorkspaceDocumentEndpo
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Filter(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Filter(
         ApiReferenceDocument document,
         ApiReferenceCaller caller,
         EmptyRequest request,
         CancellationToken cancellationToken)
     {
         var readable = await ReadableWorkspaces.Get(Workspaces, Access, cancellationToken).ConfigureAwait(false);
-        if (readable.IsFailure || readable.Value is not { } workspaces)
-            return readable;
+        if (!readable.HasSucceeded(out var readableValue) || readableValue is not { } workspaces)
+            return readable.PassUp();
 
         return await Describe(document, workspaces, "Data", cancellationToken).ConfigureAwait(false);
     }

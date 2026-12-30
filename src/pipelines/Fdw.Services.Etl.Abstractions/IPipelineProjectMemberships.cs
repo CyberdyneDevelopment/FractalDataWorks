@@ -22,5 +22,7 @@ public interface IPipelineProjectMemberships
     /// The pipeline's logical id to the sorted names of its projects. A pipeline no visible project runs is absent. The read costs a fixed number of
     /// statements however many projects there are.
     /// </returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>> ByPipeline(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>> ByPipeline(CancellationToken cancellationToken = default);
 }

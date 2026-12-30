@@ -28,37 +28,37 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
     private readonly string _solutionPath;
     private readonly IReadOnlyList<string> _excludePatterns;
     private readonly string _connectionName;
-    private readonly ILogger _logger;
+    private readonly ILogger<RoslynWorkspaceConnection> _logger;
 
     internal SnapshotRoslynWorkspaceClient(
         IRoslynWorkspaceFactory factory,
         string solutionPath,
         IReadOnlyList<string> excludePatterns,
         string connectionName,
-        ILogger? logger)
+        ILogger<RoslynWorkspaceConnection>? logger)
     {
         _factory = factory;
         _solutionPath = solutionPath;
         _excludePatterns = excludePatterns;
         _connectionName = connectionName;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<RoslynWorkspaceConnection>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<RawText>> GetSymbolSource(
+    [ReturnsResultCodes(20001, 31000, 70000)]
+    public async Task<Result<RawText>> GetSymbolSource(
         string symbolId,
         RawTextLineRange? lines,
         CancellationToken cancellationToken = default)
     {
-        RoslynWorkspaceConnectionLog.GettingSymbolSource(_logger, _connectionName, symbolId);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.GettingSymbolSource(_logger, _connectionName, symbolId);
 
         IRoslynWorkspace? workspace = null;
         try
         {
             workspace = await LoadWorkspace(cancellationToken).ConfigureAwait(false);
             if (!workspace.CurrentSolution.Projects.Any())
-                return GenericResult<RawText>.Failure(
-                    RoslynWorkspaceConnectionLog.WorkspaceLoadFailed(
+                return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.WorkspaceLoadFailed(
                         _logger, new InvalidOperationException("Empty workspace"),
                         _connectionName, _solutionPath, "Workspace loaded but has no projects"));
 
@@ -70,9 +70,9 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
                 _logger,
                 cancellationToken).ConfigureAwait(false);
 
-            if (result.IsSuccess && result.Value is not null)
-                RoslynWorkspaceConnectionLog.SymbolSourceResolved(
-                    _logger, _connectionName, symbolId, result.Value.Text.Length);
+            if (result.HasSucceeded(out var resultValue) && resultValue is not null)
+                RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolSourceResolved(
+                    _logger, _connectionName, symbolId, resultValue.Text.Length);
 
             return result;
         }
@@ -82,8 +82,7 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
         }
         catch (Exception ex)
         {
-            return GenericResult<RawText>.Failure(
-                RoslynWorkspaceConnectionLog.WorkspaceLoadFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.WorkspaceLoadFailed(
                     _logger, ex, _connectionName, _solutionPath, ex.Message));
         }
         finally
@@ -91,15 +90,16 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
             if (workspace is IDisposable disposable)
             {
                 disposable.Dispose();
-                RoslynWorkspaceConnectionLog.SnapshotWorkspaceDisposed(_logger, _connectionName);
+                RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SnapshotWorkspaceDisposed(_logger, _connectionName);
             }
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<WorkspaceGraph>> GetGraph(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(70000)]
+    public async Task<Result<WorkspaceGraph>> GetGraph(CancellationToken cancellationToken = default)
     {
-        RoslynWorkspaceConnectionLog.BuildingGraph(_logger, _connectionName);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.BuildingGraph(_logger, _connectionName);
 
         IRoslynWorkspace? workspace = null;
         try
@@ -128,8 +128,8 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
             }
 
             var graph = new WorkspaceGraph(nodes, edges);
-            RoslynWorkspaceConnectionLog.GraphBuilt(_logger, _connectionName, nodes.Count, edges.Count);
-            return GenericResult<WorkspaceGraph>.Success(graph);
+            RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.GraphBuilt(_logger, _connectionName, nodes.Count, edges.Count);
+            return Result<WorkspaceGraph>.Succeeded(graph);
         }
         catch (OperationCanceledException)
         {
@@ -137,8 +137,7 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
         }
         catch (Exception ex)
         {
-            return GenericResult<WorkspaceGraph>.Failure(
-                RoslynWorkspaceConnectionLog.WorkspaceLoadFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.WorkspaceLoadFailed(
                     _logger, ex, _connectionName, _solutionPath, ex.Message));
         }
         finally
@@ -146,37 +145,44 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
             if (workspace is IDisposable disposable)
             {
                 disposable.Dispose();
-                RoslynWorkspaceConnectionLog.SnapshotWorkspaceDisposed(_logger, _connectionName);
+                RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SnapshotWorkspaceDisposed(_logger, _connectionName);
             }
         }
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<RoslynSymbolMatch>> ResolveSymbol(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20001, 70000)]
+    [ReturnsResultCodeRange(31001, 31002)]
+    public Task<Result<RoslynSymbolMatch>> ResolveSymbol(string name, CancellationToken cancellationToken = default)
         => RunOnLoadedSolution<RoslynSymbolMatch>(
             (solution, ct) => SymbolFinderHelper.ResolveSymbol(solution, name, _connectionName, _logger, ct),
             cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindCallers(string symbolId, int max, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20001, 31000, 70000, 91000)]
+    public Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindCallers(string symbolId, int max, CancellationToken cancellationToken = default)
         => RunOnLoadedSolution<IReadOnlyList<RoslynSymbolMatch>>(
             (solution, ct) => SymbolFinderHelper.FindCallers(solution, symbolId, max, _connectionName, _logger, ct),
             cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindCallees(string symbolId, int max, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20001, 31000, 70000, 91001)]
+    public Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindCallees(string symbolId, int max, CancellationToken cancellationToken = default)
         => RunOnLoadedSolution<IReadOnlyList<RoslynSymbolMatch>>(
             (solution, ct) => SymbolFinderHelper.FindCallees(solution, symbolId, max, _connectionName, _logger, ct),
             cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindImplementations(string symbolId, int max, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20001, 31000, 70000, 91002)]
+    public Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindImplementations(string symbolId, int max, CancellationToken cancellationToken = default)
         => RunOnLoadedSolution<IReadOnlyList<RoslynSymbolMatch>>(
             (solution, ct) => SymbolFinderHelper.FindImplementations(solution, symbolId, max, _connectionName, _logger, ct),
             cancellationToken);
 
-    private async Task<IGenericResult<T>> RunOnLoadedSolution<T>(
-        Func<Microsoft.CodeAnalysis.Solution, CancellationToken, Task<IGenericResult<T>>> work,
+    [ReturnsResultCodes(70000)]
+    [ReturnsCodesOfArgument(nameof(work))]
+    private async Task<Result<T>> RunOnLoadedSolution<T>(
+        Func<Microsoft.CodeAnalysis.Solution, CancellationToken, Task<Result<T>>> work,
         CancellationToken cancellationToken)
     {
         IRoslynWorkspace? workspace = null;
@@ -191,22 +197,21 @@ internal sealed class SnapshotRoslynWorkspaceClient : IRoslynWorkspaceClient
         }
         catch (Exception ex)
         {
-            return GenericResult<T>.Failure(
-                RoslynWorkspaceConnectionLog.WorkspaceLoadFailed(_logger, ex, _connectionName, _solutionPath, ex.Message));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.WorkspaceLoadFailed(_logger, ex, _connectionName, _solutionPath, ex.Message));
         }
         finally
         {
             if (workspace is IDisposable disposable)
             {
                 disposable.Dispose();
-                RoslynWorkspaceConnectionLog.SnapshotWorkspaceDisposed(_logger, _connectionName);
+                RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SnapshotWorkspaceDisposed(_logger, _connectionName);
             }
         }
     }
 
     private Task<IRoslynWorkspace> LoadWorkspace(CancellationToken cancellationToken)
     {
-        RoslynWorkspaceConnectionLog.SnapshotWorkspaceLoaded(_logger, _connectionName);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SnapshotWorkspaceLoaded(_logger, _connectionName);
         return _factory.CreateFromSolution(_solutionPath, _excludePatterns, cancellationToken);
     }
 }

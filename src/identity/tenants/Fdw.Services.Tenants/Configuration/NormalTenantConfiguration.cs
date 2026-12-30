@@ -1,0 +1,13 @@
+using System.Diagnostics.CodeAnalysis;
+using Fdw.Configuration;
+using Fdw.Data;
+
+namespace Fdw.Services.Tenants.Configuration;
+
+/// <summary>The configuration of a tenant users work in. Maps to <c>tenant.NormalTenantConfiguration</c>, keyed to its domain row in <c>tenant.Tenants</c>.</summary>
+[ExcludeFromCodeCoverage]
+[GenerateMapper]
+[ManagedConfiguration(ServiceCategory = "Tenant", ServiceType = "Normal")]
+public sealed partial class NormalTenantConfiguration : TenantImplementationConfigurationBase
+{
+}

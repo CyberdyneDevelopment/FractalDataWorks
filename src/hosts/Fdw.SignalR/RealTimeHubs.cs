@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -54,8 +55,9 @@ public abstract partial class RealTimeHubs : TypeCollectionBase<RealTimeHubOptio
     /// <returns><paramref name="builder"/>, unchanged.</returns>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-        => GenericResult<IHostApplicationBuilder>.Success(builder);
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+        => Result<IHostApplicationBuilder>.Succeeded(builder);
 
     /// <summary>
     /// Registers SignalR and every discovered real-time hub's services.
@@ -68,37 +70,36 @@ public abstract partial class RealTimeHubs : TypeCollectionBase<RealTimeHubOptio
     /// picked up automatically — declaring a <c>[TypeOption(typeof(RealTimeHubs), ...)]</c> in any
     /// referenced assembly is the only step.
     /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
-        ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
 
-        ILogger logger = loggerFactory?.CreateLogger("Fdw.SignalR") ?? NullLogger.Instance;
+        ILogger<RealTimeHubs> logger = loggerFactory?.CreateLogger("Fdw.SignalR").ForOwner<RealTimeHubs>() ?? NullLogger<RealTimeHubs>.Instance;
 
         services.AddSignalR();
 
         List<IRealTimeHub> hubs = All().ToList();
-        SignalRLog.RealTimeHubsRegistering(logger, hubs.Count);
+        SignalRLog<RealTimeHubs>.RealTimeHubsRegistering(logger, hubs.Count);
 
         foreach (var hub in hubs)
         {
             hub.RegisterServices(services, loggerFactory);
-            SignalRLog.RealTimeHubServicesRegistered(logger, hub.Name, hub.HubType.Name, hub.Route);
+            SignalRLog<RealTimeHubs>.RealTimeHubServicesRegistered(logger, hub.Name, hub.HubType.Name, hub.Route);
         }
 
-        SignalRLog.RealTimeHubsRegistered(logger, hubs.Count);
+        SignalRLog<RealTimeHubs>.RealTimeHubsRegistered(logger, hubs.Count);
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -110,8 +111,9 @@ public abstract partial class RealTimeHubs : TypeCollectionBase<RealTimeHubOptio
     /// <param name="loggerFactory">Unused.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-        => GenericResult<IHost>.Success(host);
+    [ReturnsResultCodes]
+    public static Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+        => Result<IHost>.Succeeded(host);
 
     // Map() is deliberately outside the Configure/Register/Initialize three-phase shape (see the
     // method's own remarks), so it gets none of PlatformServiceEntry's Ran/Deferred tracking. A
@@ -138,30 +140,27 @@ public abstract partial class RealTimeHubs : TypeCollectionBase<RealTimeHubOptio
     /// calls it only when it is meant to be a hub endpoint. Safe to call more than once — only the
     /// first call maps anything, the rest are a logged no-op.
     /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="endpoints"/> is <see langword="null"/>.</exception>
     public static void Map(IEndpointRouteBuilder endpoints, ILoggerFactory? loggerFactory = null)
     {
-        ArgumentNullException.ThrowIfNull(endpoints);
-
-        ILogger logger = loggerFactory?.CreateLogger("Fdw.SignalR") ?? NullLogger.Instance;
+        ILogger<RealTimeHubs> logger = loggerFactory?.CreateLogger("Fdw.SignalR").ForOwner<RealTimeHubs>() ?? NullLogger<RealTimeHubs>.Instance;
 
         if (_mapped)
         {
-            SignalRLog.RealTimeHubsAlreadyMapped(logger);
+            SignalRLog<RealTimeHubs>.RealTimeHubsAlreadyMapped(logger);
             return;
         }
 
         _mapped = true;
 
         List<IRealTimeHub> hubs = All().ToList();
-        SignalRLog.RealTimeHubsMapping(logger, hubs.Count);
+        SignalRLog<RealTimeHubs>.RealTimeHubsMapping(logger, hubs.Count);
 
         foreach (var hub in hubs)
         {
             hub.Map(endpoints);
-            SignalRLog.RealTimeHubMapped(logger, hub.Name, hub.HubType.Name, hub.Route);
+            SignalRLog<RealTimeHubs>.RealTimeHubMapped(logger, hub.Name, hub.HubType.Name, hub.Route);
         }
 
-        SignalRLog.RealTimeHubsMapped(logger, hubs.Count);
+        SignalRLog<RealTimeHubs>.RealTimeHubsMapped(logger, hubs.Count);
     }
 }

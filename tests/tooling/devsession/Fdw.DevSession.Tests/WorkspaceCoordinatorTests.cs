@@ -35,8 +35,8 @@ public sealed class WorkspaceCoordinatorTests
         var opened = await harness.Sessions.Open(
             new SessionRequest(key, new IsolationRequest(harness.Repository.Path, "main", branch), "Branch"),
             Token);
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        return opened.Value!.Id;
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        return openedValue!.Id;
     }
 
     [Fact]
@@ -48,9 +48,9 @@ public sealed class WorkspaceCoordinatorTests
         var result = await harness.Coordinator.FenceStrand(
             sessionId, new ScopeRequest("strand-a", ["src/Foo.cs"]), Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.StrandId.ShouldBe("strand-a");
-        result.Value!.SessionId.ShouldBe(sessionId);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.StrandId.ShouldBe("strand-a");
+        resultValue!.SessionId.ShouldBe(sessionId);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class WorkspaceCoordinatorTests
             sessionId, new ScopeRequest("strand-b", ["src/Bar.cs"]), Token);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        (await harness.Coordinator.ListStrands(sessionId, Token)).Value!.Count.ShouldBe(2);
+        (await harness.Coordinator.ListStrands(sessionId, Token)).ShouldHaveSucceeded()!.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -138,9 +138,9 @@ public sealed class WorkspaceCoordinatorTests
         await harness.Coordinator.FenceStrand(sessionId, new ScopeRequest("strand-a", ["src/Foo.cs"]), Token);
 
         var reconciled = await harness.Coordinator.Reconcile(sessionId, "strand-a", Token);
-        reconciled.IsSuccess.ShouldBeTrue(reconciled.CurrentMessage);
-        reconciled.Value!.State.Name.ShouldBe("Reconciled");
-        reconciled.Value!.State.IsTerminal.ShouldBeTrue();
+        reconciled.HasSucceeded(out var reconciledValue).ShouldBeTrue(reconciled.CurrentMessage);
+        reconciledValue!.State.Name.ShouldBe("Reconciled");
+        reconciledValue!.State.IsTerminal.ShouldBeTrue();
 
         var refenced = await harness.Coordinator.FenceStrand(
             sessionId, new ScopeRequest("strand-b", ["src/Foo.cs"]), Token);
@@ -178,8 +178,8 @@ public sealed class WorkspaceCoordinatorTests
         using var harness = CreateHarness();
         var sessionId = await OpenSession(harness, "FDW-30", "feature/thirty");
         var claim = (await harness.Coordinator.FenceStrand(
-            sessionId, new ScopeRequest("strand-a", ["src/Foo.cs"]), Token)).Value!;
-        var strands = (await harness.Coordinator.ListStrands(sessionId, Token)).Value!;
+            sessionId, new ScopeRequest("strand-a", ["src/Foo.cs"]), Token)).ShouldHaveSucceeded()!;
+        var strands = (await harness.Coordinator.ListStrands(sessionId, Token)).ShouldHaveSucceeded()!;
 
         var result = await harness.Coordinator.Route(sessionId, strands.Single(), Token);
 
@@ -210,7 +210,7 @@ public sealed class WorkspaceCoordinatorTests
 
         var result = await harness.Coordinator.ListStrands(sessionId, Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.ShouldBeEmpty();
     }
 }

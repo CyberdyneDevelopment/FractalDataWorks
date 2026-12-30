@@ -52,8 +52,8 @@ public sealed class AegisInjector
         IAegisInjectionTarget target,
         ILogger<AegisInjector>? logger = null)
     {
-        _secretManagerProvider = secretManagerProvider ?? throw new ArgumentNullException(nameof(secretManagerProvider));
-        _target = target ?? throw new ArgumentNullException(nameof(target));
+        _secretManagerProvider = secretManagerProvider;
+        _target = target;
         _logger = logger ?? NullLogger<AegisInjector>.Instance;
     }
 
@@ -68,28 +68,36 @@ public sealed class AegisInjector
     /// <returns>A sanitized <see cref="AegisInjectionOutcome"/> on success, or a fail-loud
     /// SecretResolutionFailed/InjectionFailed <c>AegisResultCodes</c> failure. The secret value
     /// itself is never part of either outcome.</returns>
-    public async Task<IGenericResult<AegisInjectionOutcome>> Execute(ApprovalRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AegisInjectionOutcome>> Execute(ApprovalRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.SecretManagerName) || string.IsNullOrWhiteSpace(request.SecretKeyName))
-            return GenericResult<AegisInjectionOutcome>.Failure(AegisLog.RequiredValueMissing(_logger, nameof(request.SecretManagerName)));
+            return Failure.From(AegisLog<AegisInjector>.RequiredValueMissing(_logger, nameof(request.SecretManagerName)));
 
         var managerResult = await _secretManagerProvider.Get(request.SecretManagerName, cancellationToken).ConfigureAwait(false);
-        if (!managerResult.IsSuccess || managerResult.Value is null)
-            return GenericResult<AegisInjectionOutcome>.Failure(
-                AegisLog.SecretResolutionFailed(_logger, request.SecretManagerName, request.SecretKeyName));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (managerResult.IsCancelled)
+            return managerResult.PassUp<AegisInjectionOutcome>();
 
-        AegisLog.SecretManagerResolved(_logger, request.SecretManagerName);
+        if (!managerResult.HasSucceeded(out var manager) || manager is null)
+            return managerResult.Caused(AegisLog<AegisInjector>.SecretResolutionFailed(_logger, request.SecretManagerName, request.SecretKeyName)).PassUp<AegisInjectionOutcome>();
 
-        var secretResult = await managerResult.Value
+        AegisLog<AegisInjector>.SecretManagerResolved(_logger, request.SecretManagerName);
+
+        var secretResult = await manager
             .Execute(GetSecretManagerCommand.Latest(container: null, secretKey: request.SecretKeyName), cancellationToken)
             .ConfigureAwait(false);
-        if (!secretResult.IsSuccess || secretResult.Value is null)
-            return GenericResult<AegisInjectionOutcome>.Failure(
-                AegisLog.SecretResolutionFailed(_logger, request.SecretManagerName, request.SecretKeyName));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (secretResult.IsCancelled)
+            return secretResult.PassUp<AegisInjectionOutcome>();
 
-        using (secretResult.Value)
+        if (!secretResult.HasSucceeded(out var secret) || secret is null)
+            return secretResult.Caused(AegisLog<AegisInjector>.SecretResolutionFailed(_logger, request.SecretManagerName, request.SecretKeyName)).PassUp<AegisInjectionOutcome>();
+
+        using (secret)
         {
-            return await _target.Inject(request, secretResult.Value, cancellationToken).ConfigureAwait(false);
+            return await _target.Inject(request, secret, cancellationToken).ConfigureAwait(false);
         }
     }
 }

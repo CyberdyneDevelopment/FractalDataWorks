@@ -69,8 +69,12 @@ public abstract class ProcessorBase<TCommand, TContext, TBase>
     /// The default implementation returns success. Override in derived classes
     /// to validate context properties against <see cref="RequiredProperties"/>.
     /// </remarks>
-    public virtual IGenericResult Validate(TContext context) => GenericResult.Success();
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Result Validate(TContext context) => Result.Succeeded();
 
     /// <inheritdoc />
-    public abstract IGenericResult<TCommand> Process(TCommand command, TContext context);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Result<TCommand> Process(TCommand command, TContext context);
 }

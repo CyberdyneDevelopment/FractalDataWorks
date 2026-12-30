@@ -37,14 +37,12 @@ public static class GraphDescriber
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the description.</param>
     /// <returns>The nodes with their fields, a component after those that feed it and a stage after the stages before it; or the failure that stopped a deriver.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<GraphNodeFields>>> Describe(
-        GraphPipelineConfiguration graph, DescribeContext context, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<GraphNodeFields>>> Describe(
+        IGraphPipelineConfiguration graph, DescribeContext context, ILogger logger, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(logger);
-
-        var links = CompletionLines.Rows(graph.Links);
+        var links = CompletionLines.Rows(graph.Links, graph.Components);
         var produced = new Dictionary<(string Component, string Node), IReadOnlyList<GraphField>?>(new NodeComparer());
         var nodes = new List<GraphNodeFields>();
         var remaining = graph.Components.GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
@@ -58,30 +56,33 @@ public static class GraphDescriber
 
             foreach (var component in wave)
             {
-                var described = await DescribeComponent(component, links, produced, context, cancellationToken).ConfigureAwait(false);
-                if (described.IsFailure || described.Value is null)
+                var described = await DescribeComponent(component, links, graph.Components, produced, context, cancellationToken).ConfigureAwait(false);
+                if (!described.HasSucceeded(out var describedValue) || describedValue is null)
                 {
-                    return described.ToNewResult<IReadOnlyList<GraphNodeFields>>();
+                    return described.PassUp<IReadOnlyList<GraphNodeFields>>();
                 }
 
-                nodes.AddRange(described.Value);
+                nodes.AddRange(describedValue);
             }
 
             remaining.RemoveAll(wave.Contains);
         }
 
-        return GenericResult<IReadOnlyList<GraphNodeFields>>.Success(nodes);
+        return Result<IReadOnlyList<GraphNodeFields>>.Succeeded(nodes);
     }
 
-    private static async Task<IGenericResult<IReadOnlyList<GraphNodeFields>>> DescribeComponent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<GraphNodeFields>>> DescribeComponent(
         PipelineComponentConfiguration component,
         IReadOnlyList<PipelineLinkConfiguration> links,
+        IEnumerable<PipelineComponentConfiguration> components,
         Dictionary<(string Component, string Node), IReadOnlyList<GraphField>?> produced,
         DescribeContext context,
         CancellationToken cancellationToken)
     {
         var nodes = new List<GraphNodeFields>();
-        var (inputNames, outputNames) = ComponentShapes.Of(component, links);
+        var (inputNames, outputNames) = ComponentShapes.Of(component, links, components);
         var inputs = new Dictionary<string, IReadOnlyList<GraphField>?>(StringComparer.OrdinalIgnoreCase);
         foreach (var input in inputNames)
         {
@@ -99,22 +100,24 @@ public static class GraphDescriber
         }
 
         var outputs = await Outputs(component, seen, context, cancellationToken).ConfigureAwait(false);
-        if (outputs.IsFailure || outputs.Value is null)
+        if (!outputs.HasSucceeded(out var outputsValue) || outputsValue is null)
         {
-            return outputs.ToNewResult<IReadOnlyList<GraphNodeFields>>();
+            return outputs.PassUp<IReadOnlyList<GraphNodeFields>>();
         }
 
         foreach (var output in outputNames)
         {
-            var fields = outputs.Value.TryGetValue(output, out var derived) ? derived : null;
+            var fields = outputsValue.TryGetValue(output, out var derived) ? derived : null;
             produced[(component.Name, output)] = fields;
             nodes.Add(new GraphNodeFields(component.Name, output, false, fields, null));
         }
 
-        return GenericResult<IReadOnlyList<GraphNodeFields>>.Success(nodes);
+        return Result<IReadOnlyList<GraphNodeFields>>.Succeeded(nodes);
     }
 
-    private static Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Outputs(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Outputs(
         PipelineComponentConfiguration component,
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> inputs,
         DescribeContext context,
@@ -122,9 +125,8 @@ public static class GraphDescriber
     {
         var deriver = ComponentFieldDerivers.ByName(component.ComponentType);
         return ReferenceEquals(deriver, ComponentFieldDerivers.NotFound)
-            ? Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>>(
-                GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Success(
-                    new Dictionary<string, IReadOnlyList<GraphField>?>(StringComparer.OrdinalIgnoreCase)))
+            ? Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>>(
+                Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Succeeded(new Dictionary<string, IReadOnlyList<GraphField>?>(StringComparer.OrdinalIgnoreCase)))
             : deriver.Derive(component, inputs, context, cancellationToken);
     }
 

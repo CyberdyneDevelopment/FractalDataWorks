@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -18,55 +20,65 @@ namespace Fdw.Services.Settings;
 public sealed class CrossTenantChangePolicy : ICrossTenantChangePolicy
 {
     private readonly IEffectiveSettingsProvider _settings;
-    private readonly ILogger _logger;
+    private readonly ILogger<CrossTenantChangePolicy> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="CrossTenantChangePolicy"/> class.</summary>
     /// <param name="settings">The settings provider.</param>
     /// <param name="logger">The logger.</param>
     public CrossTenantChangePolicy(IEffectiveSettingsProvider settings, ILogger<CrossTenantChangePolicy>? logger = null)
     {
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _settings = settings;
         _logger = logger ?? NullLogger<CrossTenantChangePolicy>.Instance;
     }
 
     /// <inheritdoc/>
-    public IGenericResult Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
     {
         if (actorTenantId is not { } actor)
         {
-            return GenericResult.Failure(CrossTenantChangeLog.ActorTenantMissing(_logger, changeName, ownerTenantId));
+            return Failure.From(CrossTenantChangeLog<CrossTenantChangePolicy>.ActorTenantMissing(_logger, changeName, ownerTenantId));
         }
 
         if (actor == ownerTenantId)
         {
-            CrossTenantChangeLog.Allowed(_logger, changeName, ownerTenantId, actor, "same tenant");
-            return GenericResult.Success();
+            CrossTenantChangeLog<CrossTenantChangePolicy>.Allowed(_logger, changeName, ownerTenantId, actor, "same tenant");
+            return Result.Succeeded();
         }
 
-        var allowed = Resolve(changeName);
-        if (allowed.IsFailure)
+        var allowed = await Resolve(changeName, cancellationToken).ConfigureAwait(false);
+        if (!allowed.HasSucceeded(out var allowedValue))
         {
-            return allowed;
+            return allowed.PassUp();
         }
 
-        if (!allowed.Value)
+        if (!allowedValue)
         {
-            return GenericResult.Failure(CrossTenantChangeLog.Refused(_logger, changeName, ownerTenantId, actor));
+            return Failure.From(CrossTenantChangeLog<CrossTenantChangePolicy>.Refused(_logger, changeName, ownerTenantId, actor));
         }
 
-        CrossTenantChangeLog.Allowed(_logger, changeName, ownerTenantId, actor, "the setting allows it");
-        return GenericResult.Success();
+        CrossTenantChangeLog<CrossTenantChangePolicy>.Allowed(_logger, changeName, ownerTenantId, actor, "the setting allows it");
+        return Result.Succeeded();
     }
 
-    private IGenericResult<bool> Resolve(string changeName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> Resolve(string changeName, CancellationToken cancellationToken)
     {
-        if (_settings.TryGetEffectiveValue<bool>(changeName, out var stated))
+        var read = await _settings.Read<bool>(changeName, null, null, cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } found)
         {
-            return GenericResult<bool>.Success(stated);
+            return read.PassUp<bool>();
+        }
+
+        if (found.TryGetValue(out var stated))
+        {
+            return Result<bool>.Succeeded(stated);
         }
 
         return ServiceTypeDefaults.TryResolve(CrossTenantChangeOption.Instance, changeName, out var declared) && declared is bool answer
-            ? GenericResult<bool>.Success(answer)
-            : GenericResult<bool>.Failure(CrossTenantChangeLog.SettingNotDeclared(_logger, changeName));
+            ? Result<bool>.Succeeded(answer)
+            : Failure.From(CrossTenantChangeLog<CrossTenantChangePolicy>.SettingNotDeclared(_logger, changeName));
     }
 }

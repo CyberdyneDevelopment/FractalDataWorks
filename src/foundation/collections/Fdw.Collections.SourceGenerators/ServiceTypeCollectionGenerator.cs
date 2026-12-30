@@ -165,6 +165,9 @@ public class ServiceTypeCollectionGenerator : IIncrementalGenerator
                 .Where(o => string.Equals(o.CollectionMatchKey, collection.MatchKey, StringComparison.Ordinal))
                 .ToImmutableArray();
 
+            // A name that is not a C# identifier gets no member, and is reported as ST007 (FDW-9813)
+            options = OptionNameIdentifier.KeepIdentifiers(context, collection.ClassName, options);
+
             options = ReplacesDiscovery.FilterReplacedImplementations(options, replacementMap, context);
 
             // Find child collections for this parent
@@ -180,10 +183,8 @@ public class ServiceTypeCollectionGenerator : IIncrementalGenerator
                 CodeGeneration.ReportSentinelHostileParameters(context, collection.ClassName, collection.BaseConstructorParameters);
 
             // Look up the type symbols to extract abstract members
-            var baseTypeSymbol = compilation.GetTypeByMetadataName(collection.BaseTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.BaseTypeName);
-            var interfaceTypeSymbol = compilation.GetTypeByMetadataName(collection.InterfaceTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.InterfaceTypeName);
+            var baseTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.BaseTypeName);
+            var interfaceTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.InterfaceTypeName);
 
             var abstractMembers = CodeGeneration.ExtractAbstractMembers(baseTypeSymbol, interfaceTypeSymbol);
 
@@ -396,16 +397,19 @@ public class ServiceTypeCollectionGenerator : IIncrementalGenerator
         bodySb.AppendLine("        /// </summary>");
         bodySb.AppendLine("        private static void EnsureLookups()");
         bodySb.AppendLine("        {");
-        bodySb.AppendLine("            if (_all != null) return;");
+        bodySb.AppendLine("            if (global::System.Threading.Volatile.Read(ref _all) != null) return;");
         bodySb.AppendLine();
         bodySb.AppendLine("            lock (_lookupGate)");
         bodySb.AppendLine("            {");
         bodySb.AppendLine("                if (_all != null) return;");
         bodySb.AppendLine();
-        bodySb.AppendLine($"                var items = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Cast<{collection.InterfaceTypeName}>(Options));");
+        bodySb.AppendLine($"                var items = global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Cast<{collection.InterfaceTypeName}>(Options));");
         bodySb.AppendLine();
+        // Why _all is assigned last, and through Volatile.Write (FDW-9830): _all is the guard of the lock-free fast path above, so a thread that reads it non-null goes on to
+        // read the other dictionaries without the lock. Assigned first, as it was, it let a second thread past the guard while ByName's dictionary was still null (a
+        // NullReferenceException in ByName, seen in a test project that touches the collection from parallel tests). TypeCollectionGenerator already sets its guard last.
         bodySb.AppendLine("#if NETSTANDARD2_0");
-        bodySb.AppendLine("                _all = items.ToImmutableDictionary(x => KeyOf(x));");
+        bodySb.AppendLine("                var all = items.ToImmutableDictionary(x => KeyOf(x));");
         foreach (var group in lookupGroups)
         {
             var prop = group.First();
@@ -413,7 +417,7 @@ public class ServiceTypeCollectionGenerator : IIncrementalGenerator
             bodySb.AppendLine($"                {fieldName} = items.ToImmutableDictionary(x => x.{prop.PropertyName});");
         }
         bodySb.AppendLine("#else");
-        bodySb.AppendLine("                _all = items.ToFrozenDictionary(x => KeyOf(x));");
+        bodySb.AppendLine("                var all = items.ToFrozenDictionary(x => KeyOf(x));");
         foreach (var group in lookupGroups)
         {
             var prop = group.First();
@@ -421,6 +425,8 @@ public class ServiceTypeCollectionGenerator : IIncrementalGenerator
             bodySb.AppendLine($"                {fieldName} = items.ToFrozenDictionary(x => x.{prop.PropertyName});");
         }
         bodySb.AppendLine("#endif");
+        bodySb.AppendLine("                // _all is the guard of the lock-free fast path: it is published last, after every other lookup.");
+        bodySb.AppendLine("                global::System.Threading.Volatile.Write(ref _all, all);");
         bodySb.AppendLine("            }");
         bodySb.AppendLine("        }");
         bodySb.AppendLine();
@@ -531,8 +537,8 @@ public class ServiceTypeCollectionGenerator : IIncrementalGenerator
         if (!string.IsNullOrEmpty(collection.ServiceCategory))
         {
             bodySb.AppendLine("        /// <summary>");
-            bodySb.AppendLine("        /// The service category for database configuration loading.");
-            bodySb.AppendLine("        /// Used by MsSqlConfigurationSource to load configurations from cfg.* tables.");
+            bodySb.AppendLine("        /// The service category of this collection: its options read it as their category, and it is");
+            bodySb.AppendLine("        /// recorded on the collection's TypeCollectionMetadata, which is written to types.TypeCollection.");
             bodySb.AppendLine("        /// </summary>");
             bodySb.AppendLine($"        public static string ServiceCategory => \"{collection.ServiceCategory}\";");
             bodySb.AppendLine();

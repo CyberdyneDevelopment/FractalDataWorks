@@ -14,7 +14,7 @@ public sealed class PlacementTenantUnknownCode : WorkspacesResultCodeBase
 {
     /// <summary>Initializes a new instance of the <see cref="PlacementTenantUnknownCode"/> class.</summary>
     public PlacementTenantUnknownCode()
-        : base(20043, "PlacementTenantUnknown",
+        : base(101000, "PlacementTenantUnknown",
             ResultSeverities.ByName("Error"),
             "'{name}' cannot be placed: the caller is acting in no tenant, so there is no default organization to place it in",
             isRetryable: false)

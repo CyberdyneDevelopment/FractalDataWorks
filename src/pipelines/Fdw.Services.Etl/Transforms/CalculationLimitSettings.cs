@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Calculations.Abstractions.Trees;
@@ -16,35 +18,60 @@ namespace Fdw.Services.Etl.Transforms;
 /// </remarks>
 public static class CalculationLimitSettings
 {
-    /// <summary>Reads the two limits on the rows of a calculation set.</summary>
+    /// <summary>Reads the two limits on the rows of a calculation set, awaiting each setting (FDW-9102).</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="settings">The settings the limits are resolved from.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The limits, or the refusal naming the first setting that is not a positive number.</returns>
-    public static IGenericResult<SetLimits> ReadSet(IEffectiveSettingsProvider settings, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<SetLimits>> ReadSet<TOwner>(IEffectiveSettingsProvider settings, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
-        var rows = settings.GetEffectiveValue<int>(SettingDefinitions.MaxSetOutputRows);
-        var lookups = settings.GetEffectiveValue<int>(SettingDefinitions.MaxSetLookupRows);
-        var missing = rows <= 0 ? SettingDefinitions.MaxSetOutputRows : lookups <= 0 ? SettingDefinitions.MaxSetLookupRows : null;
-        return missing is not null
-            ? GenericResult<SetLimits>.Failure(ComputeLog.LimitSettingMissing(logger, missing))
-            : GenericResult<SetLimits>.Success(new SetLimits(rows, lookups));
+        var rows = await Positive(settings, logger, SettingDefinitions.MaxSetOutputRows, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue))
+            return rows.PassUp<SetLimits>();
+
+        var lookups = await Positive(settings, logger, SettingDefinitions.MaxSetLookupRows, cancellationToken).ConfigureAwait(false);
+        return !lookups.HasSucceeded(out var lookupsValue)
+            ? lookups.PassUp<SetLimits>()
+            : Result<SetLimits>.Succeeded(new SetLimits(rowsValue, lookupsValue));
     }
 
-    /// <summary>Reads the three limit settings.</summary>
+    /// <summary>Reads the three limit settings, awaiting each (FDW-9102).</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="settings">The settings the limits are resolved from.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The limits, or the refusal naming the first setting that is not a positive number.</returns>
-    public static IGenericResult<CalculationLimits> Read(IEffectiveSettingsProvider settings, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<CalculationLimits>> Read<TOwner>(IEffectiveSettingsProvider settings, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
-        var results = settings.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults);
-        var nodes = settings.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes);
-        var depth = settings.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth);
-        var missing = results <= 0 ? SettingDefinitions.MaxCalculationResults
-            : nodes <= 0 ? SettingDefinitions.MaxCalculationNodes
-            : depth <= 0 ? SettingDefinitions.MaxCalculationDepth
-            : null;
-        return missing is not null
-            ? GenericResult<CalculationLimits>.Failure(ComputeLog.LimitSettingMissing(logger, missing))
-            : GenericResult<CalculationLimits>.Success(new CalculationLimits(results, nodes, depth));
+        var results = await Positive(settings, logger, SettingDefinitions.MaxCalculationResults, cancellationToken).ConfigureAwait(false);
+        if (!results.HasSucceeded(out var resultsValue))
+            return results.PassUp<CalculationLimits>();
+
+        var nodes = await Positive(settings, logger, SettingDefinitions.MaxCalculationNodes, cancellationToken).ConfigureAwait(false);
+        if (!nodes.HasSucceeded(out var nodesValue))
+            return nodes.PassUp<CalculationLimits>();
+
+        var depth = await Positive(settings, logger, SettingDefinitions.MaxCalculationDepth, cancellationToken).ConfigureAwait(false);
+        return !depth.HasSucceeded(out var depthValue)
+            ? depth.PassUp<CalculationLimits>()
+            : Result<CalculationLimits>.Succeeded(new CalculationLimits(resultsValue, nodesValue, depthValue));
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<int>> Positive<TOwner>(IEffectiveSettingsProvider settings, ILogger<TOwner> logger, string settingName, CancellationToken cancellationToken)
+    {
+        var read = await settings.Read<int>(settingName, null, null, cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
+            return read.PassUp<int>();
+
+        return stated.TryGetValue(out var limit) && limit > 0
+            ? Result<int>.Succeeded(limit)
+            : Failure.From(ComputeLog<TOwner>.LimitSettingMissing(logger, settingName));
     }
 }

@@ -47,6 +47,19 @@ public sealed class LatestByTransformTypeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
+    public async Task ACancelledTokenStopsTheStageInsteadOfFinishingTheWholeInput()
+    {
+        // FDW-7428: this stage holds the whole input, so the loop over it is where a cancel can land; the token was not even in scope there before.
+        var inputs = new List<IDictionary<string, object?>> { Row("a", 1, "a1"), Row("b", 5, "b5"), Row("a", 3, "a3") };
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => _sut.TransformBatch(inputs, CreateConfig(["Key"], "Version", "Last"), CreateContext(), cancelled.Token));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
     public async Task TransformBatchKeepsTheRowWithTheLargestOrderValueForLast()
     {
         // Arrange
@@ -60,8 +73,8 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert: one row per key, in the order the keys first appeared
-        result.IsSuccess.ShouldBeTrue();
-        Labels(result.Value!).ShouldBe(new[] { "a3", "b5" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        Labels(resultValue!).ShouldBe(new[] { "a3", "b5" });
     }
 
     [Fact]
@@ -80,7 +93,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "a1", "b2" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "a1", "b2" });
     }
 
     [Fact]
@@ -96,8 +109,8 @@ public sealed class LatestByTransformTypeTests
         var last = await _sut.TransformBatch(inputs, CreateConfig(["Key"], "Version", "Last"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(first.Value!).ShouldBe(new[] { "early" });
-        Labels(last.Value!).ShouldBe(new[] { "late" });
+        Labels(first.ShouldHaveSucceeded()!).ShouldBe(new[] { "early" });
+        Labels(last.ShouldHaveSucceeded()!).ShouldBe(new[] { "late" });
     }
 
     [Fact]
@@ -116,7 +129,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "mixed", "long" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "mixed", "long" });
     }
 
     [Fact]
@@ -135,7 +148,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert: (a,x) keeps version 3, (a,y) keeps its only row
-        result.Value!.Select(r => (r["Label"], r["Version"])).ShouldBe(new[] { ((object?)"x", (object?)3), ("y", 2) });
+        result.ShouldHaveSucceeded()!.Select(r => (r["Label"], r["Version"])).ShouldBe(new[] { ((object?)"x", (object?)3), ("y", 2) });
     }
 
     [Fact]
@@ -151,7 +164,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "n2", "a1" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "n2", "a1" });
     }
 
     [Fact]
@@ -163,8 +176,8 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch([], CreateConfig(["Key"], "Version", "Last"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
     }
 
     [Fact]

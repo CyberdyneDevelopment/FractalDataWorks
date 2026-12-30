@@ -35,9 +35,6 @@ public static class OperationTags
     /// <returns>The group's display name, or null when neither the path nor a tag names one.</returns>
     public static string? For(string path, IEnumerable<string> explicitTags)
     {
-        ArgumentNullException.ThrowIfNull(path);
-        ArgumentNullException.ThrowIfNull(explicitTags);
-
         var resource = ResourceSegment(path);
         if (resource is not null)
             return AuthenticationSegments.Contains(resource, StringComparer.OrdinalIgnoreCase) ? Authentication : Display(resource);
@@ -51,7 +48,6 @@ public static class OperationTags
     /// <returns>The display name.</returns>
     public static string Display(string tag)
     {
-        ArgumentNullException.ThrowIfNull(tag);
         return string.Join(' ', tag.Split('/')[0].Split(['-', '_', ' '], StringSplitOptions.RemoveEmptyEntries)
             .Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
     }
@@ -62,7 +58,7 @@ public static class OperationTags
     private static bool IsResource(string segment)
         => !string.Equals(segment, "api", StringComparison.OrdinalIgnoreCase)
            && !IsVersion(segment)
-           && !segment.StartsWith('{');
+           && !segment.AsSpan().StartsWith('{');
 
     private static bool IsVersion(string segment)
         => segment.Length >= 2 && (segment[0] == 'v' || segment[0] == 'V') && segment[1..].All(char.IsAsciiDigit);

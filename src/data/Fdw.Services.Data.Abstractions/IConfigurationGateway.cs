@@ -14,6 +14,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// <c>configurationSchema.json</c>, so that <c>IConfigurationContainerLookup</c> and other
 /// consumers can read schema/table metadata without a separate lazy registration.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationGateway : IDataGateway
 {
     /// <summary>Gets the configuration connection this gateway reads and writes.</summary>
@@ -33,6 +35,26 @@ public interface IConfigurationGateway : IDataGateway
     IReadOnlyList<IDataStore> DataStores { get; }
 
     /// <summary>
+    /// Gets the tenant the current system context carries, or <see langword="null"/> when the current context is not a
+    /// system context or carries no tenant.
+    /// </summary>
+    /// <remarks>
+    /// A system context sees every tenant's rows in the database (<c>security.fn_TenantFilter</c> does not narrow it), so a
+    /// read by name of a tenant-owned configuration adds, from this, the condition that limits it to the rows a person of
+    /// that tenant sees — the tenant's own and the shared (global, default) ones (FDW-10867). It has no default: a gateway
+    /// that cannot say states it rather than silently seeing every tenant. A person context and a tenant run return
+    /// <see langword="null"/> and the database's own row security limits them, as before; a system elevation that belongs to
+    /// no tenant also returns <see langword="null"/> and is not narrowed.
+    /// </remarks>
+    Guid? SystemContextTenant { get; }
+
+    /// <summary>
+    /// Gets the tenant the current context acts in, a person's, a tenant run's or a system context's, or
+    /// <see langword="null"/> when there is no context or it carries no tenant (FDW-10939).
+    /// </summary>
+    Guid? ActiveTenant { get; }
+
+    /// <summary>
     /// Executes a configuration save command that returns no materialized value (INSERT/UPDATE) against
     /// an explicitly identified container. Non-generic counterpart of
     /// <see cref="IDataGateway.Execute{T}(IDataCommand, DataStoreTarget, CancellationToken)"/> used by the
@@ -43,7 +65,7 @@ public interface IConfigurationGateway : IDataGateway
     /// <param name="target">The DataStore/Path/Container address of the child table.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result (success or structured failure).</returns>
-    Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
+    Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a query and materializes the result rows as objects of <paramref name="rowType"/> against
@@ -57,5 +79,5 @@ public interface IConfigurationGateway : IDataGateway
     /// <param name="rowType">The CLR row type to materialize each result row as.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The materialized rows (as objects) or a structured failure.</returns>
-    Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default);
+    Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default);
 }

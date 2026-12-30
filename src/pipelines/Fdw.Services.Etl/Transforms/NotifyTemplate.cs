@@ -49,12 +49,13 @@ internal static class NotifyTemplate
     /// <param name="facts">What the run can say about itself.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The filled message, or a failure naming the unknown variables.</returns>
-    public static IGenericResult<string> Expand(string stageName, string template, NotifyRunFacts facts, ILogger logger)
+    [ReturnsResultCodes(20402)]
+    public static Result<string> Expand(string stageName, string template, NotifyRunFacts facts, ILogger<Graphs.Building.FlowBuildContext> logger)
     {
         var unknown = Unknown(template);
         return unknown.Count > 0
-            ? GenericResult<string>.Failure(NotifyLog.NotifyTemplateUnknownVariable(
+            ? Failure.From(NotifyLog<Graphs.Building.FlowBuildContext>.NotifyTemplateUnknownVariable(
                 logger, stageName, string.Join(", ", unknown), Reserved))
-            : GenericResult<string>.Success(Variable.Replace(template, match => Find(match.Groups["name"].Value)!.ValueOf(facts)));
+            : Result<string>.Succeeded(Variable.Replace(template, match => Find(match.Groups["name"].Value)!.ValueOf(facts)));
     }
 }

@@ -15,6 +15,8 @@ namespace Fdw.Services.Data;
 /// Offered by the concrete gateway and deliberately not a member of <c>IConfigurationGateway</c>,
 /// which many test doubles implement.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDerivedConfigurationCache
 {
     /// <summary>
@@ -31,12 +33,19 @@ public interface IDerivedConfigurationCache
     /// <param name="cancellationToken">A token to cancel the wait; it never cancels a build other callers share.</param>
     /// <returns>The value, freshly built or kept. A failure is returned and never kept.</returns>
     /// <remarks>
+    /// <para>
     /// A value is not kept when the build read nothing through this gateway, because there would be no
     /// write that could drop it. Callers that share one caller partition share one value.
+    /// </para>
+    /// <para>
+    /// A collection with nothing in it is kept only when a read of the same caller that found nothing would be (FDW-9980): the
+    /// setting <c>KeepEmptyConfigurationReads</c> and the caller's session context decide. <paramref name="isWorthKeeping"/> can
+    /// refuse a value and cannot keep one that rule refuses.
+    /// </para>
     /// </remarks>
-    Task<IGenericResult<T>> Derive<T>(
+    Task<Result<T>> Derive<T>(
         string name,
-        Func<Task<IGenericResult<T>>> build,
+        Func<Task<Result<T>>> build,
         Func<T, bool> isWorthKeeping,
         CancellationToken cancellationToken = default);
 }

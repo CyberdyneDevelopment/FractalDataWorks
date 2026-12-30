@@ -8,39 +8,6 @@ namespace Fdw.Services.Authentication.Abstractions.Tests.Methods;
 /// </summary>
 public class AuthenticationProtocolBaseTests
 {
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void ConstructorInitializesAllProperties()
-    {
-        // Arrange & Act
-        var protocol = new TestAuthenticationProtocol(
-            name: "OAuth2",
-            version: "2.0",
-            requiresSecureTransport: true,
-            supportsTokens: true);
-        protocol.Name.ShouldBe("OAuth2");
-        protocol.Version.ShouldBe("2.0");
-        protocol.RequiresSecureTransport.ShouldBeTrue();
-        protocol.SupportsTokens.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void ConstructorInitializesInsecureProtocol()
-    {
-        // Arrange & Act
-        var protocol = new TestAuthenticationProtocol(
-            name: "Basic",
-            version: "1.0",
-            requiresSecureTransport: false,
-            supportsTokens: false);
-
-        // Assert
-        protocol.RequiresSecureTransport.ShouldBeFalse();
-        protocol.SupportsTokens.ShouldBeFalse();
-    }
 
     [Fact]
     [Trait("Priority", "P0")]

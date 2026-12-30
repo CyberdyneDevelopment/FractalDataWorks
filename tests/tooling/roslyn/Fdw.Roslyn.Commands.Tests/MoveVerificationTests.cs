@@ -47,8 +47,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveNamespaceData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveNamespaceData>>().Data;
 
         // The preview must say what it breaks rather than rewriting silently.
         data.Breaks.ShouldNotBeEmpty();
@@ -84,7 +84,7 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("ChangeWouldNotCompile");
     }
 
@@ -114,8 +114,8 @@ public class Dirty
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
 
         var collision = data.Breaks.First(b => b.Kind == "TypeCollision");
         collision.AffectedType.ShouldBe("Dirty");
@@ -152,8 +152,8 @@ public class Dirty
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypeToProjectData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypeToProjectData>>();
 
         mutation.Data.DocumentsMoved.ShouldBe(1);
         mutation.NewSolution.GetProject(targetId).ShouldNotBeNull()

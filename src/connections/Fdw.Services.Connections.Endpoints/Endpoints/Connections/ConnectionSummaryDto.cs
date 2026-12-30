@@ -15,6 +15,9 @@ public class ConnectionSummaryDto : ResourceSummary
     /// <summary>Gets or sets the connection type name.</summary>
     public required string ConnectionType { get; set; }
 
+    /// <summary>Gets or sets the organization the connection belongs to; null when it belongs to its tenant as a whole (FDW-10001).</summary>
+    public Guid? OrganizationId { get; set; }
+
     /// <summary>Gets or sets the timestamp of the last connection test, or null if never tested.</summary>
     public DateTimeOffset? LastTestedAt { get; set; }
 

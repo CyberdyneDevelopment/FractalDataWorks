@@ -99,18 +99,16 @@ public sealed class ContainerSchema : IContainerSchema
     /// <summary>
     /// Get the fields a command returns when it names no columns of its own (FDW-988).
     /// </summary>
-    /// <param name="includeMetadata">Whether the command includes Metadata columns.</param>
-    /// <param name="includeDescriptions">Whether the command includes Descriptive columns.</param>
-    /// <param name="includeKeys">Whether the command includes DbKey columns (server-side reads only).</param>
-    /// <returns>The fields whose datum type says they are returned.</returns>
+    /// <param name="returned">The datum types to return, and no others; empty when not stated.</param>
+    /// <param name="leftOut">The datum types to leave out of the default set; empty when not stated.</param>
+    /// <returns>The fields whose datum type the command returns.</returns>
     /// <remarks>
     /// Every command that builds a column list from the container reads this rather than Fields.
     /// Fields is the container as declared, which is what an admin or analyst authoring it needs to
-    /// see, including the physical key. Each field's datum type decides whether it is returned: detail
-    /// always, Metadata and Description when asked for, DbKey only when a server-side read asks.
+    /// see, including the physical key.
     /// </remarks>
-    public IReadOnlyList<IField> GetReturnedFields(bool includeMetadata, bool includeDescriptions, bool includeKeys) =>
-        Fields.Where(f => f.Role.IsReturned(includeMetadata, includeDescriptions, includeKeys)).ToList();
+    public IReadOnlyList<IField> GetReturnedFields(IReadOnlyList<IDatumType> returned, IReadOnlyList<IDatumType> leftOut) =>
+        Fields.Where(f => DatumTypeStatement.Returns(f.Role, returned, leftOut)).ToList();
 
     /// <summary>
     /// Get fields with Attribute role (descriptive, dimensional).

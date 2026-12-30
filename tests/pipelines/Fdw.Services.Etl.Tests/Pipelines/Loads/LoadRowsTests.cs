@@ -23,11 +23,11 @@ public sealed class LoadRowsTests
     public void ShapeRestrictsEachRowToTheNamedColumns()
     {
         // Act
-        var result = LoadRows.Shape("test", Rows(), ["Id", "Name"], NoValues, NullLogger.Instance);
+        var result = LoadRows.Shape("test", Rows(), ["Id", "Name"], NoValues, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var shaped = result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var shaped = resultValue!;
         shaped.Select(r => string.Join(",", r.Keys.OrderBy(k => k, StringComparer.Ordinal))).ShouldAllBe(keys => keys == "Id,Name");
         shaped[1]["Name"].ShouldBe("b");
     }
@@ -38,11 +38,11 @@ public sealed class LoadRowsTests
     public void ShapeMatchesAColumnToARowFieldIgnoringCase()
     {
         // Act
-        var result = LoadRows.Shape("test", Rows(), ["id"], NoValues, NullLogger.Instance);
+        var result = LoadRows.Shape("test", Rows(), ["id"], NoValues, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value![0]["id"].ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue![0]["id"].ShouldBe(1);
     }
 
     [Fact]
@@ -54,12 +54,12 @@ public sealed class LoadRowsTests
         IReadOnlyList<KeyValuePair<string, Func<object?>>> values = [new("Batch", () => 7L), new("LoadedBy", () => "etl")];
 
         // Act
-        var result = LoadRows.Shape("test", Rows(), ["Id"], values, NullLogger.Instance);
+        var result = LoadRows.Shape("test", Rows(), ["Id"], values, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value![0]["Batch"].ShouldBe(7L);
-        result.Value[1]["LoadedBy"].ShouldBe("etl");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue![0]["Batch"].ShouldBe(7L);
+        resultValue[1]["LoadedBy"].ShouldBe("etl");
     }
 
     [Fact]
@@ -72,12 +72,12 @@ public sealed class LoadRowsTests
         IReadOnlyList<KeyValuePair<string, Func<object?>>> values = [new("Number", () => ++calls)];
 
         // Act
-        var result = LoadRows.Shape("test", Rows(), ["Id"], values, NullLogger.Instance);
+        var result = LoadRows.Shape("test", Rows(), ["Id"], values, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         calls.ShouldBe(2);
-        result.Value!.Select(r => r["Number"]).ShouldBe(new object?[] { 1, 2 });
+        resultValue!.Select(r => r["Number"]).ShouldBe(new object?[] { 1, 2 });
     }
 
     [Fact]
@@ -89,11 +89,11 @@ public sealed class LoadRowsTests
         var rows = Rows();
 
         // Act
-        var result = LoadRows.Shape("test", rows, null, NoValues, NullLogger.Instance);
+        var result = LoadRows.Shape("test", rows, null, NoValues, NullLogger<LoadRowsTests>.Instance);
 
         // Assert: nothing to restrict or add, so the rows themselves go on
-        result.IsSuccess.ShouldBeTrue();
-        result.Value![0].ShouldBeSameAs(rows[0]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue![0].ShouldBeSameAs(rows[0]);
     }
 
     [Fact]
@@ -106,8 +106,8 @@ public sealed class LoadRowsTests
         IReadOnlyList<KeyValuePair<string, Func<object?>>> values = [new("Batch", () => 7L)];
 
         // Act
-        LoadRows.Shape("test", rows, ["Id"], values, NullLogger.Instance);
-        LoadRows.Shape("test", rows, null, values, NullLogger.Instance);
+        LoadRows.Shape("test", rows, ["Id"], values, NullLogger<LoadRowsTests>.Instance);
+        LoadRows.Shape("test", rows, null, values, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
         rows[0].Keys.OrderBy(k => k, StringComparer.Ordinal).ShouldBe(new[] { "Extra", "Id", "Name" });
@@ -119,7 +119,7 @@ public sealed class LoadRowsTests
     public void ShapeFailsLoudWhenARowLacksANamedColumn()
     {
         // Act
-        var result = LoadRows.Shape("load step 'x'", Rows(), ["Id", "Missing"], NoValues, NullLogger.Instance);
+        var result = LoadRows.Shape("load step 'x'", Rows(), ["Id", "Missing"], NoValues, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -136,7 +136,7 @@ public sealed class LoadRowsTests
         IReadOnlyList<KeyValuePair<string, Func<object?>>> values = [new("name", () => "z")];
 
         // Act
-        var result = LoadRows.Shape("test", Rows(), ["Id", "Name"], values, NullLogger.Instance);
+        var result = LoadRows.Shape("test", Rows(), ["Id", "Name"], values, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -152,7 +152,7 @@ public sealed class LoadRowsTests
         IReadOnlyList<KeyValuePair<string, Func<object?>>> values = [new("Name", () => "z")];
 
         // Act
-        var result = LoadRows.Shape("test", Rows(), null, values, NullLogger.Instance);
+        var result = LoadRows.Shape("test", Rows(), null, values, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -165,11 +165,11 @@ public sealed class LoadRowsTests
     public void ShapeOfNoRowsIsNoRows()
     {
         // Act
-        var result = LoadRows.Shape("test", [], ["Id"], NoValues, NullLogger.Instance);
+        var result = LoadRows.Shape("test", [], ["Id"], NoValues, NullLogger<LoadRowsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
     }
 
     [Fact]

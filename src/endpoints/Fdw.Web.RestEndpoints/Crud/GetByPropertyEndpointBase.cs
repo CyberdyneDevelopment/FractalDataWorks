@@ -40,10 +40,14 @@ public abstract class GetByPropertyEndpointBase<TResource, TKey>
     protected override string Route => $"/{ResourceName}/{{Key}}";
 
     /// <summary>Subclasses supply the lookup; returns null inside the result for 404.</summary>
-    protected abstract Task<IGenericResult<TResource?>> FindByKey(TKey key, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TResource?>> FindByKey(TKey key, CancellationToken ct);
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<TResource?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<TResource?>> FindByIdentifier(
         ByPropertyRequest<TKey> request, CancellationToken ct)
         => FindByKey(request.Key, ct);
 

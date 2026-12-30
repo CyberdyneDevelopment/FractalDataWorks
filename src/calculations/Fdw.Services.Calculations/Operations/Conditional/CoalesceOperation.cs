@@ -37,18 +37,18 @@ public sealed class CoalesceOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(21004, 91006)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<CoalesceOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
             if (parameters["Values"] is not IEnumerable<object?> values)
             {
-                return Task.FromResult(GenericResult<object>.Failure(
-                    CalculationOperationLog.ParameterTypeMismatch(_logger, "Values", Name, "IEnumerable<object?>")));
+                return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<CoalesceOperation>.ParameterTypeMismatch(_logger, "Values", Name, "IEnumerable<object?>")));
             }
 
             var valueList = values.ToList();
@@ -56,22 +56,21 @@ public sealed class CoalesceOperation : CalculationOperationBase
 
             for (var i = 0; i < valueList.Count; i++)
             {
-                if (valueList[i] is not null && valueList[i] is not DBNull)
+                if (valueList[i] is { } found and not DBNull)
                 {
-                    CalculationOperationLog.CoalesceValueFound(_logger, i, totalFields);
-                    CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-                    return Task.FromResult(GenericResult<object>.Success(valueList[i]!));
+                    CalculationOperationLog<CoalesceOperation>.CoalesceValueFound(_logger, i, totalFields);
+                    CalculationOperationLog<CoalesceOperation>.OperationExecutionSucceeded(_logger, Name);
+                    return Task.FromResult(Result<object>.Succeeded(found));
                 }
             }
 
-            CalculationOperationLog.CoalesceAllNull(_logger, Name, totalFields);
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success((object)DBNull.Value));
+            CalculationOperationLog<CoalesceOperation>.CoalesceAllNull(_logger, Name, totalFields);
+            CalculationOperationLog<CoalesceOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded((object)DBNull.Value));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<CoalesceOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

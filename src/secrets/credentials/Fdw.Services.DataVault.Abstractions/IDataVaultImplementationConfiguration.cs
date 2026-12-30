@@ -1,4 +1,3 @@
-using System;
 using Fdw.Configuration;
 
 namespace Fdw.Services.DataVault.Abstractions;
@@ -16,8 +15,6 @@ namespace Fdw.Services.DataVault.Abstractions;
 /// </remarks>
 public interface IDataVaultImplementationConfiguration : IImplementationConfiguration
 {
-
-
     /// <summary>Gets or sets the name of the configurationSchema-declared connection the vault rides.</summary>
     string ConnectionName { get; set; }
 

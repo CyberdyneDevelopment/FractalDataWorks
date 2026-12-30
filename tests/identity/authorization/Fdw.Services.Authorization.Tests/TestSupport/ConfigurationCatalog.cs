@@ -34,19 +34,24 @@ internal static class ConfigurationCatalog
     public static RoleConfigurationProvider Roles(IEnumerable<IRoleImplementationConfiguration> items)
         => Of<RoleConfigurationProvider, IRoleImplementationConfiguration, RoleDomainConfiguration>(
             gateways => new RoleConfigurationProvider(
-                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role"), items);
+                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role",
+                Mock.Of<IUserRoleConfigurationProvider>(), Mock.Of<IRolePermissionConfigurationProvider>(), new NoDescriptions(), new NoDescriptions(),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object), items);
 
     /// <summary>A role catalogue whose store cannot be read.</summary>
     public static RoleConfigurationProvider UnreadableRoles(string reason)
         => Unreadable<RoleConfigurationProvider, IRoleImplementationConfiguration, RoleDomainConfiguration>(
             gateways => new RoleConfigurationProvider(
-                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role"), reason);
+                NullLogger<RoleConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Role",
+                Mock.Of<IUserRoleConfigurationProvider>(), Mock.Of<IRolePermissionConfigurationProvider>(), new NoDescriptions(), new NoDescriptions(),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object), reason);
 
     /// <summary>The permission catalogue this store holds.</summary>
     public static PermissionConfigurationProvider Permissions(IEnumerable<IPermissionImplementationConfiguration> items)
         => Of<PermissionConfigurationProvider, IPermissionImplementationConfiguration, PermissionDomainConfiguration>(
             gateways => new PermissionConfigurationProvider(
-                NullLogger<PermissionConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Permission"), items);
+                NullLogger<PermissionConfigurationProvider>.Instance, gateways, "TestStore", "authz", "Permission", new NoDescriptions(), new NoDescriptions(),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object), items);
 
     /// <summary>The role-to-permission grants this store holds.</summary>
     public static RolePermissionConfigurationProvider RolePermissions(IEnumerable<IRolePermissionImplementationConfiguration> items)
@@ -107,30 +112,29 @@ internal static class ConfigurationCatalog
             rows.Add(row);
         }
 
-        var provider = create(GatewayReturning(GenericResult<IEnumerable<TDomain>>.Success(rows)));
+        var provider = create(GatewayReturning(Result<IEnumerable<TDomain>>.Succeeded(rows)));
 
         var implementations = new Mock<IImplementationConfigurationProvider<TContract>>();
         implementations
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, CancellationToken _) => Task.FromResult(
                 byRow.TryGetValue(id, out var item)
-                    ? GenericResult<TContract>.Success(item)
-                    : GenericResult<TContract>.Success(default!)));
+                    ? Result<TContract>.Succeeded(item)
+                    : Result<TContract>.NoValue()));
 
         // A list read composes each member through the level-limited read (FDW-951).
         implementations
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int _, CancellationToken _) => Task.FromResult(
                 byRow.TryGetValue(id, out var item)
-                    ? GenericResult<TContract>.Success(item)
-                    : GenericResult<TContract>.Success(default!)));
+                    ? Result<TContract>.Succeeded(item)
+                    : Result<TContract>.NoValue()));
 
         // A list read asks for the members of a page as a set (FDW-3906).
         implementations
             .Setup(p => p.GetSet(It.IsAny<IEnumerable<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns((IEnumerable<Guid> ids, int _, CancellationToken _) => Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, TContract>>>(
-                GenericResult<IReadOnlyDictionary<Guid, TContract>>.Success(
-                    ids.Where(byRow.ContainsKey).Distinct().ToDictionary(id => id, id => byRow[id]))));
+            .Returns((IEnumerable<Guid> ids, int _, CancellationToken _) => Task.FromResult<Result<IReadOnlyDictionary<Guid, TContract>>>(
+                Result<IReadOnlyDictionary<Guid, TContract>>.Succeeded(ids.Where(byRow.ContainsKey).Distinct().ToDictionary(id => id, id => byRow[id]))));
 
         provider.Register(OneImplementation, implementations.Object);
         return provider;
@@ -142,11 +146,11 @@ internal static class ConfigurationCatalog
         where TProvider : DomainConfigurationProviderBase<TContract, TDomain>
         where TContract : IImplementationConfiguration
         where TDomain : DomainConfiguration, new()
-        => create(GatewayReturning(
-            GenericResult<IEnumerable<TDomain>>.Failure(new GenericMessage(reason))));
+        => create(GatewayReturning<TDomain>(
+            Failure.From(new GenericMessage(reason))));
 
     private static IConfigurationGatewayProvider GatewayReturning<TDomain>(
-        IGenericResult<IEnumerable<TDomain>> rows)
+        Result<IEnumerable<TDomain>> rows)
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway
@@ -157,7 +161,7 @@ internal static class ConfigurationCatalog
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return gateways.Object;
     }
 }

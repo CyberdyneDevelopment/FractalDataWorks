@@ -32,36 +32,31 @@ public sealed class AnalyzeComplexityTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ComplexityAnalysisData>>> Translate(
+    [ReturnsResultCodes(31001, 91006, 91009)]
+    public override async Task<Result<QueryResult<ComplexityAnalysisData>>> Translate(
         AnalyzeComplexityCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AnalyzeComplexityTranslatorLog.Analyzing(Logger, command.FilePath, command.Threshold);
+        AnalyzeComplexityTranslatorLog<RoslynCommandTranslatorBase>.Analyzing(Logger, command.FilePath, command.Threshold);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AnalyzeComplexityTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AnalyzeComplexityTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            AnalyzeComplexityTranslatorLog.FailedToGetSyntaxRoot(Logger, command.FilePath);
-            return GenericResult<QueryResult<ComplexityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var methods = new List<MethodComplexity>();
@@ -96,9 +91,9 @@ public sealed class AnalyzeComplexityTranslator
             $"Analyzed {methods.Count} methods, {highComplexity.Count} exceed threshold",
             data);
 
-        AnalyzeComplexityTranslatorLog.Analyzed(Logger, command.FilePath, methods.Count, highComplexity.Count, command.Threshold);
+        AnalyzeComplexityTranslatorLog<RoslynCommandTranslatorBase>.Analyzed(Logger, command.FilePath, methods.Count, highComplexity.Count, command.Threshold);
 
-        return GenericResult<QueryResult<ComplexityAnalysisData>>.Success(result);
+        return Result<QueryResult<ComplexityAnalysisData>>.Succeeded(result);
     }
 
     private static int CalculateCyclomaticComplexity(MethodDeclarationSyntax method)
@@ -107,7 +102,6 @@ public sealed class AnalyzeComplexityTranslator
 
         foreach (var node in method.DescendantNodes())
         {
-#pragma warning disable FDW018 // External Roslyn SyntaxKind enum — cannot convert to TypeCollection
             complexity += node.Kind() switch
             {
                 SyntaxKind.IfStatement => 1,
@@ -124,7 +118,6 @@ public sealed class AnalyzeComplexityTranslator
                 SyntaxKind.SwitchExpressionArm => 1,
                 _ => 0
             };
-#pragma warning restore FDW018
         }
 
         return complexity;

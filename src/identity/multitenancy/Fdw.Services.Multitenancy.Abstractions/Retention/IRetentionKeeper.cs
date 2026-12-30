@@ -13,6 +13,8 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 /// each deadline with <see cref="RetentionClock"/>, and asks the application to end the ones past it, except the ones under a legal hold.
 /// A document that cannot be ended is reported and the run goes on with the rest.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRetentionKeeper
 {
     /// <summary>Runs the policies of an organization.</summary>
@@ -20,5 +22,5 @@ public interface IRetentionKeeper
     /// <param name="now">The moment every deadline is judged against.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>What the run found and did, or a failure when the policies, the holds or a document listing could not be read.</returns>
-    Task<IGenericResult<RetentionRunReport>> Run(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken = default);
+    Task<Result<RetentionRunReport>> Run(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken = default);
 }

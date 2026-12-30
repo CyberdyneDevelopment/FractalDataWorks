@@ -22,10 +22,10 @@ namespace Fdw.Services.Users.Endpoints;
 /// </summary>
 /// <remarks>
 /// A read of one record is a POST, not a GET: a GET is a plain paged list and nothing else. The user is
-/// read from the users domain table with one query for one row, which is everything a user response
-/// shows, so no account is composed to answer it. A user that is not there answers 404; a store that
-/// could not be read answers with its own status, because "not found" and "could not look" are
-/// different facts.
+/// read from the users domain table with one query for one row. The tenant the user serves is on the account,
+/// not on that row, so the account is then read from the store and never a cache, which could still hold an
+/// audience since changed (FDW-8531). A user that is not there answers 404; a store that could not be read
+/// answers with its own status, because "not found" and "could not look" are different facts.
 /// </remarks>
 public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResponse>
 {
@@ -35,14 +35,14 @@ public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResp
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetUserEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GetUserEndpointBase"/> class.</summary>
-    protected GetUserEndpointBase(ILogger logger, IUserConfigurationProvider userProvider, ISignInLog signIns)
+    protected GetUserEndpointBase(ILogger<GetUserEndpointBase> logger, IUserConfigurationProvider userProvider, ISignInLog signIns)
     {
         EndpointLogger = logger;
         _userProvider = userProvider;
-        _signIns = signIns ?? throw new ArgumentNullException(nameof(signIns));
+        _signIns = signIns;
     }
 
     /// <summary>
@@ -85,43 +85,65 @@ public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResp
                         Value = byId ? (object)userId : req.IdOrName,
                     },
                 },
-                null, 0, 1, false),
+                null, 0, 1, false, null),
             ct).ConfigureAwait(false);
 
-        if (page.IsFailure)
+        if (!page.HasSucceeded(out var pageValue))
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(page, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        await foreach (var user in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
+        await foreach (var user in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
         {
             var signedIn = await _signIns.LastSignIns([user.Id], ct).ConfigureAwait(false);
-            if (signedIn.IsFailure)
+            if (!signedIn.HasSucceeded(out var signedInValue))
             {
                 var (signInStatus, signInProblem) = ResultHttpStatusMapper.Map(signedIn, HttpContext);
                 await Send.ResultAsync(TypedResults.Json(signInProblem, statusCode: signInStatus)).ConfigureAwait(false);
                 return;
             }
 
+            UserEndpointLog<GetUserEndpointBase>.ReadingUserAudience(EndpointLogger, req.IdOrName);
+            var account = await _userProvider.GetUncached(user.Id, ct).ConfigureAwait(false);
+            if (!account.HasSucceeded(out var accountValue))
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(account, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            // Gone between the two reads: it is not there, which is the answer a missing user gets.
+            if (accountValue is not { } stored)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<GetUserEndpointBase>.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
             var response = MapToResponse(user);
 
             // Absent from the log is "never signed in": the response carries no time, which a screen reads as never.
-            response.LastLoginAt = signedIn.Value!.TryGetValue(user.Id, out var at) ? at : null;
+            response.LastLoginAt = signedInValue!.TryGetValue(user.Id, out var at) ? at : null;
+            response.Audience = new UserAudienceAnswer { TenantId = stored.AudienceTenantId };
             await Send.OkAsync(response, ct).ConfigureAwait(false);
             return;
         }
 
-        if (page.Value.Outcome.IsFailure)
+        if (pageValue.Outcome.IsCancelled)
         {
-            var (statusCode, problem) = ResultHttpStatusMapper.Map(page.Value.Outcome, HttpContext);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(pageValue.Outcome, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (pageValue.Outcome.IsFailure)
+        {
+            var (statusCode, problem) = ResultHttpStatusMapper.Map(pageValue.Outcome, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
         // API-62: structured 404 envelope.
-        await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+        await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<GetUserEndpointBase>.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
     }
 
     /// <summary>

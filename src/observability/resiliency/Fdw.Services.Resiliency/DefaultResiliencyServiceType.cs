@@ -33,7 +33,7 @@ public sealed class DefaultResiliencyServiceType : ResiliencyServiceTypeBase
             builder.Services.TryAddSingleton<IResiliencyPipelineFactory, ResiliencyPipelineFactory>();
             builder.Services.TryAddSingleton<IResiliencyPolicyProvider, EmptyResiliencyPolicyProvider>();
             builder.Services.TryAddSingleton<IResiliencyExecutor, ResiliencyExecutor>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

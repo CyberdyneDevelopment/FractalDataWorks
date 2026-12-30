@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
@@ -45,33 +45,32 @@ public sealed class ProportionalAllocationOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodeRange(91006, 91007)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<ProportionalAllocationOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
-            var whole = Convert.ToDecimal(parameters["Whole"], CultureInfo.InvariantCulture);
+            var whole = DecimalValues.From(parameters["Whole"]);
 
             if (whole == 0m)
             {
-                return Task.FromResult(GenericResult<object>.Failure(
-                    CalculationOperationLog.DivisionByZero(_logger, Name, "Part / Whole")));
+                return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<ProportionalAllocationOperation>.DivisionByZero(_logger, Name, "Part / Whole")));
             }
 
-            var result = Convert.ToDecimal(parameters["Part"], CultureInfo.InvariantCulture)
+            var result = DecimalValues.From(parameters["Part"])
                 / whole
-                * Convert.ToDecimal(parameters["Total"], CultureInfo.InvariantCulture);
+                * DecimalValues.From(parameters["Total"]);
 
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success(result));
+            CalculationOperationLog<ProportionalAllocationOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded(result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<ProportionalAllocationOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

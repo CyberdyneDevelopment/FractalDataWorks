@@ -6,6 +6,7 @@ using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data;
 using Fdw.Services.Workspaces.Logging;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -17,10 +18,10 @@ public abstract class SearchLineageEndpointBase : LineageEndpointBase<LineageSea
 {
     /// <summary>Initializes a new instance of the <see cref="SearchLineageEndpointBase"/> class.</summary>
     protected SearchLineageEndpointBase(
-        ILogger logger,
+        ILogger<SearchLineageEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,
@@ -34,7 +35,7 @@ public abstract class SearchLineageEndpointBase : LineageEndpointBase<LineageSea
         "/lineage/search",
         "Search lineage nodes by name",
         "Returns the data sets, data stores and pipelines whose names contain the text (or start with it, with match=startsWith), " +
-        "ignoring case, the closest names first, at most 100 (20 when take is omitted). kinds names the kinds to search and defaults " +
+        "ignoring case, the closest names first, at most the configured most (Workspaces:Default:LineageSearchMaxTake, 100 by default; LineageSearchDefaultTake, 20, when take is omitted). kinds names the kinds to search and defaults " +
         "to DataSet, DataStore and Pipeline. skip pages through the matches. Names are found in the domain tables, so a search never " +
         "reads the whole map. With paged=true the answer is the paged envelope and every hit carries the path that leads to it: the " +
         "workspace the search was scoped to, when it was scoped, then the hit. Hidden objects are absent.");
@@ -42,27 +43,36 @@ public abstract class SearchLineageEndpointBase : LineageEndpointBase<LineageSea
     public override async Task HandleAsync(LineageSearchRequest req, CancellationToken ct)
     {
         var found = await Find(req, ct).ConfigureAwait(false);
-        if (found.IsFailure || req.Paged != true)
+        if (!found.HasSucceeded(out var foundValue))
         {
-            await Reply(found.IsFailure ? found.ToNewResult<List<LineageSearchHitDto>>() : Hits(found.Value!), ct).ConfigureAwait(false);
+            await Reply(found.PassUp<List<LineageSearchHitDto>>(), ct).ConfigureAwait(false);
             return;
         }
 
-        await Send.ResultAsync(TypedResults.Json(LineageResponses.PagedHits(found.Value!))).ConfigureAwait(false);
+        if (req.Paged != true)
+        {
+            await Reply(Hits(foundValue!), ct).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.ResultAsync(TypedResults.Json(LineageResponses.PagedHits(foundValue!))).ConfigureAwait(false);
     }
 
-    private static IGenericResult<List<LineageSearchHitDto>> Hits(LineageSearchPage page)
-        => GenericResult<List<LineageSearchHitDto>>.Success(LineageResponses.Hits(page.Items));
+    [ReturnsResultCodes]
+    private static Result<List<LineageSearchHitDto>> Hits(LineageSearchPage page)
+        => Result<List<LineageSearchHitDto>>.Succeeded(LineageResponses.Hits(page.Items));
 
-    private async Task<IGenericResult<LineageSearchPage>> Find(LineageSearchRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<LineageSearchPage>> Find(LineageSearchRequest request, CancellationToken ct)
     {
-        var query = LineageRequests.Search(request, LineageLogger);
-        if (query.IsFailure) return query.ToNewResult<LineageSearchPage>();
+        var query = LineageRequests.Search(request, Resolve<WorkspaceLimits>(), LineageLogger);
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<LineageSearchPage>();
 
-        var page = await Reader.Search(request.Workspace, query.Value!, ct).ConfigureAwait(false);
-        if (page.IsFailure) return page;
+        var page = await Reader.Search(request.Workspace, queryValue!, ct).ConfigureAwait(false);
+        if (!page.HasSucceeded(out var pageValue)) return page;
 
-        WorkspaceLineageLog.SearchAnswered(LineageLogger, query.Value!.Text, page.Value!.Items.Count);
+        WorkspaceLineageLog<LineageEndpointBase<LineageSearchRequest, List<LineageSearchHitDto>>>.SearchAnswered(LineageLogger, queryValue!.Text, pageValue!.Items.Count);
         return page;
     }
 }

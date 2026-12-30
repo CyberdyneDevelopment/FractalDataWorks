@@ -2,7 +2,7 @@ using Fdw.Collections.Attributes;
 
 namespace Fdw.Operations.Abstractions.Escalation;
 
-/// <summary>The threshold already has an open alert; no second one was opened and the open one is returned.</summary>
+/// <summary>The evaluation already has an open alert; no second one was opened and the open one is returned.</summary>
 [TypeOption(typeof(EscalationOpenOutcomes), "AlreadyOpen")]
 public sealed class AlreadyOpenOutcome : EscalationOpenOutcomeBase
 {

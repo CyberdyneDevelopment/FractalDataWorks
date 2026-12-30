@@ -28,9 +28,9 @@ public sealed class ComponentParametersTests
 
         var rendered = ComponentParameters.Render(stored, ContextWith(new Dictionary<string, object?> { ["file"] = "orders.csv" }));
 
-        rendered.IsSuccess.ShouldBeTrue(rendered.CurrentMessage);
-        rendered.Value!.ContainerName.ShouldBe("orders.csv");
-        rendered.Value.DataStoreName.ShouldBe("Landing");
+        rendered.HasSucceeded(out var renderedValue).ShouldBeTrue(rendered.CurrentMessage);
+        renderedValue!.ContainerName.ShouldBe("orders.csv");
+        renderedValue.DataStoreName.ShouldBe("Landing");
     }
 
     [Fact]
@@ -43,8 +43,8 @@ public sealed class ComponentParametersTests
 
         var rendered = ComponentParameters.Render(FileSource("{{BlobName}}"), context);
 
-        rendered.IsSuccess.ShouldBeTrue(rendered.CurrentMessage);
-        rendered.Value!.ContainerName.ShouldBe("orders.csv");
+        rendered.HasSucceeded(out var renderedValue).ShouldBeTrue(rendered.CurrentMessage);
+        renderedValue!.ContainerName.ShouldBe("orders.csv");
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class ComponentParametersTests
     {
         var stored = FileSource("orders.csv");
 
-        ComponentParameters.Render(stored, ContextWith(new Dictionary<string, object?>())).Value.ShouldBeSameAs(stored);
+        ComponentParameters.Render(stored, ContextWith(new Dictionary<string, object?>())).ShouldHaveSucceeded().ShouldBeSameAs(stored);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class ComponentParametersTests
             Components = [FileSource("{{File}}"), FileSource("{{Other}}")],
         };
 
-        var problems = GraphComponentValidator.Problems(graph, [], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var problems = GraphComponentValidator.Problems(graph, [], Microsoft.Extensions.Logging.Abstractions.NullLogger<ComponentParametersTests>.Instance);
 
         problems.ShouldContain(problem => problem.Reason.Contains("'Other'") && problem.Path.Contains("container"));
         problems.ShouldNotContain(problem => problem.Reason.Contains("'File'"));

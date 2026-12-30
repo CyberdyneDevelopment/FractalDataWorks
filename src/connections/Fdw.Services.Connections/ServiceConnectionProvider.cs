@@ -62,38 +62,35 @@ public sealed class ServiceConnectionProvider : IServiceConnectionProvider, IDis
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentNullException(nameof(name));
 
-        if (connection is null)
-            throw new ArgumentNullException(nameof(connection));
-
-        ServiceConnectionProviderLog.Registering(_logger, name);
+        ServiceConnectionProviderLog<ServiceConnectionProvider>.Registering(_logger, name);
 
         if (!_registry.TryAdd(name, connection))
         {
-            ServiceConnectionProviderLog.AlreadyRegistered(_logger, name);
+            ServiceConnectionProviderLog<ServiceConnectionProvider>.AlreadyRegistered(_logger, name);
             return;
         }
 
-        ServiceConnectionProviderLog.Registered(_logger, name);
+        ServiceConnectionProviderLog<ServiceConnectionProvider>.Registered(_logger, name);
     }
 
     /// <summary>
     /// Gets a service connection by name.
-    /// Returns <see cref="IGenericResult{T}"/> Failure if the name is not registered.
+    /// Returns <see cref="Result{T}"/> Failure if the name is not registered.
     /// </summary>
     /// <param name="name">The connection name (case-insensitive).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the connection, or a failure message.</returns>
-    public Task<IGenericResult<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31003)]
+    public Task<Result<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default)
     {
         if (_registry.TryGetValue(name, out var connection))
         {
-            ServiceConnectionProviderLog.CacheHit(_logger, name);
-            return Task.FromResult(GenericResult<IGenericConnection>.Success(connection));
+            ServiceConnectionProviderLog<ServiceConnectionProvider>.CacheHit(_logger, name);
+            return Task.FromResult(Result<IGenericConnection>.Succeeded(connection));
         }
 
-        ServiceConnectionProviderLog.CacheMiss(_logger, name);
-        return Task.FromResult(GenericResult<IGenericConnection>.Failure(
-            ServiceConnectionProviderLog.ConnectionNotFound(_logger, name)));
+        ServiceConnectionProviderLog<ServiceConnectionProvider>.CacheMiss(_logger, name);
+        return Task.FromResult<Result<IGenericConnection>>(Failure.From(ServiceConnectionProviderLog<ServiceConnectionProvider>.ConnectionNotFound(_logger, name)));
     }
 
     /// <summary>
@@ -104,29 +101,30 @@ public sealed class ServiceConnectionProvider : IServiceConnectionProvider, IDis
     /// <param name="id">The connection GUID (not used for framework connections).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A failure result indicating GUID lookup is not supported.</returns>
-    public Task<IGenericResult<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31003)]
+    public Task<Result<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(GenericResult<IGenericConnection>.Failure(
-            ServiceConnectionProviderLog.ConnectionNotFound(_logger, id.ToString())));
+        return Task.FromResult<Result<IGenericConnection>>(Failure.From(ServiceConnectionProviderLog<ServiceConnectionProvider>.ConnectionNotFound(_logger, id.ToString())));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IGenericConnection>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<IGenericConnection>>> Get(CancellationToken cancellationToken = default)
     {
         IReadOnlyList<IGenericConnection> connections = _registry.Values.ToList();
-        return Task.FromResult(GenericResult<IReadOnlyList<IGenericConnection>>.Success(connections));
+        return Task.FromResult(Result<IReadOnlyList<IGenericConnection>>.Succeeded(connections));
     }
 
     /// <summary>
     /// Gets a pre-registered framework connection matching the supplied configuration.
     /// </summary>
-    public Task<IGenericResult<IGenericConnection>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31003)]
+    public Task<Result<IGenericConnection>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
     {
         // A connection is resolved by name, and the name is the domain record's.
         if (configuration is not IDomainConfiguration domain || string.IsNullOrWhiteSpace(domain.Name))
         {
-            return Task.FromResult(GenericResult<IGenericConnection>.Failure(
-                ServiceConnectionProviderLog.ConnectionNotFound(_logger, "(null configuration)")));
+            return Task.FromResult<Result<IGenericConnection>>(Failure.From(ServiceConnectionProviderLog<ServiceConnectionProvider>.ConnectionNotFound(_logger, "(null configuration)")));
         }
 
         return Get(domain.Name, cancellationToken);
@@ -155,7 +153,7 @@ public sealed class ServiceConnectionProvider : IServiceConnectionProvider, IDis
                 catch (Exception ex)
 #pragma warning restore CA1031
                 {
-                    ServiceConnectionProviderLog.DisposeConnectionFailed(_logger, ex, entry.Key);
+                    ServiceConnectionProviderLog<ServiceConnectionProvider>.DisposeConnectionFailed(_logger, ex, entry.Key);
                 }
             }
         }
@@ -163,18 +161,19 @@ public sealed class ServiceConnectionProvider : IServiceConnectionProvider, IDis
         _registry.Clear();
     }
 
-    private static IGenericResult<T> CastResult<T>(IGenericResult<IGenericConnection> result)
+    [ReturnsResultCodes(90002, 91010)]
+    [ReturnsCodesOfArgument(nameof(result))]
+    private Result<T> CastResult<T>(Result<IGenericConnection> result)
     {
-        if (!result.IsSuccess)
-            return result.ToNewResult<T>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<T>();
 
-        if (result.Value is T typed)
-            return result.ToNewResult(typed);
+        if (resultValue is T typed)
+            return Result<T>.Succeeded(typed, [.. result.Messages]);
 
         var expectedType = typeof(T).Name;
-        var actualType = result.Value?.GetType().Name ?? ConnectionPlaceholders.NoValue;
-        return GenericResult<T>.Failure(
-            ServicesResultCodes.ByName("ServiceCastFailed"),
+        var actualType = resultValue?.GetType().Name ?? ConnectionPlaceholders.NoValue;
+        return Failure.From(ServicesResultCodes.ByName("ServiceCastFailed"), _logger,
             ResultDetails.Create("ExpectedType", expectedType, "ActualType", actualType));
     }
 }

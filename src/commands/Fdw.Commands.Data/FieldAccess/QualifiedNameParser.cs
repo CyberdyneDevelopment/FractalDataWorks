@@ -1,3 +1,4 @@
+using System;
 using Fdw.Commands.Data.Abstractions.FieldAccess;
 
 namespace Fdw.Commands.Data.FieldAccess;
@@ -16,7 +17,7 @@ public sealed class QualifiedNameParser : IQualifiedNameParser
             return qualifiedName;
         }
 
-        var dotIndex = qualifiedName.LastIndexOf('.');
+        var dotIndex = qualifiedName.AsSpan().LastIndexOf('.');
         return dotIndex >= 0 ? qualifiedName[(dotIndex + 1)..] : qualifiedName;
     }
 }

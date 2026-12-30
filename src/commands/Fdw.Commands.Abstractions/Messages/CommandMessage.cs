@@ -22,7 +22,7 @@ public abstract class CommandMessage : MessageTemplate<MessageSeverity>, IGeneri
     /// <param name="severity">The message severity.</param>
     /// <param name="message">The message text.</param>
     /// <param name="code">The optional error code.</param>
-    protected CommandMessage(int id, string name, MessageSeverity severity,
+    protected CommandMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
         string message, string? code = null)
         : base(id, name, severity, message, code, "Command", null, null)
     {

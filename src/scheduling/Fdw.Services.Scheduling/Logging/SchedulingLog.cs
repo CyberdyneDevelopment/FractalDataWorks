@@ -11,9 +11,10 @@ namespace Fdw.Services.Scheduling.Logging;
 /// Every log message is returned in the result AND logged.
 /// EventId range: 8201-8299
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [ExcludeFromCodeCoverage(Justification = "MessageLogging partial class - implementation is source-generated")]
 [MessageLoggingTypeCode("SCHEDULING2")]
-public static partial class SchedulingLog
+public static partial class SchedulingLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Provider Events (8201-8210)
@@ -27,7 +28,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Getting scheduling service by name '{configurationName}'")]
     public static partial IGenericMessage GettingSchedulingByName(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -38,7 +39,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Getting scheduling service for type '{schedulingType}'")]
     public static partial IGenericMessage GettingScheduling(
-        ILogger logger,
+        ILogger<T> logger,
         string schedulingType);
 
     /// <summary>
@@ -49,7 +50,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Getting typed scheduling service '{serviceType}' by name '{configurationName}'")]
     public static partial IGenericMessage GettingTypedScheduling(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceType,
         string configurationName);
 
@@ -61,7 +62,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Scheduling configuration loaded: '{configurationName}' (type: {schedulingType})")]
     public static partial IGenericMessage ConfigurationLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName,
         string schedulingType);
 
@@ -73,7 +74,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Scheduling factory registered for type '{schedulingType}'")]
     public static partial IGenericMessage FactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string schedulingType);
 
     /// <summary>
@@ -84,7 +85,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Creating scheduling service '{configurationName}' with factory '{factoryName}'")]
     public static partial IGenericMessage CreatingWithFactory(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName,
         string factoryName);
 
@@ -96,7 +97,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Scheduling configuration cache cleared ({count} entries removed)")]
     public static partial IGenericMessage CacheCleared(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -107,7 +108,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Scheduling service cast succeeded to '{serviceType}'")]
     public static partial IGenericMessage CastSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceType);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -122,7 +123,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Scheduled task started: '{taskName}' (ExecutionId: {executionId})")]
     public static partial IGenericMessage TaskStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         Guid executionId);
 
@@ -134,7 +135,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Scheduled task completed: '{taskName}' (ExecutionId: {executionId}, Duration: {durationMs}ms)")]
     public static partial IGenericMessage TaskCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         Guid executionId,
         double durationMs);
@@ -147,7 +148,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Scheduling task '{taskName}' with trigger '{triggerType}'")]
     public static partial IGenericMessage SchedulingTask(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         string triggerType);
 
@@ -159,7 +160,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Task '{taskName}' rescheduled with new trigger")]
     public static partial IGenericMessage TaskRescheduled(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName);
 
     /// <summary>
@@ -170,7 +171,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Task '{taskName}' paused")]
     public static partial IGenericMessage TaskPaused(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName);
 
     /// <summary>
@@ -181,7 +182,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Task '{taskName}' resumed")]
     public static partial IGenericMessage TaskResumed(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName);
 
     /// <summary>
@@ -192,7 +193,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Task '{taskName}' cancelled")]
     public static partial IGenericMessage TaskCancelled(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -207,7 +208,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Trigger fired for task '{taskName}' (TriggerType: {triggerType})")]
     public static partial IGenericMessage TriggerFired(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         string triggerType);
 
@@ -219,7 +220,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Trigger registered: '{triggerName}' (Type: {triggerType})")]
     public static partial IGenericMessage TriggerRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string triggerName,
         string triggerType);
 
@@ -231,7 +232,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Next fire time for '{taskName}': {nextFireTime}")]
     public static partial IGenericMessage NextFireTime(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         DateTimeOffset nextFireTime);
 
@@ -247,7 +248,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Schedule created: '{scheduleName}' for process '{processId}'")]
     public static partial IGenericMessage ScheduleCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string scheduleName,
         string processId);
 
@@ -259,7 +260,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Schedule deleted: '{scheduleName}'")]
     public static partial IGenericMessage ScheduleDeleted(
-        ILogger logger,
+        ILogger<T> logger,
         string scheduleName);
 
     /// <summary>
@@ -270,7 +271,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Schedule updated: '{scheduleName}'")]
     public static partial IGenericMessage ScheduleUpdated(
-        ILogger logger,
+        ILogger<T> logger,
         string scheduleName);
 
     /// <summary>
@@ -281,7 +282,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Loaded {count} schedules")]
     public static partial IGenericMessage SchedulesLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -290,9 +291,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 31000,
         Level = LogLevel.Warning,
-        Message = "Schedule not found: '{scheduleName}'")]
+        Message = "Schedule not found: '{scheduleName}'", ClientMessage = "Schedule not found: '{scheduleName}'")]
     public static partial IGenericMessage ScheduleNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string scheduleName);
 
     /// <summary>
@@ -303,7 +304,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Schedule paused: '{scheduleName}'")]
     public static partial IGenericMessage SchedulePaused(
-        ILogger logger,
+        ILogger<T> logger,
         string scheduleName);
 
     /// <summary>
@@ -314,7 +315,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Schedule resumed: '{scheduleName}'")]
     public static partial IGenericMessage ScheduleResumed(
-        ILogger logger,
+        ILogger<T> logger,
         string scheduleName);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -327,9 +328,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 31001,
         Level = LogLevel.Error,
-        Message = "Scheduling configuration not found: '{configurationName}'")]
+        Message = "Scheduling configuration not found: '{configurationName}'", ClientMessage = "Scheduling configuration not found: '{configurationName}'")]
     public static partial IGenericMessage ConfigurationNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -338,9 +339,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 71000,
         Level = LogLevel.Error,
-        Message = "Failed to load configuration for scheduling '{configurationName}' (type: {schedulingType})")]
+        Message = "Failed to load configuration for scheduling '{configurationName}' (type: {schedulingType})", ClientMessage = "Failed to load configuration for scheduling '{configurationName}' (type: {schedulingType})")]
     public static partial IGenericMessage ConfigurationLoadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName,
         string schedulingType);
 
@@ -350,9 +351,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 61000,
         Level = LogLevel.Error,
-        Message = "No factory registered for scheduling type '{schedulingType}'")]
+        Message = "No factory registered for scheduling type '{schedulingType}'", ClientMessage = "No factory registered for scheduling type '{schedulingType}'")]
     public static partial IGenericMessage NoFactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string schedulingType);
 
     /// <summary>
@@ -361,9 +362,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 91000,
         Level = LogLevel.Error,
-        Message = "Failed to create scheduling service '{configurationName}': {error}")]
+        Message = "Failed to create scheduling service '{configurationName}': {error}", ClientMessage = "Failed to create scheduling service '{configurationName}'")]
     public static partial IGenericMessage CreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName,
         string error);
 
@@ -373,9 +374,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 91001,
         Level = LogLevel.Error,
-        Message = "Task execution failed: '{taskName}' (ExecutionId: {executionId}) - {error}")]
+        Message = "Task execution failed: '{taskName}' (ExecutionId: {executionId}) - {error}", ClientMessage = "Task execution failed: '{taskName}' (ExecutionId: {executionId})")]
     public static partial IGenericMessage TaskExecutionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         Guid executionId,
         string error);
@@ -386,9 +387,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 91002,
         Level = LogLevel.Error,
-        Message = "Exception during scheduling operation for '{configurationName}'")]
+        Message = "Exception during scheduling operation for '{configurationName}'", ClientMessage = "Exception during scheduling operation for '{configurationName}'")]
     public static partial IGenericMessage GetSchedulingException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string configurationName);
 
@@ -398,9 +399,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 91003,
         Level = LogLevel.Warning,
-        Message = "Scheduling service cast failed. Expected '{expectedType}', actual '{actualType}'")]
+        Message = "Scheduling service cast failed. Expected '{expectedType}', actual '{actualType}'", ClientMessage = "Scheduling service cast failed. Expected '{expectedType}', actual '{actualType}'")]
     public static partial IGenericMessage CastFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string expectedType,
         string actualType);
 
@@ -410,9 +411,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 91004,
         Level = LogLevel.Error,
-        Message = "Trigger failed for task '{taskName}': {error}")]
+        Message = "Trigger failed for task '{taskName}': {error}", ClientMessage = "Trigger failed for task '{taskName}'")]
     public static partial IGenericMessage TriggerFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         string error);
 
@@ -422,9 +423,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 91005,
         Level = LogLevel.Error,
-        Message = "Failed to schedule task '{taskName}': {error}")]
+        Message = "Failed to schedule task '{taskName}': {error}", ClientMessage = "Failed to schedule task '{taskName}'")]
     public static partial IGenericMessage SchedulingFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         string error);
 
@@ -440,7 +441,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Scheduling '{configurationName}' configuration - Type: {schedulingType}, Enabled: {isEnabled}")]
     public static partial IGenericMessage ConfigurationDetails(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName,
         string schedulingType,
         bool isEnabled);
@@ -453,7 +454,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Task metrics for '{taskName}' - Executions: {executionCount}, Successes: {successCount}, Failures: {failureCount}")]
     public static partial IGenericMessage TaskMetrics(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         int executionCount,
         int successCount,
@@ -467,7 +468,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Scheduling provider state - Factories: {factoryCount}, Cached: {cachedCount}")]
     public static partial IGenericMessage ProviderState(
-        ILogger logger,
+        ILogger<T> logger,
         int factoryCount,
         int cachedCount);
 
@@ -479,7 +480,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Debug,
         Message = "Scheduler status - Running: {isRunning}, TaskCount: {taskCount}")]
     public static partial IGenericMessage SchedulerStatus(
-        ILogger logger,
+        ILogger<T> logger,
         bool isRunning,
         int taskCount);
 
@@ -489,8 +490,8 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 21000,
         Level = LogLevel.Error,
-        Message = "Scheduling factory invoked with null configuration")]
-    public static partial IGenericMessage FactoryConfigurationNull(ILogger logger);
+        Message = "Scheduling factory invoked with null configuration", ClientMessage = "Scheduling factory invoked with null configuration")]
+    public static partial IGenericMessage FactoryConfigurationNull(ILogger<T> logger);
 
     /// <summary>
     /// Logs that the scheduling factory received a configuration of an unexpected type.
@@ -498,9 +499,9 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 21001,
         Level = LogLevel.Error,
-        Message = "Scheduling factory expected SchedulerConfiguration, received {actualType}")]
+        Message = "Scheduling factory expected SchedulerConfiguration, received {actualType}", ClientMessage = "Scheduling factory expected SchedulerConfiguration, received {actualType}")]
     public static partial IGenericMessage FactoryConfigurationTypeMismatch(
-        ILogger logger,
+        ILogger<T> logger,
         string actualType);
 
     /// <summary>
@@ -511,7 +512,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Information,
         Message = "Scheduling service created for scheduler '{schedulerName}'")]
     public static partial IGenericMessage FactoryServiceCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string schedulerName);
 
     /// <summary>
@@ -522,7 +523,7 @@ public static partial class SchedulingLog
         Level = LogLevel.Trace,
         Message = "[SchedulingCommandTranslatorBase] Initializing translator '{translatorName}' for domain '{domainName}'")]
     public static partial IGenericMessage TranslatorInitializing(
-        ILogger logger,
+        ILogger<T> logger,
         string translatorName,
         string domainName);
 
@@ -533,18 +534,18 @@ public static partial class SchedulingLog
     [MessageLogging(
         EventId = 91006,
         Level = LogLevel.Error,
-        Message = "[SchedulingCommandTranslatorBase] Translator name is required and was null or empty")]
-    public static partial IGenericMessage TranslatorNameMissing(ILogger logger);
+        Message = "[SchedulingCommandTranslatorBase] Translator name is required and was null or empty", ClientMessage = "[SchedulingCommandTranslatorBase] Translator name is required and was null or empty")]
+    public static partial IGenericMessage TranslatorNameMissing(ILogger<T> logger);
 
     [MessageLogging(
         EventId = 61001,
         Level = LogLevel.Critical,
-        Message = "Scheduler '{schedulerName}' has no scheduled execution handler registered; reference exactly one ScheduledExecutionHandlerTypes registration package")]
-    public static partial IGenericMessage NoScheduledExecutionHandler(ILogger logger, string schedulerName);
+        Message = "Scheduler '{schedulerName}' has no scheduled execution handler registered; reference exactly one ScheduledExecutionHandlerTypes registration package", ClientMessage = "Scheduler '{schedulerName}' has no scheduled execution handler registered; reference exactly one ScheduledExecutionHandlerTypes registration package")]
+    public static partial IGenericMessage NoScheduledExecutionHandler(ILogger<T> logger, string schedulerName);
 
     [MessageLogging(
         EventId = 61002,
         Level = LogLevel.Critical,
-        Message = "Scheduler '{schedulerName}' has {count} scheduled execution handlers registered ({handlers}); reference exactly one")]
-    public static partial IGenericMessage MultipleScheduledExecutionHandlers(ILogger logger, string schedulerName, int count, string handlers);
+        Message = "Scheduler '{schedulerName}' has {count} scheduled execution handlers registered ({handlers}); reference exactly one", ClientMessage = "Scheduler '{schedulerName}' has {count} scheduled execution handlers registered ({handlers}); reference exactly one")]
+    public static partial IGenericMessage MultipleScheduledExecutionHandlers(ILogger<T> logger, string schedulerName, int count, string handlers);
 }

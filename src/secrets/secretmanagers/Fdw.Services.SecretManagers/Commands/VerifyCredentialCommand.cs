@@ -36,20 +36,20 @@ public sealed class VerifyCredentialCommand : SecretManagerCommandBase, ISecretM
         UserId = userId;
         if (credentialType is null)
         {
-            VerifyCredentialCommandLog.RequiredValueMissing(NullLogger<VerifyCredentialCommand>.Instance, nameof(credentialType));
+            VerifyCredentialCommandLog<VerifyCredentialCommand>.RequiredValueMissing(NullLogger<VerifyCredentialCommand>.Instance, nameof(credentialType));
             throw new ArgumentNullException(nameof(credentialType));
         }
 
         if (candidateValue is null)
         {
-            VerifyCredentialCommandLog.RequiredValueMissing(NullLogger<VerifyCredentialCommand>.Instance, nameof(candidateValue));
+            VerifyCredentialCommandLog<VerifyCredentialCommand>.RequiredValueMissing(NullLogger<VerifyCredentialCommand>.Instance, nameof(candidateValue));
             throw new ArgumentNullException(nameof(candidateValue));
         }
 
         CredentialType = credentialType;
         CandidateValue = candidateValue;
 
-        VerifyCredentialCommandLog.Constructed(NullLogger<VerifyCredentialCommand>.Instance, userId, credentialType);
+        VerifyCredentialCommandLog<VerifyCredentialCommand>.Constructed(NullLogger<VerifyCredentialCommand>.Instance, userId, credentialType);
     }
 
     /// <summary>

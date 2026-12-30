@@ -34,10 +34,10 @@ public sealed class DataSetCategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void ANameThatIsACategoryResolvesToItsIdentity()
     {
-        var resolved = DataSetCategoryLinks.Resolve(Tree(), "nfl", NullLogger.Instance);
+        var resolved = DataSetCategoryLinks.Resolve(Tree(), "nfl", NullLogger<DataSetCategoryLinksTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBe(Nfl);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue.ShouldBe(Nfl);
     }
 
     [Fact]
@@ -45,13 +45,13 @@ public sealed class DataSetCategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void NoNameMeansNoCategoryAndAnUnknownNameIsRefused()
     {
-        DataSetCategoryLinks.Resolve(Tree(), null, NullLogger.Instance).Value.ShouldBeNull();
-        DataSetCategoryLinks.Resolve(Tree(), string.Empty, NullLogger.Instance).Value.ShouldBeNull();
+        DataSetCategoryLinks.Resolve(Tree(), null, NullLogger<DataSetCategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBeNull();
+        DataSetCategoryLinks.Resolve(Tree(), string.Empty, NullLogger<DataSetCategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBeNull();
 
         // Whitespace is a name like any other, so no category has it and it is refused.
-        DataSetCategoryLinks.Resolve(Tree(), "  ", NullLogger.Instance).IsFailure.ShouldBeTrue();
+        DataSetCategoryLinks.Resolve(Tree(), "  ", NullLogger<DataSetCategoryLinksTests>.Instance).IsFailure.ShouldBeTrue();
 
-        var refused = DataSetCategoryLinks.Resolve(Tree(), "weather", NullLogger.Instance);
+        var refused = DataSetCategoryLinks.Resolve(Tree(), "weather", NullLogger<DataSetCategoryLinksTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("weather");
@@ -62,11 +62,11 @@ public sealed class DataSetCategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void ADataSetIsLabelledWithItsCategorysNameAndPath()
     {
-        var label = DataSetCategoryLinks.Label(Tree(), Nfl, NullLogger.Instance);
+        var label = DataSetCategoryLinks.Label(Tree(), Nfl, NullLogger<DataSetCategoryLinksTests>.Instance);
 
-        label.IsSuccess.ShouldBeTrue(label.CurrentMessage);
-        label.Value.ShouldBe(new CategoryLabel("nfl", "Sports / NFL"));
-        DataSetCategoryLinks.Label(Tree(), null, NullLogger.Instance).Value.ShouldBe(new CategoryLabel(null, null));
+        label.HasSucceeded(out var labelValue).ShouldBeTrue(label.CurrentMessage);
+        labelValue.ShouldBe(new CategoryLabel("nfl", "Sports / NFL"));
+        DataSetCategoryLinks.Label(Tree(), null, NullLogger<DataSetCategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBe(new CategoryLabel(null, null));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class DataSetCategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void ADataSetThatCitesACategoryThatIsNotInTheTreeIsAFaultNotAnEmptyLabel()
     {
-        var label = DataSetCategoryLinks.Label(Tree(), Guid.CreateVersion7(), NullLogger.Instance);
+        var label = DataSetCategoryLinks.Label(Tree(), Guid.CreateVersion7(), NullLogger<DataSetCategoryLinksTests>.Instance);
 
         label.IsFailure.ShouldBeTrue();
     }

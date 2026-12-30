@@ -22,7 +22,8 @@ internal sealed class RecordPredicateScanner
         _text = text;
     }
 
-    public static IGenericResult<IRecordPredicate> Read(string expression, ILogger logger)
+    [ReturnsResultCodes(21000)]
+    public static Result<IRecordPredicate> Read(string expression, ILogger logger)
     {
         var scanner = new RecordPredicateScanner(expression);
         var predicate = scanner.Or();
@@ -31,15 +32,14 @@ internal sealed class RecordPredicateScanner
             scanner.RequireEnd();
         }
 
-        if (scanner._problem is not null)
+        // Every null the scanner answers comes from Fail, which records the problem; a null with none is refused the same way, never forced into a
+        // success (FDW-8862).
+        if (scanner._problem is not null || predicate is null)
         {
-            return GenericResult<IRecordPredicate>.Failure(
-                EtlResultCodes.ByName("RecordPredicateInvalid"),
-                logger,
-                ResultDetails.Create("Expression", expression, "Reason", scanner._problem));
+            return Failure.From(EtlResultCodes.ByName("RecordPredicateInvalid"), logger, ResultDetails.Create("Expression", expression, "Reason", scanner._problem ?? string.Empty));
         }
 
-        return GenericResult<IRecordPredicate>.Success(predicate!);
+        return Result<IRecordPredicate>.Succeeded(predicate);
     }
 
     private IRecordPredicate? Or()
@@ -134,8 +134,14 @@ internal sealed class RecordPredicateScanner
         var keyword = TakeFrom(RecordPredicateKeywords.TextWords, requireWord: true);
         if (keyword is not null)
         {
+            var match = RecordTextMatches.ByWord(keyword);
+            if (ReferenceEquals(match, RecordTextMatches.NotFound))
+            {
+                return Fail($"'{keyword}' is not a text comparison");
+            }
+
             var text = ReadValue(out _);
-            return text is null ? null : new TextRecordPredicate(fieldName, keyword, text);
+            return text is null ? null : new TextRecordPredicate(fieldName, match, text);
         }
 
         if (AtBoundary())
@@ -160,7 +166,13 @@ internal sealed class RecordPredicateScanner
             return new NullCheckRecordPredicate(fieldName, wantsNull: string.Equals(comparator, RecordPredicateKeywords.Equal, StringComparison.Ordinal));
         }
 
-        return new ComparisonRecordPredicate(fieldName, comparator, value);
+        var ordering = RecordOrderings.ByWord(comparator);
+        if (!isEquality && ReferenceEquals(ordering, RecordOrderings.NotFound))
+        {
+            return Fail($"'{comparator}' is not a comparison");
+        }
+
+        return new ComparisonRecordPredicate(fieldName, comparator, value, ordering);
     }
 
     // A value is a quoted text, or the bare text up to the next 'and' / 'or' / '&&' / '||' or the parenthesis that
@@ -187,12 +199,14 @@ internal sealed class RecordPredicateScanner
 
     private string? ReadQuoted(char quote)
     {
-        var close = _text.IndexOf(quote, _position + 1);
-        if (close < 0)
+        var found = _text.AsSpan(_position + 1).IndexOf(quote);
+        if (found < 0)
         {
             Fail($"the quote opened at position {_position + 1} is not closed");
             return null;
         }
+
+        var close = _position + 1 + found;
 
         var value = _text.Substring(_position + 1, close - _position - 1);
         _position = close + 1;

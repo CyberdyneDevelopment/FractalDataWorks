@@ -34,9 +34,9 @@ public sealed class CategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void ANameThatIsACategoryResolvesAndNoNameMeansNone()
     {
-        CategoryLinks.Resolve(Tree(), "Glossary", "revenue", NullLogger.Instance).Value.ShouldBe(Revenue);
-        CategoryLinks.Resolve(Tree(), "Glossary", null, NullLogger.Instance).Value.ShouldBeNull();
-        CategoryLinks.Resolve(Tree(), "Glossary", "", NullLogger.Instance).Value.ShouldBeNull();
+        CategoryLinks.Resolve(Tree(), "Glossary", "revenue", NullLogger<CategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBe(Revenue);
+        CategoryLinks.Resolve(Tree(), "Glossary", null, NullLogger<CategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBeNull();
+        CategoryLinks.Resolve(Tree(), "Glossary", "", NullLogger<CategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class CategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void AWhitespaceNameIsRefusedNotTakenAsNone()
     {
-        CategoryLinks.Resolve(Tree(), "Glossary", "   ", NullLogger.Instance).IsFailure.ShouldBeTrue();
+        CategoryLinks.Resolve(Tree(), "Glossary", "   ", NullLogger<CategoryLinksTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class CategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void AnUnknownNameIsRefusedAndNamesTheType()
     {
-        var refused = CategoryLinks.Resolve(Tree(), "Glossary", "weather", NullLogger.Instance);
+        var refused = CategoryLinks.Resolve(Tree(), "Glossary", "weather", NullLogger<CategoryLinksTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         var message = refused.CurrentMessage.ShouldNotBeNull();
@@ -65,11 +65,11 @@ public sealed class CategoryLinksTests
     [Trait("Category", "DataIntegrity")]
     public void ACitedCategoryIsLabelledWithItsNameAndPathAndAGoneOneIsAFault()
     {
-        var label = CategoryLinks.Label(Tree(), "Glossary", Revenue, NullLogger.Instance);
+        var label = CategoryLinks.Label(Tree(), "Glossary", Revenue, NullLogger<CategoryLinksTests>.Instance);
 
-        label.Value.ShouldBe(new CategoryLabel("revenue", "Finance / Revenue"));
-        CategoryLinks.Label(Tree(), "Glossary", null, NullLogger.Instance).Value.ShouldBe(new CategoryLabel(null, null));
-        CategoryLinks.Label(Tree(), "Glossary", Guid.CreateVersion7(), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        label.ShouldHaveSucceeded().ShouldBe(new CategoryLabel("revenue", "Finance / Revenue"));
+        CategoryLinks.Label(Tree(), "Glossary", null, NullLogger<CategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBe(new CategoryLabel(null, null));
+        CategoryLinks.Label(Tree(), "Glossary", Guid.CreateVersion7(), NullLogger<CategoryLinksTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -88,10 +88,10 @@ public sealed class CategoryLinksTests
         problems.ShouldBeEmpty();
         tree.ShouldNotBeNull();
 
-        var refused = CategoryLinks.Resolve(tree, "Glossary", "finance", NullLogger.Instance);
+        var refused = CategoryLinks.Resolve(tree, "Glossary", "finance", NullLogger<CategoryLinksTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("more than one tenant or organisation");
-        CategoryLinks.Label(tree, "Glossary", second, NullLogger.Instance).Value.ShouldBe(new CategoryLabel("finance", "Money"));
+        CategoryLinks.Label(tree, "Glossary", second, NullLogger<CategoryLinksTests>.Instance).ShouldHaveSucceeded().ShouldBe(new CategoryLabel("finance", "Money"));
     }
 }

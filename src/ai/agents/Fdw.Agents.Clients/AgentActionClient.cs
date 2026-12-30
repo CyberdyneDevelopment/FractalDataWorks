@@ -29,7 +29,9 @@ public class AgentActionClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of agent actions.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<AgentActionPayload>>> List(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<AgentActionPayload>>> List(CancellationToken ct = default)
         => GetList<AgentActionPayload>("agent-actions", ct);
 
     /// <summary>
@@ -38,7 +40,9 @@ public class AgentActionClient : ApiClientBase
     /// <param name="actionId">The action identifier.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the agent action.</returns>
-    public virtual Task<IGenericResult<AgentActionPayload>> Get(int actionId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<AgentActionPayload>> Get(int actionId, CancellationToken ct = default)
         => Get<AgentActionPayload>($"agent-actions/{actionId}", ct);
 
     /// <summary>
@@ -47,7 +51,9 @@ public class AgentActionClient : ApiClientBase
     /// <param name="actionId">The action identifier.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    public virtual Task<IGenericResult> Approve(int actionId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> Approve(int actionId, CancellationToken ct = default)
         => Post($"agent-actions/{actionId}/approve", ct);
 
     /// <summary>
@@ -56,6 +62,8 @@ public class AgentActionClient : ApiClientBase
     /// <param name="actionId">The action identifier.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    public virtual Task<IGenericResult> Deny(int actionId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> Deny(int actionId, CancellationToken ct = default)
         => Post($"agent-actions/{actionId}/deny", ct);
 }

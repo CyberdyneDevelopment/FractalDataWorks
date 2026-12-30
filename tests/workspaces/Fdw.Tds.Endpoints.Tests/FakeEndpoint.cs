@@ -41,30 +41,30 @@ internal sealed class FakeEndpoint : TdsEndpointBase
         new() { ["Id"] = 3, ["Customer"] = null, ["Amount"] = null },
     ];
 
-    public override Task<IGenericResult<IReadOnlyList<string>>> Schemas(CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IReadOnlyList<string>>.Success(["Sales"]));
+    public override Task<Result<IReadOnlyList<string>>> Schemas(CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<string>>.Succeeded(["Sales"]));
 
-    public override Task<IGenericResult<IReadOnlyList<SqlTable>>> Tables(string schema, CancellationToken cancellationToken = default)
+    public override Task<Result<IReadOnlyList<SqlTable>>> Tables(string schema, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(schema, "Sales", StringComparison.OrdinalIgnoreCase)
-            ? GenericResult<IReadOnlyList<SqlTable>>.Success([Orders, Events])
-            : GenericResult<IReadOnlyList<SqlTable>>.Failure(new TableMissingCode()));
+            ? Result<IReadOnlyList<SqlTable>>.Succeeded([Orders, Events])
+            : Failure.From(new TableMissingCode()));
 
-    public override Task<IGenericResult<SqlTable>> Table(string schema, string name, CancellationToken cancellationToken = default)
+    public override Task<Result<SqlTable>> Table(string schema, string name, CancellationToken cancellationToken = default)
     {
         var table = !string.Equals(schema, "Sales", StringComparison.OrdinalIgnoreCase) ? null
             : string.Equals(name, "Orders", StringComparison.OrdinalIgnoreCase) ? Orders
             : string.Equals(name, "Events", StringComparison.OrdinalIgnoreCase) ? Events
             : null;
         return Task.FromResult(table is null
-            ? GenericResult<SqlTable>.Failure(new TableMissingCode())
-            : GenericResult<SqlTable>.Success(table));
+            ? Failure.From(new TableMissingCode())
+            : Result<SqlTable>.Succeeded(table));
     }
 
-    public override Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Rows(
+    public override Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Rows(
         SqlTable table, QueryCommand<Dictionary<string, object?>> command, CancellationToken cancellationToken = default)
     {
         Commands.Add(command);
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows = ReferenceEquals(table, Orders) ? OrderRows : [];
-        return Task.FromResult(GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows));
+        return Task.FromResult(Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(rows));
     }
 }

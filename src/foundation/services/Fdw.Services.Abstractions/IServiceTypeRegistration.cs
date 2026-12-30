@@ -23,6 +23,8 @@ namespace Fdw.Collections;
 /// abstraction for options to satisfy.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IServiceTypeRegistration : ITypeOption
 {
     /// <summary>Gets the default DataStore name for this option's configuration provider.</summary>
@@ -56,7 +58,7 @@ public interface IServiceTypeRegistration : ITypeOption
     /// <returns>The builder on success; a failure carrying the reason otherwise.</returns>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false);
+    Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false);
 
     /// <summary>Registers this option's factory and configuration provider.</summary>
     /// <param name="builder">The host application builder.</param>
@@ -64,7 +66,7 @@ public interface IServiceTypeRegistration : ITypeOption
     /// <returns>The builder on success; a failure carrying the reason otherwise.</returns>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    IGenericResult<IHostApplicationBuilder> Register(
+    Result<IHostApplicationBuilder> Register(
         IHostApplicationBuilder builder,
         ILoggerFactory? loggerFactory = null,
         bool force = false,
@@ -76,5 +78,5 @@ public interface IServiceTypeRegistration : ITypeOption
     /// <returns>The host on success; a failure carrying the reason otherwise.</returns>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false);
+    Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false);
 }

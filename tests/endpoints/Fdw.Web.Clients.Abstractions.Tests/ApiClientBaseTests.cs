@@ -72,10 +72,10 @@ public sealed class ApiClientBaseTests
 
         var result = await sut.Get<TestModel>("api/items", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("test");
-        result.Value.Value.ShouldBe(42);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("test");
+        resultValue.Value.ShouldBe(42);
         handler.LastRequest.ShouldNotBeNull();
     }
 
@@ -148,10 +148,10 @@ public sealed class ApiClientBaseTests
 
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel { Name = "new" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("created");
-        result.Value.Value.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("created");
+        resultValue.Value.ShouldBe(1);
     }
 
     [Fact]
@@ -365,10 +365,10 @@ public sealed class ApiClientBaseTests
 
         var result = await sut.PostWithResponse<TestModel>("api/items/action", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("result");
-        result.Value.Value.ShouldBe(99);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("result");
+        resultValue.Value.ShouldBe(99);
     }
 
     [Fact]
@@ -454,10 +454,10 @@ public sealed class ApiClientBaseTests
 
         var result = await sut.Patch<TestModel, TestModel>("api/items/1", new TestModel { Name = "patch" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("patched");
-        result.Value.Value.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("patched");
+        resultValue.Value.ShouldBe(3);
     }
 
     [Fact]

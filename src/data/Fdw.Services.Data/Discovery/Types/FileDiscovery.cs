@@ -4,6 +4,7 @@ using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Data.Results;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Discovery.Types;
 
@@ -75,15 +76,15 @@ public sealed class FileDiscovery : DiscoveryMethodBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate()
+    [ReturnsResultCodes(20001)]
+    public override Result Validate(ILogger logger)
     {
         if (string.IsNullOrEmpty(FilePath))
         {
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("DiscoveryValidationFailed"),
-                ResultDetails.Create("ValidationErrors", "FilePath is required for FromFile discovery"));
+            return Failure.From(DataServiceResultCodes.ByName("DiscoveryValidationFailed"),
+                logger, ResultDetails.Create("ValidationErrors", "FilePath is required for FromFile discovery"));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

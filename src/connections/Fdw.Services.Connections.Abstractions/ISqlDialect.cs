@@ -53,6 +53,19 @@ public interface ISqlDialect
     string AlwaysFalsePredicate { get; }
 
     /// <summary>
+    /// Writes a boolean as the literal this dialect compares a boolean column with.
+    /// T-SQL: <c>1</c> and <c>0</c>; PostgreSQL/SQLite: <c>TRUE</c> and <c>FALSE</c>.
+    /// </summary>
+    /// <param name="value">The boolean to write.</param>
+    /// <returns>The literal, with no parameter.</returns>
+    /// <remarks>
+    /// Why a literal: a filtered index declared for a literal (<c>WHERE IsCurrent = 1</c>) can serve a predicate that states the same literal and cannot serve a
+    /// parameter, so a read written <c>IsCurrent = @p0</c> goes through an index that holds other rows and locks them. A boolean has two values and is never
+    /// text a caller supplies, so writing it as a literal is not an injection path.
+    /// </remarks>
+    string BooleanLiteral(bool value);
+
+    /// <summary>
     /// Gets the character this dialect's LIKE is told (through an <c>ESCAPE</c> clause) to treat as the
     /// escape for a pattern metacharacter in the text being matched.
     /// </summary>

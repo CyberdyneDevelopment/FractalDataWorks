@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using System.Threading;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
-using Fdw.Services.Etl.Thresholds;
+using Fdw.Services.Etl.Evaluations;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -17,7 +17,7 @@ namespace Fdw.Services.Etl.Execution;
 /// waiting for its turn as well as one that is running. A paused run keeps its place: it keeps the server and tenant slots and the
 /// tables it claimed, because the scheduler gives a place back only when the run ends.
 /// </remarks>
-public sealed class PipelineRunControl : IExecutionRunControl
+public sealed class PipelineRunControl : IExecutionRunHolder
 {
     private readonly ConcurrentDictionary<Guid, PipelineRunHandle> _runs = new();
     private readonly ILogger<PipelineRunControl> _logger;
@@ -39,88 +39,124 @@ public sealed class PipelineRunControl : IExecutionRunControl
         return handle;
     }
 
+    /// <inheritdoc/>
+    public bool Holds(Guid executionId) => _runs.ContainsKey(executionId);
+
     /// <inheritdoc />
-    public IGenericResult Cancel(Guid executionId)
+    [ReturnsResultCodes(40994, 40997)]
+    public Result Cancel(Guid executionId)
     {
         if (!_runs.TryGetValue(executionId, out var run))
         {
-            return GenericResult.Failure(PipelineRunControlLog.RunNotHeld(_logger, executionId, "stop"));
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.RunNotHeld(_logger, executionId, "stop"));
         }
 
         try
         {
             run.Cancel();
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException ex)
         {
-            return GenericResult.Failure(PipelineRunControlLog.RunNotHeld(_logger, executionId, "stop"));
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.RunEndedWhileTold(_logger, ex, executionId, "stop"));
         }
 
-        PipelineRunControlLog.CancelRequested(_logger, executionId);
-        return GenericResult.Success();
+        PipelineRunControlLog<PipelineRunControl>.CancelRequested(_logger, executionId);
+        return Result.Succeeded();
     }
 
-    /// <inheritdoc />
     /// <summary>
-    /// Stops a run because a threshold fired (FDW-3865). The run ends the way a cancelled one does (FDW-3784): its records close Cancelled, with the code
-    /// <c>ThresholdStopped</c> and the reason as the run's message. A run that is already ending is left as it is, and the stop succeeds without changing it.
+    /// Stops a run because an evaluation fired (FDW-3865). The run ends the way a cancelled one does (FDW-3784): its records close Cancelled, with the code
+    /// <c>EvaluationStopped</c> and the reason as the run's message. A run that is already ending is left as it is, and the stop succeeds without changing it.
     /// </summary>
     /// <param name="executionId">The run.</param>
-    /// <param name="reason">Why the threshold stopped it.</param>
+    /// <param name="reason">Why the evaluation stopped it.</param>
     /// <returns>Success, or a failure when the host does not hold the run.</returns>
-    public IGenericResult StopForThreshold(Guid executionId, string reason)
+    [ReturnsResultCodes(40994, 40997)]
+    public Result StopForEvaluation(Guid executionId, string reason)
     {
         if (!_runs.TryGetValue(executionId, out var run))
         {
-            return GenericResult.Failure(PipelineRunControlLog.RunNotHeld(_logger, executionId, "stop for a threshold"));
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.RunNotHeld(_logger, executionId, "stop for an evaluation"));
         }
 
         try
         {
-            if (run.StopForThreshold(reason))
+            if (run.StopForEvaluation(reason))
             {
-                RunThresholdLog.RunStoppedByThreshold(_logger, executionId, reason);
+                RunEvaluationLog<PipelineRunControl>.RunStoppedByEvaluation(_logger, executionId, reason);
             }
         }
-        catch (ObjectDisposedException)
+        catch (ObjectDisposedException ex)
         {
-            return GenericResult.Failure(PipelineRunControlLog.RunNotHeld(_logger, executionId, "stop for a threshold"));
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.RunEndedWhileTold(_logger, ex, executionId, "stop for an evaluation"));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    /// <inheritdoc />
-    public IGenericResult Pause(Guid executionId)
+    /// <summary>Stops a run with its parent run.</summary>
+    /// <param name="executionId">The run.</param>
+    /// <param name="reason">The reason.</param>
+    /// <param name="keepsHostStop">Whether a run the host is stopping already ends as the host ends it.</param>
+    /// <param name="over">The token that is cancelled when the run is over.</param>
+    /// <returns><see langword="true"/> when the host holds the run.</returns>
+    internal bool TryStopWithParent(Guid executionId, string reason, bool keepsHostStop, out CancellationToken over)
     {
         if (!_runs.TryGetValue(executionId, out var run))
         {
-            return GenericResult.Failure(PipelineRunControlLog.RunNotHeld(_logger, executionId, "pause"));
+            over = CancellationToken.None;
+            return false;
+        }
+
+        try
+        {
+            if (!(keepsHostStop && run.StopsWithHost) && run.StopWithParent(reason))
+            {
+                PipelineRunControlLog<PipelineRunControl>.CancelRequested(_logger, executionId);
+            }
+        }
+        catch (ObjectDisposedException ex)
+        {
+            PipelineRunControlLog<PipelineRunControl>.RunEndedWhileTold(_logger, ex, executionId, "stop with its parent run");
+        }
+
+        over = run.Over;
+        return true;
+    }
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(40994, 40995)]
+    public Result Pause(Guid executionId)
+    {
+        if (!_runs.TryGetValue(executionId, out var run))
+        {
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.RunNotHeld(_logger, executionId, "pause"));
         }
 
         if (!run.Gate.Pause())
         {
-            return GenericResult.Failure(PipelineRunControlLog.AlreadyPaused(_logger, executionId));
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.AlreadyPaused(_logger, executionId));
         }
 
-        PipelineRunControlLog.PauseRequested(_logger, executionId);
-        return GenericResult.Success();
+        PipelineRunControlLog<PipelineRunControl>.PauseRequested(_logger, executionId);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public IGenericResult Resume(Guid executionId)
+    [ReturnsResultCodes(40994, 40996)]
+    public Result Resume(Guid executionId)
     {
         if (!_runs.TryGetValue(executionId, out var run))
         {
-            return GenericResult.Failure(PipelineRunControlLog.RunNotHeld(_logger, executionId, "resume"));
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.RunNotHeld(_logger, executionId, "resume"));
         }
 
         if (!run.Gate.Resume())
         {
-            return GenericResult.Failure(PipelineRunControlLog.NotPaused(_logger, executionId));
+            return Failure.From(PipelineRunControlLog<PipelineRunControl>.NotPaused(_logger, executionId));
         }
 
-        PipelineRunControlLog.ResumeRequested(_logger, executionId);
-        return GenericResult.Success();
+        PipelineRunControlLog<PipelineRunControl>.ResumeRequested(_logger, executionId);
+        return Result.Succeeded();
     }
 }

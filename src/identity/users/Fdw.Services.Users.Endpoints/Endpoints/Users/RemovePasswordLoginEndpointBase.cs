@@ -1,7 +1,9 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Operations.Abstractions.Audit;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users.Abstractions;
 using Fdw.Services.Users.Configuration;
 using Microsoft.Extensions.Logging;
@@ -30,14 +32,14 @@ public abstract class RemovePasswordLoginEndpointBase : Endpoint<UserScopedReque
 {
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IUserCredentialService _credentialService;
-    private readonly ILogger _logger;
+    private readonly ILogger<RemovePasswordLoginEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RemovePasswordLoginEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="userProvider">Resolves the account.</param>
     /// <param name="credentialService">Removes the password.</param>
     protected RemovePasswordLoginEndpointBase(
-        ILogger logger,
+        ILogger<RemovePasswordLoginEndpointBase> logger,
         IUserConfigurationProvider userProvider,
         IUserCredentialService credentialService)
     {
@@ -71,52 +73,72 @@ public abstract class RemovePasswordLoginEndpointBase : Endpoint<UserScopedReque
     public override async Task HandleAsync(UserScopedRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
         // Row-level security hides accounts outside the caller's tenant, so "not found" also covers
         // "not yours to see".
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RemovePasswordLoginUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RemovePasswordLoginEndpointBase>.RemovePasswordLoginUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         if (!AccountAuthority.Administers(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.PasswordRemovalNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.RemovePasswordLoginForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<RemovePasswordLoginEndpointBase>.PasswordRemovalNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RemovePasswordLoginEndpointBase>.RemovePasswordLoginForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (TryResolve<ITokenRevocationStore>() is not { } revocations)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<RemovePasswordLoginEndpointBase>.UserSignInServicesMissing(_logger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var hasPassword = await _credentialService.HasCredential(user.Id, "Password", ct).ConfigureAwait(false);
-        if (hasPassword.IsFailure)
+        if (!hasPassword.HasSucceeded(out var hasPasswordValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(hasPassword, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (!hasPassword.Value)
+        if (!hasPasswordValue)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.PasswordLoginAbsent(_logger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+            // Sent again after the password was removed and the sign-ins were not ended: they are ended now (FDW-8406).
+            var again = await UserSignIns.End(revocations, user.Id, req.IdOrName, _logger, ct).ConfigureAwait(false);
+            Result answer = again.IsSuccess
+                ? Failure.From(UserEndpointLog<RemovePasswordLoginEndpointBase>.PasswordLoginAbsent(_logger, req.IdOrName))
+                : again;
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var removed = await _credentialService.Remove(user.Id, "Password", ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        UserEndpointLog.PasswordLoginRemoved(_logger, req.IdOrName);
+        UserEndpointLog<RemovePasswordLoginEndpointBase>.PasswordLoginRemoved(_logger, req.IdOrName);
+        var ended = await UserSignIns.End(revocations, user.Id, req.IdOrName, _logger, ct).ConfigureAwait(false);
+        var followed = await UserSignIns.Record(
+            TryResolve<IAdministrativeAudit>(), ended, "UserPasswordLoginRemoved", user.Id, req.IdOrName, null, null, _logger).ConfigureAwait(false);
+        if (!followed.IsSuccess)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(followed, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

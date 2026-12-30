@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fdw.Data.Abstractions;
 
@@ -33,6 +34,15 @@ public class CreateDataStoreRequest
     /// </summary>
     public int ClassificationId { get; set; } = DataClassifications.NotYetClassified.Id;
 
+    /// <summary>Gets or sets a value indicating whether lineage maps draw the store. Left out, they do.</summary>
+    public bool ShowInLineage { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the organizations whose members may see the store, besides the global tenant's. Left out or empty, every member of its tenant may.
+    /// Each must be an organization of the tenant the store is made in.
+    /// </summary>
+    public IList<Guid>? VisibleToOrganizations { get; set; }
+
     /// <summary>Gets or sets the write mode for ETL target operations.</summary>
     public string? WriteMode { get; set; }
 
@@ -60,6 +70,11 @@ public class CreateDataStoreRequest
     /// <summary>Gets or sets the schemas a discovery leaves out; an empty list leaves out none. Required when <see cref="Discover"/> is set (FDW-3823).</summary>
     public IList<string>? ExcludedSchemas { get; set; }
 
+    /// <summary>
+    /// Gets or sets the store's working areas (FDW-6394): path or schema names whose tables exist only while a pipeline runs. Lineage leaves them out. Null or empty states none.
+    /// </summary>
+    public IList<string>? WorkingPaths { get; set; }
+
     /// <summary>Gets or sets the only schemas a discovery reads; null reads every schema not left out.</summary>
     public IList<string>? IncludeOnlySchemas { get; set; }
 
@@ -74,4 +89,9 @@ public class CreateDataStoreRequest
 
     /// <summary>Gets or sets whether a discovery reads descriptions. Required when <see cref="Discover"/> is set.</summary>
     public bool? DiscoverDescriptions { get; set; }
+
+    /// <summary>Gets or sets the workspace, by name, that owns the new data store (FDW-9475): its Owns row is written there in the same unit as the data store, and the default
+    /// placement does not run. A workspace that is not there, is another tenant's, or that the caller may not add to refuses the create; it never falls back to the
+    /// default workspace. <see langword="null"/> places it as before.</summary>
+    public string? OwningWorkspace { get; set; }
 }

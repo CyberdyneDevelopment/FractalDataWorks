@@ -29,6 +29,8 @@ public abstract class GetCategoryEndpointBase : CrudGetEndpointBase<CategoryName
     protected override string GetResourceIdentifier(CategoryNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<CategoryPayload?>> FindByIdentifier(CategoryNameRequest request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<CategoryPayload?>> FindByIdentifier(CategoryNameRequest request, CancellationToken ct) =>
         CategoryReads.Find(_categories, request.Name, Logger, ct);
 }

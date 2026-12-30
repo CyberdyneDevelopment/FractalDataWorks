@@ -19,7 +19,7 @@ public sealed class AcceptedClaimsTests
     [Trait("Priority", "P0")]
     public void AnUnstatedColumnIsRefusedNamingTheEntry()
     {
-        var read = AcceptedClaims.Read(string.Empty, Entry, NullLogger.Instance);
+        var read = AcceptedClaims.Read(string.Empty, Entry, NullLogger<AcceptedClaimsTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.Single().Message.ShouldContain(Entry);
@@ -30,20 +30,20 @@ public sealed class AcceptedClaimsTests
     [Trait("Priority", "P0")]
     public void TheWordNoneStatesAnIssuerTrustedForNoPlatformClaim()
     {
-        var read = AcceptedClaims.Read("none", Entry, NullLogger.Instance);
+        var read = AcceptedClaims.Read("none", Entry, NullLogger<AcceptedClaimsTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBeEmpty();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBeEmpty();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void NamedClaimsAreAcceptedAsStated()
     {
-        var read = AcceptedClaims.Read(" roles , perm ", Entry, NullLogger.Instance);
+        var read = AcceptedClaims.Read(" roles , perm ", Entry, NullLogger<AcceptedClaimsTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldNotBeNull().ShouldBe(new[] { ClaimDefinitions.roles.Name, ClaimDefinitions.perm.Name });
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldNotBeNull().ShouldBe(new[] { ClaimDefinitions.roles.Name, ClaimDefinitions.perm.Name });
     }
 
     [Theory]
@@ -57,7 +57,7 @@ public sealed class AcceptedClaimsTests
     [Trait("Priority", "P0")]
     public void AClaimOnlyThePlatformMayStateAboutASessionIsRefusedNamingIt(string claim)
     {
-        var read = AcceptedClaims.Read($"roles,{claim}", Entry, NullLogger.Instance);
+        var read = AcceptedClaims.Read($"roles,{claim}", Entry, NullLogger<AcceptedClaimsTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.Single().Message.ShouldContain(claim);
@@ -68,7 +68,7 @@ public sealed class AcceptedClaimsTests
     [Trait("Priority", "P1")]
     public void ANameThatIsNotAPlatformClaimIsRefusedAndTheKnownOnesAreListed()
     {
-        var read = AcceptedClaims.Read("role", Entry, NullLogger.Instance);
+        var read = AcceptedClaims.Read("role", Entry, NullLogger<AcceptedClaimsTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.Single().Message.ShouldContain("'role'");
@@ -80,6 +80,6 @@ public sealed class AcceptedClaimsTests
     public void EverySessionBoundClaimIsOneTheDefinitionsMarkAndNoneIsMissed()
     {
         ClaimDefinitions.All().Where(definition => definition.IsSessionBound).Select(definition => definition.Name).OrderBy(name => name).ToArray()
-            .ShouldBe(new[] { "actingRole", "actor", "agent", "agentKeyId", "agentLabel", "globalTenant", "sid" });
+            .ShouldBe(new[] { "actingRole", "actor", "agent", "agentKeyId", "agentLabel", "globalTenant", "sessionStarted", "sid" });
     }
 }

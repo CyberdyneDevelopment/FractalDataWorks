@@ -6,10 +6,12 @@ using Fdw.Commands.Data.ValueSources;
 using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.ValueSources;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections.Sql;
 using Microsoft.Data.SqlClient;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
-using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.MsSql.Translators;
 
@@ -35,22 +37,26 @@ internal sealed class MsSqlUpsertStatement
     }
 
     /// <summary>Describes the first thing wrong with <paramref name="options"/> for <paramref name="container"/>, or returns <see langword="null"/>.</summary>
-    internal static IGenericMessage? Problem(UpsertOptions options, IStorageContainer container, ISqlDialect dialect)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static IGenericMessage? Problem(UpsertOptions options, IStorageContainer container, ISqlDialect dialect, ILogger<MsSqlUpsertTranslatorBase> logger)
     {
         var general = options.FirstProblem();
         if (general is not null)
             return general;
 
-        var unknown = MsSqlLoadColumns.UnknownOrUnsafe(container, ReferencedColumns(options));
+        var referenced = ReferencedColumns(options);
+        var unsafeName = MsSqlLoadColumns.FirstUnsafe(referenced);
+        if (unsafeName is not null)
+            return UpsertOptionsLog<MsSqlUpsertTranslatorBase>.ColumnNameUnsafe(logger, unsafeName);
+
+        var unknown = MsSqlLoadColumns.FirstUndeclared(container, referenced);
         if (unknown is not null)
-            return Inconsistent(unknown);
+            return UpsertOptionsLog<MsSqlUpsertTranslatorBase>.ColumnNotDeclared(logger, container.Name, unknown);
 
-        return StructureProblem(options, container) ?? ValueSourceProblem(options, dialect);
+        return StructureProblem(options, container, logger) ?? ValueSourceProblem(options, dialect, logger);
     }
-
-    // The options' own problems and this container's are the same kind of refusal: the options cannot be used here.
-    private static IGenericMessage Inconsistent(string reason)
-        => CommandOptionsLog.UpsertOptionsInconsistent(NullLogger.Instance, reason);
 
     private static List<string> ReferencedColumns(UpsertOptions options)
     {
@@ -72,22 +78,24 @@ internal sealed class MsSqlUpsertStatement
         return columns;
     }
 
-    private static IGenericMessage? StructureProblem(UpsertOptions options, IStorageContainer container)
+    [ReturnsResultCodeRange(22063, 22065)]
+    private static IGenericMessage? StructureProblem(UpsertOptions options, IStorageContainer container, ILogger<MsSqlUpsertTranslatorBase> logger)
     {
         var key = options.CompareColumns.FirstOrDefault(c => options.KeyColumns.Contains(c, StringComparer.OrdinalIgnoreCase));
         if (key is not null)
-            return Inconsistent($"compare column '{key}' is also a key column");
+            return UpsertOptionsLog<MsSqlUpsertTranslatorBase>.CompareColumnIsKey(logger, key);
 
         var unmovable = options.CompareColumns.Concat(options.KeyColumns)
             .FirstOrDefault(c => MsSqlLoadColumns.IsComputed(container, c));
         if (unmovable is not null)
-            return Inconsistent($"column '{unmovable}' is computed and cannot be a key or compare column");
+            return UpsertOptionsLog<MsSqlUpsertTranslatorBase>.MatchColumnComputed(logger, unmovable);
 
         var identityCompare = options.CompareColumns.FirstOrDefault(c => MsSqlLoadColumns.IsIdentity(container, c));
-        return identityCompare is null ? null : Inconsistent($"compare column '{identityCompare}' is an identity column");
+        return identityCompare is null ? null : UpsertOptionsLog<MsSqlUpsertTranslatorBase>.CompareColumnIsIdentity(logger, identityCompare);
     }
 
-    private static IGenericMessage? ValueSourceProblem(UpsertOptions options, ISqlDialect dialect)
+    [ReturnsResultCodeRange(22067, 22068)]
+    private static IGenericMessage? ValueSourceProblem(UpsertOptions options, ISqlDialect dialect, ILogger<MsSqlUpsertTranslatorBase> logger)
     {
         var context = new MsSqlValueSourceContext(new SqlCommand(), dialect, "s");
         var bindings = new List<ColumnValueBinding>();
@@ -97,17 +105,21 @@ internal sealed class MsSqlUpsertStatement
         foreach (var binding in bindings)
         {
             if (Render(binding.Source, context) is null)
-                return Inconsistent($"the value source for column '{binding.Column}' cannot be rendered");
+                return UpsertOptionsLog<MsSqlUpsertTranslatorBase>.ValueSourceNotRendered(logger, binding.Column);
             if (binding.Source is NextSequenceValueSource sequence
                 && sequence.OrderBy.Any(o => !options.WriteColumns.Contains(o, StringComparer.OrdinalIgnoreCase)))
-                return Inconsistent($"the sequence for column '{binding.Column}' orders by a column that is not a write column");
+                return UpsertOptionsLog<MsSqlUpsertTranslatorBase>.SequenceOrdersByUnwrittenColumn(logger, binding.Column);
         }
 
         return null;
     }
 
-    /// <summary>Builds the whole batch and adds its parameters (the rows are added by the caller) to <paramref name="command"/>.</summary>
-    internal string? Build(SqlCommand command)
+    /// <summary>
+    /// Builds the write as a set-based batch over <paramref name="rows"/> (FDW-4958): the update or close and the insert, read from the temporary
+    /// table, with their parameters added to <paramref name="command"/>; the caller renders it inline or staged.
+    /// </summary>
+    /// <returns>The batch, or <see langword="null"/> when a value source cannot be rendered.</returns>
+    internal MsSqlSetBasedBatch? Batch(SqlCommand command, IReadOnlyList<object> rows)
     {
         var context = new MsSqlValueSourceContext(command, _dialect, "s");
         var versioning = _options.Versioning;
@@ -116,10 +128,19 @@ internal sealed class MsSqlUpsertStatement
             return null;
 
         var declarations = versioning is null ? string.Empty : "DECLARE @fdw_now datetimeoffset(7) = SYSDATETIMEOFFSET(); ";
-        var identity = _options.WriteColumns.Any(c => MsSqlLoadColumns.IsIdentity(_container, c));
-        var staging = MsSqlRowStaging.Sql(_temp, _target, _options.WriteColumns, _dialect, identity);
         var change = versioning is null ? Update(command) : Close(command, versioning);
-        return MsSqlLoadBatch.Wrap(declarations, staging + "SET NOCOUNT OFF; " + change + insert, _temp, useTransaction: true);
+        return new MsSqlSetBasedBatch(
+            command,
+            _temp,
+            _target,
+            _dialect,
+            SetBasedColumns.Declared(_container, _options.WriteColumns),
+            SetBasedColumns.Declared(_container, _options.KeyColumns),
+            rows,
+            declarations,
+            change + insert,
+            UseTransaction: true,
+            IdentityInsert: _options.WriteColumns.Any(c => MsSqlLoadColumns.IsIdentity(_container, c)));
     }
 
     private string Update(SqlCommand command)

@@ -32,7 +32,7 @@ public class IEtlRowMapperProviderTests
 
         // Assert
         method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(IGenericResult<IEtlRowMapper>));
+        method.ReturnType.ShouldBe(typeof(Result<IEtlRowMapper>));
 
         var parameters = method.GetParameters();
         parameters.Length.ShouldBe(1);

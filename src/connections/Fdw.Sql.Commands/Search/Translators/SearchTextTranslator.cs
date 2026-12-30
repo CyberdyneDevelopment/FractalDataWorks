@@ -16,11 +16,12 @@ public sealed class SearchTextTranslator : SqlCommandTranslatorBase<SearchTextCo
 {
     public SearchTextTranslator() : base("SearchText", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(SearchTextCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(SearchTextCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<SearchTextTranslator>.Instance;
-        SearchTextTranslatorLog.Translating(logger, nameof(SearchTextCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(SearchTextTranslatorLog.NotYetImplemented(logger, nameof(SearchTextCommand))));
+        SearchTextTranslatorLog<SearchTextTranslator>.Translating(logger, nameof(SearchTextCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(SearchTextTranslatorLog<SearchTextTranslator>.NotYetImplemented(logger, nameof(SearchTextCommand))));
     }
 }

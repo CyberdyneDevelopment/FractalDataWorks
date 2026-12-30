@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -18,7 +16,7 @@ public abstract class UpdateTenantSettingEndpointBase : CrudUpdateEndpointBase<U
 {
     private readonly ITenantSettingConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="UpdateTenantSettingEndpointBase"/> class.</summary>
     protected UpdateTenantSettingEndpointBase(ILogger<UpdateTenantSettingEndpointBase> logger, ITenantSettingConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -38,14 +36,20 @@ public abstract class UpdateTenantSettingEndpointBase : CrudUpdateEndpointBase<U
         => $"{request.TenantId}/{request.SettingName}";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<TenantSettingSummaryDto?>> FindForUpdate(UpdateTenantSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<TenantSettingSummaryDto?>> FindForUpdate(UpdateTenantSettingRequest request, CancellationToken ct)
     {
-        var setting = await FindTenantSetting(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var setting))
+        {
+            return found.PassUp<TenantSettingSummaryDto?>();
+        }
 
         if (setting is null)
         {
-            SettingsEndpointLog.TenantSettingNotFound(Logger, request.SettingName, request.TenantId.ToString());
-            return GenericResult<TenantSettingSummaryDto?>.Success(null);
+            SettingsEndpointLog<CrudUpdateEndpointBase<UpdateTenantSettingRequest, TenantSettingSummaryDto>>.TenantSettingNotFound(Logger, request.SettingName, request.TenantId.ToString());
+            return Result<TenantSettingSummaryDto?>.NoValue();
         }
 
         var dto = new TenantSettingSummaryDto
@@ -57,33 +61,38 @@ public abstract class UpdateTenantSettingEndpointBase : CrudUpdateEndpointBase<U
             IsActive = setting.IsActive
         };
 
-        return GenericResult<TenantSettingSummaryDto?>.Success(dto);
+        return Result<TenantSettingSummaryDto?>.Succeeded(dto);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<TenantSettingSummaryDto>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<TenantSettingSummaryDto>> Update(
         UpdateTenantSettingRequest request,
         TenantSettingSummaryDto existing,
         CancellationToken ct)
     {
-        var setting = await FindTenantSetting(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.SettingName, ct).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var setting))
+        {
+            return found.PassUp<TenantSettingSummaryDto>();
+        }
 
         if (setting is null)
         {
-            return GenericResult<TenantSettingSummaryDto>.Failure(
-                SettingsEndpointLog.TenantSettingNotFound(Logger, request.SettingName, request.TenantId.ToString()));
+            return Failure.From(SettingsEndpointLog<CrudUpdateEndpointBase<UpdateTenantSettingRequest, TenantSettingSummaryDto>>.TenantSettingNotFound(Logger, request.SettingName, request.TenantId.ToString()));
         }
 
         if (request.SettingValue is not null) setting.SettingValue = request.SettingValue;
         if (request.IsActive.HasValue) setting.IsActive = request.IsActive.Value;
 
         var saveResult = await _provider.Update(setting, "TenantSetting", "TenantSetting", setting.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        if (!saveResult.IsSuccess)
         {
-            return saveResult.ToNewResult<TenantSettingSummaryDto>();
+            return saveResult.PassUp<TenantSettingSummaryDto>();
         }
 
-        SettingsEndpointLog.UpdatedTenantSetting(Logger, request.SettingName, request.TenantId.ToString());
+        SettingsEndpointLog<CrudUpdateEndpointBase<UpdateTenantSettingRequest, TenantSettingSummaryDto>>.UpdatedTenantSetting(Logger, request.SettingName, request.TenantId.ToString());
 
         var dto = new TenantSettingSummaryDto
         {
@@ -94,16 +103,6 @@ public abstract class UpdateTenantSettingEndpointBase : CrudUpdateEndpointBase<U
             IsActive = setting.IsActive
         };
 
-        return GenericResult<TenantSettingSummaryDto>.Success(dto);
-    }
-
-    private async Task<ITenantSettingImplementationConfiguration?> FindTenantSetting(
-        Guid tenantId, string settingName, CancellationToken ct)
-    {
-        var tenantSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
-        var tenantSettings = tenantSettingsResult.IsSuccess ? tenantSettingsResult.Value! : (IReadOnlyList<ITenantSettingImplementationConfiguration>)[];
-        return tenantSettings
-            .FirstOrDefault(s => s.TenantId == tenantId
-                                 && string.Equals(s.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
+        return Result<TenantSettingSummaryDto>.Succeeded(dto);
     }
 }

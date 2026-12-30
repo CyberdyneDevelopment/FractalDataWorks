@@ -27,7 +27,7 @@ public sealed class FlowConditionalSplit : IFlowComponent
     private readonly IReadOnlyList<FlowSplitOutput> _outputs;
     private readonly ISplitRouting _routing;
     private readonly FlowUnmatched _unmatched;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowConditionalSplit"/> class.</summary>
     /// <param name="name">The component's name.</param>
@@ -40,12 +40,9 @@ public sealed class FlowConditionalSplit : IFlowComponent
         IReadOnlyList<FlowSplitOutput> outputs,
         ISplitRouting routing,
         FlowUnmatched unmatched,
-        ILogger? logger = null)
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(outputs);
-        ArgumentNullException.ThrowIfNull(routing);
-        ArgumentNullException.ThrowIfNull(unmatched);
         if (ReferenceEquals(routing, SplitRoutings.NotFound))
         {
             throw new ArgumentException("A split states where a row that meets several filters goes.", nameof(routing));
@@ -70,7 +67,7 @@ public sealed class FlowConditionalSplit : IFlowComponent
         _outputs = outputs;
         _routing = routing;
         _unmatched = unmatched;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
         Outputs = names;
     }
 
@@ -84,27 +81,31 @@ public sealed class FlowConditionalSplit : IFlowComponent
     public IReadOnlyList<string> Outputs { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var input = ports.Input(InputName);
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
         {
             var routed = Route(batch);
-            if (routed.IsFailure)
+            if (!routed.HasSucceeded(out var routedValue))
             {
-                return routed;
+                return routed.PassUp();
             }
 
-            foreach (var (output, rows) in routed.Value!.Where(pair => pair.Value.Count > 0))
+            foreach (var (output, rows) in routedValue!.Where(pair => pair.Value.Count > 0))
             {
                 await ports.Output(output).Write(new FlowBatch(rows), cancellationToken).ConfigureAwait(false);
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private IGenericResult<Dictionary<string, List<IDictionary<string, object?>>>> Route(FlowBatch batch)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<Dictionary<string, List<IDictionary<string, object?>>>> Route(FlowBatch batch)
     {
         var byOutput = Outputs.ToDictionary(o => o, _ => new List<IDictionary<string, object?>>(), StringComparer.OrdinalIgnoreCase);
         foreach (var row in batch.Rows)
@@ -112,7 +113,13 @@ public sealed class FlowConditionalSplit : IFlowComponent
             var matched = false;
             foreach (var output in _outputs)
             {
-                if (!output.Filter(row))
+                var meets = output.Filter(row);
+                if (!meets.HasSucceeded(out var isMet))
+                {
+                    return meets.PassUp<Dictionary<string, List<IDictionary<string, object?>>>>();
+                }
+
+                if (!isMet)
                 {
                     continue;
                 }
@@ -132,13 +139,12 @@ public sealed class FlowConditionalSplit : IFlowComponent
 
             if (_unmatched.Output is null)
             {
-                return GenericResult<Dictionary<string, List<IDictionary<string, object?>>>>.Failure(
-                    FlowLog.RowMatchedNoOutput(_logger, Name));
+                return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.RowMatchedNoOutput(_logger, Name));
             }
 
             byOutput[_unmatched.Output].Add(row);
         }
 
-        return GenericResult<Dictionary<string, List<IDictionary<string, object?>>>>.Success(byOutput);
+        return Result<Dictionary<string, List<IDictionary<string, object?>>>>.Succeeded(byOutput);
     }
 }

@@ -28,19 +28,19 @@ public sealed class RetentionEndpointTests
     private static readonly Guid Finance = new("44444444-0000-0000-0000-000000000001");
 
     private sealed class Place(ILegalHolds holds, IAdministrativeAudit audit)
-        : PlaceLegalHoldEndpointBase(NullLogger.Instance, holds, audit)
+        : PlaceLegalHoldEndpointBase(NullLogger<PlaceLegalHoldEndpointBase>.Instance, holds, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class SetPolicy(IRetentionPolicies policies, IAdministrativeAudit audit)
-        : SetRetentionPolicyEndpointBase(NullLogger.Instance, policies, audit)
+        : SetRetentionPolicyEndpointBase(NullLogger<SetRetentionPolicyEndpointBase>.Instance, policies, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class Run(IRetentionKeeper keeper, IAdministrativeAudit audit)
-        : RunRetentionEndpointBase(NullLogger.Instance, keeper, audit)
+        : RunRetentionEndpointBase(NullLogger<RunRetentionEndpointBase>.Instance, keeper, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -54,7 +54,7 @@ public sealed class RetentionEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
@@ -62,7 +62,7 @@ public sealed class RetentionEndpointTests
     {
         var holds = new Mock<ILegalHolds>();
         holds.Setup(h => h.Place(Finance, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<LegalHold>.Success(new LegalHold(Guid.NewGuid(), Finance, "contracts/acme.pdf", "Litigation", "user-1", DateTimeOffset.UtcNow, null, null)));
+            .ReturnsAsync(Result<LegalHold>.Succeeded(new LegalHold(Guid.NewGuid(), Finance, "contracts/acme.pdf", "Litigation", "user-1", DateTimeOffset.UtcNow, null, null)));
         return holds;
     }
 
@@ -103,7 +103,7 @@ public sealed class RetentionEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var policies = new Mock<IRetentionPolicies>();
         policies.Setup(p => p.Set(Finance, It.IsAny<NewRetentionPolicy>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<RetentionPolicy>.Success(new RetentionPolicy(Guid.NewGuid(), Finance, "Contract", 7, 0, 0, "SignedDate", "Delete")));
+            .ReturnsAsync(Result<RetentionPolicy>.Succeeded(new RetentionPolicy(Guid.NewGuid(), Finance, "Contract", 7, 0, 0, "SignedDate", "Delete")));
         var endpoint = Factory.Create<SetPolicy>(ActingIn(Tenant), policies.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(
@@ -124,7 +124,7 @@ public sealed class RetentionEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var keeper = new Mock<IRetentionKeeper>();
         keeper.Setup(k => k.Run(Finance, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(
-            GenericResult<RetentionRunReport>.Success(new RetentionRunReport(
+            Result<RetentionRunReport>.Succeeded(new RetentionRunReport(
                 DateTimeOffset.UtcNow, 3, 1, 0,
                 [new RetentionOutcome("a.pdf", "Contract", "Delete", null), new RetentionOutcome("b.pdf", "Contract", "Delete", null)], [])));
         var endpoint = Factory.Create<Run>(ActingIn(Tenant), keeper.Object, Audit(recorded).Object);
@@ -143,7 +143,7 @@ public sealed class RetentionEndpointTests
     {
         var keeper = new Mock<IRetentionKeeper>();
         keeper.Setup(k => k.Run(Finance, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(
-            GenericResult<RetentionRunReport>.Success(new RetentionRunReport(
+            Result<RetentionRunReport>.Succeeded(new RetentionRunReport(
                 DateTimeOffset.UtcNow, 1, 0, 0, [new RetentionOutcome("a.pdf", "Contract", "Delete", null)], [])));
         var endpoint = Factory.Create<Run>(ActingIn(Tenant), keeper.Object, Audit(succeeds: false).Object);
 

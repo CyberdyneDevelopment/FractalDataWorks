@@ -26,4 +26,7 @@ public sealed class FloatDataType : DataTypeBase
 
     /// <inheritdoc />
     public override object? Parse(string text) => DataValueReader.Double(text) is { } held && Math.Abs(held) <= float.MaxValue ? (float)held : null;
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => true;
 }

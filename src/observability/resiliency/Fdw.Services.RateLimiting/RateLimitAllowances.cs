@@ -1,4 +1,7 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.RateLimiting.Abstractions;
 using Fdw.Services.Settings;
@@ -27,43 +30,33 @@ public static class RateLimitAllowances
     /// <summary>
     /// Reads a policy's allowance.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="settings">The settings the allowance is resolved from.</param>
     /// <param name="policy">The policy whose allowance is read.</param>
     /// <param name="tenantId">The company the request belongs to, or null for a request that belongs to none.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
+    /// <param name="cancellationToken">Cancels the reads of the settings.</param>
     /// <returns>The allowance, or the refusal naming the first setting that cannot be used.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when the settings, the policy or the logger is null.</exception>
-    public static IGenericResult<RateLimitAllowance> Read(IEffectiveSettingsProvider settings, IRateLimitPolicy policy, Guid? tenantId, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<RateLimitAllowance>> Read<TOwner>(
+        IEffectiveSettingsProvider settings, IRateLimitPolicy policy, Guid? tenantId, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
-        if (settings is null)
-        {
-            throw new ArgumentNullException(nameof(settings));
-        }
-
-        if (policy is null)
-        {
-            throw new ArgumentNullException(nameof(policy));
-        }
-
-        if (logger is null)
-        {
-            throw new ArgumentNullException(nameof(logger));
-        }
-
-        var reader = new RateLimitAllowanceReader(settings, policy, tenantId, logger);
+        var reader = new RateLimitAllowanceReader(settings, policy, tenantId, logger.ForOwner<RateLimitAllowanceReader>());
+        var requestsPerWindow = await reader.Positive(RateLimitAllowanceFields.RequestsPerWindow, cancellationToken).ConfigureAwait(false);
+        var window = await reader.Seconds(RateLimitAllowanceFields.WindowSeconds, cancellationToken).ConfigureAwait(false);
+        var allowBurst = await reader.Flag(RateLimitAllowanceFields.AllowBurst, cancellationToken).ConfigureAwait(false);
+        var burstLimit = await reader.Positive(RateLimitAllowanceFields.BurstLimit, cancellationToken).ConfigureAwait(false);
+        var algorithm = await reader.Named(RateLimitAllowanceFields.Algorithm, RateLimitAlgorithms.ByName, RateLimitAlgorithms.NotFound, cancellationToken).ConfigureAwait(false);
+        var segmentsPerWindow = await reader.Positive(RateLimitAllowanceFields.SegmentsPerWindow, cancellationToken).ConfigureAwait(false);
+        var queueExceededRequests = await reader.Flag(RateLimitAllowanceFields.QueueExceededRequests, cancellationToken).ConfigureAwait(false);
+        var queueLimit = await reader.NotNegative(RateLimitAllowanceFields.QueueLimit, cancellationToken).ConfigureAwait(false);
+        var partitioning = await reader.Named(RateLimitAllowanceFields.Partitioning, RateLimitPartitionings.ByName, RateLimitPartitionings.NotFound, cancellationToken).ConfigureAwait(false);
         var allowance = new RateLimitAllowance(
-            reader.Positive(RateLimitAllowanceFields.RequestsPerWindow),
-            reader.Seconds(RateLimitAllowanceFields.WindowSeconds),
-            reader.Flag(RateLimitAllowanceFields.AllowBurst),
-            reader.Positive(RateLimitAllowanceFields.BurstLimit),
-            reader.Named(RateLimitAllowanceFields.Algorithm, RateLimitAlgorithms.ByName, RateLimitAlgorithms.NotFound),
-            reader.Positive(RateLimitAllowanceFields.SegmentsPerWindow),
-            reader.Flag(RateLimitAllowanceFields.QueueExceededRequests),
-            reader.NotNegative(RateLimitAllowanceFields.QueueLimit),
-            reader.Named(RateLimitAllowanceFields.Partitioning, RateLimitPartitionings.ByName, RateLimitPartitionings.NotFound));
+            requestsPerWindow, window, allowBurst, burstLimit, algorithm, segmentsPerWindow, queueExceededRequests, queueLimit, partitioning);
 
         return reader.Refusal is { } refusal
-            ? GenericResult<RateLimitAllowance>.Failure(refusal)
-            : GenericResult<RateLimitAllowance>.Success(allowance);
+            ? refusal.PassUp<RateLimitAllowance>()
+            : Result<RateLimitAllowance>.Succeeded(allowance);
     }
 }

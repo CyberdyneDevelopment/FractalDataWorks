@@ -1,6 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.SoftDeletes;
 
@@ -13,15 +16,16 @@ public sealed class FilterMatchesSoftDeleteMode : SoftDeleteModeBase
     /// Initializes a new instance of the <see cref="FilterMatchesSoftDeleteMode"/> class.
     /// </summary>
     public FilterMatchesSoftDeleteMode()
-        : base("FilterMatches", "Flag the rows the command's filter matches", requiresMarker: false)
+        : base("FilterMatches", "Flag the rows the command's filter matches", requiresMarker: false, seeksRows: false)
     {
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(22083, 22084)]
     public override IGenericMessage? Problem(SoftDeleteOptions options)
     {
         if (options.Marker is not null)
-            return Problem("a filter-matches soft delete takes no marker");
-        return options.AbsentFromSource is not null ? Problem("a filter-matches soft delete takes no source set") : null;
+            return SoftDeleteOptionsLog<FilterMatchesSoftDeleteMode>.MarkerNotTaken(NullLogger<FilterMatchesSoftDeleteMode>.Instance, Name);
+        return options.AbsentFromSource is not null || options.AbsentFromStage is not null ? SoftDeleteOptionsLog<FilterMatchesSoftDeleteMode>.SourceSetNotTaken(NullLogger<FilterMatchesSoftDeleteMode>.Instance, Name) : null;
     }
 }

@@ -94,9 +94,9 @@ public sealed class MsSqlDeleteTranslatorTests
             command, container, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("DELETE FROM");
-        result.Value.CommandText.ShouldContain("WHERE");
+        result.HasSucceeded(out var translated).ShouldBeTrue();
+        translated.CommandText.ShouldContain("DELETE FROM");
+        translated.CommandText.ShouldContain("WHERE");
     }
 }
 ```
@@ -122,7 +122,7 @@ public sealed class MsSqlConnectionTypeTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Connections:MsSql:0:Server"] = "localhost"
+                ["Connections:MsSql:0:Server"] = "<local-address>"
             })
             .Build();
 

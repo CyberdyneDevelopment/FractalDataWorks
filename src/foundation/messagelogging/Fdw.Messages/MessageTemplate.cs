@@ -3,6 +3,7 @@ using Fdw.Conventions;
 using System.Collections.Generic;
 using System.Globalization;
 using Fdw.Collections;
+using Fdw.Results;
 
 namespace Fdw.Messages;
 
@@ -86,7 +87,7 @@ where TSeverity : Enum
     /// <param name="message">The human-readable message text.</param>
     /// <param name="code">The message code or identifier (optional).</param>
     /// <param name="source">The source component or operation (optional).</param>
-    protected MessageTemplate(int id, string name, TSeverity severity, string message, string? code = null, string? source = null)
+    protected MessageTemplate([Fdw.Collections.Attributes.TypeOptionId] int id, string name, TSeverity severity, string message, string? code = null, string? source = null)
     {
         Id = id;
         Name = name;
@@ -111,7 +112,7 @@ where TSeverity : Enum
     /// <param name="source">The source component or operation (optional).</param>
     /// <param name="details">Additional details dictionary (optional).</param>
     /// <param name="data">Additional data object (optional).</param>
-    protected MessageTemplate(int id, string name, TSeverity severity, string message, string? code = null, string? source = null, IDictionary<string, object?>? details = null, object? data = null)
+    protected MessageTemplate([Fdw.Collections.Attributes.TypeOptionId] int id, string name, TSeverity severity, string message, string? code = null, string? source = null, IDictionary<string, object?>? details = null, object? data = null)
     {
         Id = id;
         Name = name;
@@ -144,6 +145,8 @@ where TSeverity : Enum
     /// </summary>
     /// <param name="severity">The new severity level.</param>
     /// <returns>A new message instance with the specified severity.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
     public virtual MessageTemplate<TSeverity> WithSeverity(TSeverity severity)
     {
         // Default implementation - subclasses can override if they need different behavior

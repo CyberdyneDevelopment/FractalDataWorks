@@ -13,6 +13,12 @@ public interface IResultStatus : ITypeOption<int, ResultStatusBase>
     bool IsSuccess { get; }
 
     /// <summary>
+    /// Gets whether this status represents a failure. A status that is neither a success nor a failure is a cancel: the operation did
+    /// not complete and did not fail (FDW-6060).
+    /// </summary>
+    bool IsFailure { get; }
+
+    /// <summary>
     /// Gets whether this status indicates the caller should inspect messages.
     /// </summary>
     bool RequiresAttention { get; }

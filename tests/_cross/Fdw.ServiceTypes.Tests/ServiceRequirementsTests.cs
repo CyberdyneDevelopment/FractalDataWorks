@@ -50,9 +50,9 @@ public class ServiceRequirementsTests
         public string? Source => nameof(ServiceRequirementsTests);
     }
 
-    private static IGenericMessage AlphaMissing(ILogger logger) => new Coded("ALPHA-1");
-    private static IGenericMessage BetaMissing(ILogger logger) => new Coded("BETA-1");
-    private static IGenericMessage GammaMissing(ILogger logger) => new Coded("GAMMA-1");
+    private static Coded AlphaMissing(ILogger logger) => new Coded("ALPHA-71001");
+    private static IGenericMessage BetaMissing(ILogger logger) => new Coded("BETA-71002");
+    private static Coded GammaMissing(ILogger logger) => new Coded("GAMMA-71003");
 
     private sealed class OneMissingCollection : ServiceTypeCollectionBase<OptionBase, IOneMissing>
     {
@@ -126,20 +126,20 @@ public class ServiceRequirementsTests
         public string Container => Name;
         public IReadOnlyList<ServiceRequirement> Requirements => _requirements;
 
-        public Option Requires<T>(Func<ILogger, IGenericMessage> message)
+        public Option Requires<T>(Func<ILogger<ServiceRequirement>, IGenericMessage> message)
         {
             _requirements.Add(new ServiceRequirement(typeof(T), message));
             return this;
         }
 
-        public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHostApplicationBuilder>.Success(builder);
+        public Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHostApplicationBuilder>.Succeeded(builder);
 
-        public IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHostApplicationBuilder>.Success(builder);
+        public Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHostApplicationBuilder>.Succeeded(builder);
 
-        public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHost>.Success(host);
+        public Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHost>.Succeeded(host);
     }
 
     // The declarations sit in the derived collection's static constructor, which the generated module initializer runs before anything else in a real host; nothing here touches
@@ -156,7 +156,7 @@ public class ServiceRequirementsTests
         return host.Object;
     }
 
-    private static string[] Codes(IGenericResult<IHost> result) => result.Messages.Select(m => m.Code ?? string.Empty).ToArray();
+    private static string[] Codes(Result<IHost> result) => result.Messages.Select(m => m.Code ?? string.Empty).ToArray();
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -168,13 +168,13 @@ public class ServiceRequirementsTests
         ServiceTypeCollectionBase<OptionBase, IOneMissing>.Initialization((host, loggerFactory) =>
         {
             ran = true;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         var result = ServiceTypeCollectionBase<OptionBase, IOneMissing>.Initialize(Host());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldBe(["ALPHA-1"]);
+        Codes(result).ShouldBe(["ALPHA-71001"]);
         ran.ShouldBeFalse();
     }
 
@@ -187,7 +187,7 @@ public class ServiceRequirementsTests
         var result = ServiceTypeCollectionBase<OptionBase, ITwoMissing>.Initialize(Host());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).OrderBy(c => c, StringComparer.Ordinal).ToArray().ShouldBe(["ALPHA-1", "BETA-1"]);
+        Codes(result).OrderBy(c => c, StringComparer.Ordinal).ToArray().ShouldBe(["ALPHA-71001", "BETA-71002"]);
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public class ServiceRequirementsTests
         ServiceTypeCollectionBase<OptionBase, IReplacedBody>.Initialization((host, loggerFactory) =>
         {
             ran = true;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         var result = ServiceTypeCollectionBase<OptionBase, IReplacedBody>.Initialize(Host());
@@ -219,7 +219,7 @@ public class ServiceRequirementsTests
         ServiceTypeCollectionBase<OptionBase, IAppendedBody>.AppendInitialization((host, loggerFactory) =>
         {
             ran = true;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         var refused = ServiceTypeCollectionBase<OptionBase, IAppendedBody>.Initialize(Host());
@@ -227,7 +227,7 @@ public class ServiceRequirementsTests
         ran.ShouldBeFalse();
 
         var accepted = ServiceTypeCollectionBase<OptionBase, IAppendedBody>.Initialize(Host(s => s.AddSingleton<IAlpha, Alpha>()));
-        accepted.IsSuccess.ShouldBeTrue();
+        accepted.HasSucceeded(out _).ShouldBeTrue();
         ran.ShouldBeTrue();
     }
 
@@ -241,7 +241,7 @@ public class ServiceRequirementsTests
         var result = ServiceTypeCollectionBase<OptionBase, IOptionDeclares>.Initialize(Host());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldBe(["BETA-1"]);
+        Codes(result).ShouldBe(["BETA-71002"]);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public class ServiceRequirementsTests
 
         var result = ServiceTypeCollectionBase<OptionBase, IOptionNeverAttached>.Initialize(Host());
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public class ServiceRequirementsTests
 
         var second = ServiceTypeCollectionBase<OptionBase, IForced>.Initialize(Host(s => s.AddSingleton<IAlpha, Alpha>()), force: true);
 
-        second.IsSuccess.ShouldBeTrue();
+        second.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -284,7 +284,7 @@ public class ServiceRequirementsTests
             s.AddTransient<IGamma, Gamma>();
         }));
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -294,7 +294,7 @@ public class ServiceRequirementsTests
     {
         Prime(typeof(DeferredCollection));
         var deferred = ServiceTypeCollectionBase<OptionBase, IDeferred>.Initialize(Host(), defer: true);
-        deferred.IsSuccess.ShouldBeTrue();
+        deferred.HasSucceeded(out _).ShouldBeTrue();
 
         var run = ServiceTypeCollectionBase<OptionBase, IDeferred>.Initialize(Host());
         run.IsFailure.ShouldBeTrue();
@@ -309,6 +309,6 @@ public class ServiceRequirementsTests
         var result = ServiceTypeCollectionBase<OptionBase, IDeclaredTwice>.Initialize(Host());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldBe(["ALPHA-1"]);
+        Codes(result).ShouldBe(["ALPHA-71001"]);
     }
 }

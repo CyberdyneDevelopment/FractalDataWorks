@@ -26,7 +26,7 @@ public sealed class NotificationClientType : ApiClientTypeBase<NotificationApiCl
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class NotificationClientType : ApiClientTypeBase<NotificationApiCl
                 var logger = sp.GetService<ILogger<NotificationApiClient>>() ?? NullLogger<NotificationApiClient>.Instance;
                 return new NotificationApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

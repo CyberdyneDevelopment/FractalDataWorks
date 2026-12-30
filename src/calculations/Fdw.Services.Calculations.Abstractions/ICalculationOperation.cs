@@ -41,7 +41,9 @@ public interface ICalculationOperation : ITypeOption<int, CalculationOperationBa
     /// <returns>
     /// A result containing the computed value on success, or a failure message on error.
     /// </returns>
-    Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default);
 }

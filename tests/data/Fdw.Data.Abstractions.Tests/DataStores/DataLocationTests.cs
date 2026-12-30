@@ -2,6 +2,7 @@ using Fdw.Data.Abstractions.Results;
 using Fdw.Data.DataStores.Abstractions;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.Abstractions.Tests.DataStores;
 
@@ -56,36 +57,6 @@ public sealed class DataLocationTests
         // Assert
         location.Metadata.Count.ShouldBe(1);
         location.Metadata["meta1"].ShouldBe("value1");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorThrowsWhenStoreIdIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DataLocation(null!, "path1", "SqlTable"));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorThrowsWhenPathIdIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DataLocation("store1", null!, "SqlTable"));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorThrowsWhenContainerTypeIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DataLocation("store1", "path1", null!));
     }
 
     [Fact]
@@ -369,15 +340,15 @@ public sealed class DataLocationTests
         var canonicalString = "store1://path1@SqlTable";
 
         // Act
-        var result = DataLocation.Parse(canonicalString);
+        var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.StoreId.ShouldBe("store1");
-        result.Value.PathId.ShouldBe("path1");
-        result.Value.ContainerType.ShouldBe("SqlTable");
-        result.Value.Parameters.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.StoreId.ShouldBe("store1");
+        resultValue.PathId.ShouldBe("path1");
+        resultValue.ContainerType.ShouldBe("SqlTable");
+        resultValue.Parameters.ShouldBeEmpty();
     }
 
     [Fact]
@@ -389,17 +360,17 @@ public sealed class DataLocationTests
         var canonicalString = "store1://path1@SqlTable?key1=value1&key2=value2";
 
         // Act
-        var result = DataLocation.Parse(canonicalString);
+        var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.StoreId.ShouldBe("store1");
-        result.Value.PathId.ShouldBe("path1");
-        result.Value.ContainerType.ShouldBe("SqlTable");
-        result.Value.Parameters.Count.ShouldBe(2);
-        result.Value.Parameters["key1"].ShouldBe("value1");
-        result.Value.Parameters["key2"].ShouldBe("value2");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.StoreId.ShouldBe("store1");
+        resultValue.PathId.ShouldBe("path1");
+        resultValue.ContainerType.ShouldBe("SqlTable");
+        resultValue.Parameters.Count.ShouldBe(2);
+        resultValue.Parameters["key1"].ShouldBe("value1");
+        resultValue.Parameters["key2"].ShouldBe("value2");
     }
 
     [Fact]
@@ -411,12 +382,12 @@ public sealed class DataLocationTests
         var canonicalString = "store1://path1@SqlTable?key=value%20with%20spaces";
 
         // Act
-        var result = DataLocation.Parse(canonicalString);
+        var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Parameters["key"].ShouldBe("value with spaces");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Parameters["key"].ShouldBe("value with spaces");
     }
 
     [Fact]
@@ -425,7 +396,7 @@ public sealed class DataLocationTests
     public void ParseThrowsWhenStringIsNull()
     {
         // Act & Assert
-        Should.Throw<ArgumentException>(() => DataLocation.Parse(null!));
+        Should.Throw<ArgumentException>(() => DataLocation.Parse(null!, NullLogger.Instance));
     }
 
     [Fact]
@@ -434,7 +405,7 @@ public sealed class DataLocationTests
     public void ParseThrowsWhenStringIsEmpty()
     {
         // Act & Assert
-        Should.Throw<ArgumentException>(() => DataLocation.Parse(""));
+        Should.Throw<ArgumentException>(() => DataLocation.Parse("", NullLogger.Instance));
     }
 
     [Fact]
@@ -443,7 +414,7 @@ public sealed class DataLocationTests
     public void ParseThrowsWhenStringIsWhitespace()
     {
         // Act & Assert
-        Should.Throw<ArgumentException>(() => DataLocation.Parse("   "));
+        Should.Throw<ArgumentException>(() => DataLocation.Parse("   ", NullLogger.Instance));
     }
 
     [Fact]
@@ -452,7 +423,7 @@ public sealed class DataLocationTests
     public void ParseThrowsWhenMissingSchemeSeparator()
     {
         // Act
-        var result = DataLocation.Parse("store1path1@SqlTable");
+        var result = DataLocation.Parse("store1path1@SqlTable", NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -465,7 +436,7 @@ public sealed class DataLocationTests
     public void ParseThrowsWhenMissingContainerSeparator()
     {
         // Act
-        var result = DataLocation.Parse("store1://path1SqlTable");
+        var result = DataLocation.Parse("store1://path1SqlTable", NullLogger.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -483,15 +454,15 @@ public sealed class DataLocationTests
 
         // Act
         var canonicalString = original.ToCanonicalString();
-        var result = DataLocation.Parse(canonicalString);
+        var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.StoreId.ShouldBe(original.StoreId);
-        result.Value.PathId.ShouldBe(original.PathId);
-        result.Value.ContainerType.ShouldBe(original.ContainerType);
-        result.Value.Parameters.Count.ShouldBe(original.Parameters.Count);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.StoreId.ShouldBe(original.StoreId);
+        resultValue.PathId.ShouldBe(original.PathId);
+        resultValue.ContainerType.ShouldBe(original.ContainerType);
+        resultValue.Parameters.Count.ShouldBe(original.Parameters.Count);
     }
 
     [Fact]

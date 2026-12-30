@@ -25,9 +25,9 @@ public sealed class FlowControlTests
     private static FlowStepContext Context(FakeRunStarter? starter = null, FlowRunIdentity? identity = null) =>
         new(new FlowVariables(), new FlowExecutor(), Options(), starter, identity);
 
-    private static ScriptedStep Step(string name, Func<FlowStepContext, Task<IGenericResult>> run) => new(name, run);
+    private static ScriptedStep Step(string name, Func<FlowStepContext, Task<Result>> run) => new(name, run);
 
-    private static Task<IGenericResult> Done() => Task.FromResult<IGenericResult>(GenericResult.Success());
+    private static Task<Result> Done() => Task.FromResult<Result>(Result.Succeeded());
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -46,7 +46,7 @@ public sealed class FlowControlTests
                 await output.Write(batch, ct);
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
         var first = new FlowStageStep(
             "load",
@@ -72,8 +72,8 @@ public sealed class FlowControlTests
         var context = Context();
         var ranSecond = false;
         var failing = new FlowStageStep(
-            "bad", Graph([Source("src", 3), new FlowDestination("dst", (_, _) => Task.FromResult<IGenericResult>(
-                GenericResult.Failure(new GenericMessage("refused"))))], [Link("src", "dst")]));
+            "bad", Graph([Source("src", 3), new FlowDestination("dst", (_, _) => Task.FromResult<Result>(
+                Failure.From(new GenericMessage("refused"))))], [Link("src", "dst")]));
         var second = Step("second", _ =>
         {
             ranSecond = true;
@@ -172,7 +172,7 @@ public sealed class FlowControlTests
         var runs = 0;
         var loop = new FlowDoWhile(
             "retry",
-            v => v.TryGet("attempt", out var a) && (int)a! < 3,
+            v => Result<bool>.Succeeded(v.TryGet("attempt", out var a) && (int)a! < 3),
             maximum: 10,
             [
                 Step("count", _ =>
@@ -198,7 +198,7 @@ public sealed class FlowControlTests
     [Trait("Category", "DataIntegrity")]
     public async Task ADoWhileThatIsStillTrueAtItsLimitFailsNamingTheStepAndTheLimit()
     {
-        var loop = new FlowDoWhile("forever", _ => true, maximum: 4, [Step("n", _ => Done())]);
+        var loop = new FlowDoWhile("forever", _ => Result<bool>.Succeeded(true), maximum: 4, [Step("n", _ => Done())]);
 
         var result = await loop.Run(Context(), TestContext.Current.CancellationToken);
 
@@ -223,13 +223,13 @@ public sealed class FlowControlTests
     [Trait("Category", "Etl")]
     public async Task ALoopConditionCanBeWrittenInTheFilterExpressionLanguage()
     {
-        var condition = FlowCondition.FromExpression("Attempt < 2", NullLogger.Instance);
-        condition.IsSuccess.ShouldBeTrue(condition.CurrentMessage);
+        var condition = FlowCondition.FromExpression("Attempt < 2", NullLogger<FlowControlTests>.Instance);
+        condition.HasSucceeded(out var conditionValue).ShouldBeTrue(condition.CurrentMessage);
         var context = Context();
         context.Variables.Declare("Attempt", 0);
         var runs = 0;
         var loop = new FlowDoWhile(
-            "retry", condition.Value!, 10,
+            "retry", conditionValue!, 10,
             [
                 Step("n", _ =>
                 {
@@ -283,7 +283,7 @@ public sealed class FlowControlTests
     [Trait("Category", "DataIntegrity")]
     public async Task ExecutePipelineFailsWhenTheChildFailsAndTheStepIsSetToFailOnIt()
     {
-        var starter = new FakeRunStarter { AwaitResult = false };
+        var starter = new FakeRunStarter { AwaitResult = Failure.From(new GenericMessage("the child failed")) };
         var context = Context(starter, Identity);
         context.Variables.Declare("ok", true);
         var step = new FlowExecutePipeline("run child", "Consolidate", [], true, "ok", true);
@@ -291,6 +291,43 @@ public sealed class FlowControlTests
         var result = await step.Run(context, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages.Select(message => message.Message).ShouldContain("the child failed");
+        result.Messages[^1].Code.ShouldBe("FLOW-20923");
+        context.Variables.TryGet("ok", out var ok);
+        ok.ShouldBe(false);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ExecutePipelineThatGoesOnAfterItsChildFailedKeepsTheChildsMessages()
+    {
+        var starter = new FakeRunStarter { AwaitResult = Failure.From(new GenericMessage("the child failed")) };
+        var step = new FlowExecutePipeline("run child", "Consolidate", [], true, null, false);
+
+        var result = await step.Run(Context(starter, Identity), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.Messages.Select(message => message.Message).ShouldContain("the child failed");
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecutePipelinePassesACancelledChildUpAsCancelledWhateverItsFailureSetting(bool failOnChildFailure)
+    {
+        // FDW-6065: the starter's Await answered a bool, so a cancelled child read as a failed one: the step failed (or, set not to fail on it, succeeded).
+        var starter = new FakeRunStarter { AwaitResult = Cancelled.From(new GenericMessage("the child was cancelled")) };
+        var context = Context(starter, Identity);
+        context.Variables.Declare("ok", true);
+        var step = new FlowExecutePipeline("run child", "Consolidate", [], true, "ok", failOnChildFailure);
+
+        var result = await step.Run(context, TestContext.Current.CancellationToken);
+
+        result.IsCancelled.ShouldBeTrue(result.CurrentMessage);
+        result.IsFailure.ShouldBeFalse();
         context.Variables.TryGet("ok", out var ok);
         ok.ShouldBe(false);
     }
@@ -334,14 +371,29 @@ public sealed class FlowControlTests
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         tags.ShouldBe(new[] { 1, 2, 3 });
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ALoopWhoseConditionCannotBeJudgedFailsAndDoesNotRunAgain()
+    {
+        // FDW-10370: a condition that compares a date that has an offset with one that has none.
+        var runs = 0;
+        var loop = new FlowDoWhile("retry", _ => Fdw.Data.FilterOffsets.Refused("Modified", "GreaterThan", NullLogger<FlowControlTests>.Instance).PassUp<bool>(), maximum: 4, [Step("n", _ => { runs++; return Done(); })]);
+
+        var result = await loop.Run(Context(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        runs.ShouldBe(1);
+    }
 }
 
 /// <summary>A control-flow step a test writes inline.</summary>
 internal sealed class ScriptedStep : IFlowStep
 {
-    private readonly Func<FlowStepContext, Task<IGenericResult>> _run;
+    private readonly Func<FlowStepContext, Task<Result>> _run;
 
-    public ScriptedStep(string name, Func<FlowStepContext, Task<IGenericResult>> run)
+    public ScriptedStep(string name, Func<FlowStepContext, Task<Result>> run)
     {
         Name = name;
         _run = run;
@@ -349,5 +401,5 @@ internal sealed class ScriptedStep : IFlowStep
 
     public string Name { get; }
 
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default) => _run(context);
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default) => _run(context).WaitAsync(cancellationToken);
 }

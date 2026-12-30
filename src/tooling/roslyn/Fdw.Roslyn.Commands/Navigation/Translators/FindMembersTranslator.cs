@@ -9,6 +9,7 @@ using Fdw.Roslyn.Commands.Abstractions;
 using Fdw.Roslyn.Commands.Abstractions.Results;
 using Fdw.Roslyn.Commands.Logging;
 using Fdw.Roslyn.Commands.Navigation.Commands;
+using Fdw.Roslyn.Commands.Navigation.MemberKinds;
 using Fdw.Roslyn.Commands.Navigation.Results;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
@@ -31,28 +32,32 @@ public sealed class FindMembersTranslator : RoslynCommandTranslatorBase<FindMemb
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<NavigationMemberInfo>>>> Translate(
+    [ReturnsResultCodes(21021, 31001, 91003, 91009, 91010)]
+    [ReturnsResultCodeRange(21029, 21030)]
+    public override async Task<Result<QueryResult<IReadOnlyList<NavigationMemberInfo>>>> Translate(
         FindMembersCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindMembersTranslatorLog.Finding(Logger, command.FilePath, command.Line, command.Column, command.IncludeInherited);
+        FindMembersTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Line, command.Column, command.IncludeInherited);
+
+        var kinds = MemberKinds(command.MemberKinds);
+        if (!kinds.HasSucceeded(out var kindsValue) || kindsValue is not { } allowedKinds)
+        {
+            return kinds.PassUp<QueryResult<IReadOnlyList<NavigationMemberInfo>>>();
+        }
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindMembersTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<NavigationMemberInfo>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindMembersTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<NavigationMemberInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +66,7 @@ public sealed class FindMembersTranslator : RoslynCommandTranslatorBase<FindMemb
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindMembersTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<NavigationMemberInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -72,12 +75,9 @@ public sealed class FindMembersTranslator : RoslynCommandTranslatorBase<FindMemb
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            FindMembersTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<QueryResult<IReadOnlyList<NavigationMemberInfo>>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
-        var allowedKinds = ParseMemberKinds(command.MemberKinds);
         var members = new List<NavigationMemberInfo>();
 
         var symbolMembers = command.IncludeInherited
@@ -102,9 +102,9 @@ public sealed class FindMembersTranslator : RoslynCommandTranslatorBase<FindMemb
             $"Found {members.Count} member(s) in '{typeSymbol.Name}'",
             members);
 
-        FindMembersTranslatorLog.Found(Logger, typeSymbol.Name, members.Count);
+        FindMembersTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, typeSymbol.Name, members.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<NavigationMemberInfo>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<NavigationMemberInfo>>>.Succeeded(result);
     }
 
     private static NavigationMemberInfo CreateMemberInfo(ISymbol member)
@@ -161,21 +161,39 @@ public sealed class FindMembersTranslator : RoslynCommandTranslatorBase<FindMemb
         return info;
     }
 
-    private static HashSet<SymbolKind> ParseMemberKinds(string? filter)
+    // The kinds the request filters by; none stated means every kind. Each name is matched ignoring case, and a name that is not a
+    // member kind is refused, never skipped: skipping it would list kinds the caller did not ask for.
+    [ReturnsResultCodeRange(21029, 21030)]
+    private Result<HashSet<SymbolKind>> MemberKinds(string? filter)
     {
         var kinds = new HashSet<SymbolKind>();
         if (string.IsNullOrWhiteSpace(filter))
-            return kinds;
+            return Result<HashSet<SymbolKind>>.Succeeded(kinds);
 
-        foreach (var part in filter.Split(','))
+        foreach (var name in filter.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var trimmed = part.Trim();
-            if (Enum.TryParse<SymbolKind>(trimmed, ignoreCase: true, out var kind))
-            {
-                kinds.Add(kind);
-            }
+            var memberKind = MemberKindFilters.All()
+                .FirstOrDefault(option => string.Equals(option.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (memberKind is null)
+                return MemberKindRefused(name);
+
+            kinds.Add(memberKind.Kind);
         }
 
-        return kinds;
+        return Result<HashSet<SymbolKind>>.Succeeded(kinds);
+    }
+
+    // A name that is a Roslyn symbol kind but not one a member has (Local, Namespace...) is told apart from one that is no kind at all.
+    [ReturnsResultCodeRange(21029, 21030)]
+    private Result<HashSet<SymbolKind>> MemberKindRefused(string name)
+    {
+        var accepted = string.Join(", ", MemberKindFilters.All().Select(option => option.Name));
+        var details = ResultDetails.Create().With("MemberKind", name).With("Accepted", accepted);
+        if (Enum.GetNames<SymbolKind>().Any(kind => string.Equals(kind, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Failure.From(RoslynResultCodes.ByName("MemberKindNotAMember"), Logger, details);
+        }
+
+        return Failure.From(RoslynResultCodes.ByName("MemberKindNotKnown"), Logger, details);
     }
 }

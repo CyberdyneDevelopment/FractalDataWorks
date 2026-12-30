@@ -1,10 +1,12 @@
 using System.Collections.Generic;
-using System.Globalization;
 using Fdw.Collections.Attributes;
 using Fdw.Conventions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Fdw.Services.Connections.MsSql.Authentication.AzureAd;
 using Fdw.Services.Connections.MsSql.Results;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.MsSql.Authentication.Types;
 
@@ -29,45 +31,47 @@ public sealed class EntraIdConfiguration : MsSqlAuthenticationConfiguration
     // Why a platform default: SqlClient names "Active Directory Default" as the Entra ID mode it takes when none is
     // chosen, so a connection that names no AzureAdMode asks for exactly that mode (FDW-3580).
     [PlatformDefault]
-    private const string SqlClientDefaultMode = "DEFAULT";
+    internal const string SqlClientDefaultMode = "DEFAULT";
 
     /// <inheritdoc/>
     /// <remarks>Refuses an AzureAdMode SqlClient does not take, so the connection is refused when it is saved.</remarks>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values)
-        => BuildAuthFragment(values, resolvedPassword: null) is { IsSuccess: false } refused
+    [ReturnsResultCodes(21037)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
+        => ApplyAuthentication(new SqlConnectionStringBuilder(), values, resolvedPassword: null, logger) is { IsSuccess: false } refused
             ? refused
-            : GenericResult.Success();
+            : Result.Succeeded();
 
     /// <inheritdoc/>
-    public override IGenericResult<string> BuildAuthFragment(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
+    /// <remarks>The client id is the one name this type reads; a service principal mode signs in with it.</remarks>
+    [ReturnsResultCodes(21037)]
+    public override Result ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
+        => ConnectionValueSyntax.RefuseUnlessPlainName(values, "ClientId", MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger);
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes(21037)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
     {
+        var names = ValidateNames(values, logger);
+        if (!names.IsSuccess)
+            return names;
+
         values.TryGetValue("AzureAdMode", out var azureAdMode);
 
-        return ModeOf(azureAdMode) switch
-        {
-            "SERVICEPRINCIPAL" or "SPN" => BuildServicePrincipal(values, resolvedPassword),
-            "INTERACTIVE" => GenericResult<string>.Success("Authentication=Active Directory Interactive;"),
-            "MANAGEDIDENTITY" or "MSI" => GenericResult<string>.Success("Authentication=Active Directory Managed Identity;"),
-            SqlClientDefaultMode => GenericResult<string>.Success("Authentication=Active Directory Default;"),
-            _ => GenericResult<string>.Failure(
-                MsSqlConnectionResultCodes.ByName("AzureAdModeUnknown"),
+        var mode = AzureAdModes.ByWord(ModeOf(azureAdMode));
+        return ReferenceEquals(mode, AzureAdModes.NotFound)
+            ? Failure.From(
+                MsSqlConnectionResultCodes.ByName("AzureAdModeUnknown"), logger,
                 ResultDetails.Create("AzureAdMode", azureAdMode!, "AuthenticationType", Name))
-        };
+            : mode.Apply(builder, values, resolvedPassword);
     }
 
     // No mode, or an empty one, is SqlClient's own default mode, as UsesHostIdentity reads it.
     private static string ModeOf(string? azureAdMode)
         => string.IsNullOrEmpty(azureAdMode) ? SqlClientDefaultMode : azureAdMode.ToUpperInvariant();
-
-    private static IGenericResult<string> BuildServicePrincipal(IReadOnlyDictionary<string, string?> values, string? resolvedPassword)
-    {
-        var fragment = "Authentication=Active Directory Service Principal;";
-        if (values.TryGetValue("ClientId", out var clientId) && !string.IsNullOrEmpty(clientId))
-            fragment += string.Format(CultureInfo.InvariantCulture, "User Id={0};", clientId);
-        if (!string.IsNullOrEmpty(resolvedPassword))
-            fragment += string.Format(CultureInfo.InvariantCulture, "Password={0};", resolvedPassword);
-        return GenericResult<string>.Success(fragment);
-    }
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>
@@ -76,7 +80,7 @@ public sealed class EntraIdConfiguration : MsSqlAuthenticationConfiguration
     /// <inheritdoc/>
     /// <remarks>
     /// A service principal signs in with its own client id and secret. Every other mode -- Default, Interactive,
-    /// ManagedIdentity, and no mode at all, which <see cref="BuildAuthFragment"/> builds as Default -- takes the
+    /// ManagedIdentity, and no mode at all, which <see cref="ApplyAuthentication"/> builds as Default -- takes the
     /// identity the host process has, so it is the host's.
     /// </remarks>
     public override bool UsesHostIdentity(IReadOnlyDictionary<string, string?> values)

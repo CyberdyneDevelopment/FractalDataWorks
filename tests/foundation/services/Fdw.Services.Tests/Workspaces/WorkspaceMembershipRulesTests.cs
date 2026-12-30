@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Tests.Workspaces;
 
 namespace Fdw.Services.Tests.Workspaces;
 
@@ -22,14 +23,14 @@ public class WorkspaceMembershipRulesTests
 
     [Fact]
     public void AnAutoApproveWorkspaceMustStateTheRoleItGrants()
-        => WorkspaceLifecycleValidator.ValidateAutoApproveRole("Quakes", "AutoApprove", null, NullLogger.Instance)
+        => WorkspaceLifecycleValidator.ValidateAutoApproveRole(new WorkspaceConfiguration { Name = "Quakes" }.WithDataContents(), "AutoApprove", null, NullLogger.Instance)
             .Code.ShouldBeOfType<WorkspaceAutoApproveRoleInvalidCode>();
 
     [Theory]
     [InlineData("Owner")]
     [InlineData("Steward")]
     public void AnAutoApproveWorkspaceNeverHandsOutARoleThatManagesMembers(string role)
-        => WorkspaceLifecycleValidator.ValidateAutoApproveRole("Quakes", "AutoApprove", role, NullLogger.Instance)
+        => WorkspaceLifecycleValidator.ValidateAutoApproveRole(new WorkspaceConfiguration { Name = "Quakes" }.WithDataContents(), "AutoApprove", role, NullLogger.Instance)
             .Code.ShouldBeOfType<WorkspaceAutoApproveRoleInvalidCode>();
 
     [Theory]
@@ -37,24 +38,24 @@ public class WorkspaceMembershipRulesTests
     [InlineData("Observer")]
     [InlineData("Contributor")]
     public void AnAutoApproveWorkspaceMayGrantARoleThatDoesNotManageMembers(string role)
-        => WorkspaceLifecycleValidator.ValidateAutoApproveRole("Quakes", "AutoApprove", role, NullLogger.Instance)
+        => WorkspaceLifecycleValidator.ValidateAutoApproveRole(new WorkspaceConfiguration { Name = "Quakes" }.WithDataContents(), "AutoApprove", role, NullLogger.Instance)
             .IsSuccess.ShouldBeTrue();
 
     [Fact]
     public void AnUnknownRoleIsRefused()
-        => WorkspaceLifecycleValidator.ValidateAutoApproveRole("Quakes", "AutoApprove", "Admin", NullLogger.Instance)
+        => WorkspaceLifecycleValidator.ValidateAutoApproveRole(new WorkspaceConfiguration { Name = "Quakes" }.WithDataContents(), "AutoApprove", "Admin", NullLogger.Instance)
             .Code.ShouldBeOfType<WorkspaceAutoApproveRoleInvalidCode>();
 
     [Theory]
     [InlineData("Closed")]
     [InlineData("RequestToJoin")]
     public void ARoleIsRefusedWhenThePolicyDoesNotAutoApprove(string policy)
-        => WorkspaceLifecycleValidator.ValidateAutoApproveRole("Quakes", policy, "Consumer", NullLogger.Instance)
+        => WorkspaceLifecycleValidator.ValidateAutoApproveRole(new WorkspaceConfiguration { Name = "Quakes" }.WithDataContents(), policy, "Consumer", NullLogger.Instance)
             .Code.ShouldBeOfType<WorkspaceAutoApproveRoleInvalidCode>();
 
     [Fact]
     public void NoRoleIsRightWhenThePolicyDoesNotAutoApprove()
-        => WorkspaceLifecycleValidator.ValidateAutoApproveRole("Quakes", "RequestToJoin", null, NullLogger.Instance)
+        => WorkspaceLifecycleValidator.ValidateAutoApproveRole(new WorkspaceConfiguration { Name = "Quakes" }.WithDataContents(), "RequestToJoin", null, NullLogger.Instance)
             .IsSuccess.ShouldBeTrue();
 
     [Fact]

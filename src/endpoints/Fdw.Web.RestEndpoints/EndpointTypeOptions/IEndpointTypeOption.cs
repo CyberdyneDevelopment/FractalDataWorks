@@ -19,6 +19,8 @@ namespace Fdw.Web.RestEndpoints.EndpointTypeOptions;
 /// address nothing, which is the worst available outcome for a switch whose entire job is to be
 /// obeyed.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IEndpointTypeOption : ITypeOption<int, EndpointTypeOptionBase>
 {
     /// <summary>
@@ -54,19 +56,19 @@ public interface IEndpointTypeOption : ITypeOption<int, EndpointTypeOptionBase>
     /// <param name="builder">The host builder.</param>
     /// <returns>The builder, or a failure the caller decides what to do with.</returns>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
-    IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, bool force = false);
+    Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, bool force = false);
 
     /// <summary>Runs this endpoint's Register body.</summary>
     /// <param name="builder">The host builder.</param>
     /// <param name="loggerFactory">The logger factory, if the host has one yet.</param>
     /// <returns>The builder, or a failure the caller decides what to do with.</returns>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
-    IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false);
+    Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false);
 
     /// <summary>Runs this endpoint's Initialize body.</summary>
     /// <param name="host">The built host.</param>
     /// <param name="loggerFactory">The logger factory.</param>
     /// <returns>The host, or a failure the caller decides what to do with.</returns>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
-    IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false);
+    Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false);
 }

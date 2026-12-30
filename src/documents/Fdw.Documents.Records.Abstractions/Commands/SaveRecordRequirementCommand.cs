@@ -39,5 +39,5 @@ public sealed class SaveRecordRequirementCommand : DocumentRecordCommandBase<lon
 
     /// <inheritdoc />
     public override string? FirstProblem() =>
-        First(OrganizationProblem(OrganizationId), EntityProblem(Requirement, entity => entity.Id, "RecordRequirement"), RevisionProblem(ExpectedRevision));
+        First(OrganizationProblem(OrganizationId), EntityProblem(Requirement, entity => entity.Id, "RecordRequirement"), RequirementProblem(Requirement), RevisionProblem(ExpectedRevision));
 }

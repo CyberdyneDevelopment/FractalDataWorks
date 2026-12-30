@@ -7,6 +7,8 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Results;
+using Fdw.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -34,17 +36,35 @@ public sealed class VariationDataSetType : DataSetTypeBase
     public override IDataQuery CreateQuery() => new DataQueryBuilder<object>(Name);
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<T>> Execute<T>(
+    public override bool ConvertsToGraph => false;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A run does not read a variation: <see cref="Execute{T}"/> refuses it (<c>DataSetVariationNotExecutable</c>), and only the data route resolves its
+    /// chain. If a variation is ever made readable by a run, this must state its base data set (<c>BaseDataSetId</c>) and its chain, so the start of a run
+    /// judges what that read uses (FDW-8269).
+    /// </remarks>
+    [ReturnsResultCodes(21003, 21036, 60003)]
+    public override Result<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
+        => Result<DataSetReach>.Succeeded(DataSetReach.NotRun("a Variation is read through the data route, which resolves its chain, and a run's read refuses it"));
+
+    /// <inheritdoc/>
+    /// <remarks>A load writes a data set through its one source (<c>LoadTargetResolver.ForDataSet</c>), and a variation has none.</remarks>
+    [ReturnsResultCodes]
+    public override Result<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
+        => Result<DataSetReach>.Succeeded(DataSetReach.NotRun("a load writes a data set through its one source, and a Variation has none"));
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes(21003, 21036, 60003)]
+    public override Task<Result<T>> Execute<T>(
         IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default)
     {
         if (context is not DataSetExecutionContext ctx)
-            return Task.FromResult(GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired")));
+            return Task.FromResult<Result<T>>(Failure.From(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger));
 
         if (ctx.Config is not IDataSetVariationImplementationConfiguration variation)
             return Task.FromResult(DataSetExecutionHelpers.KindMismatch<T>(ctx, "Variation"));
 
-        return Task.FromResult(GenericResult<T>.Failure(
-            DataServiceResultCodes.ByName("DataSetVariationNotExecutable"), ctx.Logger,
-            ResultDetails.Create("dataSet", variation.Name, "baseDataSetId", variation.BaseDataSetId.ToString("D"))));
+        return Task.FromResult<Result<T>>(Failure.From(DataServiceResultCodes.ByName("DataSetVariationNotExecutable"), ctx.Logger, ResultDetails.Create("dataSet", variation.Name, "baseDataSetId", variation.BaseDataSetId.ToString("D"))));
     }
 }

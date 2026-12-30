@@ -28,7 +28,9 @@ public class NotificationPreferencesApiClient : ApiClientBase
     /// <param name="userId">The user ID.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of notification preferences.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<NotificationPreferencePayload>>> GetPreferences(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<NotificationPreferencePayload>>> GetPreferences(
         Guid userId,
         CancellationToken ct = default)
         => GetList<NotificationPreferencePayload>($"users/{userId:D}/notification-preferences", ct);
@@ -40,7 +42,9 @@ public class NotificationPreferencesApiClient : ApiClientBase
     /// <param name="preferences">The preferences to save.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the updated list of notification preferences.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<NotificationPreferencePayload>>> UpdatePreferences(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<NotificationPreferencePayload>>> UpdatePreferences(
         Guid userId,
         IReadOnlyList<NotificationPreferencePayload> preferences,
         CancellationToken ct = default)

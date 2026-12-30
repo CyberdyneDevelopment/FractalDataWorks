@@ -24,9 +24,9 @@ Configuration classes are `[ManagedConfiguration]`: they generate their own DDL,
 
 | Type | Kind | Purpose |
 |---|---|---|
-| `EscalationLevelConfiguration` | class | Configuration for individual escalation levels within an escalation policy. Defines delay, recipients,… |
-| `EscalationLevelRecipientConfiguration` | class | Configuration for an individual escalation recipient. Child of EscalationLevelConfiguration. |
-| `EscalationPolicyConfiguration` | class | Configuration for escalation policies. Defines when and how to notify stakeholders about execution… |
+| `AlertPolicyLevelConfiguration` | class | Configuration for individual escalation levels within an escalation policy. Defines delay, recipients,… |
+| `AlertPolicyLevelRecipientConfiguration` | class | Configuration for an individual escalation recipient. Child of AlertPolicyLevelConfiguration. |
+| `AlertPolicyConfiguration` | class | Configuration for escalation policies. Defines when and how to notify stakeholders about execution… |
 
 ## Installation
 

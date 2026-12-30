@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <IsTestProject>false</IsTestProject>
   </PropertyGroup>
 
@@ -15,6 +14,8 @@
     <ProjectReference Include="..\..\..\src\foundation\collections\Fdw.Collections.SourceGenerators\Fdw.Collections.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\src\configuration\Fdw.Configuration.SourceGenerators\Fdw.Configuration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\..\src\data\Fdw.Data.SourceGenerators\Fdw.Data.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\src\data\Fdw.Data.Options.Abstractions\Fdw.Data.Options.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.MsSql\Fdw.Services.Connections.MsSql.csproj" />
   </ItemGroup>
 
 </Project>

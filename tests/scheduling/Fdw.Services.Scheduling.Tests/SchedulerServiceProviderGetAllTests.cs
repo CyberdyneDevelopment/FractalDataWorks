@@ -31,8 +31,8 @@ public sealed class SchedulerServiceProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -59,14 +59,17 @@ public sealed class SchedulerServiceProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<ISchedulerImplementationConfiguration>>();
         store.Setup(s => s.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ISchedulerImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<ISchedulerImplementationConfiguration>>.Succeeded(configurations));
+        // ResolveAll asks the all-items Get with the level and options when the provider reads record-only (FDW-10803).
+        store.Setup(s => s.Get(It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((int level, ConfigurationReadOptions options, CancellationToken ct) => store.Object.Get(ct));
 
         var implementation = new Mock<IImplementationServiceProvider<IFrameworkSchedulingService, ISchedulerImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<ISchedulerImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ISchedulerImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<IFrameworkSchedulingService>.Success(service)
-                    : GenericResult<IFrameworkSchedulingService>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<IFrameworkSchedulingService>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new SchedulerServiceProvider(NullLogger<SchedulerServiceProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

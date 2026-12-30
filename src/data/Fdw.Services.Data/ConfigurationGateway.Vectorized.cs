@@ -15,15 +15,17 @@ namespace Fdw.Services.Data;
 public sealed partial class ConfigurationGateway
 {
     /// <inheritdoc/>
-    public async Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         var resolved = await ResolveTarget(target, cancellationToken).ConfigureAwait(false);
-        if (!resolved.IsSuccess)
-            return resolved.ToNewResult<T>();
+        if (!resolved.HasSucceeded(out var resolvedValue))
+            return resolved.PassUp<T>();
 
-        var (container, connection) = resolved.Value;
+        var (container, connection) = resolvedValue;
         if (connection is not IVectorizedDataConnection vectorized)
-            return GenericResult<T>.Failure(DataGatewayLogger.VectorizedNotSupported(_logger, target.DataStore, command.CommandType));
+            return Failure.From(DataGatewayLogger<ConfigurationGateway>.VectorizedNotSupported(_logger, target.DataStore, command.CommandType));
 
         return await RunOnContainer(target, ct => vectorized.Execute(command, container, ct), cancellationToken).ConfigureAwait(false);
     }

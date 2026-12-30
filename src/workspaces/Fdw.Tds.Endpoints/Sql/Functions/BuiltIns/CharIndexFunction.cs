@@ -20,17 +20,19 @@ public sealed class CharIndexFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var find = call.Text(0);
         var text = call.Text(1);
-        var start = call.Arguments.Count > 2 ? call.Whole(2) : GenericResult<long?>.Success(1);
-        if (find.IsFailure || text.IsFailure || start.IsFailure)
+        var start = call.Arguments.Count > 2 ? call.Whole(2) : Result<long?>.Succeeded(1);
+        if (!find.HasSucceeded(out var findValue) || !text.HasSucceeded(out var textValue) || !start.HasSucceeded(out var startValue))
             return FirstFailure.Of(find, text, start);
 
-        if (find.Value is null || text.Value is null || start.Value is not { } from)
+        if (findValue is null || textValue is null || startValue is not { } from)
             return SqlFunctionCall.Ok(null);
 
-        return SqlFunctionCall.Ok(TextFunctions.IndexOf(find.Value, text.Value, from));
+        return SqlFunctionCall.Ok(TextFunctions.IndexOf(findValue, textValue, from));
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -11,6 +11,7 @@ using Fdw.Services.Multitenancy.Clients.Models;
 using Fdw.Claims.Abstractions;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Tenants;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -21,17 +22,22 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
 {
     /// <summary>Initializes a new instance of the <see cref="SwitchTenantEndpointBase"/> class.</summary>
         private readonly ITenantProvider _tenantProvider;
+    private readonly ITenantAccess _access;
 
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SwitchTenantEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SwitchTenantEndpointBase"/> class.</summary>
-    protected SwitchTenantEndpointBase(ILogger logger, ITenantProvider tenantProvider)
+    /// <param name="logger">The logger.</param>
+    /// <param name="tenantProvider">Reads the tenant switched into.</param>
+    /// <param name="access">Answers whether the caller may act in it.</param>
+    protected SwitchTenantEndpointBase(ILogger<SwitchTenantEndpointBase> logger, ITenantProvider tenantProvider, ITenantAccess access)
     {
         EndpointLogger = logger;
         _tenantProvider = tenantProvider;
+        _access = access;
     }
 
 
@@ -59,35 +65,47 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
         var userId = CallerClaims.UserId(User);
         if (string.IsNullOrEmpty(userId))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.SwitchTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<SwitchTenantEndpointBase>.SwitchTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var hasAccess = await _tenantProvider.ValidateTenantAccess(req.TenantId, userId, ct).ConfigureAwait(false);
-        if (!hasAccess.IsSuccess || !hasAccess.Value)
+        var hasAccess = await _access.ValidateTenantAccess(req.TenantId, userId, ct).ConfigureAwait(false);
+        if (!hasAccess.HasSucceeded(out var mayAct))
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(hasAccess, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!mayAct)
         {
             OnAccessDenied(userId, req.TenantId);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.SwitchTenantForbidden2(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<SwitchTenantEndpointBase>.SwitchTenantForbidden2(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var tenantResult = await _tenantProvider.GetTenant(req.TenantId, ct).ConfigureAwait(false);
-        if (tenantResult.IsFailure)
+        var tenantResult = await _tenantProvider.Get(req.TenantId, ct).ConfigureAwait(false);
+        if (!tenantResult.HasSucceeded(out var tenantResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenantResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (tenantResult.Value is null)
+        if (tenantResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.SwitchTenantTenantNotFound(EndpointLogger, req.TenantId)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<SwitchTenantEndpointBase>.SwitchTenantTenantNotFound(EndpointLogger, req.TenantId)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var tenant = tenantResult.Value;
+        var tenant = tenantResultValue;
+        if (!tenant.IsSelectable)
+        {
+            OnAccessDenied(userId, req.TenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<SwitchTenantEndpointBase>.SwitchTenantNotSelectable(EndpointLogger, req.TenantId)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
         var tokenResult = await GenerateNewToken(userId, tenant, ct).ConfigureAwait(false);
-        if (!tokenResult.IsSuccess)
+        if (!tokenResult.HasSucceeded(out var token))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tokenResult, HttpContext)).ConfigureAwait(false);
             return;
@@ -98,8 +116,8 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
         var response = new SwitchTenantDto
         {
             Success = true,
-            AccessToken = tokenResult.Value.AccessToken,
-            ExpiresAt = tokenResult.Value.ExpiresAt,
+            AccessToken = token.AccessToken,
+            ExpiresAt = token.ExpiresAt,
             Message = "Tenant switched successfully",
             Tenant = MapTenant(tenant)
         };
@@ -115,7 +133,9 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
     /// Switching is re-issuing, never a header or a session flag: the tenant on the token is the ONE
     /// active tenant, which row-level security and every endpoint read (FDW-825).
     /// </remarks>
-    protected abstract Task<IGenericResult<(string AccessToken, DateTimeOffset ExpiresAt)>> GenerateNewToken(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<(string AccessToken, DateTimeOffset ExpiresAt)>> GenerateNewToken(
         string userId,
         ITenant tenant,
         CancellationToken ct);
@@ -131,6 +151,9 @@ public abstract class SwitchTenantEndpointBase : Endpoint<SwitchTenantRequest, S
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             ConnectionName = null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),
             AvailableRoles = tenant.AvailableRoles.ToList()

@@ -16,7 +16,7 @@ public class AuiMiddlewareTests
         var provider = new Mock<IAuiProvider>();
         provider
             .Setup(p => p.GetAuiManifest(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AuiManifest>.Success(new AuiManifest { Description = "Orders" }));
+            .ReturnsAsync(Result<AuiManifest>.Succeeded(new AuiManifest { Description = "Orders" }));
 
         var next = new Mock<RequestDelegate>();
         var service = new AuiService([provider.Object], NullLogger<AuiService>.Instance);

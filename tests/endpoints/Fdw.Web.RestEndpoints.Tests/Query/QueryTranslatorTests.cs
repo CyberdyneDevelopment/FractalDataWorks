@@ -25,8 +25,8 @@ public sealed class QueryTranslatorTests
             Filter = new QueryFilterNode { Field = "isactive", Operator = "Equal", Value = Json("true") },
         }, 25);
 
-        domain.IsSuccess.ShouldBeTrue();
-        var condition = domain.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>();
+        domain.HasSucceeded(out var domainValue).ShouldBeTrue();
+        var condition = domainValue!.Filter!.Root.ShouldBeOfType<FilterCondition>();
         condition.PropertyName.ShouldBe("IsActive");
         condition.Value.ShouldBe(true);
     }
@@ -39,8 +39,8 @@ public sealed class QueryTranslatorTests
             Sort = [new QuerySort { Field = "createdAt", Direction = "Descending" }],
         }, 25);
 
-        domain.IsSuccess.ShouldBeTrue();
-        var ordered = domain.Value!.Ordering!.OrderedFields.ShouldHaveSingleItem();
+        domain.HasSucceeded(out var domainValue).ShouldBeTrue();
+        var ordered = domainValue!.Ordering!.OrderedFields.ShouldHaveSingleItem();
         ordered.PropertyName.ShouldBe("CreatedAt");
         ordered.Direction.ShouldBe(SortDirections.ByName("Descending"));
     }
@@ -50,26 +50,26 @@ public sealed class QueryTranslatorTests
     {
         var domain = Translator().ToDomainQuery(new ResourceQueryRequest { Skip = 40, IncludeTotal = true }, 25);
 
-        domain.IsSuccess.ShouldBeTrue();
-        domain.Value!.Skip.ShouldBe(40);
-        domain.Value.Take.ShouldBe(25);
-        domain.Value.IncludeTotal.ShouldBeTrue();
-        domain.Value.Filter.ShouldBeNull();
-        domain.Value.Ordering.ShouldBeNull();
+        domain.HasSucceeded(out var domainValue).ShouldBeTrue();
+        domainValue!.Skip.ShouldBe(40);
+        domainValue.Take.ShouldBe(25);
+        domainValue.IncludeTotal.ShouldBeTrue();
+        domainValue.Filter.ShouldBeNull();
+        domainValue.Ordering.ShouldBeNull();
     }
 
     [Fact]
     public void ATotalIsNotAskedForUnlessTheBodySaysSo()
-        => Translator().ToDomainQuery(new ResourceQueryRequest(), 25).Value!.IncludeTotal.ShouldBeFalse();
+        => Translator().ToDomainQuery(new ResourceQueryRequest(), 25).ShouldHaveSucceeded()!.IncludeTotal.ShouldBeFalse();
 
     [Fact]
     public void TheGatewayCommandReadsOneRowPastThePage()
     {
         var command = Translator().Translate(new QueryRequest { Skip = 20 }, 10);
 
-        command.IsSuccess.ShouldBeTrue();
-        command.Value!.Paging!.Skip.ShouldBe(20);
-        command.Value.Paging.Take.ShouldBe(11);
+        command.HasSucceeded(out var commandValue).ShouldBeTrue();
+        commandValue!.Paging!.Skip.ShouldBe(20);
+        commandValue.Paging.Take.ShouldBe(11);
     }
 
     [Theory]
@@ -165,14 +165,14 @@ public sealed class QueryTranslatorTests
 
     // ── FDW-997: a filter value is checked against the field's declared type before any command is built ──
 
-    private static IGenericResult<DomainQuery> Filtered(string field, string op, string valueJson, Refusals? refusals = null)
+    private static Result<DomainQuery> Filtered(string field, string op, string valueJson, Refusals? refusals = null)
         => Translator(refusals).ToDomainQuery(new ResourceQueryRequest
         {
             Filter = new QueryFilterNode { Field = field, Operator = op, Value = Json(valueJson) },
         }, 10);
 
-    private static object? ValueOf(IGenericResult<DomainQuery> query)
-        => query.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>().Value;
+    private static object? ValueOf(Result<DomainQuery> query)
+        => query.ShouldHaveSucceeded()!.Filter!.Root.ShouldBeOfType<FilterCondition>().Value;
 
     [Fact]
     public void AGuidFieldTakesAGuidAsTypedValue()
@@ -181,7 +181,7 @@ public sealed class QueryTranslatorTests
 
         var query = Filtered("id", "Equal", "\"" + id + "\"");
 
-        query.IsSuccess.ShouldBeTrue();
+        query.HasSucceeded(out _).ShouldBeTrue();
         ValueOf(query).ShouldBe(id);
     }
 
@@ -236,11 +236,9 @@ public sealed class QueryTranslatorTests
     }
 
     [Fact]
-    public void ADateFieldTakesIso8601TextAndReadsAValueWithoutAnOffsetAsUtc()
+    public void ADateTimeOffsetFieldTakesIso8601TextWithItsOffset()
     {
         ValueOf(Filtered("createdAt", "GreaterThan", "\"2026-09-29T21:00:00+00:00\""))
-            .ShouldBe(new DateTimeOffset(2026, 9, 29, 21, 0, 0, TimeSpan.Zero));
-        ValueOf(Filtered("createdAt", "GreaterThan", "\"2026-09-29T21:00:00\""))
             .ShouldBe(new DateTimeOffset(2026, 9, 29, 21, 0, 0, TimeSpan.Zero));
         ValueOf(Filtered("createdAt", "LessThan", "\"2026-09-29T23:00:00+02:00\""))
             .ShouldBe(new DateTimeOffset(2026, 9, 29, 21, 0, 0, TimeSpan.Zero));
@@ -249,6 +247,8 @@ public sealed class QueryTranslatorTests
     [Theory]
     [InlineData("\"yesterday\"")]
     [InlineData("\"2026-13-40\"")]
+    [InlineData("\"2026-09-29T21:00:00\"")] // no offset: no time zone is filled in (FDW-10361)
+    [InlineData("\"2026-09-29\"")]
     [InlineData("20260929")]
     [InlineData("true")]
     public void ADateThatDoesNotParseIsRefused(string valueJson)
@@ -263,7 +263,7 @@ public sealed class QueryTranslatorTests
         var good = Filtered("id", "In", "[\"" + a + "\",\"" + b + "\"]");
         var bad = Filtered("id", "In", "[\"" + a + "\",\"nope\"]");
 
-        good.IsSuccess.ShouldBeTrue();
+        good.HasSucceeded(out _).ShouldBeTrue();
         ValueOf(good).ShouldBeOfType<List<object?>>().ShouldBe(new List<object?> { a, b });
         bad.IsFailure.ShouldBeTrue();
     }
@@ -274,7 +274,7 @@ public sealed class QueryTranslatorTests
         // Contains on a Guid field is a match on its text, so "abc" is a pattern and not a malformed GUID.
         var query = Filtered("id", "Contains", "\"abc\"");
 
-        query.IsSuccess.ShouldBeTrue();
+        query.HasSucceeded(out _).ShouldBeTrue();
         ValueOf(query).ShouldBe("abc");
         ValueOf(Filtered("units", "StartsWith", "25")).ShouldBe(25L);
     }
@@ -303,8 +303,8 @@ public sealed class QueryTranslatorTests
 
     // FDW-1044: Between and NotIn are read into operators every connection already renders.
 
-    private static (string Operator, object? Value)[] Leaves(IGenericResult<DomainQuery> query)
-        => query.Value!.Filter!.Root.ShouldBeOfType<FilterGroup>().Nodes
+    private static (string Operator, object? Value)[] Leaves(Result<DomainQuery> query)
+        => query.ShouldHaveSucceeded()!.Filter!.Root.ShouldBeOfType<FilterGroup>().Nodes
             .Select(n => n.ShouldBeOfType<FilterCondition>())
             .Select(c => (c.Operator.Name, c.Value))
             .ToArray();
@@ -314,7 +314,7 @@ public sealed class QueryTranslatorTests
     {
         var query = Filtered("units", "Between", "{\"start\":1,\"stop\":5}");
 
-        query.IsSuccess.ShouldBeTrue();
+        query.HasSucceeded(out _).ShouldBeTrue();
         Leaves(query).ShouldBe(new (string, object?)[] { ("GreaterThanOrEqual", 1), ("LessThanOrEqual", 5) });
     }
 
@@ -323,11 +323,11 @@ public sealed class QueryTranslatorTests
     {
         var query = Filtered("amount", "Between", "{\"start\":\"1.5\",\"stop\":2}");
 
-        query.IsSuccess.ShouldBeTrue();
+        query.HasSucceeded(out _).ShouldBeTrue();
         Leaves(query).ShouldBe(new (string, object?)[] { ("GreaterThanOrEqual", 1.5m), ("LessThanOrEqual", 2m) });
     }
 
-    private static IGenericResult<DomainQuery> DateRange(string field, string? startJson, string? endJson, string? op = null, string? valueJson = null)
+    private static Result<DomainQuery> DateRange(string field, string? startJson, string? endJson, string? op = null, string? valueJson = null)
         => Translator().ToDomainQuery(new ResourceQueryRequest
         {
             Filter = new QueryFilterNode
@@ -343,9 +343,9 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void ADateRangeTakesStartDateAndEndDateAndAnEndMomentIsInclusive()
     {
-        var query = DateRange("createdAt", "\"2026-01-01\"", "\"2026-01-31T12:00:00\"");
+        var query = DateRange("createdAt", "\"2026-01-01T00:00:00Z\"", "\"2026-01-31T12:00:00Z\"");
 
-        query.IsSuccess.ShouldBeTrue();
+        query.HasSucceeded(out _).ShouldBeTrue();
         Leaves(query).ShouldBe(new (string, object?)[]
         {
             ("GreaterThanOrEqual", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)),
@@ -353,39 +353,54 @@ public sealed class QueryTranslatorTests
         });
     }
 
-    [Fact]
-    public void ADateOnlyEndDateKeepsTheWholeOfThatDay()
+    // FDW-10361: a DateTime field carries no offset, so its dates stay as written, of no kind.
+    private static Result<IReadOnlyList<(string Operator, DateTime Value)>> WrittenRange(string start, string end)
     {
-        var query = DateRange("createdAt", "\"2026-01-01\"", "\"2026-01-31\"");
-
-        query.IsSuccess.ShouldBeTrue();
-        Leaves(query).ShouldBe(new (string, object?)[]
-        {
-            ("GreaterThanOrEqual", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)),
-            ("LessThan", new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero)),
-        });
+        var command = QueryTranslator.Create([new QueryableField("soldOn", "SoldOn", typeof(DateTime))], "rows", new Refusals()).ShouldHaveSucceeded()!
+            .Translate(new QueryRequest { Filter = new QueryFilterNode { Field = "soldOn", StartDate = Json(start), EndDate = Json(end) } }, 10);
+        return !command.HasSucceeded(out var translated)
+            ? command.PassUp<IReadOnlyList<(string Operator, DateTime Value)>>()
+            : Result<IReadOnlyList<(string Operator, DateTime Value)>>.Succeeded(
+                [.. ((FilterGroup)translated!.Filter!.Root!).Nodes.Cast<FilterCondition>().Select(node => (node.Operator.Name, (DateTime)node.Value!))]);
     }
+
+    [Fact]
+    public void ADateOnlyEndDateKeepsTheWholeOfThatDayAndNoTimeZoneIsFilledIn()
+    {
+        var range = WrittenRange("\"2026-01-01\"", "\"2026-01-31\"").ShouldHaveSucceeded();
+
+        range.ShouldBe(new[]
+        {
+            ("GreaterThanOrEqual", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Unspecified)),
+            ("LessThan", new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Unspecified)),
+        });
+        range.ShouldAllBe(bound => bound.Value.Kind == DateTimeKind.Unspecified);
+    }
+
+    [Fact]
+    public void ADateRangeWithAnOffsetOnOneEndOnlyIsRefused()
+        => WrittenRange("\"2026-01-01T00:00:00Z\"", "\"2026-01-31\"").IsFailure.ShouldBeTrue();
 
     [Fact]
     public void ADateRangeMayNameOnlyOneEnd()
     {
-        var from = DateRange("createdAt", "\"2026-01-01\"", null);
-        var until = DateRange("createdAt", null, "\"2026-01-31\"");
+        var from = DateRange("createdAt", "\"2026-01-01T00:00:00Z\"", null);
+        var until = DateRange("createdAt", null, "\"2026-01-31T12:00:00Z\"");
 
-        from.IsSuccess.ShouldBeTrue();
-        var open = from.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>();
+        from.HasSucceeded(out var fromValue).ShouldBeTrue();
+        var open = fromValue!.Filter!.Root.ShouldBeOfType<FilterCondition>();
         open.Operator.Name.ShouldBe("GreaterThanOrEqual");
         open.Value.ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
-        until.IsSuccess.ShouldBeTrue();
-        var closed = until.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>();
-        closed.Operator.Name.ShouldBe("LessThan");
-        closed.Value.ShouldBe(new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero));
+        until.HasSucceeded(out var untilValue).ShouldBeTrue();
+        var closed = untilValue!.Filter!.Root.ShouldBeOfType<FilterCondition>();
+        closed.Operator.Name.ShouldBe("LessThanOrEqual");
+        closed.Value.ShouldBe(new DateTimeOffset(2026, 1, 31, 12, 0, 0, TimeSpan.Zero));
     }
 
     [Fact]
     public void ADateRangeBoundIsReadLikeAnyOtherDateValue()
-        => DateRange("createdAt", "\"2026-01-01T00:00:00+02:00\"", null).Value!.Filter!.Root
+        => DateRange("createdAt", "\"2026-01-01T00:00:00+02:00\"", null).ShouldHaveSucceeded()!.Filter!.Root
             .ShouldBeOfType<FilterCondition>().Value
             .ShouldBe(new DateTimeOffset(2025, 12, 31, 22, 0, 0, TimeSpan.Zero));
 
@@ -394,11 +409,12 @@ public sealed class QueryTranslatorTests
     [InlineData("email", "\"a\"", "\"z\"", null, null)]
     [InlineData("id", "\"2026-01-01\"", null, null, null)]
     [InlineData("untyped", "\"2026-01-01\"", null, null, null)]
-    [InlineData("createdAt", "\"2026-02-01\"", "\"2026-01-01\"", null, null)]     // startDate after endDate
+    [InlineData("createdAt", "\"2026-02-01T00:00:00Z\"", "\"2026-01-01T00:00:00Z\"", null, null)] // startDate after endDate
+    [InlineData("createdAt", "\"2026-01-01\"", null, null, null)]                // the field carries an offset and the date does not
     [InlineData("createdAt", "\"yesterday\"", null, null, null)]
     [InlineData("createdAt", null, "20260131", null, null)]
-    [InlineData("createdAt", "\"2026-01-01\"", null, "GreaterThan", "\"2026-01-01\"")] // a range and an operator are not both
-    [InlineData("createdAt", "\"2026-01-01\"", null, null, "\"2026-01-01\"")]
+    [InlineData("createdAt", "\"2026-01-01T00:00:00Z\"", null, "GreaterThan", "\"2026-01-01T00:00:00Z\"")] // a range and an operator are not both
+    [InlineData("createdAt", "\"2026-01-01T00:00:00Z\"", null, null, "\"2026-01-01T00:00:00Z\"")]
     public void ADateRangeThatIsNotOnADateFieldOrNotARangeIsRefused(
         string field, string? startJson, string? endJson, string? op, string? valueJson)
         => DateRange(field, startJson, endJson, op, valueJson).IsFailure.ShouldBeTrue();
@@ -409,7 +425,7 @@ public sealed class QueryTranslatorTests
 
     [Fact]
     public void ACalculatedDateFieldCannotBeRanged()
-        => DateRange("lastLoginAt", "\"2026-01-01\"", null).IsFailure.ShouldBeTrue();
+        => DateRange("lastLoginAt", "\"2026-01-01T00:00:00Z\"", null).IsFailure.ShouldBeTrue();
 
     [Fact]
     public void ABoundsNamesAreMatchedIgnoringCaseAndEitherOrder()
@@ -447,7 +463,7 @@ public sealed class QueryTranslatorTests
     {
         var query = Filtered("email", "NotIn", "[\"a@b.c\",\"d@e.f\"]");
 
-        query.IsSuccess.ShouldBeTrue();
+        query.HasSucceeded(out _).ShouldBeTrue();
         Leaves(query).ShouldBe(new (string, object?)[] { ("NotEqual", "a@b.c"), ("NotEqual", "d@e.f") });
     }
 
@@ -458,8 +474,8 @@ public sealed class QueryTranslatorTests
             .ShouldBe(new (string, object?)[] { ("NotEqual", 1), ("NotEqual", 2), ("NotEqual", 3) });
 
         var single = Filtered("rank", "NotIn", "[7]");
-        single.IsSuccess.ShouldBeTrue();
-        var only = single.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>();
+        single.HasSucceeded(out var singleValue).ShouldBeTrue();
+        var only = singleValue!.Filter!.Root.ShouldBeOfType<FilterCondition>();
         only.Operator.Name.ShouldBe("NotEqual");
         only.Value.ShouldBe(7L);
     }
@@ -492,7 +508,7 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void AQueryThatNamesNoCalculatedFieldPlansAsThePlainStoreCommand()
     {
-        var plan = Plan(new QueryRequest { Filter = Leaf("units", "Equal", "3"), Skip = 20 }).Value!;
+        var plan = Plan(new QueryRequest { Filter = Leaf("units", "Equal", "3"), Skip = 20 }).ShouldHaveSucceeded()!;
 
         plan.RunsInMemory.ShouldBeFalse();
         plan.Command.Filter!.Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("Units");
@@ -503,7 +519,7 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void ACalculatedFilterRunsAfterTheReadAndTheStoreIsAskedForEveryRowUpToTheCap()
     {
-        var plan = Plan(new QueryRequest { Filter = Leaf("score", "GreaterThanOrEqual", "5"), Skip = 20 }, take: 10, cap: 500).Value!;
+        var plan = Plan(new QueryRequest { Filter = Leaf("score", "GreaterThanOrEqual", "5"), Skip = 20 }, take: 10, cap: 500).ShouldHaveSucceeded()!;
 
         plan.RunsInMemory.ShouldBeTrue();
         plan.Command.Filter.ShouldBeNull();
@@ -521,7 +537,7 @@ public sealed class QueryTranslatorTests
         var plan = Plan(new QueryRequest
         {
             Filter = Group("And", Leaf("units", "GreaterThan", "1"), Leaf("score", "LessThan", "9"), Leaf("email", "StartsWith", "\"a\"")),
-        }).Value!;
+        }).ShouldHaveSucceeded()!;
 
         var pushed = plan.Command.Filter!.Root.ShouldBeOfType<FilterGroup>().Nodes
             .Select(n => n.ShouldBeOfType<FilterCondition>().PropertyName).ToArray();
@@ -532,7 +548,7 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void AnOrThatNamesACalculatedFieldRunsEntirelyAfterTheRead()
     {
-        var plan = Plan(new QueryRequest { Filter = Group("Or", Leaf("units", "Equal", "1"), Leaf("score", "Equal", "2")) }).Value!;
+        var plan = Plan(new QueryRequest { Filter = Group("Or", Leaf("units", "Equal", "1"), Leaf("score", "Equal", "2")) }).ShouldHaveSucceeded()!;
 
         plan.Command.Filter.ShouldBeNull();
         plan.InMemoryFilter.ShouldBeOfType<FilterGroup>().Nodes.Count.ShouldBe(2);
@@ -544,7 +560,7 @@ public sealed class QueryTranslatorTests
         var plan = Plan(new QueryRequest
         {
             Filter = Group("And", Group("Or", Leaf("units", "Equal", "1"), Leaf("score", "Equal", "2")), Leaf("email", "Equal", "\"a\"")),
-        }).Value!;
+        }).ShouldHaveSucceeded()!;
 
         plan.Command.Filter!.Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("Email");
         plan.InMemoryFilter.ShouldBeOfType<FilterGroup>().Operator.ShouldBe(LogicalOperator.Or);
@@ -553,7 +569,7 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void ASortOnACalculatedFieldRunsAfterTheReadAndLeavesTheStoreUnordered()
     {
-        var plan = Plan(new QueryRequest { Sort = [new QuerySort { Field = "score", Direction = "Descending" }] }).Value!;
+        var plan = Plan(new QueryRequest { Sort = [new QuerySort { Field = "score", Direction = "Descending" }] }).ShouldHaveSucceeded()!;
 
         plan.RunsInMemory.ShouldBeTrue();
         plan.Command.Ordering.ShouldBeNull();
@@ -568,7 +584,7 @@ public sealed class QueryTranslatorTests
         {
             Filter = Leaf("score", "GreaterThan", "1"),
             Sort = [new QuerySort { Field = "units", Direction = "Ascending" }],
-        }).Value!;
+        }).ShouldHaveSucceeded()!;
 
         plan.Command.Ordering!.OrderedFields.ShouldHaveSingleItem().PropertyName.ShouldBe("Units");
         plan.InMemoryOrdering.ShouldBeNull();
@@ -578,7 +594,7 @@ public sealed class QueryTranslatorTests
     [Fact]
     public void ADateRangeOnACalculatedDateFieldIsPlannedLikeAnyOtherCalculatedFilter()
     {
-        var plan = Plan(new QueryRequest { Filter = new QueryFilterNode { Field = "lastLoginAt", StartDate = Json("\"2026-01-01\"") } }).Value!;
+        var plan = Plan(new QueryRequest { Filter = new QueryFilterNode { Field = "lastLoginAt", StartDate = Json("\"2026-01-01T00:00:00Z\"") } }).ShouldHaveSucceeded()!;
 
         plan.InMemoryFilter.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("LastLoginAt");
         plan.Command.Filter.ShouldBeNull();
@@ -612,13 +628,13 @@ public sealed class QueryTranslatorTests
     ];
 
     private static QueryTranslator Translator(Refusals? refusals = null)
-        => QueryTranslator.Create(Fields(), "users", refusals ?? new Refusals()).Value!;
+        => QueryTranslator.Create(Fields(), "users", refusals ?? new Refusals()).ShouldHaveSucceeded()!;
 
     // The translator a data route plans with: a calculated field may be named, and the part that names one runs after the read.
     private static QueryTranslator Planner()
-        => QueryTranslator.Create(Fields(), "users", new Refusals(), allowCalculated: true).Value!;
+        => QueryTranslator.Create(Fields(), "users", new Refusals(), allowCalculated: true).ShouldHaveSucceeded()!;
 
-    private static IGenericResult<QueryPlan> Plan(QueryRequest request, int take = 10, int cap = 500)
+    private static Result<QueryPlan> Plan(QueryRequest request, int take = 10, int cap = 500)
         => Planner().Plan(request, take, cap);
 
     private static QueryFilterNode Leaf(string field, string op, string valueJson)
@@ -639,10 +655,16 @@ public sealed class QueryTranslatorTests
     {
         public List<string> Reasons { get; } = [];
 
-        public IGenericResult<T> Invalid<T>(string reason)
+        public Result<T> Invalid<T>(string reason)
         {
             Reasons.Add(reason);
-            return GenericResult<T>.Failure(new GenericMessage(reason));
+            return Failure.From(new GenericMessage(reason));
+        }
+
+        public Result<T> Invalid<T>(string reason, Result cause)
+        {
+            Reasons.Add(reason);
+            return cause.Caused(new GenericMessage(reason)).PassUp<T>();
         }
     }
 }

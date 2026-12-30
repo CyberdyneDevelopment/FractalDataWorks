@@ -9,6 +9,7 @@ using Fdw.Aegis;
 using Fdw.Aegis.Abstractions;
 using Fdw.Aegis.Configuration;
 using Fdw.Aegis.Logging;
+using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Server;
@@ -55,9 +56,9 @@ public sealed class AegisToolService
         AegisInjector injector,
         ILogger<AegisToolService>? logger = null)
     {
-        _commands = commands ?? throw new ArgumentNullException(nameof(commands));
-        _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
-        _injector = injector ?? throw new ArgumentNullException(nameof(injector));
+        _commands = commands;
+        _evaluator = evaluator;
+        _injector = injector;
         _logger = logger ?? NullLogger<AegisToolService>.Instance;
     }
 
@@ -65,22 +66,21 @@ public sealed class AegisToolService
     [Description("List the Aegis commands declared for this host: name, target connection, and approval policy kind. Never includes secret references.")]
     public async Task<string> ListConnections(CancellationToken cancellationToken = default)
     {
-        AegisLog.ToolInvoked(_logger, "list_connections");
+        AegisLog<AegisToolService>.ToolInvoked(_logger, "list_connections");
 
-        var declared = await _commands.Get(cancellationToken).ConfigureAwait(false);
-        if (!declared.IsSuccess)
-            return ReadFailed(declared.CurrentMessage, "list_connections");
-
-        var payload = declared.Value!.Select(c => new
+        return Answer(await _commands.Get(cancellationToken).ConfigureAwait(false), "list_connections", commands =>
         {
-            name = c.Name,
-            connectionName = c.ConnectionName,
-            policy = c.Implementation,
-        }).ToArray();
+            var payload = commands.Select(c => new
+            {
+                name = c.Name,
+                connectionName = c.ConnectionName,
+                policy = c.Implementation,
+            }).ToArray();
 
-        AegisLog.ConnectionsListed(_logger, payload.Length);
+            AegisLog<AegisToolService>.ConnectionsListed(_logger, payload.Length);
 
-        return JsonSerializer.Serialize(payload, JsonOptions);
+            return JsonSerializer.Serialize(payload, JsonOptions);
+        });
     }
 
     [McpServerTool(Name = "describe_action")]
@@ -89,35 +89,34 @@ public sealed class AegisToolService
         [Description("The declared command name (see list_connections).")] string commandName,
         CancellationToken cancellationToken = default)
     {
-        AegisLog.ToolInvoked(_logger, "describe_action");
+        AegisLog<AegisToolService>.ToolInvoked(_logger, "describe_action");
 
-        var declared = await _commands.Get(cancellationToken).ConfigureAwait(false);
-        if (!declared.IsSuccess)
-            return ReadFailed(declared.CurrentMessage, "describe_action");
-
-        var command = declared.Value!.FirstOrDefault(c => string.Equals(c.Name, commandName, StringComparison.Ordinal));
-        if (command is null)
-            return Error($"Command '{commandName}' is not declared. Use list_connections to discover available commands.");
-
-        var (allowList, _, _) = ExtractPolicyDetails(command);
-
-        AegisLog.ActionDescribed(_logger, command.Name, allowList.Count);
-
-        var payload = new
+        return Answer(await _commands.Get(cancellationToken).ConfigureAwait(false), "describe_action", commands =>
         {
-            name = command.Name,
-            connectionName = command.ConnectionName,
-            policy = command.Implementation,
-            secretRequired = true,
-            parameters = allowList.Select(p => new
-            {
-                name = p.ParameterName,
-                permittedValues = p.PermittedValues.Select(v => v.Value).ToArray(),
-                required = p.Required,
-            }).ToArray(),
-        };
+            var command = commands.FirstOrDefault(c => string.Equals(c.Name, commandName, StringComparison.Ordinal));
+            if (command is null)
+                return Error($"Command '{commandName}' is not declared. Use list_connections to discover available commands.");
 
-        return JsonSerializer.Serialize(payload, JsonOptions);
+            var (allowList, _, _) = ExtractPolicyDetails(command);
+
+            AegisLog<AegisToolService>.ActionDescribed(_logger, command.Name, allowList.Count);
+
+            var payload = new
+            {
+                name = command.Name,
+                connectionName = command.ConnectionName,
+                policy = command.Implementation,
+                secretRequired = true,
+                parameters = allowList.Select(p => new
+                {
+                    name = p.ParameterName,
+                    permittedValues = p.PermittedValues.Select(v => v.Value).ToArray(),
+                    required = p.Required,
+                }).ToArray(),
+            };
+
+            return JsonSerializer.Serialize(payload, JsonOptions);
+        });
     }
 
     [McpServerTool(Name = "request_action")]
@@ -128,34 +127,42 @@ public sealed class AegisToolService
         [Description("JSON object of submitted parameters. Pass '{}' for commands with no parameters.")] string parametersJson,
         CancellationToken cancellationToken = default)
     {
-        AegisLog.ToolInvoked(_logger, "request_action");
+        AegisLog<AegisToolService>.ToolInvoked(_logger, "request_action");
 
         var (submitted, parseError) = ParseParameters(parametersJson);
         if (submitted is null)
             return Error(parseError);
 
-        var declared = await _commands.Get(cancellationToken).ConfigureAwait(false);
-        if (!declared.IsSuccess)
-            return ReadFailed(declared.CurrentMessage, "request_action");
+        return Answer(
+            await Request(connectionName, commandName, submitted, cancellationToken).ConfigureAwait(false), "request_action", static answer => answer);
+    }
 
-        var command = declared.Value!.FirstOrDefault(c =>
+    // The answer of a request that was approved and run, or denied; or the failure that stopped it.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string>> Request(
+        string connectionName, string commandName, Dictionary<string, object?> submitted, CancellationToken cancellationToken)
+    {
+        var declared = await _commands.Get(cancellationToken).ConfigureAwait(false);
+        if (!declared.HasSucceeded(out var declaredValue))
+            return declared.PassUp<string>();
+
+        var command = declaredValue!.FirstOrDefault(c =>
             string.Equals(c.ConnectionName, connectionName, StringComparison.Ordinal)
             && string.Equals(c.Name, commandName, StringComparison.Ordinal));
         if (command is null)
         {
-            var message = AegisLog.ConnectionNotDeclared(_logger, connectionName, commandName);
-            return Error(message.Message);
+            return Failure.From(AegisLog<AegisToolService>.ConnectionNotDeclared(_logger, connectionName, commandName));
         }
 
         var (allowList, secretManagerName, secretKeyName) = ExtractPolicyDetails(command);
         var invalidParameter = FindInvalidParameter(submitted, allowList);
         if (invalidParameter is not null)
         {
-            var message = AegisLog.ParameterNotInAllowList(_logger, invalidParameter, commandName);
-            return Error(message.Message);
+            return Failure.From(AegisLog<AegisToolService>.ParameterNotInAllowList(_logger, invalidParameter, commandName));
         }
 
-        AegisLog.ParametersValidated(_logger, commandName, submitted.Count);
+        AegisLog<AegisToolService>.ParametersValidated(_logger, commandName, submitted.Count);
 
         var request = new ApprovalRequest
         {
@@ -168,20 +175,20 @@ public sealed class AegisToolService
             RequestedAt = DateTimeOffset.UtcNow,
         };
 
-        AegisLog.ActionRequested(_logger, connectionName, commandName, request.CorrelationId);
+        AegisLog<AegisToolService>.ActionRequested(_logger, connectionName, commandName, request.CorrelationId);
 
         var verdictResult = await _evaluator.Evaluate(request, cancellationToken).ConfigureAwait(false);
-        if (!verdictResult.IsSuccess || verdictResult.Value is null)
+        if (!verdictResult.HasSucceeded(out var verdict))
         {
-            var reason = verdictResult.CurrentMessage;
-            return reason is not null
-                ? Error(reason)
-                : Error(AegisLog.ActionDenied(_logger, commandName, "approval evaluation failed without a message").Message);
+            return verdictResult.PassUp<string>();
         }
 
-        var verdict = verdictResult.Value;
+        if (verdict is null)
+        {
+            return Failure.From(AegisLog<AegisToolService>.ActionDenied(_logger, commandName, "the approval evaluation gave no verdict"));
+        }
 
-        AegisLog.VerdictReached(_logger, verdict.Disposition.Name, commandName, request.CorrelationId);
+        AegisLog<AegisToolService>.VerdictReached(_logger, verdict.Disposition.Name, commandName, request.CorrelationId);
 
         if (!verdict.Disposition.AllowsInjection)
         {
@@ -191,30 +198,32 @@ public sealed class AegisToolService
                 disposition = verdict.Disposition.Name,
                 reason = verdict.Reason,
             };
-            return JsonSerializer.Serialize(denyPayload, JsonOptions);
+            return Result<string>.Succeeded(JsonSerializer.Serialize(denyPayload, JsonOptions));
         }
 
-        AegisLog.InjectionStarting(_logger, commandName, request.CorrelationId);
+        AegisLog<AegisToolService>.InjectionStarting(_logger, commandName, request.CorrelationId);
 
         var injectionResult = await _injector.Execute(request, cancellationToken).ConfigureAwait(false);
-        if (!injectionResult.IsSuccess || injectionResult.Value is null)
+        if (!injectionResult.HasSucceeded(out var injection))
         {
-            var reason = injectionResult.CurrentMessage;
-            return reason is not null
-                ? Error(reason)
-                : Error(AegisLog.InjectionFailed(_logger, commandName, "injection reported failure without a message").Message);
+            return injectionResult.PassUp<string>();
         }
 
-        AegisLog.InjectionSucceeded(_logger, commandName, injectionResult.Value.CorrelationId);
+        if (injection is null)
+        {
+            return Failure.From(AegisLog<AegisToolService>.InjectionFailed(_logger, commandName, "the injection gave no outcome"));
+        }
+
+        AegisLog<AegisToolService>.InjectionSucceeded(_logger, commandName, injection.CorrelationId);
 
         var successPayload = new
         {
             success = true,
-            correlationId = injectionResult.Value.CorrelationId,
-            @ref = injectionResult.Value.Reference,
+            correlationId = injection.CorrelationId,
+            @ref = injection.Reference,
         };
 
-        return JsonSerializer.Serialize(successPayload, JsonOptions);
+        return Result<string>.Succeeded(JsonSerializer.Serialize(successPayload, JsonOptions));
     }
 
     /// <summary>
@@ -272,10 +281,17 @@ public sealed class AegisToolService
         return null;
     }
 
-    private string ReadFailed(string? reason, string toolName) =>
-        reason is not null
-            ? Error(reason)
-            : Error(AegisLog.CommandsNotRead(_logger, toolName).Message);
+    // A tool answers text, so the reason of a failure goes to the agent in that text.
+    private string Answer<T>(Result<T> result, string toolName, Func<T, string> describe)
+        where T : class
+    {
+        if (!result.HasSucceeded(out var value))
+            return Error(result.CurrentMessage ?? string.Empty);
+
+        return value is null
+            ? Error(AegisLog<AegisToolService>.CommandsNotRead(_logger, toolName).Message)
+            : describe(value);
+    }
 
     private static string Error(string message) =>
         JsonSerializer.Serialize(new { success = false, error = message }, JsonOptions);

@@ -20,8 +20,8 @@ public sealed class NearestCommandBuilderTests
     {
         var result = Whole().Build();
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var call = result.Value;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var call = resultValue;
         call.Target.DataStore.ShouldBe("TechComDb");
         call.Target.Container.ShouldBe("ConversationPassage");
         var command = call.Command.ShouldBeOfType<NearestCommand<object>>();
@@ -40,7 +40,7 @@ public sealed class NearestCommandBuilderTests
         var result = Vectorized.Nearest<object>("TechComDb", "tc", "ConversationPassage")
             .Metric(VectorMetrics.Cosine).Take(10).Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("VectorField");
     }
@@ -53,7 +53,7 @@ public sealed class NearestCommandBuilderTests
         var result = Vectorized.Nearest<object>("TechComDb", "tc", "ConversationPassage")
             .To("Vector", [1f]).Take(10).Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Metric");
     }
@@ -65,7 +65,7 @@ public sealed class NearestCommandBuilderTests
     {
         var result = Whole().To("Vector", []).Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Vector");
     }
@@ -77,7 +77,7 @@ public sealed class NearestCommandBuilderTests
     {
         var result = Whole().Take(0).Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Take");
     }
@@ -90,7 +90,7 @@ public sealed class NearestCommandBuilderTests
         var result = Vectorized.Nearest<object>("TechComDb", "tc", "")
             .To("Vector", [1f]).Metric(VectorMetrics.Dot).Take(1).Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("ContainerName");
     }

@@ -37,11 +37,11 @@ public sealed class PipelineTransformConfigurationMapperTests
         };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var config = result.Value![0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var config = resultValue![0];
         config.GroupByFields.Count.ShouldBe(1);
         config.GroupByFields[0].FieldName.ShouldBe("TeamId");
         config.Aggregations.Count.ShouldBe(1);
@@ -59,7 +59,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         var request = new CreatePipelineTransformRequest { IsEnabled = true, Name = "Agg1", OperationType = "Aggregate" };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -91,11 +91,11 @@ public sealed class PipelineTransformConfigurationMapperTests
         };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var config = result.Value![0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var config = resultValue![0];
         config.Lookups.Count.ShouldBe(2);
         config.Lookups[0].LookupValueField.ShouldBe("Name");
         config.Lookups[1].LookupValueField.ShouldBe("Region");
@@ -112,7 +112,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         var request = new CreatePipelineTransformRequest { IsEnabled = true, Name = "Lookup1", OperationType = "Lookup" };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -142,7 +142,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -170,11 +170,11 @@ public sealed class PipelineTransformConfigurationMapperTests
         };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var config = result.Value![0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var config = resultValue![0];
         config.Calculations.Count.ShouldBe(1);
         config.Calculations[0].OutputField.ShouldBe("Double");
         config.Calculations[0].Expression.ShouldBe("Age * 2");
@@ -189,7 +189,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         var request = new CreatePipelineTransformRequest { IsEnabled = true, Name = "Calc1", OperationType = "Calculate" };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -209,11 +209,11 @@ public sealed class PipelineTransformConfigurationMapperTests
         var request = new CreatePipelineTransformRequest { IsEnabled = true, Name = "Filter1", OperationType = "Filter", FilterExpression = "Age >= 18" };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value![0].FilterExpression.ShouldBe("Age >= 18");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue![0].FilterExpression.ShouldBe("Age >= 18");
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         var request = new CreatePipelineTransformRequest { IsEnabled = true, Name = "Filter1", OperationType = "Filter" };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -245,7 +245,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         var request = new CreatePipelineTransformRequest { IsEnabled = true, Name = "Weird1", OperationType = "Median" };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -261,7 +261,7 @@ public sealed class PipelineTransformConfigurationMapperTests
     {
         var request = new CreatePipelineTransformRequest { IsEnabled = true, Name = "Weird1", OperationType = "Median" };
 
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         result.Code!.FormatClientMessage(result.Details)
             .ShouldBe("Pipeline step 'Weird1' is invalid: Unknown transform type 'Median'");
@@ -280,15 +280,15 @@ public sealed class PipelineTransformConfigurationMapperTests
         };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map(requests, NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map(requests, NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
-        result.Value[0].OperationType.ShouldBe("Filter");
-        result.Value[1].OperationType.ShouldBe("Filter");
-        result.Value[0].Id.ShouldNotBe(result.Value[1].Id);
-        result.Value[0].Id.ShouldNotBe(Guid.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
+        resultValue[0].OperationType.ShouldBe("Filter");
+        resultValue[1].OperationType.ShouldBe("Filter");
+        resultValue[0].Id.ShouldNotBe(resultValue[1].Id);
+        resultValue[0].Id.ShouldNotBe(Guid.Empty);
     }
 
     [Fact]
@@ -304,7 +304,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         };
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map(requests, NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map(requests, NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -325,11 +325,11 @@ public sealed class PipelineTransformConfigurationMapperTests
         request.IsEnabled = false;
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value![0].IsEnabled.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue![0].IsEnabled.ShouldBeFalse();
     }
 
     [Fact]
@@ -342,7 +342,7 @@ public sealed class PipelineTransformConfigurationMapperTests
         request.IsEnabled = null;
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineTransformConfigurationMapperTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();

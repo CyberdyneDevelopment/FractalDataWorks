@@ -24,6 +24,25 @@ public class GraphPayload
     /// <summary>Gets or sets what the pipeline is for.</summary>
     public string? Description { get; set; }
 
+    /// <summary>
+    /// Gets or sets the pipeline's implementation, its type (<c>Graph</c>, <c>Interactive</c>, any pipeline type that saves a graph; FDW-6718). A create states it, and nothing stands in
+    /// when it is left out. An update may leave it out (the stored type is kept) and is refused when it states another. A read shows it. A draft may leave it out, and its answer then says
+    /// the requirements of the type were not judged.
+    /// </summary>
+    public string? Implementation { get; set; }
+
+    /// <summary>Gets or sets the template of the key a run claims (FDW-6141); a type may allow it and no type requires it. Stored; not applied until the claim of FDW-6629.</summary>
+    public string? ClaimKeyTemplate { get; set; }
+
+    /// <summary>Gets or sets the name of the rule that says what a run found half-done after a restart does (FDW-6141); the Interactive type requires it.</summary>
+    public string? HalfDoneRule { get; set; }
+
+    /// <summary>Gets or sets the most seconds a run may take (FDW-6141); the Interactive type requires it, and it may not exceed the ceiling the settings state.</summary>
+    public int? MaxRunSeconds { get; set; }
+
+    /// <summary>Gets or sets the most steps a run may take (FDW-6141); the Interactive type requires it, and it may not exceed the ceiling the settings state.</summary>
+    public int? MaxSteps { get; set; }
+
     /// <summary>Gets or sets whether the pipeline is enabled; a save states it.</summary>
     public bool? IsEnabled { get; set; }
 
@@ -69,6 +88,9 @@ public class GraphPayload
     /// <summary>Gets or sets the variables the graph declares, in scope in every component.</summary>
     public IList<GraphVariablePayload> Variables { get; set; } = [];
 
+    /// <summary>Gets or sets the outputs the graph gives back to the pipeline that starts it (FDW-6136).</summary>
+    public IList<GraphOutputPayload> Outputs { get; set; } = [];
+
     /// <summary>Gets or sets the parameters the graph declares at design time (FDW-1549).</summary>
     public IList<GraphParameterPayload> Parameters { get; set; } = [];
 
@@ -84,4 +106,18 @@ public class GraphPayload
 
     /// <summary>Gets or sets the outputs that are deliberately not linked: their rows are discarded.</summary>
     public IList<GraphNodePayload> Dropped { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets what an abstract pipeline says it will read and write (FDW-8724). A graph with no components is abstract and must state at least one of these to be
+    /// saved: it cannot be started, and it becomes real, under the same Id, in the save that gives it components, which states none.
+    /// </summary>
+    public IList<GraphIntendedFlowPayload> IntendedFlows { get; set; } = [];
+
+    /// <summary>Gets or sets whether the pipeline is abstract: it has no components (FDW-8724). Answered, never read from a request.</summary>
+    public bool IsAbstract { get; set; }
+
+    /// <summary>Gets or sets the workspace, by name, that owns the new pipeline (FDW-9475): its Owns row is written there in the same unit as the pipeline, and the default
+    /// placement does not run. A workspace that is not there, is another tenant's, or that the caller may not add to refuses the create; it never falls back to the
+    /// default workspace. <see langword="null"/> places it as before. Read on create only.</summary>
+    public string? OwningWorkspace { get; set; }
 }

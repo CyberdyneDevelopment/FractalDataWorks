@@ -27,19 +27,20 @@ namespace Fdw.Services.Authorization;
 internal static class RoleOwnedGrants
 {
     /// <summary>Returns the grants of <paramref name="role"/> that its owning tenant wrote.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="role">The role.</param>
     /// <param name="grants">Every role/permission row, of every role and tenant.</param>
     /// <param name="logger">Logs each grant that is not counted.</param>
     /// <returns>The counted grants, in catalogue order.</returns>
-    public static List<IRolePermissionImplementationConfiguration> Of(
+    public static List<IRolePermissionImplementationConfiguration> Of<TOwner>(
         IRoleImplementationConfiguration role,
         IReadOnlyList<IRolePermissionImplementationConfiguration> grants,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var counted = new List<IRolePermissionImplementationConfiguration>();
         if (role.TenantId is not { } owner)
         {
-            AuthorizationLog.RoleTenantNotRecorded(logger, role.Name);
+            AuthorizationLog<TOwner>.RoleTenantNotRecorded(logger, role.Name);
             return counted;
         }
 
@@ -55,7 +56,7 @@ internal static class RoleOwnedGrants
                 continue;
             }
 
-            AuthorizationLog.RolePermissionOutsideRoleTenant(
+            AuthorizationLog<TOwner>.RolePermissionOutsideRoleTenant(
                 logger, role.Name, owner.ToString("D"), grant.PermissionId.ToString("D"),
                 grant.TenantId is { } tenant ? tenant.ToString("D") : "(none)");
         }

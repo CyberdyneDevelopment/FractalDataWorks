@@ -34,7 +34,7 @@ public sealed class GetSecretManagerVersionsCommand : SecretManagerCommandBase, 
         TimeSpan? timeout = null)
         : base("GetSecretVersions", container, secretKey, typeof(IEnumerable<SecretValue>), parameters, metadata, timeout)
     {
-        GetSecretManagerVersionsCommandLog.Constructed(NullLogger<GetSecretManagerVersionsCommand>.Instance, container, secretKey);
+        GetSecretManagerVersionsCommandLog<GetSecretManagerVersionsCommand>.Constructed(NullLogger<GetSecretManagerVersionsCommand>.Instance, container, secretKey);
     }
 
     /// <summary>

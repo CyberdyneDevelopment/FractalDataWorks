@@ -28,4 +28,10 @@ public interface INotificationChannel : ITypeOption<int>
     /// Null means unlimited.
     /// </summary>
     int? MaxMessageLength { get; }
+
+    /// <summary>
+    /// Gets whether a send on this channel needs at least one recipient: a channel that addresses no one by itself, such as email, cannot deliver
+    /// a request that holds none.
+    /// </summary>
+    bool RequiresRecipients { get; }
 }

@@ -52,7 +52,7 @@ public sealed class HealthMonitorService : IHealthMonitorService
         _configuration = configuration;
         _logger = logger ?? NullLogger<HealthMonitorService>.Instance;
 
-        HealthMonitorLog.HealthMonitorInitialized(
+        HealthMonitorLog<HealthMonitorService>.HealthMonitorInitialized(
             _logger,
             _configuration.CheckIntervalSeconds,
             _configuration.HistoryRetentionMinutes);
@@ -73,18 +73,22 @@ public sealed class HealthMonitorService : IHealthMonitorService
     public bool IsAvailable => true;
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<T>.Failure(HealthMonitorLog.CommandsNotSupported(_logger, Id)));
+    [ReturnsResultCodes(90004)]
+    public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<T>>(Failure.From(HealthMonitorLog<HealthMonitorService>.CommandsNotSupported(_logger, Id)));
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Failure(HealthMonitorLog.CommandsNotSupported(_logger, Id)));
+    [ReturnsResultCodes(90004)]
+    public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(HealthMonitorLog<HealthMonitorService>.CommandsNotSupported(_logger, Id)));
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<SystemHealthSnapshot>> GetSystemHealth(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<SystemHealthSnapshot>> GetSystemHealth(CancellationToken cancellationToken = default)
     {
         var checkables = _healthCheckables.ToList();
-        HealthMonitorLog.SystemHealthCheckStarting(_logger, checkables.Count);
+        HealthMonitorLog<HealthMonitorService>.SystemHealthCheckStarting(_logger, checkables.Count);
 
         var serviceSnapshots = new List<ServiceHealthSnapshot>();
         IHealthState worstStatus = HealthyState;
@@ -93,7 +97,10 @@ public sealed class HealthMonitorService : IHealthMonitorService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var snapshot = await CheckService(checkable, cancellationToken).ConfigureAwait(false);
+            var checkedService = await CheckService(checkable, cancellationToken).ConfigureAwait(false);
+            if (!checkedService.HasSucceeded(out var checkedServiceValue) || checkedServiceValue is not { } snapshot)
+                return checkedService.PassUp<SystemHealthSnapshot>();
+
             serviceSnapshots.Add(snapshot);
 
             if (!snapshot.Status.IsHealthy && worstStatus.IsHealthy)
@@ -114,41 +121,43 @@ public sealed class HealthMonitorService : IHealthMonitorService
         };
 
         if (worstStatus.IsHealthy)
-            HealthMonitorLog.SystemHealthCheckCompleted(_logger, worstStatus.Name);
+            HealthMonitorLog<HealthMonitorService>.SystemHealthCheckCompleted(_logger, worstStatus.Name);
         else
-            HealthMonitorLog.SystemHealthCheckUnhealthy(_logger, worstStatus.Name);
+            HealthMonitorLog<HealthMonitorService>.SystemHealthCheckUnhealthy(_logger, worstStatus.Name);
 
-        return GenericResult<SystemHealthSnapshot>.Success(systemSnapshot);
+        return Result<SystemHealthSnapshot>.Succeeded(systemSnapshot);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ServiceHealthSnapshot>> GetServiceHealth(string serviceName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ServiceHealthSnapshot>> GetServiceHealth(string serviceName, CancellationToken cancellationToken = default)
     {
-        HealthMonitorLog.ServiceHealthCheckStarting(_logger, serviceName);
+        HealthMonitorLog<HealthMonitorService>.ServiceHealthCheckStarting(_logger, serviceName);
 
         var checkable = _healthCheckables.FirstOrDefault(c =>
             string.Equals(c.ServiceName, serviceName, StringComparison.OrdinalIgnoreCase));
 
         if (checkable is null)
         {
-            var message = HealthMonitorLog.ServiceNotFound(_logger, serviceName);
-            return GenericResult<ServiceHealthSnapshot>.Failure(message);
+            var message = HealthMonitorLog<HealthMonitorService>.ServiceNotFound(_logger, serviceName);
+            return Failure.From(message);
         }
 
-        var snapshot = await CheckService(checkable, cancellationToken).ConfigureAwait(false);
-        return GenericResult<ServiceHealthSnapshot>.Success(snapshot);
+        return await CheckService(checkable, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ThroughputData>> GetThroughput(string serviceName, TimeSpan window, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31000)]
+    public Task<Result<ThroughputData>> GetThroughput(string serviceName, TimeSpan window, CancellationToken cancellationToken = default)
     {
-        HealthMonitorLog.GettingThroughput(_logger, serviceName, window.TotalSeconds);
+        HealthMonitorLog<HealthMonitorService>.GettingThroughput(_logger, serviceName, window.TotalSeconds);
 
         var recorded = RecordedItems(_throughputBuffers, serviceName);
         if (recorded is null)
         {
-            var message = HealthMonitorLog.ServiceNotFound(_logger, serviceName);
-            return Task.FromResult(GenericResult<ThroughputData>.Failure(message));
+            var message = HealthMonitorLog<HealthMonitorService>.ServiceNotFound(_logger, serviceName);
+            return Task.FromResult<Result<ThroughputData>>(Failure.From(message));
         }
 
         var cutoff = DateTimeOffset.UtcNow - window;
@@ -185,26 +194,27 @@ public sealed class HealthMonitorService : IHealthMonitorService
             DataPoints = dataPoints
         };
 
-        HealthMonitorLog.ThroughputComputed(
+        HealthMonitorLog<HealthMonitorService>.ThroughputComputed(
             _logger,
             serviceName,
             throughput.RequestsPerSecond,
             throughput.AvgLatencyMs,
             dataPoints.Count);
 
-        return Task.FromResult(GenericResult<ThroughputData>.Success(throughput));
+        return Task.FromResult(Result<ThroughputData>.Succeeded(throughput));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<HealthCheckPoint>>> GetHealthHistory(string serviceName, TimeSpan window, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31000)]
+    public Task<Result<IReadOnlyList<HealthCheckPoint>>> GetHealthHistory(string serviceName, TimeSpan window, CancellationToken cancellationToken = default)
     {
-        HealthMonitorLog.GettingHealthHistory(_logger, serviceName, window.TotalSeconds);
+        HealthMonitorLog<HealthMonitorService>.GettingHealthHistory(_logger, serviceName, window.TotalSeconds);
 
         var recorded = RecordedItems(_historyBuffers, serviceName);
         if (recorded is null)
         {
-            var message = HealthMonitorLog.ServiceNotFound(_logger, serviceName);
-            return Task.FromResult(GenericResult<IReadOnlyList<HealthCheckPoint>>.Failure(message));
+            var message = HealthMonitorLog<HealthMonitorService>.ServiceNotFound(_logger, serviceName);
+            return Task.FromResult<Result<IReadOnlyList<HealthCheckPoint>>>(Failure.From(message));
         }
 
         var cutoff = DateTimeOffset.UtcNow - window;
@@ -213,9 +223,9 @@ public sealed class HealthMonitorService : IHealthMonitorService
             .OrderBy(cp => cp.Timestamp)
             .ToList();
 
-        HealthMonitorLog.HealthHistoryReturned(_logger, history.Count, serviceName);
+        HealthMonitorLog<HealthMonitorService>.HealthHistoryReturned(_logger, history.Count, serviceName);
 
-        return Task.FromResult(GenericResult<IReadOnlyList<HealthCheckPoint>>.Success(history));
+        return Task.FromResult(Result<IReadOnlyList<HealthCheckPoint>>.Succeeded(history));
     }
 
     // Why the registered services decide whether a service exists and the buffers only say what was recorded: a service
@@ -231,10 +241,13 @@ public sealed class HealthMonitorService : IHealthMonitorService
             : null;
     }
 
-    private async Task<ServiceHealthSnapshot> CheckService(IHealthCheckable checkable, CancellationToken cancellationToken)
+    // A failed check is an unhealthy service; a check that neither succeeded nor failed (a cancel) records nothing and passes up whole (FDW-6830).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ServiceHealthSnapshot>> CheckService(IHealthCheckable checkable, CancellationToken cancellationToken)
     {
         var serviceName = checkable.ServiceName;
-        HealthMonitorLog.ServiceHealthCheckStarting(_logger, serviceName);
+        HealthMonitorLog<HealthMonitorService>.ServiceHealthCheckStarting(_logger, serviceName);
 
         var stopwatch = Stopwatch.StartNew();
         IHealthState status;
@@ -245,32 +258,39 @@ public sealed class HealthMonitorService : IHealthMonitorService
             var result = await checkable.CheckHealth(_serviceProvider, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
 
-            if (result.IsSuccess && result.Value is not null)
+            if (result.IsCancelled)
+                return result.PassUp<ServiceHealthSnapshot>();
+
+            if (result.HasSucceeded(out var resultValue) && resultValue is not null)
             {
-                status = result.Value.Status;
-                details = result.Value.Description;
+                status = resultValue.Status;
+                details = resultValue.Description;
             }
             else
             {
                 status = UnhealthyState;
                 details = result.CurrentMessage;
-                HealthMonitorLog.ServiceHealthCheckReturnedFailure(_logger, serviceName, details);
+                // Ended here: a check that failed is the answer that the service is unhealthy, and the snapshot carries its message.
+                result.PassUp().LogAndEnd(_ => HealthMonitorLog<HealthMonitorService>.ServiceHealthCheckReturnedFailure(_logger, serviceName, details));
             }
         }
         catch (Exception ex)
         {
             stopwatch.Stop();
-            HealthMonitorLog.ServiceHealthCheckFailed(_logger, ex, serviceName);
-            status = UnhealthyState;
-            details = ex.Message;
+            // A check that throws is an unhealthy service: it is recorded as one, and the answer carries the exception's message (FDW-7542).
+            return Result<ServiceHealthSnapshot>.Succeeded(Recorded(serviceName, UnhealthyState, ex.Message, stopwatch.Elapsed.TotalMilliseconds), HealthMonitorLog<HealthMonitorService>.ServiceHealthCheckFailed(_logger, ex, serviceName));
         }
 
-        var responseTimeMs = stopwatch.Elapsed.TotalMilliseconds;
+        return Result<ServiceHealthSnapshot>.Succeeded(Recorded(serviceName, status, details, stopwatch.Elapsed.TotalMilliseconds));
+    }
 
+    // Logs how the check ended, adds it to the service's history and throughput buffers, and gives the snapshot of it.
+    private ServiceHealthSnapshot Recorded(string serviceName, IHealthState status, string? details, double responseTimeMs)
+    {
         if (status.IsHealthy)
-            HealthMonitorLog.ServiceHealthCheckCompleted(_logger, serviceName, status.Name, responseTimeMs);
+            HealthMonitorLog<HealthMonitorService>.ServiceHealthCheckCompleted(_logger, serviceName, status.Name, responseTimeMs);
         else
-            HealthMonitorLog.ServiceHealthCheckCompletedUnhealthy(_logger, serviceName, status.Name, responseTimeMs);
+            HealthMonitorLog<HealthMonitorService>.ServiceHealthCheckCompletedUnhealthy(_logger, serviceName, status.Name, responseTimeMs);
 
         var startTime = _serviceStartTimes.GetOrAdd(serviceName, DateTimeOffset.UtcNow);
 

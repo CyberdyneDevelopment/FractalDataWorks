@@ -56,17 +56,20 @@ public abstract class CalculationNodeBase : TypeOptionBase<CalculationNodeBase>,
     public virtual Type ResultType(CalculationNode node, Type expected, IReadOnlyList<Type> operandTypes) => typeof(decimal);
 
     /// <inheritdoc />
-    public virtual IGenericResult Check(CalculationNode node, ICalculationScope scope) => GenericResult.Success();
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result Check(CalculationNode node, ICalculationScope scope) => Result.Succeeded();
 
     /// <inheritdoc />
     public abstract Expression Emit(NodeEmission emission);
 
     /// <summary>Builds the refusal for a node member that is missing, unwanted or out of range.</summary>
     /// <param name="node">The node.</param>
+    /// <param name="scope">The scope being checked; its logger gets the refusal's line.</param>
     /// <param name="reason">What is wrong.</param>
     /// <returns>The failed result.</returns>
-    protected static IGenericResult Invalid(CalculationNode node, string reason) =>
-        GenericResult.Failure(
-            CalculationTreeResultCodes.ByName("NodeMemberInvalid"),
-            ResultDetails.Create("node", node.Describe(), "reason", reason));
+    [ReturnsResultCodes(22012)]
+    protected static Result Invalid(CalculationNode node, ICalculationScope scope, string reason) =>
+        Failure.From(CalculationTreeResultCodes.ByName("NodeMemberInvalid"),
+            scope.Logger, ResultDetails.Create("node", node.Describe(), "reason", reason));
 }

@@ -29,7 +29,7 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
     private readonly IETagProvider? _etagProvider;
 
     /// <summary>Initializes a new instance of the <see cref="CrudGetEndpointBase{TRequest, TDetail}"/> class.</summary>
-    protected CrudGetEndpointBase(ILogger logger, IETagProvider? etagProvider = null)
+    protected CrudGetEndpointBase(ILogger<CrudGetEndpointBase<TRequest, TDetail>> logger, IETagProvider? etagProvider = null)
     {
         Logger = logger;
         _etagProvider = etagProvider;
@@ -117,7 +117,7 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CrudGetEndpointBase<TRequest, TDetail>> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -169,7 +169,7 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
                         var ifNoneMatch = HttpContext.Request.Headers.IfNoneMatch.ToString();
                         if (string.Equals(etag, ifNoneMatch, StringComparison.Ordinal))
                         {
-                            ETagLogger.ETagComputed(Logger, ETagContainerName, etag);
+                            ETagLogger<CrudGetEndpointBase<TRequest, TDetail>>.ETagComputed(Logger, ETagContainerName, etag);
                             await Send.NotModifiedAsync(ct).ConfigureAwait(false);
                             return;
                         }
@@ -197,13 +197,13 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
 
             var result = await FindByIdentifier(req, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                await SendErrorResponse(result, ct).ConfigureAwait(false);
+                await SendErrorResponse(result.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            if (result.Value is null)
+            if (resultValue is null)
             {
                 OnNotFound(resourceName);
                 await Send.ResultAsync(TypedResults.Json(NotFoundProblem($"{ResourceName} '{resourceName}' was not found."), statusCode: 404)).ConfigureAwait(false);
@@ -211,11 +211,11 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
             }
 
             OnAfterGet(resourceName);
-            await SendFound(result.Value!, ct).ConfigureAwait(false);
+            await SendFound(resultValue!, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<CrudGetEndpointBase<TRequest, TDetail>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = msg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -230,7 +230,9 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
     /// <summary>
     /// Finds the resource by its identifier. Return a result with null value for 404.
     /// </summary>
-    protected abstract Task<IGenericResult<TDetail?>> FindByIdentifier(TRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail?>> FindByIdentifier(TRequest request, CancellationToken ct);
 
     /// <summary>
     /// Extracts the human-readable resource identifier from the request (for logging).
@@ -285,41 +287,41 @@ public abstract class CrudGetEndpointBase<TRequest, TDetail> : Endpoint<TRequest
     protected async Task<bool> SendPageWhenAsked<TItem>(IReadOnlyList<TItem> items, Func<TItem, ListSearch, bool> selects, CancellationToken ct)
     {
         var paged = QueryFlag.Read(HttpContext, "paged", Logger);
-        if (paged.IsFailure)
+        if (!paged.HasSucceeded(out var pagedValue))
         {
-            await SendErrorResponse(paged, ct).ConfigureAwait(false);
+            await SendErrorResponse(paged.PassUp(), ct).ConfigureAwait(false);
             return true;
         }
 
-        if (!paged.Value)
+        if (!pagedValue)
             return false;
 
-        var paging = PaginationQuery.Parse(HttpContext, Logger);
-        if (paging.IsFailure)
+        var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
+        if (!paging.HasSucceeded(out var pagingValue))
         {
-            await SendErrorResponse(paging, ct).ConfigureAwait(false);
+            await SendErrorResponse(paging.PassUp(), ct).ConfigureAwait(false);
             return true;
         }
 
         var search = ListSearch.Parse(HttpContext, Logger);
-        if (search.IsFailure)
+        if (!search.HasSucceeded(out var searchValue))
         {
-            await SendErrorResponse(search, ct).ConfigureAwait(false);
+            await SendErrorResponse(search.PassUp(), ct).ConfigureAwait(false);
             return true;
         }
 
-        var selected = items.Where(item => selects(item, search.Value!)).ToList();
-        await Send.ResultAsync(TypedResults.Json(ListWindow.Of(selected, paging.Value!, search.Value!.IncludeTotal))).ConfigureAwait(false);
+        var selected = items.Where(item => selects(item, searchValue!)).ToList();
+        await Send.ResultAsync(TypedResults.Json(ListWindow.Of(selected, pagingValue!, searchValue!.IncludeTotal))).ConfigureAwait(false);
         return true;
     }
 
     /// <summary>
     /// Sends an error response when FindByIdentifier fails.
     /// </summary>
-    protected virtual Task SendErrorResponse(IGenericResult result, CancellationToken ct)
+    protected virtual Task SendErrorResponse(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct);
     }
 
     /// <summary>Builds the RFC 7807 body for a resource that does not exist.</summary>

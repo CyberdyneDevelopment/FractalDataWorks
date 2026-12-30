@@ -12,13 +12,13 @@ namespace Fdw.Web.RestEndpoints.Tests.Base;
 // Test implementation for CommandEndpointBase with result
 public class TestCommandEndpoint : CommandEndpointBase<TestCommand, TestCommandResult>
 {
-    private readonly Func<TestCommand, CancellationToken, Task<IGenericResult<TestCommandResult>>> _executeFunc;
-    private readonly Func<TestCommand, CancellationToken, Task<IGenericResult>>? _authFunc;
+    private readonly Func<TestCommand, CancellationToken, Task<Result<TestCommandResult>>> _executeFunc;
+    private readonly Func<TestCommand, CancellationToken, Task<Result>>? _authFunc;
     private readonly string[]? _requiredRoles;
 
     public TestCommandEndpoint(
-        Func<TestCommand, CancellationToken, Task<IGenericResult<TestCommandResult>>> executeFunc,
-        Func<TestCommand, CancellationToken, Task<IGenericResult>>? authFunc = null,
+        Func<TestCommand, CancellationToken, Task<Result<TestCommandResult>>> executeFunc,
+        Func<TestCommand, CancellationToken, Task<Result>>? authFunc = null,
         string[]? requiredRoles = null)
         : base(NullLogger<GenericEndpointBase<TestCommand, TestCommandResult>>.Instance)
     {
@@ -27,12 +27,12 @@ public class TestCommandEndpoint : CommandEndpointBase<TestCommand, TestCommandR
         _requiredRoles = requiredRoles;
     }
 
-    protected override Task<IGenericResult<TestCommandResult>> ExecuteCommand(TestCommand command, CancellationToken ct)
+    protected override Task<Result<TestCommandResult>> ExecuteCommand(TestCommand command, CancellationToken ct)
     {
         return _executeFunc(command, ct);
     }
 
-    protected override Task<IGenericResult> CheckCommandAuthorization(TestCommand command, CancellationToken ct)
+    protected override Task<Result> CheckCommandAuthorization(TestCommand command, CancellationToken ct)
     {
         return _authFunc?.Invoke(command, ct) ?? base.CheckCommandAuthorization(command, ct);
     }
@@ -44,30 +44,30 @@ public class TestCommandEndpoint : CommandEndpointBase<TestCommand, TestCommandR
 
     // Public wrappers for testing protected methods
     public string[] PublicGetRequiredRoles() => GetRequiredRoles();
-    public Task<IGenericResult> PublicCheckCommandAuthorizationAsync(TestCommand command, CancellationToken ct) => CheckCommandAuthorization(command, ct);
-    public Task<IGenericResult<TestCommandResult>> PublicExecuteCommandAsync(TestCommand command, CancellationToken ct) => ExecuteCommand(command, ct);
+    public Task<Result> PublicCheckCommandAuthorizationAsync(TestCommand command, CancellationToken ct) => CheckCommandAuthorization(command, ct);
+    public Task<Result<TestCommandResult>> PublicExecuteCommandAsync(TestCommand command, CancellationToken ct) => ExecuteCommand(command, ct);
     public Task<object> PublicExecute(TestCommand command, CancellationToken ct) => Execute(command, ct);
-    public Task<IGenericResult> PublicCheckAuthorizationAsync(TestCommand command, CancellationToken ct) => CheckAuthorization(command, ct);
+    public Task<Result> PublicCheckAuthorizationAsync(TestCommand command, CancellationToken ct) => CheckAuthorization(command, ct);
 }
 
 // Test implementation for void CommandEndpointBase
 public class TestVoidCommandEndpoint : CommandEndpointBase<TestCommand>
 {
-    private readonly Func<TestCommand, CancellationToken, Task<IGenericResult>> _executeFunc;
+    private readonly Func<TestCommand, CancellationToken, Task<Result>> _executeFunc;
 
-    public TestVoidCommandEndpoint(Func<TestCommand, CancellationToken, Task<IGenericResult>> executeFunc)
+    public TestVoidCommandEndpoint(Func<TestCommand, CancellationToken, Task<Result>> executeFunc)
         : base(NullLogger<GenericEndpointBase<TestCommand, object>>.Instance)
     {
         _executeFunc = executeFunc;
     }
 
-    protected override Task<IGenericResult> ExecuteVoidCommand(TestCommand command, CancellationToken ct)
+    protected override Task<Result> ExecuteVoidCommand(TestCommand command, CancellationToken ct)
     {
         return _executeFunc(command, ct);
     }
 
     // Public wrapper for testing protected method
-    public Task<IGenericResult> PublicExecuteCommandAsync(TestCommand command, CancellationToken ct) => ExecuteVoidCommand(command, ct);
+    public Task<Result> PublicExecuteCommandAsync(TestCommand command, CancellationToken ct) => ExecuteVoidCommand(command, ct);
     public Task<object> PublicExecute(TestCommand command, CancellationToken ct) => Execute(command, ct);
 }
 
@@ -91,8 +91,8 @@ public class CommandEndpointTests
     {
         // Arrange & Act
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(new TestCommandResult { Success = true })));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(new TestCommandResult { Success = true })));
 
         // Assert
         endpoint.ShouldNotBeNull();
@@ -105,8 +105,8 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(new TestCommandResult())));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(new TestCommandResult())));
 
         // Act
         var roles = endpoint.PublicGetRequiredRoles();
@@ -124,8 +124,8 @@ public class CommandEndpointTests
         // Arrange
         var customRoles = new[] { "Admin", "Manager" };
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(new TestCommandResult())),
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(new TestCommandResult())),
             null,
             customRoles);
 
@@ -143,15 +143,14 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(new TestCommandResult())));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(new TestCommandResult())));
         var command = new TestCommand();
 
         // Act
         var result = await endpoint.PublicCheckCommandAuthorizationAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeTrue();
     }
 
@@ -162,16 +161,15 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(new TestCommandResult())),
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("Not authorized"))));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(new TestCommandResult())),
+            (cmd, ct) => Task.FromResult<Result>(Failure.From(new GenericMessage("Not authorized"))));
         var command = new TestCommand();
 
         // Act
         var result = await endpoint.PublicCheckCommandAuthorizationAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldBe("Not authorized");
     }
@@ -183,7 +181,7 @@ public class CommandEndpointTests
     {
         // Arrange & Act
         var endpoint = new TestVoidCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Success()));
+            (cmd, ct) => Task.FromResult<Result>(Result.Succeeded()));
 
         // Assert
         endpoint.ShouldNotBeNull();
@@ -196,14 +194,13 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestVoidCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Success()));
+            (cmd, ct) => Task.FromResult<Result>(Result.Succeeded()));
         var command = new TestCommand { Action = "test" };
 
         // Act
         var result = await endpoint.PublicExecuteCommandAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeTrue();
     }
 
@@ -214,18 +211,14 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestVoidCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Success()));
+            (cmd, ct) => Task.FromResult<Result>(Result.Succeeded()));
         var command = new TestCommand { Action = "test" };
 
         // Act
         var result = await endpoint.PublicExecute(command, TestContext.Current.CancellationToken);
 
-        // Assert
-        result.ShouldNotBeNull();
-        var genericResult = result as IGenericResult<object>;
-        genericResult.ShouldNotBeNull();
-        genericResult.IsSuccess.ShouldBeTrue();
-        genericResult.Value.ShouldNotBeNull();
+        // Assert: a void command's endpoint answers object, so its success is a Result<object>.
+        result.ShouldBeOfType<Result<object>>().ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     [Fact]
@@ -235,14 +228,13 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestVoidCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("Command failed"))));
+            (cmd, ct) => Task.FromResult<Result>(Failure.From(new GenericMessage("Command failed"))));
         var command = new TestCommand { Action = "test" };
 
         // Act
         var result = await endpoint.PublicExecuteCommandAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldBe("Command failed");
     }
@@ -254,14 +246,13 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestVoidCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage((string)null!))));
+            (cmd, ct) => Task.FromResult<Result>(Failure.From(new GenericMessage((string)null!))));
         var command = new TestCommand { Action = "test" };
 
         // Act
         var result = await endpoint.PublicExecuteCommandAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeFalse();
         // A failure built with no message carries the named UnstatedFailure, and the wrapped result keeps it (FDW-3580).
         result.FailureReason().Code.ShouldBe(UnstatedFailure.Code);
@@ -274,16 +265,15 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(new TestCommandResult())),
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Success()));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(new TestCommandResult())),
+            (cmd, ct) => Task.FromResult<Result>(Result.Succeeded()));
         var command = new TestCommand();
 
         // Act
         var result = await endpoint.PublicCheckAuthorizationAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeTrue();
     }
 
@@ -294,16 +284,15 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(new TestCommandResult())),
-            (cmd, ct) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("Authorization failed"))));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(new TestCommandResult())),
+            (cmd, ct) => Task.FromResult<Result>(Failure.From(new GenericMessage("Authorization failed"))));
         var command = new TestCommand();
 
         // Act
         var result = await endpoint.PublicCheckAuthorizationAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldBe("Authorization failed");
     }
@@ -316,17 +305,16 @@ public class CommandEndpointTests
         // Arrange
         var expectedResult = new TestCommandResult { Success = true, Data = "test data" };
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Success(expectedResult)));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Result<TestCommandResult>.Succeeded(expectedResult)));
         var command = new TestCommand { Action = "test" };
 
         // Act
         var result = await endpoint.PublicExecuteCommandAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expectedResult);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expectedResult);
     }
 
     [Fact]
@@ -336,16 +324,44 @@ public class CommandEndpointTests
     {
         // Arrange
         var endpoint = new TestCommandEndpoint(
-            (cmd, ct) => Task.FromResult<IGenericResult<TestCommandResult>>(
-                GenericResult<TestCommandResult>.Failure(new GenericMessage("Command execution failed"))));
+            (cmd, ct) => Task.FromResult<Result<TestCommandResult>>(
+                Failure.From(new GenericMessage("Command execution failed"))));
         var command = new TestCommand { Action = "test" };
 
         // Act
         var result = await endpoint.PublicExecuteCommandAsync(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldBe("Command execution failed");
+    }
+
+    // HandleAsync answers a failure with 400 only when it arrives as the endpoint's own Result type; any other object is answered 2xx.
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(ArgumentException))]
+    public async Task Execute_CaughtException_AnswersAFailureOfTheResultType(Type exceptionType)
+    {
+        var endpoint = new TestCommandEndpoint((cmd, ct) => Task.FromException<Result<TestCommandResult>>((Exception)Activator.CreateInstance(exceptionType)!));
+
+        var result = await endpoint.PublicExecute(new TestCommand(), TestContext.Current.CancellationToken);
+
+        result.ShouldBeOfType<Result<TestCommandResult>>().IsFailure.ShouldBeTrue();
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(ArgumentException))]
+    public async Task Execute_CaughtExceptionOfAVoidCommand_AnswersAFailureOfObject(Type exceptionType)
+    {
+        var endpoint = new TestVoidCommandEndpoint((cmd, ct) => Task.FromException<Result>((Exception)Activator.CreateInstance(exceptionType)!));
+
+        var result = await endpoint.PublicExecute(new TestCommand(), TestContext.Current.CancellationToken);
+
+        result.ShouldBeOfType<Result<object>>().IsFailure.ShouldBeTrue();
     }
 }

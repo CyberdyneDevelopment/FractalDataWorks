@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 
 namespace Fdw.Data.Http.Containers;
@@ -8,20 +9,29 @@ namespace Fdw.Data.Http.Containers;
 /// Container type for REST API endpoints.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(ContainerTypes), "Endpoint", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(ContainerTypes), "Endpoint")]
 public sealed class EndpointContainerType : ContainerTypeBase
 {
-    /// <summary>
-    /// Singleton instance of EndpointContainerType.
-    /// </summary>
-    public static readonly EndpointContainerType Instance = new();
+    /// <summary>Whether an endpoint container that states nothing flattens nested objects. A host can change it at registration.</summary>
+    [PlatformDefault]
+    public bool DefaultFlattenNestedObjects { get; set; }
 
-    private EndpointContainerType()
+    /// <summary>The separator of an endpoint container that states none. A host can change it at registration.</summary>
+    [PlatformDefault]
+    public string DefaultFlattenSeparator { get; set; }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EndpointContainerType"/> class.
+    /// </summary>
+    public EndpointContainerType()
         : base(
             name: "Endpoint",
             displayName: "REST Endpoint",
             description: "REST API endpoint container with HTTP method support",
-            supportsSchemaDiscovery: true)
+            supportsSchemaDiscovery: true,
+            supportedOperations: ["Query"])
     {
+        DefaultFlattenNestedObjects = false;
+        DefaultFlattenSeparator = ".";
     }
 }

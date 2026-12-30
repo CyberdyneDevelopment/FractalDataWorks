@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Fdw.TUI.Management.Navigation;
@@ -15,6 +16,7 @@ public interface IScreen
     /// <summary>
     /// Shows the screen and returns a navigation result.
     /// </summary>
+    /// <param name="cancellationToken">Cancels the screen.</param>
     /// <returns>The navigation result indicating what to do next.</returns>
-    Task<NavigationResult> Show();
+    Task<NavigationResult> Show(CancellationToken cancellationToken = default);
 }

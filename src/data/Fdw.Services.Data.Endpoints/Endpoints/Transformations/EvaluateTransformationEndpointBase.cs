@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
@@ -9,6 +8,7 @@ using Fdw.Services.Calculations.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Web.RestEndpoints.Query;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,11 +34,11 @@ public abstract class EvaluateTransformationEndpointBase : Endpoint<EvaluateTran
     protected EvaluateTransformationEndpointBase(ILogger<EvaluateTransformationEndpointBase> logger, IFilterCalculations calculations)
     {
         Logger = logger ?? NullLogger<EvaluateTransformationEndpointBase>.Instance;
-        _calculations = calculations ?? throw new ArgumentNullException(nameof(calculations));
+        _calculations = calculations;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<EvaluateTransformationEndpointBase> Logger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -51,7 +51,7 @@ public abstract class EvaluateTransformationEndpointBase : Endpoint<EvaluateTran
             s.Summary = "Evaluate a Built transformation";
             s.Description =
                 "Evaluates a Built transformation that keeps one result, with a value for each input it declares, and answers the value " +
-                "and its kind (Number or DateTime). The body is an object with an inputs member (an empty object for none). An unknown " +
+                "and its kind (Number, Date or DateTime). The body is an object with an inputs member (an empty object for none). An unknown " +
                 "name, a missing input or an input of the wrong type is refused with the reason.";
         });
     }
@@ -60,56 +60,48 @@ public abstract class EvaluateTransformationEndpointBase : Endpoint<EvaluateTran
     public override async Task HandleAsync(EvaluateTransformationRequest req, CancellationToken ct)
     {
         var inputs = Inputs(req);
-        if (inputs.IsFailure)
+        if (!inputs.HasSucceeded(out var inputsValue))
         {
-            await SendFailure(inputs).ConfigureAwait(false);
+            await SendFailure(inputs.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var evaluated = await _calculations.Evaluate(req.Name, inputs.Value!, ct).ConfigureAwait(false);
-        if (evaluated.IsFailure)
+        var evaluated = await _calculations.Evaluate(req.Name, inputsValue!, ct).ConfigureAwait(false);
+        if (!evaluated.HasSucceeded(out var evaluatedValue))
         {
-            await SendFailure(evaluated).ConfigureAwait(false);
+            await SendFailure(evaluated.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var kind = CalculationValueKinds.OfClrType(evaluated.Value!.ValueType);
+        var kind = CalculationValueKinds.OfClrType(evaluatedValue!.ValueType);
         await Send.OkAsync(
-            new EvaluateTransformationResponse { Value = evaluated.Value.Value, ValueType = kind.Name, DataType = kind.DataTypeName }, ct)
+            new EvaluateTransformationResponse { Value = evaluatedValue.Value, ValueType = kind.Name, DataType = kind.DataTypeName }, ct)
             .ConfigureAwait(false);
     }
 
-    private async Task SendFailure(IGenericResult failure)
+    private async Task SendFailure(Result failure, CancellationToken cancellationToken)
     {
         var (statusCode, problem) = ResultHttpStatusMapper.Map(failure, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    // A Number input takes a JSON number and a Flag input true or false; the calculation checks each against what it declares.
-    private IGenericResult<IReadOnlyDictionary<string, object?>> Inputs(EvaluateTransformationRequest req)
+    // A Number input takes a JSON number, a Flag input true or false and a Date input a text written yyyy-MM-dd; the calculation checks each against what it declares.
+    [ReturnsResultCodes(21000)]
+    private Result<IReadOnlyDictionary<string, object?>> Inputs(EvaluateTransformationRequest req)
     {
         var values = new Dictionary<string, object?>(req.Inputs.Count, StringComparer.Ordinal);
         foreach (var input in req.Inputs)
         {
-#pragma warning disable FDW018 // External System.Text.Json JsonValueKind enum — cannot convert to TypeCollection
-            switch (input.Value.ValueKind)
+            var kind = JsonInputKinds.ByValueKind(input.Value.ValueKind);
+            var read = ReferenceEquals(kind, JsonInputKinds.NotFound) ? null : kind.Read(input.Value);
+            if (read is null)
             {
-                case JsonValueKind.Number when input.Value.TryGetDecimal(out var number):
-                    values[input.Key] = number;
-                    break;
-                case JsonValueKind.True:
-                    values[input.Key] = true;
-                    break;
-                case JsonValueKind.False:
-                    values[input.Key] = false;
-                    break;
-                default:
-                    return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                        FilterCalculationLog.InputWrongType(Logger, req.Name, input.Key, "Number or Flag", input.Value.ValueKind.ToString()));
+                return Failure.From(FilterCalculationLog<EvaluateTransformationEndpointBase>.InputWrongType(Logger, req.Name, input.Key, "Number, Flag or Date", input.Value.ValueKind.ToString()));
             }
-#pragma warning restore FDW018
+
+            values[input.Key] = read;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(values);
+        return Result<IReadOnlyDictionary<string, object?>>.Succeeded(values);
     }
 }

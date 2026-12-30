@@ -13,10 +13,6 @@ public class TenantTypeBaseTests
     [ExcludeFromCodeCoverage]
     private sealed class TestTenant : TenantTypeBase
     {
-        public TestTenant(TenantConfiguration configuration) : base(configuration)
-        {
-        }
-
         public TestTenant(
             Guid id,
             string name,
@@ -25,8 +21,10 @@ public class TenantTypeBaseTests
             string? connectionName = null,
             ITenantTheme? theme = null,
             ITenantOptions? options = null,
-            IEnumerable<string>? availableRoles = null)
-            : base(id, name, slug, theme ?? StatedTheme, isSelectable: true, orgPrefix: orgPrefix, connectionName: connectionName, options: options ?? StatedOptions, availableRoles: availableRoles ?? StatedRoles)
+            IEnumerable<string>? availableRoles = null,
+            string implementation = "Normal",
+            bool isPermanent = false)
+            : base(id, name, slug, theme ?? StatedTheme, isSelectable: true, implementation, isPermanent, orgPrefix: orgPrefix, connectionName: connectionName, options: options ?? StatedOptions, availableRoles: availableRoles ?? StatedRoles)
         {
         }
 
@@ -38,173 +36,9 @@ public class TenantTypeBaseTests
     private sealed class RawTenant : TenantTypeBase
     {
         public RawTenant(ITenantOptions? options, IEnumerable<string>? availableRoles)
-            : base(Guid.NewGuid(), "Test", "test", StatedTheme, isSelectable: true, options: options, availableRoles: availableRoles)
+            : base(Guid.NewGuid(), "Test", "test", StatedTheme, isSelectable: true, "Normal", isPermanent: false, options: options, availableRoles: availableRoles)
         {
         }
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsId()
-    {
-        // Arrange
-        var id = Guid.NewGuid();
-        var config = new TenantConfiguration { Id = id };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.Id.ShouldBe(id);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsName()
-    {
-        // Arrange
-        var config = new TenantConfiguration { Name = "Test Tenant" };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.Name.ShouldBe("Test Tenant");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsSlug()
-    {
-        // Arrange
-        var config = new TenantConfiguration { Slug = "test-tenant" };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.Slug.ShouldBe("test-tenant");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsIsActive()
-    {
-        // Arrange
-        var config = new TenantConfiguration { IsActive = false };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.IsActive.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsDisplayName()
-    {
-        // Arrange
-        var config = new TenantConfiguration { Name = "Test Tenant" };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.DisplayName.ShouldBe("Test Tenant");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsConnectionName()
-    {
-        // Arrange
-        var config = new TenantConfiguration { ConnectionName = "TenantDb" };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.ConnectionName.ShouldBe("TenantDb");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsTheme()
-    {
-        // Arrange
-        var config = new TenantConfiguration
-        {
-            Theme = new TenantThemeConfiguration { PrimaryColor = "#ff0000" }
-        };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.Theme.ShouldNotBeNull();
-        result.Theme.PrimaryColor.ShouldBe("#ff0000");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsOptions()
-    {
-        // Arrange
-        var config = new TenantConfiguration
-        {
-            Options = new TenantOptionsConfiguration { MaxUsers = 100 }
-        };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.Options.ShouldNotBeNull();
-        result.Options.MaxUsers.ShouldBe(100);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsAvailableRoles()
-    {
-        // Arrange
-        var config = new TenantConfiguration
-        {
-            AvailableRoles = new List<string> { "Role1", "Role2" }
-        };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.AvailableRoles.Count().ShouldBe(2);
-        result.AvailableRoles.ShouldContain("Role1");
-        result.AvailableRoles.ShouldContain("Role2");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Security")]
-    public void ConstructorWithConfigurationSetsConfigurationSection()
-    {
-        // Arrange
-        var config = new TenantConfiguration { Slug = "test-tenant" };
-
-        // Act
-        var result = new TestTenant(config);
-
-        // Assert
-        result.ConfigurationSection.ShouldBe("Tenants:test-tenant");
     }
 
     [Fact]
@@ -346,16 +180,18 @@ public class TenantTypeBaseTests
         result.AvailableRoles.ShouldContain("Role3");
     }
 
-    [Fact]
-    [Trait("Priority", "P1")]
+    [Theory]
+    [InlineData("Global", true)]
+    [InlineData("System", true)]
+    [InlineData("Normal", false)]
+    [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void ConstructorWithExplicitValuesSetsConfigurationSection()
+    public void ATenantKeepsTheImplementationAndPermanenceItIsMadeWith(string implementation, bool isPermanent)
     {
-        // Act
-        var result = new TestTenant(Guid.NewGuid(), "Test", "test-slug");
+        var result = new TestTenant(Guid.NewGuid(), "Test", "test", implementation: implementation, isPermanent: isPermanent);
 
-        // Assert
-        result.ConfigurationSection.ShouldBe("Tenants:test-slug");
+        result.Implementation.ShouldBe(implementation);
+        result.IsPermanent.ShouldBe(isPermanent);
     }
 
     [Fact]

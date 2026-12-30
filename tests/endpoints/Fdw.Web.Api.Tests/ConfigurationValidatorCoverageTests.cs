@@ -12,7 +12,7 @@ namespace Fdw.Web.Api.Tests;
 /// </summary>
 public sealed class ConfigurationValidatorCoverageTests
 {
-    private static IEnumerable<Type> WrittenTypes()
+    internal static IEnumerable<Type> WrittenTypes()
     {
         var seen = new HashSet<Type>();
         var queue = new Queue<Type>(
@@ -47,7 +47,7 @@ public sealed class ConfigurationValidatorCoverageTests
     public void EveryWrittenConfigurationClassStatesAValidatorOrWhyItNeedsNone()
     {
         var undeclared = WrittenTypes()
-            .Where(type => ConfigurationValidatorResolver.Find(type, NullLogger.Instance).IsFailure)
+            .Where(type => ConfigurationValidatorResolver.Find(type, NullLogger<ConfigurationValidatorCoverageTests>.Instance).IsFailure)
             .Select(type => type.FullName)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();

@@ -20,12 +20,14 @@ public sealed class HasPermsByNameFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var permission = call.Text(2);
-        if (permission.IsFailure)
-            return permission.ToNewResult<object?>();
+        if (!permission.HasSucceeded(out var permissionValue))
+            return permission.PassUp<object?>();
 
-        return SqlFunctionCall.Ok(permission.Value is { } name && ReadPermissions.Holds(name) ? 1 : 0);
+        return SqlFunctionCall.Ok(permissionValue is { } name && ReadPermissions.Holds(name) ? 1 : 0);
     }
 }

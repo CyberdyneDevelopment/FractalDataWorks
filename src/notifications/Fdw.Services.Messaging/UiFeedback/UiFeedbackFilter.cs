@@ -8,8 +8,11 @@ namespace Fdw.Services.Messaging;
 /// </summary>
 internal sealed class UiFeedbackFilter
 {
-    /// <summary>Gets or sets the one tenant to read; null reads every tenant (the caller reaches them all).</summary>
+    /// <summary>Gets or sets the one tenant to read; null reads every tenant (the caller reaches them all, but <see cref="ExcludedTenantId"/>'s).</summary>
     public Guid? TenantId { get; set; }
+
+    /// <summary>Gets or sets the one tenant left out of a read of every tenant; null leaves none out (FDW-8194).</summary>
+    public Guid? ExcludedTenantId { get; set; }
 
     /// <summary>Gets or sets the state to read.</summary>
     public string? State { get; set; }
@@ -31,6 +34,7 @@ internal sealed class UiFeedbackFilter
     public UiFeedbackFilter Copy() => new()
     {
         TenantId = TenantId,
+        ExcludedTenantId = ExcludedTenantId,
         State = State,
         Route = Route,
         Urgency = Urgency,

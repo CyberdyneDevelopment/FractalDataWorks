@@ -34,38 +34,43 @@ namespace Fdw.Services.Catalog.Endpoints;
 internal sealed class GlossaryTermSearch : IRankedSearch
 {
     private readonly IGlossaryTermConfigurationProvider _terms;
-    private readonly ILogger _logger;
+    private readonly IConfigurationGatewayProvider _gateways;
+    private readonly ILogger<SearchCatalogEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GlossaryTermSearch"/> class.</summary>
     /// <param name="terms">Supplies the glossary terms.</param>
+    /// <param name="gateways">The configuration gateways, whose most keys in one statement is the most matches this search reads (FDW-7106).</param>
     /// <param name="logger">The logger.</param>
-    internal GlossaryTermSearch(IGlossaryTermConfigurationProvider terms, ILogger? logger)
+    internal GlossaryTermSearch(IGlossaryTermConfigurationProvider terms, IConfigurationGatewayProvider gateways, ILogger<SearchCatalogEndpointBase>? logger)
     {
         _terms = terms;
-        _logger = logger ?? NullLogger.Instance;
+        _gateways = gateways;
+        _logger = logger ?? NullLogger<SearchCatalogEndpointBase>.Instance;
     }
 
     /// <inheritdoc />
     public string Kind => CatalogKinds.GlossaryTerm;
 
     /// <inheritdoc />
-    public int MaxWindow => CatalogSearchLimits.MaxWindow;
+    public int MaxWindow => _gateways.KeyChunkSize;
 
     /// <inheritdoc />
-    public async Task<IGenericResult<SearchPage>> Search(string text, int window, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<SearchPage>> Search(string text, int window, CancellationToken cancellationToken = default)
     {
         if (window < 1 || window > MaxWindow)
         {
-            return GenericResult<SearchPage>.Failure(ConfigurationRowReaderLog.WindowRefused(_logger, nameof(GlossaryTermDomainConfiguration), window, MaxWindow));
+            return Failure.From(ConfigurationRowReaderLog<SearchCatalogEndpointBase>.WindowRefused(_logger, nameof(GlossaryTermDomainConfiguration), window, MaxWindow));
         }
 
         var found = new Dictionary<Guid, Found>();
         var matches = text.Length == 0
             ? await Browse(window, found, cancellationToken).ConfigureAwait(false)
             : await Find(text, window, found, cancellationToken).ConfigureAwait(false);
-        if (matches.IsFailure)
+        if (!matches.HasSucceeded(out var matchesValue))
         {
-            return matches.ToNewResult<SearchPage>();
+            return matches.PassUp<SearchPage>();
         }
 
         var closest = found.Values
@@ -75,87 +80,95 @@ internal sealed class GlossaryTermSearch : IRankedSearch
             .Take(window)
             .Select(candidate => candidate.Hit)
             .ToList();
-        return GenericResult<SearchPage>.Success(new SearchPage(closest, matches.Value));
+        return Result<SearchPage>.Succeeded(new SearchPage(closest, matchesValue));
     }
 
     /// <inheritdoc />
     /// <remarks>A term sits under nothing, so it is placed as it is.</remarks>
-    public Task<IGenericResult<IReadOnlyList<SearchHit>>> Place(IReadOnlyList<SearchHit> hits, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlyList<SearchHit>>>(GenericResult<IReadOnlyList<SearchHit>>.Success(hits));
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<SearchHit>>> Place(IReadOnlyList<SearchHit> hits, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Result<IReadOnlyList<SearchHit>>>(Result<IReadOnlyList<SearchHit>>.Succeeded(hits));
 
     // No text: every term matches equally, so the first terms by name are the answer.
-    private async Task<IGenericResult<int>> Browse(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> Browse(
         int window, Dictionary<Guid, Found> found, CancellationToken cancellationToken)
     {
         var read = await Read(null, window, true, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<int>();
+            return read.PassUp<int>();
         }
 
-        Add(found, read.Value!.Terms, string.Empty);
-        return Counted(read.Value.Total);
+        Add(found, readValue!.Terms, string.Empty);
+        return Counted(readValue.Total);
     }
 
-    private async Task<IGenericResult<int>> Find(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> Find(
         string text, int window, Dictionary<Guid, Found> found, CancellationToken cancellationToken)
     {
         var starting = await Read(Condition(nameof(GlossaryTermDomainConfiguration.Name), "StartsWith", text), window, false, cancellationToken).ConfigureAwait(false);
-        if (starting.IsFailure)
+        if (!starting.HasSucceeded(out var startingValue))
         {
-            return starting.ToNewResult<int>();
+            return starting.PassUp<int>();
         }
 
-        Add(found, starting.Value!.Terms, text);
+        Add(found, startingValue!.Terms, text);
 
         // A full window of names that start with the text holds the closest terms; only a short one leaves room for the wider classes.
-        if (starting.Value!.Terms.Count < window)
+        if (startingValue!.Terms.Count < window)
         {
             var inName = await Read(Condition(nameof(GlossaryTermDomainConfiguration.Name), "Contains", text), 2 * window, false, cancellationToken).ConfigureAwait(false);
-            if (inName.IsFailure)
+            if (!inName.HasSucceeded(out var inNameValue))
             {
-                return inName.ToNewResult<int>();
+                return inName.PassUp<int>();
             }
 
-            Add(found, inName.Value!.Terms, text);
+            Add(found, inNameValue!.Terms, text);
 
             var inDescription = await Read(InDescription(text), 2 * window, false, cancellationToken).ConfigureAwait(false);
-            if (inDescription.IsFailure)
+            if (!inDescription.HasSucceeded(out var inDescriptionValue))
             {
-                return inDescription.ToNewResult<int>();
+                return inDescription.PassUp<int>();
             }
 
-            Add(found, inDescription.Value!.Terms, text);
+            Add(found, inDescriptionValue!.Terms, text);
         }
 
         var counted = await Read(Either(text), 1, true, cancellationToken).ConfigureAwait(false);
-        return counted.IsFailure ? counted.ToNewResult<int>() : Counted(counted.Value!.Total);
+        return !counted.HasSucceeded(out var countedValue) ? counted.PassUp<int>() : Counted(countedValue!.Total);
     }
 
-    private IGenericResult<int> Counted(int? total) =>
+    [ReturnsResultCodes(91644)]
+    private Result<int> Counted(int? total) =>
         total is { } counted
-            ? GenericResult<int>.Success(counted)
-            : GenericResult<int>.Failure(CatalogSearchLog.TermsNotCounted(_logger));
+            ? Result<int>.Succeeded(counted)
+            : Failure.From(CatalogSearchLog<SearchCatalogEndpointBase>.TermsNotCounted(_logger));
 
-    private async Task<IGenericResult<TermsRead>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TermsRead>> Read(
         IFilterNode? condition, int take, bool includeTotal, CancellationToken cancellationToken)
     {
         var filter = condition is null ? null : new FilterExpression { Root = condition };
-        var page = await _terms.Get(new DomainQuery(filter, ByName(), 0, take, includeTotal), cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure)
+        var page = await _terms.Get(new DomainQuery(filter, ByName(), 0, take, includeTotal, null), cancellationToken).ConfigureAwait(false);
+        if (!page.HasSucceeded(out var pageValue))
         {
-            return page.ToNewResult<TermsRead>();
+            return page.PassUp<TermsRead>();
         }
 
         var terms = new List<GlossaryTermDomainConfiguration>();
-        await foreach (var term in page.Value!.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (var term in pageValue!.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             terms.Add(term);
         }
 
-        return page.Value.Outcome.IsFailure
-            ? page.Value.Outcome.ToNewResult<TermsRead>()
-            : GenericResult<TermsRead>.Success(new TermsRead(terms, page.Value.Total));
+        return !pageValue.Outcome.IsSuccess
+            ? pageValue.Outcome.PassUp<TermsRead>()
+            : Result<TermsRead>.Succeeded(new TermsRead(terms, pageValue.Total));
     }
 
     // Ranks each term here, by the rule every source shares, and keeps one of a term that more than one window read. A term the store

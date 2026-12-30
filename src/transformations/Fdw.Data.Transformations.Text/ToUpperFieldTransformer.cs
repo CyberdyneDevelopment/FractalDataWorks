@@ -29,18 +29,19 @@ public sealed class ToUpperFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var value = input.ToString() ?? string.Empty;
 
-        return Task.FromResult(GenericResult<object?>.Success(value.ToUpper(CultureInfo.InvariantCulture)));
+        return Task.FromResult(Result<object?>.Succeeded(value.ToUpper(CultureInfo.InvariantCulture)));
     }
 }

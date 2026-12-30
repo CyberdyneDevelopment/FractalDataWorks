@@ -40,9 +40,9 @@ public abstract class TransformTypeBase : TypeOptionBase<TransformTypeBase>, ITy
     {
         InputPorts = inputPorts;
         OutputPorts = outputPorts;
-        DisplayName = displayName ?? throw new ArgumentNullException(nameof(displayName));
-        Description = description ?? throw new ArgumentNullException(nameof(description));
-        Category = category ?? throw new ArgumentNullException(nameof(category));
+        DisplayName = displayName;
+        Description = description;
+        Category = category;
         ModifiesStructure = modifiesStructure;
         CanFilterRecords = canFilterRecords;
     }
@@ -86,14 +86,18 @@ public abstract class TransformTypeBase : TypeOptionBase<TransformTypeBase>, ITy
 
     /// <inheritdoc />
     [ExcludeFromCodeCoverage] // Abstract method - implementation coverage tested in derived classes
-    public abstract Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
-    public virtual async Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual async Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -105,7 +109,12 @@ public abstract class TransformTypeBase : TypeOptionBase<TransformTypeBase>, ITy
         {
             cancellationToken.ThrowIfCancellationRequested();
             var result = await Transform(input, configuration, context, cancellationToken).ConfigureAwait(false);
-            if (!result.IsSuccess)
+            if (result.IsCancelled)
+            {
+                return result.PassUp<IEnumerable<IDictionary<string, object?>>>();
+            }
+
+            if (!result.HasSucceeded(out var resultValue))
             {
                 if (configuration is { } config)
                 {
@@ -113,14 +122,14 @@ public abstract class TransformTypeBase : TypeOptionBase<TransformTypeBase>, ITy
                     context.ReportError(result.FailureReason().Message, input);
                     continue;
                 }
-                return result.ToNewResult<IEnumerable<IDictionary<string, object?>>>();
+                return result.PassUp<IEnumerable<IDictionary<string, object?>>>();
             }
-            if (result.Value != null)
+            if (resultValue != null)
             {
-                results.Add(result.Value);
+                results.Add(resultValue);
             }
         }
-        return GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(results);
+        return Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(results);
     }
 
     /// <summary>
@@ -134,5 +143,8 @@ public abstract class TransformTypeBase : TypeOptionBase<TransformTypeBase>, ITy
     /// <param name="target">The parent transform configuration to populate (cast internally by each option).</param>
     /// <param name="logger">The logger used for the log-and-return MessageLogging failure.</param>
     /// <returns>Success once the option's typed children are populated; failure when required params are missing.</returns>
-    public abstract IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger);
 }

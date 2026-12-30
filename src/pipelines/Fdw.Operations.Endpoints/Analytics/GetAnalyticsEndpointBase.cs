@@ -51,21 +51,21 @@ public abstract class GetAnalyticsEndpointBase : Endpoint<AnalyticsRequest, Anal
     {
         try
         {
-            EndpointLog.ListingResources(_logger, "analytics");
+            EndpointLog<GetAnalyticsEndpointBase>.ListingResources(_logger, "analytics");
 
             var result = await _analyticsService.GetAnalytics(req, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            EndpointLog.OperationFailed(_logger, ex, "get", "analytics", "summary");
+            EndpointLog<GetAnalyticsEndpointBase>.OperationFailed(_logger, ex, "get", "analytics", "summary");
             throw;
         }
     }

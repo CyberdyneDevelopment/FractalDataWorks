@@ -24,6 +24,7 @@ public sealed class ContainerKeyFieldResolutionTests
     {
         var store = new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = Guid.NewGuid(),
             Name = "NflDb",
             Paths =
@@ -32,10 +33,12 @@ public sealed class ContainerKeyFieldResolutionTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "dbo",
+                    PathValue = "dbo",
                     Containers =
                     [
                         new DataContainerConfiguration
                         {
+                            TypeId = "Endpoint",
                             Id = Guid.NewGuid(),
                             Name = "Team",
                             Fields =
@@ -56,8 +59,8 @@ public sealed class ContainerKeyFieldResolutionTests
         var builder = new GenericDataStoreBuilder(FormatTypes.NotFound);
         builder.Configure(store).IsSuccess.ShouldBeTrue();
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!.Paths.Single().Containers.Single();
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!.Paths.Single().Containers.Single();
     }
 
     [Fact]
@@ -69,7 +72,7 @@ public sealed class ContainerKeyFieldResolutionTests
 
         container.Keys.Single().KeyFields.Single().LocalField.Name.ShouldBe("Code");
         container.GetPrimaryKeyFieldName().ShouldBe("Code");
-        container.GetDeclaredOrderFieldName().ShouldBe("Code");
+        container.DeclaredOrderFieldNames().ShouldBe(new[] { "Code" });
     }
 
     [Fact]
@@ -80,7 +83,7 @@ public sealed class ContainerKeyFieldResolutionTests
         var container = await Build(new DataContainerKeyFieldConfiguration { Name = "Code", Ordinal = 0 });
 
         container.Keys.Single().KeyFields.Single().LocalField.Name.ShouldBe("Code");
-        container.GetDeclaredOrderFieldName().ShouldBe("Code");
+        container.DeclaredOrderFieldNames().ShouldBe(new[] { "Code" });
     }
 
     [Fact]
@@ -93,6 +96,6 @@ public sealed class ContainerKeyFieldResolutionTests
         var container = await Build(new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), DataContainerFieldId = Guid.NewGuid(), Name = "Code", Ordinal = 0 });
 
         container.Keys.Single().KeyFields.ShouldBeEmpty();
-        container.GetDeclaredOrderFieldName().ShouldBeNull();
+        container.DeclaredOrderFieldNames().ShouldBeEmpty();
     }
 }

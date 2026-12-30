@@ -9,8 +9,9 @@ namespace Fdw.Services.Data.Logging;
 /// MessageLogging for DataStoreTypes operations.
 /// EventId range: 5120-5155
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class DataStoreTypesLog
+public static partial class DataStoreTypesLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Configure Phase (5120-5124)
@@ -23,7 +24,7 @@ public static partial class DataStoreTypesLog
         EventId = 11199,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] Configured IOptions bindings")]
-    public static partial IGenericMessage ConfiguredOptionsBindings(ILogger logger);
+    public static partial IGenericMessage ConfiguredOptionsBindings(ILogger<T> logger);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Register Phase (5125-5129)
@@ -36,7 +37,7 @@ public static partial class DataStoreTypesLog
         EventId = 11200,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] Registered infrastructure services")]
-    public static partial IGenericMessage RegisteredInfrastructureServices(ILogger logger);
+    public static partial IGenericMessage RegisteredInfrastructureServices(ILogger<T> logger);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Initialize Phase - Summary (5130-5134)
@@ -49,7 +50,7 @@ public static partial class DataStoreTypesLog
         EventId = 11201,
         Level = LogLevel.Information,
         Message = "[DataStoreTypes] IOptions bound: {dataStoreCount} DataStores, {dataPathCount} DataPaths, {dataContainerCount} DataContainers, {fieldCount} Fields")]
-    public static partial IGenericMessage OptionsBindingSummary(ILogger logger, int dataStoreCount, int dataPathCount, int dataContainerCount, int fieldCount);
+    public static partial IGenericMessage OptionsBindingSummary(ILogger<T> logger, int dataStoreCount, int dataPathCount, int dataContainerCount, int fieldCount);
 
     /// <summary>
     /// Logs DataStoreTypes initialization completion.
@@ -58,7 +59,7 @@ public static partial class DataStoreTypesLog
         EventId = 11202,
         Level = LogLevel.Information,
         Message = "[DataStoreTypes] Initialized {typeCount} DataStore types, {configCount} configured DataStores")]
-    public static partial IGenericMessage DataStoreTypesInitialized(ILogger logger, int typeCount, int configCount);
+    public static partial IGenericMessage DataStoreTypesInitialized(ILogger<T> logger, int typeCount, int configCount);
 
     /// <summary>
     /// Logs the input list counts fed to DataStoreBuilder.Build.
@@ -67,7 +68,7 @@ public static partial class DataStoreTypesLog
         EventId = 11203,
         Level = LogLevel.Trace,
         Message = "[DataStoreBuilder] Inputs — DataStore:{dataStoreCount} DataPath:{dataPathCount} DataContainer:{dataContainerCount} Connection:{connectionCount} MsSqlDataContainer:{msSqlDataContainerCount}")]
-    public static partial IGenericMessage TreeBuilderInputs(ILogger logger, int dataStoreCount, int dataPathCount, int dataContainerCount, int connectionCount, int msSqlDataContainerCount);
+    public static partial IGenericMessage TreeBuilderInputs(ILogger<T> logger, int dataStoreCount, int dataPathCount, int dataContainerCount, int connectionCount, int msSqlDataContainerCount);
 
     /// <summary>
     /// Logs each DataStoreImplementationConfiguration as fed into DataStoreBuilder.Build (Id+Name+TypeId).
@@ -76,7 +77,7 @@ public static partial class DataStoreTypesLog
         EventId = 11204,
         Level = LogLevel.Trace,
         Message = "[DataStoreBuilder] DataStore Id={id} Name='{name}' TypeId='{typeId}'")]
-    public static partial IGenericMessage TreeBuilderDataStoreInput(ILogger logger, Guid id, string name, string typeId);
+    public static partial IGenericMessage TreeBuilderDataStoreInput(ILogger<T> logger, Guid id, string name, string typeId);
 
     /// <summary>
     /// Logs each DataPath FK group and whether it matched a known DataStore.
@@ -85,7 +86,7 @@ public static partial class DataStoreTypesLog
         EventId = 11205,
         Level = LogLevel.Trace,
         Message = "[DataStoreBuilder] DataPath FK group DataStoreId={fk} pathCount={count} matchedStore='{matchedStoreName}'")]
-    public static partial IGenericMessage TreeBuilderPathFkGroup(ILogger logger, Guid fk, int count, string matchedStoreName);
+    public static partial IGenericMessage TreeBuilderPathFkGroup(ILogger<T> logger, Guid fk, int count, string matchedStoreName);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Initialize Phase - Individual Items (5135-5139) - Debug level
@@ -98,7 +99,7 @@ public static partial class DataStoreTypesLog
         EventId = 11206,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] DataStore: Id={id}, Name='{name}', Type='{implementation}'")]
-    public static partial IGenericMessage DataStoreLoaded(ILogger logger, Guid id, string name, string implementation);
+    public static partial IGenericMessage DataStoreLoaded(ILogger<T> logger, Guid id, string name, string implementation);
 
     /// <summary>
     /// Logs an individual DataPath loaded from configuration.
@@ -107,7 +108,7 @@ public static partial class DataStoreTypesLog
         EventId = 11207,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] DataPath: Id={id}, Name='{name}'")]
-    public static partial IGenericMessage DataPathLoaded(ILogger logger, Guid id, string name);
+    public static partial IGenericMessage DataPathLoaded(ILogger<T> logger, Guid id, string name);
 
     /// <summary>
     /// Logs an individual DataContainer loaded from configuration.
@@ -116,7 +117,7 @@ public static partial class DataStoreTypesLog
         EventId = 11208,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] DataContainer: Id={id}, Name='{name}'")]
-    public static partial IGenericMessage DataContainerLoaded(ILogger logger, Guid id, string name);
+    public static partial IGenericMessage DataContainerLoaded(ILogger<T> logger, Guid id, string name);
 
     /// <summary>
     /// Logs an individual DataContainerField loaded from configuration.
@@ -125,7 +126,7 @@ public static partial class DataStoreTypesLog
         EventId = 11209,
         Level = LogLevel.Trace,
         Message = "[DataStoreTypes] Field: Id={id}, Name='{name}', DataType='{dataType}'")]
-    public static partial IGenericMessage FieldLoaded(ILogger logger, Guid id, string name, string dataType);
+    public static partial IGenericMessage FieldLoaded(ILogger<T> logger, Guid id, string name, string dataType);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // RegisterContainers Phase (5140-5149)
@@ -138,7 +139,7 @@ public static partial class DataStoreTypesLog
         EventId = 11210,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] Registered container '{containerName}' for DataStore '{dataStoreName}'")]
-    public static partial IGenericMessage ContainerRegistered(ILogger logger, string containerName, string dataStoreName);
+    public static partial IGenericMessage ContainerRegistered(ILogger<T> logger, string containerName, string dataStoreName);
 
     /// <summary>
     /// Logs when container build fails.
@@ -147,7 +148,7 @@ public static partial class DataStoreTypesLog
         EventId = 91019,
         Level = LogLevel.Warning,
         Message = "[DataStoreTypes] Container build failed for '{containerName}': {error}")]
-    public static partial IGenericMessage ContainerBuildFailed(ILogger logger, string containerName, string error);
+    public static partial IGenericMessage ContainerBuildFailed(ILogger<T> logger, string containerName, string error);
 
     /// <summary>
     /// Logs summary of containers registered.
@@ -156,7 +157,7 @@ public static partial class DataStoreTypesLog
         EventId = 11211,
         Level = LogLevel.Information,
         Message = "[DataStoreTypes] Registered {count} containers")]
-    public static partial IGenericMessage ContainersRegisteredSummary(ILogger logger, int count);
+    public static partial IGenericMessage ContainersRegisteredSummary(ILogger<T> logger, int count);
 
     /// <summary>
     /// Logs when no DataStoreType is found for a store type.
@@ -165,7 +166,7 @@ public static partial class DataStoreTypesLog
         EventId = 61019,
         Level = LogLevel.Warning,
         Message = "[DataStoreTypes] No DataStoreType found for '{storeType}'")]
-    public static partial IGenericMessage NoDataStoreTypeFound(ILogger logger, string storeType);
+    public static partial IGenericMessage NoDataStoreTypeFound(ILogger<T> logger, string storeType);
 
     /// <summary>
     /// Logs when a DataStore configuration is missing Implementation during initialization.
@@ -173,8 +174,9 @@ public static partial class DataStoreTypesLog
     [MessageLogging(
         EventId = 61020,
         Level = LogLevel.Error,
-        Message = "[DataStoreTypes] DataStore '{dataStoreName}' has no Implementation configured. Skipping.")]
-    public static partial IGenericMessage DataStoreMissingImplementation(ILogger logger, string dataStoreName);
+        Message = "[DataStoreTypes] DataStore '{dataStoreName}' has no Implementation configured. Skipping.",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'T', 'O', 'R', 'E', 'T', 'Y', 'P', 'E', 'S' })]
+    public static partial IGenericMessage DataStoreMissingImplementation(ILogger<T> logger, string dataStoreName);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Hierarchy Diagnostics (5144-5149) - Trace level
@@ -187,7 +189,7 @@ public static partial class DataStoreTypesLog
         EventId = 11212,
         Level = LogLevel.Trace,
         Message = "[DataStoreTypes] Hierarchy: DataStore '{dataStoreName}' (Id={dataStoreId}) has paths: [{pathNames}]")]
-    public static partial IGenericMessage DataStoreHierarchy(ILogger logger, string dataStoreName, Guid dataStoreId, string pathNames);
+    public static partial IGenericMessage DataStoreHierarchy(ILogger<T> logger, string dataStoreName, Guid dataStoreId, string pathNames);
 
     /// <summary>
     /// Logs path hierarchy with containers at trace level.
@@ -196,7 +198,7 @@ public static partial class DataStoreTypesLog
         EventId = 11213,
         Level = LogLevel.Trace,
         Message = "[DataStoreTypes] Hierarchy: Path '{pathName}' (Id={pathId}) has containers: [{containerNames}]")]
-    public static partial IGenericMessage PathHierarchy(ILogger logger, string pathName, Guid pathId, string containerNames);
+    public static partial IGenericMessage PathHierarchy(ILogger<T> logger, string pathName, Guid pathId, string containerNames);
 
     /// <summary>
     /// Logs the full qualified name for a container at trace level.
@@ -205,7 +207,7 @@ public static partial class DataStoreTypesLog
         EventId = 11214,
         Level = LogLevel.Trace,
         Message = "[DataStoreTypes] Container qualified name: {dataStoreName}.{pathName}.{containerName}")]
-    public static partial IGenericMessage ContainerQualifiedName(ILogger logger, string dataStoreName, string pathName, string containerName);
+    public static partial IGenericMessage ContainerQualifiedName(ILogger<T> logger, string dataStoreName, string pathName, string containerName);
 
     /// <summary>
     /// Logs available container names list at debug level.
@@ -214,7 +216,7 @@ public static partial class DataStoreTypesLog
         EventId = 11215,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] Available containers by name: [{containerNames}]")]
-    public static partial IGenericMessage AvailableContainerNames(ILogger logger, string containerNames);
+    public static partial IGenericMessage AvailableContainerNames(ILogger<T> logger, string containerNames);
 
     /// <summary>
     /// Logs available DataStore names list at debug level.
@@ -223,7 +225,7 @@ public static partial class DataStoreTypesLog
         EventId = 11216,
         Level = LogLevel.Debug,
         Message = "[DataStoreTypes] Available DataStores by name: [{dataStoreNames}]")]
-    public static partial IGenericMessage AvailableDataStoreNames(ILogger logger, string dataStoreNames);
+    public static partial IGenericMessage AvailableDataStoreNames(ILogger<T> logger, string dataStoreNames);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // DataStoreType Configure/Register Phase (5150-5151)
@@ -236,7 +238,7 @@ public static partial class DataStoreTypesLog
         EventId = 11217,
         Level = LogLevel.Information,
         Message = "[DataStoreTypes] Configuring data store type '{name}' from section '{sectionName}'")]
-    public static partial IGenericMessage ConfiguringDataStoreType(ILogger logger, string name, string sectionName);
+    public static partial IGenericMessage ConfiguringDataStoreType(ILogger<T> logger, string name, string sectionName);
 
     /// <summary>
     /// Logs that required services are being registered for a data store type.
@@ -245,7 +247,7 @@ public static partial class DataStoreTypesLog
         EventId = 11218,
         Level = LogLevel.Information,
         Message = "[DataStoreTypes] Registering required services for data store type '{name}'")]
-    public static partial IGenericMessage RegisteringDataStoreTypeServices(ILogger logger, string name);
+    public static partial IGenericMessage RegisteringDataStoreTypeServices(ILogger<T> logger, string name);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // DataSetTypes Configure/Register/Initialize Phase (5152-5155)
@@ -258,7 +260,7 @@ public static partial class DataStoreTypesLog
         EventId = 11219,
         Level = LogLevel.Debug,
         Message = "[DataSetTypes] Configured DataSet IOptions bindings")]
-    public static partial IGenericMessage ConfiguredDataSetOptionsBindings(ILogger logger);
+    public static partial IGenericMessage ConfiguredDataSetOptionsBindings(ILogger<T> logger);
 
     /// <summary>
     /// Logs that DataSet infrastructure services have been registered.
@@ -267,7 +269,7 @@ public static partial class DataStoreTypesLog
         EventId = 11220,
         Level = LogLevel.Debug,
         Message = "[DataSetTypes] Registered DataSet infrastructure services")]
-    public static partial IGenericMessage RegisteredDataSetInfrastructure(ILogger logger);
+    public static partial IGenericMessage RegisteredDataSetInfrastructure(ILogger<T> logger);
 
     /// <summary>
     /// Logs the count of DataSet types being registered from TypeCollection.
@@ -276,7 +278,7 @@ public static partial class DataStoreTypesLog
         EventId = 11221,
         Level = LogLevel.Information,
         Message = "[DataSetTypes] Registering {count} DataSet types from TypeCollection")]
-    public static partial IGenericMessage RegisteringDataSetTypes(ILogger logger, int count);
+    public static partial IGenericMessage RegisteringDataSetTypes(ILogger<T> logger, int count);
 
     /// <summary>
     /// Logs an individual DataSet registered with field counts.
@@ -285,7 +287,7 @@ public static partial class DataStoreTypesLog
         EventId = 11222,
         Level = LogLevel.Debug,
         Message = "[DataSetTypes] Registered DataSet '{name}' with {fieldCount} fields ({calculatedCount} calculated)")]
-    public static partial IGenericMessage RegisteredDataSet(ILogger logger, string name, int fieldCount, int calculatedCount);
+    public static partial IGenericMessage RegisteredDataSet(ILogger<T> logger, string name, int fieldCount, int calculatedCount);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // DataStoreType.Build failures (7000-7010)
@@ -298,7 +300,7 @@ public static partial class DataStoreTypesLog
         EventId = 91020,
         Level = LogLevel.Error,
         Message = "[DataStoreType] Build: unexpected configuration type — expected {expected}, got '{actualType}'")]
-    public static partial IGenericMessage BuildUnexpectedConfigurationType(ILogger logger, string expected, string actualType);
+    public static partial IGenericMessage BuildUnexpectedConfigurationType(ILogger<T> logger, string expected, string actualType);
 
     /// <summary>
     /// Logs when Build receives a source configuration of an unexpected type.
@@ -307,7 +309,7 @@ public static partial class DataStoreTypesLog
         EventId = 91021,
         Level = LogLevel.Error,
         Message = "[DataStoreType] Build: unexpected source configuration type — expected DataSetSourceConfiguration, got '{actualType}'")]
-    public static partial IGenericMessage BuildUnexpectedSourceType(ILogger logger, string actualType);
+    public static partial IGenericMessage BuildUnexpectedSourceType(ILogger<T> logger, string actualType);
 
     /// <summary>
     /// Logs when a source is missing a required field path / endpoint / table name.
@@ -316,7 +318,7 @@ public static partial class DataStoreTypesLog
         EventId = 21008,
         Level = LogLevel.Error,
         Message = "[DataStoreType] Build: source missing required field '{fieldName}'")]
-    public static partial IGenericMessage BuildSourceMissingField(ILogger logger, string fieldName);
+    public static partial IGenericMessage BuildSourceMissingField(ILogger<T> logger, string fieldName);
 
     /// <summary>
     /// Logs when a container build throws an unexpected exception.
@@ -325,5 +327,5 @@ public static partial class DataStoreTypesLog
         EventId = 91022,
         Level = LogLevel.Error,
         Message = "[DataStoreType] Build: exception while constructing container '{containerName}': {error}")]
-    public static partial IGenericMessage BuildContainerException(ILogger logger, Exception ex, string containerName, string error);
+    public static partial IGenericMessage BuildContainerException(ILogger<T> logger, Exception ex, string containerName, string error);
 }

@@ -26,4 +26,7 @@ public sealed class StringDataType : DataTypeBase
 
     /// <inheritdoc />
     public override object? Parse(string text) => text;
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

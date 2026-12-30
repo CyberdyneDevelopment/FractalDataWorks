@@ -13,15 +13,15 @@ namespace Fdw.WebMcp.Abstractions;
 /// discovery this replaced did and why it found nothing: the routes it needed are declared inside
 /// FastEndpoints <c>Configure()</c> bodies, which no assembly scan can read.
 ///
-/// ORDERING: the WebMcp registrant's Initialize (<c>WebMcpHosting</c>, deferred and run last) reads
-/// this after every domain's Register; read earlier, it is an empty collection and the script serves
+/// ORDERING: the WebMcp registrant (<c>WebMcpHosting</c>) reads this when the host starts,
+/// after every domain's Register; read earlier, it is an empty collection and the script serves
 /// no tools. <see cref="Count"/> exists so a caller can
 /// assert it is non-zero and fail loudly instead.
 /// </remarks>
 public static class DeclaredWebMcpTools
 {
     private static readonly List<WebMcpToolDeclaration> Declared = new();
-    private static readonly System.Threading.Lock Gate = new();
+    private static readonly object Gate = new();
 
     /// <summary>
     /// Gets the tool declarations gathered so far.
@@ -66,11 +66,6 @@ public static class DeclaredWebMcpTools
     /// </remarks>
     public static void Declare(WebMcpToolDeclaration declaration)
     {
-        if (declaration is null)
-        {
-            throw new ArgumentNullException(nameof(declaration));
-        }
-
         lock (Gate)
         {
             foreach (var existing in Declared)

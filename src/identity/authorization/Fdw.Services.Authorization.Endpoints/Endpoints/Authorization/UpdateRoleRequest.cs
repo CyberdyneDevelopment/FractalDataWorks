@@ -22,6 +22,5 @@ public class UpdateRoleRequest
     /// <summary>
     /// Gets or sets the description, if updating.
     /// </summary>
-    [StringLength(500)]
     public string? Description { get; set; }
 }

@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -23,6 +22,11 @@
     <ProjectReference Include="..\..\..\src\commands\Fdw.Commands.Data.Abstractions\Fdw.Commands.Data.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\src\foundation\messagelogging\Fdw.Messages\Fdw.Messages.csproj" />
     <ProjectReference Include="..\..\..\src\notifications\Fdw.Services.Messaging.Endpoints\Fdw.Services.Messaging.Endpoints.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Why linked: the server settings and memberships held in memory are shared with the operations and ETL tests, so each runs the real reach over the same fake (FDW-8429). -->
+    <Compile Include="..\..\Shared\ExecutionReachStore.cs" Link="TestSupport\ExecutionReachStore.cs" />
   </ItemGroup>
 
   <ItemGroup>

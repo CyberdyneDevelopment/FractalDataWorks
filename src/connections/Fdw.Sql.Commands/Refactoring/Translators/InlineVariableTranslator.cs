@@ -16,11 +16,12 @@ public sealed class InlineVariableTranslator : SqlCommandTranslatorBase<InlineVa
 {
     public InlineVariableTranslator() : base("InlineVariable", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(InlineVariableCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(InlineVariableCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<InlineVariableTranslator>.Instance;
-        InlineVariableTranslatorLog.Translating(logger, nameof(InlineVariableCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(InlineVariableTranslatorLog.NotYetImplemented(logger, nameof(InlineVariableCommand))));
+        InlineVariableTranslatorLog<InlineVariableTranslator>.Translating(logger, nameof(InlineVariableCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(InlineVariableTranslatorLog<InlineVariableTranslator>.NotYetImplemented(logger, nameof(InlineVariableCommand))));
     }
 }

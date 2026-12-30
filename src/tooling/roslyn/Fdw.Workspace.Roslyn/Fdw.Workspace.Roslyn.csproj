@@ -5,7 +5,9 @@
          lacks ExcludeAssets=runtime/PrivateAssets=all. Transitive pinning materializes exactly
          such a reference for Microsoft.Build.Framework, so this project opts out. -->
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- This project runs Roslyn itself, so it reads what the SDK's compiler reads (FDW-10134) -->
+    <FdwRoslynVersion>$(FdwRoslynHostVersion)</FdwRoslynVersion>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <LangVersion>preview</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -16,6 +18,8 @@
     <!-- Package Properties -->
     <PackageDescription>Roslyn workspace management with snapshot/rollback capabilities for Fdw development tools.</PackageDescription>
     <PackageTags>roslyn;workspace;solution;msbuild;code-analysis</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

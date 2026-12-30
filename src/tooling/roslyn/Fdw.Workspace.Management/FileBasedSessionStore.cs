@@ -46,7 +46,8 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71001, 71004)]
+    public async Task<Result<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -60,28 +61,26 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
             await File.WriteAllTextAsync(filePath, json, cancellationToken).ConfigureAwait(false);
 #endif
 
-            WorkspaceManagementLog.SessionSavedToFile(_logger, session.Id, filePath);
-            return GenericResult<bool>.Success(true);
+            WorkspaceManagementLog<FileBasedSessionStore>.SessionSavedToFile(_logger, session.Id, filePath);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.SessionSaveFailed(_logger, ex, session.Id);
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceManagementLog<FileBasedSessionStore>.SessionSaveFailed(_logger, ex, session.Id));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31003, 71002, 71003, 90003)]
+    public async Task<Result<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default)
     {
         try
         {
             var filePath = GetSessionFilePath(sessionId);
 
             if (!File.Exists(filePath))
-                return GenericResult<WorkspaceSession>.Failure(
-                    WorkspaceResultCodes.ByName("SessionNotFound"),
+                return Failure.From(
+                    WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
                     ResultDetails.Create("SessionId", sessionId));
 
 #if NETSTANDARD2_0
@@ -93,22 +92,20 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
 
             var session = JsonSerializer.Deserialize<WorkspaceSession>(json, _jsonOptions);
             if (session is null)
-                return GenericResult<WorkspaceSession>.Failure(WorkspaceResultCodes.ByName("SessionDeserializationFailed"));
+                return Failure.From(WorkspaceResultCodes.ByName("SessionDeserializationFailed"), _logger);
 
-            WorkspaceManagementLog.SessionLoadedFromFile(_logger, sessionId, filePath);
-            return GenericResult<WorkspaceSession>.Success(session);
+            WorkspaceManagementLog<FileBasedSessionStore>.SessionLoadedFromFile(_logger, sessionId, filePath);
+            return Result<WorkspaceSession>.Succeeded(session);
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.SessionLoadFailed(_logger, ex, sessionId);
-            return GenericResult<WorkspaceSession>.Failure(
-                WorkspaceResultCodes.ByName("SessionLoadFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceManagementLog<FileBasedSessionStore>.SessionLoadFailed(_logger, ex, sessionId));
         }
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(71002, 71003)]
+    public Task<Result<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -117,17 +114,14 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
             if (File.Exists(filePath))
             {
                 File.Delete(filePath);
-                WorkspaceManagementLog.SessionDeleted(_logger, sessionId);
+                WorkspaceManagementLog<FileBasedSessionStore>.SessionDeleted(_logger, sessionId);
             }
 
-            return Task.FromResult(GenericResult<bool>.Success(true));
+            return Task.FromResult(Result<bool>.Succeeded(true));
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.SessionDeleteFailed(_logger, ex, sessionId);
-            return Task.FromResult(GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionDeleteFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<bool>>(Failure.From(WorkspaceManagementLog<FileBasedSessionStore>.SessionDeleteFailed(_logger, ex, sessionId)));
         }
     }
 
@@ -147,9 +141,13 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
                     Guid.Parse(Path.GetFileNameWithoutExtension(filePath).Replace(".session", "", StringComparison.Ordinal)),
                     cancellationToken).ConfigureAwait(false);
 
-                if (loadResult.IsSuccess && loadResult.Value is not null)
+                // The list is of the sessions that can be read; one that cannot is logged and left out.
+                loadResult.LogAndEnd(_ => WorkspaceManagementLog<FileBasedSessionStore>.SessionLoadFromPathFailed(
+                    _logger, new UnsuccessfulResultException(loadResult.WithoutValue()), filePath));
+
+                if (loadResult.HasSucceeded(out var loadResultValue) && loadResultValue is not null)
                 {
-                    var session = loadResult.Value;
+                    var session = loadResultValue;
                     sessions.Add(new SessionInfo
                     {
                         Id = session.Id,
@@ -164,7 +162,7 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
             }
             catch (Exception ex)
             {
-                WorkspaceManagementLog.SessionLoadFromPathFailed(_logger, ex, filePath);
+                WorkspaceManagementLog<FileBasedSessionStore>.SessionLoadFromPathFailed(_logger, ex, filePath);
             }
         }
 
@@ -186,7 +184,7 @@ public sealed class FileBasedSessionStore : IWorkspaceSessionStore
         if (!Directory.Exists(_sessionDirectory))
         {
             Directory.CreateDirectory(_sessionDirectory);
-            WorkspaceManagementLog.SessionDirectoryCreated(_logger, _sessionDirectory);
+            WorkspaceManagementLog<FileBasedSessionStore>.SessionDirectoryCreated(_logger, _sessionDirectory);
         }
     }
 

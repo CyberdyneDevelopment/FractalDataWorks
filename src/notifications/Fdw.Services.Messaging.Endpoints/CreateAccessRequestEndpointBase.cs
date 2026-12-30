@@ -18,7 +18,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class CreateAccessRequestEndpointBase : Endpoint<CreateAccessRequestEndpointRequest, AccessRequestPayload>
 {
     private readonly IAccessRequestService _accessRequestService;
-    private readonly ILogger _logger;
+    private readonly ILogger<CreateAccessRequestEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CreateAccessRequestEndpointBase"/> class.
@@ -27,7 +27,7 @@ public abstract class CreateAccessRequestEndpointBase : Endpoint<CreateAccessReq
     /// <param name="logger">The logger.</param>
     protected CreateAccessRequestEndpointBase(
         IAccessRequestService accessRequestService,
-        ILogger logger)
+        ILogger<CreateAccessRequestEndpointBase> logger)
     {
         _accessRequestService = accessRequestService;
         _logger = logger;
@@ -71,19 +71,19 @@ public abstract class CreateAccessRequestEndpointBase : Endpoint<CreateAccessReq
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var userId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.CreateAccessRequestNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<CreateAccessRequestEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<CreateAccessRequestEndpointBase>.CreateAccessRequestNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var tenantIdClaim = HttpContext.User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value;
         if (string.IsNullOrEmpty(tenantIdClaim) || !Guid.TryParse(tenantIdClaim, out var tenantId))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.CreateAccessRequestTenantContextRequired(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<CreateAccessRequestEndpointBase>.CreateAccessRequestTenantContextRequired(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        MessagingEndpointLog.CreatingAccessRequest(_logger, req.RequestedResource, req.RequestedPermission);
+        MessagingEndpointLog<CreateAccessRequestEndpointBase>.CreatingAccessRequest(_logger, req.RequestedResource, req.RequestedPermission);
 
         try
         {
@@ -99,15 +99,15 @@ public abstract class CreateAccessRequestEndpointBase : Endpoint<CreateAccessReq
 
             var result = await _accessRequestService.RequestAccess(request, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                MessagingEndpointLog.AccessRequestCreateFailed(_logger, result.CurrentMessage!);
+                MessagingEndpointLog<CreateAccessRequestEndpointBase>.AccessRequestCreateFailed(_logger, result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.AccessRequestCreated(_logger, result.Value!.Id.ToString());
-            await OnAccessRequestCreated(result.Value!, ct).ConfigureAwait(false);
+            MessagingEndpointLog<CreateAccessRequestEndpointBase>.AccessRequestCreated(_logger, resultValue!.Id.ToString());
+            await OnAccessRequestCreated(resultValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -115,8 +115,8 @@ public abstract class CreateAccessRequestEndpointBase : Endpoint<CreateAccessReq
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "create-access-request");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.CreateAccessRequestFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<CreateAccessRequestEndpointBase>.MessagingException(_logger, ex, "create-access-request");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<CreateAccessRequestEndpointBase>.CreateAccessRequestFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 

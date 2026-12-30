@@ -12,6 +12,7 @@ using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Conventions;
 using Fdw.Services.Configuration;
+using Fdw.Services.Data.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -38,11 +39,15 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
 {
     /// <summary>
     /// One row's outcome. <see cref="Flow"/> set means valid and ready to run; unset means
-    /// <see cref="InvalidReason"/> says why — never both, never neither. Kept private to this
+    /// <see cref="InvalidReason"/> or <see cref="Refusal"/> says why — never both, never neither. Kept private to this
     /// provider: <see cref="AuthenticationFlow"/> itself carries no validity concept, because every
     /// other holder of one (the runner included) already assumes it is good.
     /// </summary>
-    private sealed record CachedFlow(AuthenticationFlow? Flow, string? InvalidReason, bool Disabled = false);
+    private sealed record CachedFlow(AuthenticationFlow? Flow, string? InvalidReason, bool Disabled = false, Result? Refusal = null)
+    {
+        /// <summary>Why the flow is invalid.</summary>
+        public string? Reason => Refusal is { } refusal ? refusal.CurrentMessage : InvalidReason;
+    }
 
     private readonly IAuthenticationFlowConfigurationProvider _flows;
     private readonly ConcurrentDictionary<string, CachedFlow> _cache = new(StringComparer.Ordinal);
@@ -65,59 +70,59 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
         Func<string, IAuthenticationStep?> step,
         ILogger<AuthenticationFlowProvider>? logger = null)
     {
-        _flows = flows ?? throw new ArgumentNullException(nameof(flows));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
-        _step = step ?? throw new ArgumentNullException(nameof(step));
+        _flows = flows;
+        _authContextAccessor = authContextAccessor;
+        _step = step;
         _logger = logger ?? NullLogger<AuthenticationFlowProvider>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AuthenticationFlow>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AuthenticationFlow>> Get(
         string flowName, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(flowName))
-            return GenericResult<AuthenticationFlow>.Failure(FlowProviderLog.NameMissing(_logger));
+            return Failure.From(FlowProviderLog<AuthenticationFlowProvider>.NameMissing(_logger));
 
         if (_cache.TryGetValue(flowName, out var cached))
             return Resolve(flowName, cached);
 
         var loaded = await LoadAndValidate(cancellationToken).ConfigureAwait(false);
-        if (loaded.IsFailure)
-            return loaded.ToNewResult<AuthenticationFlow>();
+        if (!loaded.IsSuccess)
+            return loaded.PassUp<AuthenticationFlow>();
 
         // Coded, so a caller can answer "you named nothing" (a 4xx) apart from "the host is broken"
         // (the store unreadable, or the flow configured and invalid) without reading message text.
         return _cache.TryGetValue(flowName, out var flow)
             ? Resolve(flowName, flow)
-            : GenericResult<AuthenticationFlow>.Chain(
-                AuthenticationResultCodes.ByName("FlowNotFound"),
-                GenericResult.Failure(FlowProviderLog.NoSuchFlow(_logger, flowName, string.Join(", ", ValidNames()))));
+            : (Failure.From(FlowProviderLog<AuthenticationFlowProvider>.NoSuchFlow(_logger, flowName, string.Join(", ", ValidNames())))).Chain(AuthenticationResultCodes.ByName("FlowNotFound"));
     }
 
     // I5 — a flow that failed validation is a known, named failure, not an unknown selection: the
     // two produce different messages so a caller (and whoever reads the log) can tell "you typed the
     // wrong name" apart from "this flow is configured and broken, see why it failed above".
-    private IGenericResult<AuthenticationFlow> Resolve(string flowName, CachedFlow cached)
+    [ReturnsResultCodes(40000, 91239, 121121)]
+    private Result<AuthenticationFlow> Resolve(string flowName, CachedFlow cached)
     {
         if (cached.Flow is { } flow)
         {
-            FlowProviderLog.FlowServed(_logger, flowName);
-            return GenericResult<AuthenticationFlow>.Success(flow);
+            FlowProviderLog<AuthenticationFlowProvider>.FlowServed(_logger, flowName);
+            return Result<AuthenticationFlow>.Succeeded(flow);
         }
 
         // Switched off by an operator: the row is kept, the flow is refused. Distinct from "no such
         // flow" so the log says which, and distinct from "invalid" because nothing is broken.
         if (cached.Disabled)
-            return GenericResult<AuthenticationFlow>.Chain(
-                AuthenticationResultCodes.ByName("FlowDisabled"),
-                GenericResult.Failure(FlowProviderLog.FlowDisabled(_logger, flowName)));
+            return Failure.From(FlowProviderLog<AuthenticationFlowProvider>.FlowDisabled(_logger, flowName)).Chain(AuthenticationResultCodes.ByName("FlowDisabled"));
 
-        return GenericResult<AuthenticationFlow>.Failure(
-            FlowProviderLog.FlowKnownInvalid(_logger, flowName, cached.InvalidReason ?? LogPlaceholders.NoReason));
+        return Failure.From(FlowProviderLog<AuthenticationFlowProvider>.FlowKnownInvalid(_logger, flowName, cached.Reason ?? LogPlaceholders.NoReason));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AuthenticationFlow>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AuthenticationFlow>>> Get(
         CancellationToken cancellationToken = default)
     {
         // Load on an empty cache rather than unconditionally: a caller asking what is on offer
@@ -127,12 +132,11 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
         if (_cache.IsEmpty)
         {
             var loaded = await LoadAndValidate(cancellationToken).ConfigureAwait(false);
-            if (loaded.IsFailure)
-                return loaded.ToNewResult<IReadOnlyList<AuthenticationFlow>>();
+            if (!loaded.IsSuccess)
+                return loaded.PassUp<IReadOnlyList<AuthenticationFlow>>();
         }
 
-        return GenericResult<IReadOnlyList<AuthenticationFlow>>.Success(
-            [.. _cache.Values
+        return Result<IReadOnlyList<AuthenticationFlow>>.Succeeded([.. _cache.Values
                 .Where(v => v.Flow is not null)
                 .Select(v => v.Flow!)
                 .OrderBy(f => f.Name, StringComparer.Ordinal)]);
@@ -146,19 +150,25 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
                  .OrderBy(k => k, StringComparer.Ordinal);
 
     /// <inheritdoc />
-    public async Task<IGenericResult> LoadAndValidate(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> LoadAndValidate(CancellationToken cancellationToken = default)
     {
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
         var rows = await _flows.Get(cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
-            return GenericResult.Failure(FlowProviderLog.RowsUnreadable(_logger, "auth.AuthenticationFlow"));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (rows.IsCancelled)
+            return rows.WithoutValue();
+
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.Caused(FlowProviderLog<AuthenticationFlowProvider>.RowsUnreadable(_logger, "auth.AuthenticationFlow")).PassUp();
 
         // Every row is judged on its own and gets its own cache entry either way.
-        foreach (var row in rows.Value ?? [])
+        foreach (var row in rowsValue)
             _cache[row.Name] = Load(row);
 
-        FlowProviderLog.FlowsLoaded(_logger, ValidNames().Count(), _cache.Count);
-        return GenericResult.Success();
+        FlowProviderLog<AuthenticationFlowProvider>.FlowsLoaded(_logger, ValidNames().Count(), _cache.Count);
+        return Result.Succeeded();
     }
 
     // One row's outcome: the assembled flow, the reason it is known-invalid, or switched off.
@@ -170,7 +180,7 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
         // runs when it is switched back on and the host restarts.
         if (!row.IsEnabled)
         {
-            FlowProviderLog.FlowLoadedDisabled(_logger, row.Name);
+            FlowProviderLog<AuthenticationFlowProvider>.FlowLoadedDisabled(_logger, row.Name);
             return new CachedFlow(null, null, Disabled: true);
         }
 
@@ -181,7 +191,7 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
 
         if (ordered.Count == 0)
         {
-            FlowProviderLog.FlowHasNoSteps(_logger, row.Name);
+            FlowProviderLog<AuthenticationFlowProvider>.FlowHasNoSteps(_logger, row.Name);
             return new CachedFlow(null, "has no steps");
         }
 
@@ -245,35 +255,66 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
             .ToList();
 
         var valid = Validate(row.Name, steps);
-        if (valid.IsFailure)
+        if (!valid.HasSucceeded(out var validValue))
         {
             // Why: Validate() already logged the specific reason (StepNotAvailable/OrderInvalid/
-            // StepConfigurationRejected) as a side effect of building this failure. Stashing
-            // CurrentMessage here is so Get() can report it again to whoever asked for THIS flow by
+            // StepConfigurationRejected) as a side effect of building this failure. Holding
+            // it here is so Get() can report its reason again to whoever asked for THIS flow by
             // name, without this row's problem stopping any other row from loading.
-            return new CachedFlow(null, valid.FailureReason().Message);
+            return new CachedFlow(null, null, Refusal: valid.WithoutValue());
+        }
+
+        // The column may state slot-file placeholders (https://${console_hostnames__live__0}/auth/callback): the host fills them from its
+        // own slot file (FDW-5847), so a copy on a slot accepts the origins of its own slot and the rows need no second list.
+        var returnUrls = ReturnUrlList(row);
+        if (!returnUrls.HasSucceeded(out var returnUrlValues))
+        {
+            return new CachedFlow(null, null, Refusal: returnUrls.WithoutValue());
         }
 
         var flow = new AuthenticationFlow
         {
             Name = row.Name,
             Steps = steps,
-            RequiredPermissions = valid.Value!,
+            RequiredPermissions = validValue!,
             Audience = row.Audience,
             MinimumAcr = row.MinimumAcr,
             ExecutionLifetime = lifetime,
             SecretManagerName = row.SecretManagerName,
             SecretKeyName = row.SecretKeyName,
             // Whitespace-separated in the column; a NULL column means the flow returns no browser.
-            ReturnUrls = row.ReturnUrls is null
-                ? null
-                : [.. row.ReturnUrls.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)],
+            ReturnUrls = returnUrlValues,
             CodeLifetime = codeLifetime,
             SessionServiceName = deliversSession ? row.SessionServiceName : null,
         };
 
-        FlowProviderLog.FlowAssembled(_logger, row.Name, ordered.Count);
+        FlowProviderLog<AuthenticationFlowProvider>.FlowAssembled(_logger, row.Name, ordered.Count);
         return new CachedFlow(flow, null);
+    }
+
+    /// <summary>A flow's return URLs as the row states them, with any slot-file placeholder filled.</summary>
+    /// <param name="row">The flow's row.</param>
+    /// <returns>The URLs (none when the row states none, a flow that returns no browser), or why a placeholder cannot be filled.</returns>
+    /// <remarks>The column is whitespace-separated; a placeholder is filled before the text is split.</remarks>
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61110, 61112)]
+    [ReturnsResultCodeRange(61159, 61161)]
+    private Result<IReadOnlyList<string>> ReturnUrlList(IAuthenticationFlowImplementationConfiguration row)
+    {
+        if (row.ReturnUrls is not { } stated)
+        {
+            return Result<IReadOnlyList<string>>.NoValue();
+        }
+
+        var resolved = SlotPlaceholders.Resolve(stated, $"Authentication flow '{row.Name}' ReturnUrls", _logger);
+        if (!resolved.HasSucceeded(out var resolvedValue))
+        {
+            return resolved.PassUp<IReadOnlyList<string>>();
+        }
+
+        return resolvedValue is null
+            ? Result<IReadOnlyList<string>>.NoValue()
+            : Result<IReadOnlyList<string>>.Succeeded(resolvedValue.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     /// <summary>
@@ -290,7 +331,10 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
     /// what it returns IS the step, so its declarations are read straight off it. A failure here is this
     /// flow's alone: the caller stashes the reason and moves on to the next row.
     /// </remarks>
-    private IGenericResult<IReadOnlyList<string>> Validate(string flowName, IReadOnlyList<AuthenticationFlowStep> steps)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IReadOnlyList<string>> Validate(string flowName, IReadOnlyList<AuthenticationFlowStep> steps)
     {
         var established = new HashSet<IContextElement>();
         var required = new List<string>();
@@ -298,29 +342,37 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
         foreach (var entry in steps)
         {
             if (_step(entry.Name) is not { } step)
-                return GenericResult<IReadOnlyList<string>>.Failure(FlowProviderLog.StepNotAvailable(
+                return Failure.From(FlowProviderLog<AuthenticationFlowProvider>.StepNotAvailable(
                     _logger, flowName, entry.Name,
                     string.Join(", ", AuthenticationStepTypes.All().Values.Select(o => o.Name))));
 
             var missing = step.Requires.Where(r => !established.Contains(r)).ToList();
             if (missing.Count > 0)
-                return GenericResult<IReadOnlyList<string>>.Failure(FlowProviderLog.OrderInvalid(
+                return Failure.From(FlowProviderLog<AuthenticationFlowProvider>.OrderInvalid(
                     _logger, flowName, entry.Name, string.Join(", ", missing)));
 
             if (step is IConfiguredAuthenticationStep configured)
             {
                 var accepted = configured.ValidateConfiguration(entry.Configuration);
+                if (accepted.IsCancelled) return accepted.PassUp<IReadOnlyList<string>>();
+
                 if (accepted.IsFailure)
-                    return GenericResult<IReadOnlyList<string>>.Failure(FlowProviderLog.StepConfigurationRejected(
-                        _logger, flowName, entry.Name, accepted.FailureReason().Message));
+                    return accepted.Caused(FlowProviderLog<AuthenticationFlowProvider>.StepConfigurationRejected(
+                        _logger, flowName, entry.Name, accepted.FailureReason().Message)).PassUp<IReadOnlyList<string>>();
             }
 
             if (step is IPermissionGatedAuthenticationStep gated)
             {
                 var permission = gated.RequiredPermission(entry.Configuration);
-                if (permission.IsFailure || permission.Value is not { Length: > 0 } name)
-                    return GenericResult<IReadOnlyList<string>>.Failure(FlowProviderLog.StepConfigurationRejected(
-                        _logger, flowName, entry.Name, permission.IsFailure ? permission.FailureReason().Message : "the step names no permission"));
+                if (permission.IsCancelled) return permission.PassUp<IReadOnlyList<string>>();
+
+                if (!permission.HasSucceeded(out var permissionValue))
+                    return permission.Caused(FlowProviderLog<AuthenticationFlowProvider>.StepConfigurationRejected(
+                        _logger, flowName, entry.Name, permission.FailureReason().Message)).PassUp<IReadOnlyList<string>>();
+
+                if (permissionValue is not { Length: > 0 } name)
+                    return Failure.From(FlowProviderLog<AuthenticationFlowProvider>.StepConfigurationRejected(
+                        _logger, flowName, entry.Name, "the step names no permission"));
 
                 required.Add(name);
             }
@@ -329,7 +381,7 @@ public sealed class AuthenticationFlowProvider : IAuthenticationFlowProvider
                 established.Add(contributed);
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(required);
+        return Result<IReadOnlyList<string>>.Succeeded(required);
     }
 
     private static bool TryLifetime(string? configured, string lifetimeName, out TimeSpan lifetime, out string reason)

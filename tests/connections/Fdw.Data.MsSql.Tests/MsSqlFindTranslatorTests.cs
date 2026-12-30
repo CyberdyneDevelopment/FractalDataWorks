@@ -8,6 +8,7 @@ using Fdw.Data.MsSql;
 using Fdw.Schema.Properties;
 using Moq;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests;
 
@@ -24,7 +25,7 @@ public sealed class MsSqlFindTranslatorTests
 
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns(fields ?? Array.Empty<IField>());
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? Array.Empty<IField>());
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? Array.Empty<IField>());
 
         var mockContainer = new Mock<IStorageContainer>();
         mockContainer.Setup(c => c.Name).Returns(tableName);
@@ -64,13 +65,13 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("LIKE @searchTerm");
-        result.Value.Parameters["@searchTerm"]!.Value.ShouldBe("%acme%");
+        resultValue.Parameters["@searchTerm"]!.Value.ShouldBe("%acme%");
     }
 
     [Fact]
@@ -89,11 +90,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var paramValue = (string)result.Value!.Parameters["@searchTerm"]!.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var paramValue = (string)resultValue!.Parameters["@searchTerm"]!.Value!;
         paramValue.ShouldContain("[%]");
         paramValue.ShouldContain("[_]");
     }
@@ -117,11 +118,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         // WHERE clause should only search in specified fields
         var whereClause = sql.Substring(sql.IndexOf("WHERE", StringComparison.Ordinal));
         whereClause.ShouldContain("[Name]");
@@ -146,11 +147,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("COLLATE Latin1_General_CS_AS");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("COLLATE Latin1_General_CS_AS");
     }
 
     [Fact]
@@ -170,11 +171,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("COLLATE");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("COLLATE");
     }
 
     [Fact]
@@ -194,11 +195,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("SELECT TOP (25)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("SELECT TOP (25)");
     }
 
     [Fact]
@@ -217,11 +218,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("TOP");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("TOP");
     }
 
     [Fact]
@@ -242,11 +243,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("[Name]");
         sql.ShouldContain("[Description]");
         sql.ShouldContain("[Email]");
@@ -271,11 +272,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("[Name]");
         sql.ShouldContain("[Email]");
         // Age is int, should not be in LIKE search
@@ -300,11 +301,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE 1 = 0");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE 1 = 0");
     }
 
     [Fact]
@@ -323,7 +324,7 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -345,11 +346,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("[sales].[Orders]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("[sales].[Orders]");
     }
 
     private static string SelectList(string sql)
@@ -373,11 +374,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var select = SelectList(result.Value!.CommandText);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var select = SelectList(resultValue!.CommandText);
         select.ShouldContain("CASE WHEN [Name] LIKE @searchTerm THEN 1 ELSE 0 END AS [__fdw_match_Name]");
         select.ShouldContain("CASE WHEN [Email] LIKE @searchTerm THEN 1 ELSE 0 END AS [__fdw_match_Email]");
         select.ShouldNotContain("__fdw_match_Age");
@@ -402,11 +403,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var select = SelectList(result.Value!.CommandText);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var select = SelectList(resultValue!.CommandText);
         select.ShouldContain("__fdw_match_Name");
         select.ShouldContain("__fdw_match_Email");
         select.ShouldNotContain("__fdw_match_Phone");
@@ -429,11 +430,11 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         SelectList(sql).ShouldContain("CASE WHEN [Name] COLLATE Latin1_General_CS_AS LIKE @searchTerm THEN 1 ELSE 0 END AS [__fdw_match_Name]");
         sql.ShouldContain("WHERE [Name] COLLATE Latin1_General_CS_AS LIKE @searchTerm");
     }
@@ -454,10 +455,10 @@ public sealed class MsSqlFindTranslatorTests
         };
 
         // Act
-        var result = await _translator.Translate(command, container, TestContext.Current.CancellationToken);
+        var result = await _translator.Translate(command, container, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("__fdw_match_");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("__fdw_match_");
     }
 }

@@ -18,6 +18,18 @@ public class ConnectionDetailDto : ResourceDetail
     /// <summary>Gets or sets the service type name (e.g., "MsSql").</summary>
     public required string ServiceType { get; set; }
 
+    /// <summary>
+    /// Gets or sets the connection's description: the text a list search finds it by (FDW-8146). Null when it has none. It is a member of the create and update request's
+    /// <c>Configuration</c>, and is shown here, not in <see cref="Configuration"/>, which holds the connection type's own settings.
+    /// </summary>
+    public string? Description { get; set; }
+
+    /// <summary>
+    /// Gets or sets the environment the connection belongs to: the text a list search finds it by (FDW-8168). Null when it has none. It is a member of the create and update
+    /// request's <c>Configuration</c>, and is shown here, not in <see cref="Configuration"/>.
+    /// </summary>
+    public string? Environment { get; set; }
+
     /// <summary>Gets or sets the server hostname or IP address.</summary>
     public required string Server { get; set; }
 
@@ -96,6 +108,9 @@ public class ConnectionDetailDto : ResourceDetail
 
     /// <summary>Gets or sets the interval, in seconds, between periodic health checks, or null if no periodic interval is configured.</summary>
     public int? HealthCheckIntervalSeconds { get; set; }
+
+    /// <summary>Gets or sets the organization the connection belongs to; null when it belongs to its tenant as a whole (FDW-10001).</summary>
+    public Guid? OrganizationId { get; set; }
 
     /// <summary>
     /// Gets or sets the named default-value policy this connection resolves through

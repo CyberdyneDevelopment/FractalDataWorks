@@ -20,6 +20,9 @@ namespace Fdw.Data.RowSources.Abstractions;
 /// writers (<see cref="IRecordWriter{T}"/>); Delimited/FixedWidth build row writers (<see cref="IRowWriter"/>).
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IRecordWriterType : ITypeOption<int, RecordWriterTypeBase>
 {
     /// <summary>
@@ -60,7 +63,7 @@ public interface IRecordWriterType : ITypeOption<int, RecordWriterTypeBase>
     /// to its own concrete type, so base-class options arrive as null and the writer refuses them.
     /// Only the format knows which type its writer will accept. No choice is defaulted (FDW-3823).
     /// </remarks>
-    IGenericResult<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner);
+    Result<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner);
 
     /// <summary>
     /// Builds this format's own writer options for a container: each choice from what the container's metadata states, with the
@@ -68,7 +71,7 @@ public interface IRecordWriterType : ITypeOption<int, RecordWriterTypeBase>
     /// </summary>
     /// <param name="container">The container whose metadata and fields state the format's choices.</param>
     /// <returns>Options of the concrete type this format's writer expects, or the failure naming the first choice the container leaves out.</returns>
-    IGenericResult<RowWriterOptions> CreateOptions(IStorageContainer container);
+    Result<RowWriterOptions> CreateOptions(IStorageContainer container);
 
     /// <summary>Gets the buffer size, in bytes, this format's writer streams with. Declared by the format; a host may change it at registration.</summary>
     int BufferSize { get; set; }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Fdw.Abstractions;
+using Fdw.Data;
 
 namespace Fdw.Services.Etl.Transforms;
 
@@ -27,7 +29,7 @@ internal sealed class OrderValueComparer : IComparer<object?>
             return CompareNullable(left, right);
         }
 
-        if (IsNumber(left) && IsNumber(right))
+        if (NumberValues.IsNumber(left) && NumberValues.IsNumber(right))
         {
             return CompareNumbers(left, right);
         }
@@ -40,9 +42,6 @@ internal sealed class OrderValueComparer : IComparer<object?>
         return CompareSameType(left, right);
     }
 
-    internal static bool IsNumber(object value) =>
-        value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
-
     private static int CompareNumbers(object left, object right)
     {
         if (left is float or double || right is float or double)
@@ -50,7 +49,7 @@ internal sealed class OrderValueComparer : IComparer<object?>
             return Convert.ToDouble(left, CultureInfo.InvariantCulture).CompareTo(Convert.ToDouble(right, CultureInfo.InvariantCulture));
         }
 
-        return Convert.ToDecimal(left, CultureInfo.InvariantCulture).CompareTo(Convert.ToDecimal(right, CultureInfo.InvariantCulture));
+        return DecimalValues.From(left).CompareTo(DecimalValues.From(right));
     }
 
     private static int CompareNullable(object? left, object? right)

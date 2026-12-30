@@ -44,7 +44,9 @@ public abstract class ErrorHandlingModeBase : TypeOptionBase<ErrorHandlingModeBa
     public bool TriggersCompensation { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> HandleError(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default);

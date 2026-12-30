@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    FDW-9054: the build properties the Fdw.Analyzers rules read, made visible to them in the consumer's build.
+    The package states no value: a rule that is opt-in is off until the project states its property.
+    FDW_RequireFailureLogger (FDW083): a project sets it to true when its sweep is merged; FDW083 then refuses a
+    code-based Failure or Chain made with no logger, so a failure cannot go unlogged again.
+  -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="FDW_RequireFailureLogger" />
+  </ItemGroup>
+</Project>

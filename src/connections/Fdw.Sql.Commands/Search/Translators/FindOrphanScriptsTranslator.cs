@@ -16,11 +16,12 @@ public sealed class FindOrphanScriptsTranslator : SqlCommandTranslatorBase<FindO
 {
     public FindOrphanScriptsTranslator() : base("FindOrphanScripts", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(FindOrphanScriptsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(FindOrphanScriptsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<FindOrphanScriptsTranslator>.Instance;
-        FindOrphanScriptsTranslatorLog.Translating(logger, nameof(FindOrphanScriptsCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(FindOrphanScriptsTranslatorLog.NotYetImplemented(logger, nameof(FindOrphanScriptsCommand))));
+        FindOrphanScriptsTranslatorLog<FindOrphanScriptsTranslator>.Translating(logger, nameof(FindOrphanScriptsCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(FindOrphanScriptsTranslatorLog<FindOrphanScriptsTranslator>.NotYetImplemented(logger, nameof(FindOrphanScriptsCommand))));
     }
 }

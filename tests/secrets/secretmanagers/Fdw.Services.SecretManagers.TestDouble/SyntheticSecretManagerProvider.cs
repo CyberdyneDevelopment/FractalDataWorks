@@ -21,7 +21,7 @@ public sealed class SyntheticSecretManagerProvider
     public SyntheticSecretManagerProvider(ISyntheticSecretManagerFactory factory) => _factory = factory;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ISecretManager>> Create(
+    public override Task<Result<ISecretManager>> Create(
         ISecretManagerImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

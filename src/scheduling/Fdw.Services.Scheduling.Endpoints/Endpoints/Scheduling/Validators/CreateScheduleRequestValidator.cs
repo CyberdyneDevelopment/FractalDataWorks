@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using FluentValidation;
 using Fdw.Services.Scheduling.Abstractions.OptionTypes;
-using Fdw.Validation;
 using Fdw.Validation.FastEndpoints;
 
 namespace Fdw.Services.Scheduling.Endpoints.Validators;
@@ -18,6 +17,9 @@ namespace Fdw.Services.Scheduling.Endpoints.Validators;
 public abstract class CreateScheduleRequestValidator : FdwEndpointValidator<CreateScheduleRequest>
 {
     private static readonly string MissedFireRuleNames = string.Join(", ", MissedFireRules.All().Select(rule => rule.Name));
+
+    // The scheduler types are read from the collection, as the check reads them, so the message cannot drift from it (it once said OneTime for Once, FDW-8360).
+    private static readonly string SchedulerTypeNames = string.Join(", ", TriggerTypes.All().Select(type => type.Name));
 
     private static bool IsMissedFireRule(string? rule) =>
         MissedFireRules.All().Any(option => string.Equals(option.Name, rule, StringComparison.Ordinal));
@@ -58,20 +60,19 @@ public abstract class CreateScheduleRequestValidator : FdwEndpointValidator<Crea
 
         RuleFor(x => x.SchedulerType)
             .NotEmpty()
-            .WithMessage("Scheduler type is required (Cron, Interval, Manual, OneTime, or Event)")
+            .WithMessage($"Scheduler type is required: {SchedulerTypeNames}")
             .Must(IsSchedulerType)
-            .WithMessage("Scheduler type must be one of: Cron, Interval, Manual, OneTime, Event");
+            .WithMessage($"Scheduler type must be one of: {SchedulerTypeNames}");
 
         When(x => string.Equals(x.SchedulerType, "Cron", StringComparison.OrdinalIgnoreCase), () =>
         {
-            // Stop at the first failure: the shared cron rule repeats the not-empty check, and an empty expression should answer once.
+            // Stop at the first failure, so an empty expression answers once. The expression itself is read by the endpoint (CronTimetable).
             RuleFor(x => x.CronExpression!)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()
                 .WithMessage("Cron expression is required for Cron scheduler type")
                 .MaximumLength(255)
-                .WithMessage("Cron expression cannot exceed 255 characters")
-                .IsValidCronExpression();
+                .WithMessage("Cron expression cannot exceed 255 characters");
         });
 
         When(x => string.Equals(x.SchedulerType, "Interval", StringComparison.OrdinalIgnoreCase), () =>

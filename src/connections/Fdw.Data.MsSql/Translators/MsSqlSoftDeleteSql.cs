@@ -4,13 +4,13 @@ using System.Linq;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data.Abstractions;
-using Fdw.Data.MsSql.Results;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
+using Fdw.Services.Connections.Sql;
 using Microsoft.Data.SqlClient;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.MsSql.Translators;
 
@@ -28,16 +28,17 @@ internal static class MsSqlSoftDeleteSql
     /// <param name="container">The target container.</param>
     /// <param name="dialect">The dialect that quotes identifiers.</param>
     /// <param name="allowAbsentSet">Whether an absent-key set is allowed (a delete) or refused (an update).</param>
-    internal static MsSqlSoftDeleteFragments For(IDataCommand command, IStorageContainer container, ISqlDialect dialect, bool allowAbsentSet)
+    /// <param name="logger">The logger a refusal is written to.</param>
+    internal static MsSqlSoftDeleteFragments For(IDataCommand command, IStorageContainer container, ISqlDialect dialect, bool allowAbsentSet, ILogger<MsSqlDataCommandTranslatorBase> logger)
     {
         if (command is not ISoftDeletableCommand { SoftDelete: { } options })
             return new MsSqlSoftDeleteFragments();
 
-        var problem = options.FirstProblem() ?? ColumnProblem(options, container);
+        var problem = options.FirstProblem() ?? ColumnProblem(options, container, logger);
         if (problem is null && options.HasAbsentSet && !allowAbsentSet)
-            problem = Inconsistent("an update flags rows by its filter; the absent-key set belongs to a delete");
+            problem = SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.AbsentSetOnUpdate(logger);
         if (problem is not null)
-            return new MsSqlSoftDeleteFragments(problem.Message);
+            return new MsSqlSoftDeleteFragments(problem);
 
         var parameters = new List<SqlParameter> { new("@fdw_sd_flag", options.FlagValue) };
         var marker = options.Marker is null ? null : dialect.QuoteIdentifier(options.Marker.Column);
@@ -47,14 +48,9 @@ internal static class MsSqlSoftDeleteSql
         return new MsSqlSoftDeleteFragments(options, dialect.QuoteIdentifier(options.DeletedFlagColumn), deletedAt, marker, parameters);
     }
 
-    /// <summary>Builds the failure result for soft-delete options that cannot be used, carrying the reason.</summary>
-    /// <param name="soft">The fragments whose <see cref="MsSqlSoftDeleteFragments.Problem"/> is set.</param>
-    internal static IGenericResult<SqlCommand> Refusal(MsSqlSoftDeleteFragments soft) =>
-        GenericResult<SqlCommand>.Failure(
-            MsSqlDataResultCodes.ByName("InvalidSoftDeleteOptions"),
-            ResultDetails.Create("Reason", soft.Problem));
-
-    private static IGenericMessage? ColumnProblem(SoftDeleteOptions options, IStorageContainer container)
+    [ReturnsResultCodeRange(22096, 22098)]
+    [ReturnsResultCodeRange(22101, 22104)]
+    private static IGenericMessage? ColumnProblem(SoftDeleteOptions options, IStorageContainer container, ILogger<MsSqlDataCommandTranslatorBase> logger)
     {
         var names = new List<string> { options.DeletedFlagColumn };
         if (options.DeletedAtColumn is not null)
@@ -63,66 +59,100 @@ internal static class MsSqlSoftDeleteSql
             names.Add(options.Marker.Column);
         if (options.AbsentFromSource is not null)
             names.AddRange(options.AbsentFromSource.KeyColumns);
+        if (options.AbsentFromStage is not null)
+            names.AddRange(options.AbsentFromStage.KeyColumns);
 
-        var unknown = MsSqlLoadColumns.UnknownOrUnsafe(container, names);
+        var unsafeName = MsSqlLoadColumns.FirstUnsafe(names);
+        if (unsafeName is not null)
+            return SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.ColumnNameUnsafe(logger, unsafeName);
+
+        var unknown = MsSqlLoadColumns.FirstUndeclared(container, names);
         if (unknown is not null)
-            return Inconsistent(unknown);
+            return SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.ColumnNotDeclared(logger, container.Name, unknown);
+
+        var stage = options.AbsentFromStage is null ? null : StageProblem(options.AbsentFromStage, logger);
+        if (stage is not null)
+            return stage;
 
         var computed = names.FirstOrDefault(n => MsSqlLoadColumns.IsComputed(container, n));
         if (computed is not null)
-            return Inconsistent($"column '{computed}' is computed by the database and cannot be a soft-delete column");
+            return SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.ColumnComputed(logger, computed);
 
         return MsSqlLoadColumns.IsIdentity(container, options.DeletedFlagColumn)
-            ? Inconsistent($"column '{options.DeletedFlagColumn}' is an identity column and cannot be the deleted-flag column")
+            ? SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.FlagColumnIsIdentity(logger, options.DeletedFlagColumn)
             : null;
     }
 
-    // The options' own problems and this container's are the same kind of refusal: the options cannot be used here.
-    private static IGenericMessage Inconsistent(string reason)
-        => CommandOptionsLog.SoftDeleteOptionsInconsistent(NullLogger.Instance, reason);
+    // Why the stage is checked here: the sweep reads the key columns and the stage key column from it, so a stage that is not a table, or that does not declare
+    // one of them, is refused by name before anything is sent.
+    [ReturnsResultCodeRange(22102, 22104)]
+    private static IGenericMessage? StageProblem(StagedKeySet staged, ILogger<MsSqlDataCommandTranslatorBase> logger)
+    {
+        if (staged.Stage.Path is not IDatabasePath)
+            return SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.StageNotTable(logger, staged.Stage.Name);
+
+        List<string> columns = [.. staged.KeyColumns, staged.StageKeyColumn];
+        var unsafeName = MsSqlLoadColumns.FirstUnsafe(columns);
+        if (unsafeName is not null)
+            return SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.StageColumnNameUnsafe(logger, staged.Stage.Name, unsafeName);
+
+        var unknown = MsSqlLoadColumns.FirstUndeclared(staged.Stage, columns);
+        return unknown is null ? null : SoftDeleteOptionsLog<MsSqlDataCommandTranslatorBase>.StageColumnNotDeclared(logger, staged.Stage.Name, unknown);
+    }
 
     /// <summary>
-    /// Builds the soft-delete UPDATE for a delete command: flag the rows <paramref name="whereBuilder"/>'s filter matches
+    /// Builds the soft-delete UPDATE for a delete command: flag the rows <paramref name="filter"/> matches
     /// and, when the options carry a source set, the rows whose keys are absent from it.
     /// </summary>
     /// <param name="target">The quoted, qualified target table name.</param>
     /// <param name="dialect">The dialect that quotes identifiers.</param>
     /// <param name="soft">The checked soft-delete options.</param>
-    /// <param name="whereBuilder">Adds the filter's parameters to the command and returns its predicate (aliased <c>t</c>), or <see langword="null"/> for no filter.</param>
-    /// <param name="problem">Why the source set cannot be staged, or <see langword="null"/>.</param>
-    /// <returns>The command, or <see langword="null"/> when <paramref name="problem"/> is set.</returns>
-    internal static SqlCommand? BuildDelete(
+    /// <param name="filter">The command's filter, or <see langword="null"/> when the mode alone picks the rows.</param>
+    /// <param name="buildWhere">Adds the parameters of the conditions it is given to the command and returns their predicate (aliased <c>t</c>).</param>
+    /// <returns>The command, or the coded message that says why the source set cannot be staged (FDW-6952).</returns>
+    [ReturnsResultCodeRange(21040, 21041)]
+    internal static Result<SqlCommand> BuildDelete(
         string target,
         ISqlDialect dialect,
         MsSqlSoftDeleteFragments soft,
-        Func<SqlCommand, string?> whereBuilder,
-        out string? problem)
+        IFilterExpression? filter,
+        Func<SqlCommand, IFilterExpression, string> buildWhere)
     {
-        problem = null;
         var command = new SqlCommand();
         foreach (var parameter in soft.Parameters)
             command.Parameters.Add(parameter);
 
         var predicates = new List<string>();
-        var filter = whereBuilder(command);
-        if (filter is not null)
-            predicates.Add($"({filter})");
-        var marked = soft.MarkerPredicate("t");
-        if (marked is not null)
-            predicates.Add(marked);
-        predicates.Add(soft.NotYetFlagged("t"));
+        if (soft.SeeksRows)
+        {
+            predicates.Add(MsSqlForcedSeek.Where(filter, conditions => buildWhere(command, conditions), [soft.NotYetFlagged("t")]));
+        }
+        else
+        {
+            if (filter is not null)
+                predicates.Add($"({buildWhere(command, filter)})");
+            if (soft.MarkerPredicate("t") is { } marked)
+                predicates.Add(marked);
+            predicates.Add(soft.NotYetFlagged("t"));
+        }
 
-        var update = $"UPDATE t SET {string.Join(", ", soft.SetClauses("t", onlyWhenMarked: false))} FROM {target} AS t WHERE ";
+        var update = $"UPDATE t SET {string.Join(", ", soft.SetClauses("t", onlyWhenMarked: false))} FROM {target} AS t{soft.TargetHint} WHERE ";
+        if (soft.Options?.AbsentFromStage is { } staged)
+        {
+            command.CommandText = StagedSweep(staged, dialect, command, update, predicates);
+            return Result<SqlCommand>.Succeeded(command);
+        }
+
         var absent = soft.Options?.AbsentFromSource;
         if (absent is null)
         {
             command.CommandText = update + string.Join(" AND ", predicates) + ";";
-            return command;
+            return Result<SqlCommand>.Succeeded(command);
         }
 
-        var json = MsSqlRowStaging.Serialize(absent.Rows, absent.KeyColumns, out problem);
-        if (json is null)
-            return null;
+        var json = MsSqlRowStaging.Serialize(absent.Rows, absent.KeyColumns, out var problem);
+        if (problem is not null)
+            return Failure.From(problem);
 
         var temp = MsSqlRowStaging.NewTempTableName();
         var keys = string.Join(" AND ", absent.KeyColumns.Select(k => $"k.{dialect.QuoteIdentifier(k)} = t.{dialect.QuoteIdentifier(k)}"));
@@ -130,6 +160,24 @@ internal static class MsSqlSoftDeleteSql
         var staging = MsSqlRowStaging.Sql(temp, target, absent.KeyColumns, dialect, identityInsert: false);
         command.CommandText = MsSqlLoadBatch.Wrap(string.Empty, staging + "SET NOCOUNT OFF; " + update + string.Join(" AND ", predicates) + "; ", temp, useTransaction: false);
         command.Parameters.Add(new SqlParameter(MsSqlRowStaging.RowsParameter, System.Data.SqlDbType.NVarChar, -1) { Value = json });
-        return command;
+        return Result<SqlCommand>.Succeeded(command);
+    }
+
+    // The sweep of a staged key set (FDW-4956), one batch: the stage rows of this load are counted and must be exactly the rows it appended, else the batch
+    // raises StageRowCountMismatchError and flags nothing; then the target rows whose keys have no stage row are flagged. A short stage would make present keys
+    // look gone, so the count is read in the same batch, inside the caller's transaction.
+    private static string StagedSweep(StagedKeySet staged, ISqlDialect dialect, SqlCommand command, string update, List<string> predicates)
+    {
+        var stage = SqlNames.QualifiedTable((IDatabasePath)staged.Stage.Path);
+        var stageKey = dialect.QuoteIdentifier(staged.StageKeyColumn);
+        command.Parameters.Add(new SqlParameter("@fdw_stage_key", System.Data.SqlDbType.NVarChar, -1) { Value = staged.StageKey });
+        command.Parameters.Add(new SqlParameter("@fdw_stage_expected", System.Data.SqlDbType.BigInt) { Value = staged.ExpectedRows });
+        var keys = string.Join(" AND ", staged.KeyColumns.Select(k => $"k.{dialect.QuoteIdentifier(k)} = t.{dialect.QuoteIdentifier(k)}"));
+        predicates.Add($"NOT EXISTS (SELECT 1 FROM {stage} AS k WHERE k.{stageKey} = @fdw_stage_key AND {keys})");
+        return $"DECLARE @fdw_stage_found bigint = (SELECT COUNT_BIG(*) FROM {stage} WHERE {stageKey} = @fdw_stage_key); "
+               + "IF @fdw_stage_found <> @fdw_stage_expected BEGIN "
+               + "DECLARE @fdw_stage_message nvarchar(400) = CONCAT(N'The stage holds ', @fdw_stage_found, N' row(s) for this load; it appended ', @fdw_stage_expected); "
+               + $"THROW {MsSqlDeleteTranslator.StageRowCountMismatchError}, @fdw_stage_message, 1; END; "
+               + update + string.Join(" AND ", predicates) + ";";
     }
 }

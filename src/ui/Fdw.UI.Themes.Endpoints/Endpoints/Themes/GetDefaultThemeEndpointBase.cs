@@ -51,7 +51,7 @@ public abstract class GetDefaultThemeEndpointBase<TDetail> : EndpointWithoutRequ
     public override async Task HandleAsync(CancellationToken ct)
     {
         var theme = await LoadDefaultTheme(ct).ConfigureAwait(false);
-        if (!theme.IsSuccess || theme.Value is not { } found)
+        if (!theme.HasSucceeded(out var themeValue) || themeValue is not { } found)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(theme, HttpContext)).ConfigureAwait(false);
             return;
@@ -63,5 +63,7 @@ public abstract class GetDefaultThemeEndpointBase<TDetail> : EndpointWithoutRequ
     /// <summary>Loads the default theme. Implemented by subclasses to provide theme data.</summary>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The stored default theme; a failure when none is set or the read fails.</returns>
-    protected abstract Task<IGenericResult<TDetail>> LoadDefaultTheme(CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail>> LoadDefaultTheme(CancellationToken ct);
 }

@@ -33,12 +33,12 @@ public sealed class RevokeCredentialCommand : SecretManagerCommandBase, ISecretM
         CredentialId = credentialId;
         if (credentialType is null)
         {
-            RevokeCredentialCommandLog.RequiredValueMissing(NullLogger<RevokeCredentialCommand>.Instance, nameof(credentialType));
+            RevokeCredentialCommandLog<RevokeCredentialCommand>.RequiredValueMissing(NullLogger<RevokeCredentialCommand>.Instance, nameof(credentialType));
             throw new ArgumentNullException(nameof(credentialType));
         }
 
         CredentialType = credentialType;
-        RevokeCredentialCommandLog.Constructed(NullLogger<RevokeCredentialCommand>.Instance, credentialId, credentialType);
+        RevokeCredentialCommandLog<RevokeCredentialCommand>.Constructed(NullLogger<RevokeCredentialCommand>.Instance, credentialId, credentialType);
     }
 
     /// <summary>

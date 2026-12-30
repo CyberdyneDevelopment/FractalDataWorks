@@ -1,5 +1,6 @@
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Pipelines;
 
@@ -11,6 +12,7 @@ public sealed class GraphParallelRunsMappingTests
 {
     private static GraphPayload Payload() => new()
     {
+        Implementation = "Graph",
         Name = "Nightly",
         IsEnabled = true,
         LinkCapacity = 4,
@@ -23,15 +25,15 @@ public sealed class GraphParallelRunsMappingTests
     [Trait("Category", "DataIntegrity")]
     public void TheTwoValuesAreReadIntoTheStoredGraphWrittenBackAndShownInTheDetail()
     {
-        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid());
+        var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.MaxParallelRuns.ShouldBe(3);
-        read.Value.OverflowBehavior.ShouldBe("Refuse");
-        GraphPayloadWriter.Write(read.Value).MaxParallelRuns.ShouldBe(3);
-        GraphPayloadWriter.Write(read.Value).OverflowBehavior.ShouldBe("Refuse");
-        PipelineDetailMapper.Map(read.Value).MaxParallelRuns.ShouldBe(3);
-        PipelineDetailMapper.Map(read.Value).OverflowBehavior.ShouldBe("Refuse");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.MaxParallelRuns.ShouldBe(3);
+        readValue.OverflowBehavior.ShouldBe("Refuse");
+        GraphPayloadWriter.Write(readValue).MaxParallelRuns.ShouldBe(3);
+        GraphPayloadWriter.Write(readValue).OverflowBehavior.ShouldBe("Refuse");
+        PipelineDetailMapper.Map(readValue).MaxParallelRuns.ShouldBe(3);
+        PipelineDetailMapper.Map(readValue).OverflowBehavior.ShouldBe("Refuse");
     }
 
     [Fact]
@@ -46,8 +48,8 @@ public sealed class GraphParallelRunsMappingTests
         var blankBehavior = Payload();
         blankBehavior.OverflowBehavior = " ";
 
-        GraphPayloadReader.Read(noLimit, System.Guid.NewGuid()).CurrentMessage.ShouldNotBeNull().ShouldContain("maxParallelRuns");
-        GraphPayloadReader.Read(noBehavior, System.Guid.NewGuid()).CurrentMessage.ShouldNotBeNull().ShouldContain("overflowBehavior");
-        GraphPayloadReader.Read(blankBehavior, System.Guid.NewGuid()).IsFailure.ShouldBeTrue();
+        GraphPayloadReader.Read(noLimit, System.Guid.NewGuid(), NullLogger.Instance).CurrentMessage.ShouldNotBeNull().ShouldContain("maxParallelRuns");
+        GraphPayloadReader.Read(noBehavior, System.Guid.NewGuid(), NullLogger.Instance).CurrentMessage.ShouldNotBeNull().ShouldContain("overflowBehavior");
+        GraphPayloadReader.Read(blankBehavior, System.Guid.NewGuid(), NullLogger.Instance).IsFailure.ShouldBeTrue();
     }
 }

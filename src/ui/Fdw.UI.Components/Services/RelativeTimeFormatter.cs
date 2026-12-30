@@ -14,14 +14,15 @@ public static class RelativeTimeFormatter
     /// <summary>
     /// Formats a <see cref="DateTimeOffset"/> as a relative time string (e.g., "5 min ago").
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="timestamp">The timestamp to format.</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A human-readable relative time string.</returns>
-    public static string Format(DateTimeOffset? timestamp, ILogger? logger = null)
+    public static string Format<TOwner>(DateTimeOffset? timestamp, ILogger<TOwner>? logger = null)
     {
         if (!timestamp.HasValue)
         {
-            RelativeTimeFormatterLog.FormattingNullTimestamp(logger ?? NullLogger.Instance);
+            RelativeTimeFormatterLog<TOwner>.FormattingNullTimestamp(logger ?? NullLogger<TOwner>.Instance);
             return "Never";
         }
 
@@ -31,17 +32,18 @@ public static class RelativeTimeFormatter
     /// <summary>
     /// Formats a <see cref="DateTimeOffset"/> as a relative time string (e.g., "5 min ago").
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="timestamp">The timestamp to format.</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A human-readable relative time string.</returns>
-    public static string Format(DateTimeOffset timestamp, ILogger? logger = null)
+    public static string Format<TOwner>(DateTimeOffset timestamp, ILogger<TOwner>? logger = null)
     {
-        var effectiveLogger = logger ?? NullLogger.Instance;
-        RelativeTimeFormatterLog.FormattingTimestamp(effectiveLogger, timestamp);
+        var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+        RelativeTimeFormatterLog<TOwner>.FormattingTimestamp(effectiveLogger, timestamp);
 
         var result = ResolveRelativeTime(timestamp);
 
-        RelativeTimeFormatterLog.FormattedTimestamp(effectiveLogger, timestamp, result);
+        RelativeTimeFormatterLog<TOwner>.FormattedTimestamp(effectiveLogger, timestamp, result);
         return result;
     }
 

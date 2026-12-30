@@ -48,14 +48,15 @@ public sealed class ConditionalDivideFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (!context.Parameters.TryGetValue("divisorField", out var divisorField)
@@ -74,32 +75,16 @@ public sealed class ConditionalDivideFieldTransformer : FieldTransformationBase
 
         if (!context.CurrentRecord.TryGetValue(divisorField, out var divisorRaw) || divisorRaw is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(defaultValue));
+            return Task.FromResult(Result<object?>.Succeeded(defaultValue));
         }
 
-        var divisor = ConvertToDecimal(divisorRaw);
+        var divisor = NumericInputKinds.ToDecimal(divisorRaw, "ConditionalDivide");
         if (divisor == 0m)
         {
-            return Task.FromResult(GenericResult<object?>.Success(defaultValue));
+            return Task.FromResult(Result<object?>.Succeeded(defaultValue));
         }
 
-        var value = ConvertToDecimal(input);
-        return Task.FromResult(GenericResult<object?>.Success(value / divisor));
-    }
-
-    private static decimal ConvertToDecimal(object input)
-    {
-        return input switch
-        {
-            decimal d => d,
-            double d => Convert.ToDecimal(d),
-            float f => Convert.ToDecimal(f),
-            int i => Convert.ToDecimal(i),
-            long l => Convert.ToDecimal(l),
-            short s => Convert.ToDecimal(s),
-            byte b => Convert.ToDecimal(b),
-            _ => throw new InvalidOperationException(
-                $"ConditionalDivide does not support input type '{input.GetType().Name}'. Input must be numeric.")
-        };
+        var value = NumericInputKinds.ToDecimal(input, "ConditionalDivide");
+        return Task.FromResult(Result<object?>.Succeeded(value / divisor));
     }
 }

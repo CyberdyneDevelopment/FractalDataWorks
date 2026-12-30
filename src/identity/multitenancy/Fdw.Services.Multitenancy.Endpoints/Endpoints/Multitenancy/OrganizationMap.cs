@@ -7,7 +7,7 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 /// </summary>
 internal static class OrganizationMap
 {
-    internal static OrganizationSummaryResponse Of(OrganizationConfiguration organization)
+    internal static OrganizationSummaryResponse Of(IOrganizationImplementationConfiguration organization)
         => new()
         {
             Id = organization.Id,

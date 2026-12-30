@@ -1,4 +1,5 @@
 using System;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -33,7 +34,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void GettingAuthenticationServiceProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.GettingAuthenticationService(_logger.Object, "Jwt");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.GettingAuthenticationService(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Jwt");
 
         result.Code.ShouldBe("AUTHENTICATION-11003");
         result.Message.ShouldContain("Jwt");
@@ -45,7 +46,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void UnknownAuthenticationTypeProducesWarningMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.UnknownAuthenticationType(_logger.Object, "Bogus");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.UnknownAuthenticationType(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Bogus");
 
         result.Code.ShouldBe("AUTHENTICATION-21000");
         VerifyLogged(LogLevel.Warning, 21000);
@@ -56,7 +57,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void NoFactoryRegisteredProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.NoFactoryRegistered(_logger.Object, "Jwt");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.NoFactoryRegistered(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Jwt");
 
         result.Code.ShouldBe("AUTHENTICATION-61002");
         VerifyLogged(LogLevel.Error, 61002);
@@ -67,7 +68,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationServiceCreatedProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.AuthenticationServiceCreated(_logger.Object, "Jwt");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.AuthenticationServiceCreated(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Jwt");
 
         result.Code.ShouldBe("AUTHENTICATION-11004");
         VerifyLogged(LogLevel.Debug, 11004);
@@ -78,7 +79,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationServiceCreationFailedProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.AuthenticationServiceCreationFailed(_logger.Object, "Jwt", "boom");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.AuthenticationServiceCreationFailed(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Jwt", "boom");
 
         result.Code.ShouldBe("AUTHENTICATION-91001");
         result.Message.ShouldContain("boom");
@@ -90,8 +91,8 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationServiceCreationExceptionProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.AuthenticationServiceCreationException(
-            _logger.Object, new InvalidOperationException("nope"), "Jwt");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.AuthenticationServiceCreationException(
+            _logger.Object.ForOwner<AuthenticationLoggerTests>(), new InvalidOperationException("nope"), "Jwt");
 
         result.Code.ShouldBe("AUTHENTICATION-91002");
         VerifyLogged(LogLevel.Error, 91002);
@@ -102,7 +103,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void GettingAuthenticationServiceByConfigurationNameProducesDebugMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.GettingAuthenticationServiceByConfigurationName(_logger.Object, "Primary");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.GettingAuthenticationServiceByConfigurationName(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Primary");
 
         result.Code.ShouldBe("AUTHENTICATION-11005");
         VerifyLogged(LogLevel.Debug, 11005);
@@ -113,7 +114,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void ConfigurationSectionNotFoundProducesWarningMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.ConfigurationSectionNotFound(_logger.Object, "Primary");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.ConfigurationSectionNotFound(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Primary");
 
         result.Code.ShouldBe("AUTHENTICATION-61003");
         VerifyLogged(LogLevel.Warning, 61003);
@@ -124,7 +125,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void AuthenticationTypeNotSpecifiedProducesWarningMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.AuthenticationTypeNotSpecified(_logger.Object, "Primary");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.AuthenticationTypeNotSpecified(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Primary");
 
         result.Code.ShouldBe("AUTHENTICATION-61004");
         VerifyLogged(LogLevel.Warning, 61004);
@@ -135,7 +136,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void UnknownAuthenticationTypeInConfigurationProducesWarningMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.UnknownAuthenticationTypeInConfiguration(_logger.Object, "Bogus");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.UnknownAuthenticationTypeInConfiguration(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "Bogus");
 
         result.Code.ShouldBe("AUTHENTICATION-61005");
         VerifyLogged(LogLevel.Warning, 61005);
@@ -146,7 +147,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void ConfigurationBindingFailedProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.ConfigurationBindingFailed(_logger.Object, "JwtAuthenticationConfiguration");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.ConfigurationBindingFailed(_logger.Object.ForOwner<AuthenticationLoggerTests>(), "JwtAuthenticationConfiguration");
 
         result.Code.ShouldBe("AUTHENTICATION-91003");
         VerifyLogged(LogLevel.Error, 91003);
@@ -157,7 +158,7 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void ConfigurationBindingFailedAllowsNullConfigurationType()
     {
-        var result = AuthenticationLogger.ConfigurationBindingFailed(_logger.Object, null);
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.ConfigurationBindingFailed(_logger.Object.ForOwner<AuthenticationLoggerTests>(), null);
 
         result.Code.ShouldBe("AUTHENTICATION-91003");
     }
@@ -167,8 +168,8 @@ public sealed class AuthenticationLoggerTests
     [Trait("Category", "Security")]
     public void GetAuthenticationServiceByNameExceptionProducesErrorMessageWithCorrectCode()
     {
-        var result = AuthenticationLogger.GetAuthenticationServiceByNameException(
-            _logger.Object, new InvalidOperationException("nope"), "Primary");
+        var result = AuthenticationLogger<AuthenticationLoggerTests>.GetAuthenticationServiceByNameException(
+            _logger.Object.ForOwner<AuthenticationLoggerTests>(), new InvalidOperationException("nope"), "Primary");
 
         result.Code.ShouldBe("AUTHENTICATION-91004");
         VerifyLogged(LogLevel.Error, 91004);

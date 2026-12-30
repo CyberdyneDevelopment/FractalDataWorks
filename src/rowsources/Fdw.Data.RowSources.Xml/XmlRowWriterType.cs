@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.IO;
 using Fdw.Collections.Attributes;
 using Fdw.Data.RowSources.Abstractions;
+using Fdw.Data.RowSources.Abstractions.Logging;
 using Fdw.Data.RowSources.Xml.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 // ReSharper disable once RedundantUsingDirective
 using Fdw.Data.RowSources;
@@ -42,7 +44,10 @@ public sealed class XmlRowWriterType : RecordWriterTypeBase
     public override string FileExtension => "xml";
 
     /// <inheritdoc />
-    public override IGenericResult<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner)
     {
         var choices = new RowFormatChoices(stated, owner, Format);
         return choices.Result<RowWriterOptions>(new XmlRowWriterOptions
@@ -56,6 +61,18 @@ public sealed class XmlRowWriterType : RecordWriterTypeBase
         });
     }
 
+    /// <inheritdoc />
+    /// <remarks>The writer writes the declared fields only, so a container without fields is refused (FDW-10451).</remarks>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowWriterOptions> CreateOptions(IStorageContainer container)
+    {
+        var options = base.CreateOptions(container);
+        return !options.IsSuccess || ContainerRowMetadata.FieldNames(container).Count > 0
+            ? options
+            : Failure.From(RowSourceLog<XmlRowWriterType>.FieldsNotDeclared(NullLogger<XmlRowWriterType>.Instance, container.Name, Format, "field"));
+    }
 
     /// <inheritdoc />
     public override IRecordWriter<DataRecord> CreateWriter(TextWriter target, RowWriterOptions options)

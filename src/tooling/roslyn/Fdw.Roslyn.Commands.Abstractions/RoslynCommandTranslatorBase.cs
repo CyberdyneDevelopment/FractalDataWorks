@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Development.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Roslyn.Commands.Abstractions.Logging;
 using Microsoft.CodeAnalysis;
@@ -43,7 +44,7 @@ public abstract class RoslynCommandTranslatorBase : DevelopmentCommandTranslator
     /// Defaults to NullLogger so a translator constructed directly — in a test, or before the host wires
     /// anything — stays functional and silent rather than throwing.
     /// </remarks>
-    protected internal ILogger Logger { get; private set; } = NullLogger.Instance;
+    protected internal ILogger<RoslynCommandTranslatorBase> Logger { get; private set; } = NullLogger<RoslynCommandTranslatorBase>.Instance;
 
     /// <summary>
     /// Gives this translator a real logger.
@@ -56,9 +57,7 @@ public abstract class RoslynCommandTranslatorBase : DevelopmentCommandTranslator
     /// </remarks>
     public virtual void UseLoggerFactory(ILoggerFactory loggerFactory)
     {
-        if (loggerFactory is null) throw new ArgumentNullException(nameof(loggerFactory));
-
-        Logger = loggerFactory.CreateLogger(GetType());
+        Logger = loggerFactory.CreateLogger(GetType()).ForOwner<RoslynCommandTranslatorBase>();
     }
 
     /// <summary>
@@ -68,7 +67,9 @@ public abstract class RoslynCommandTranslatorBase : DevelopmentCommandTranslator
     /// <param name="solution">The solution to run it against.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The command result.</returns>
-    public abstract Task<IGenericResult<IRoslynCommandResult>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IRoslynCommandResult>> Execute(
         IRoslynCommand command,
         Solution solution,
         CancellationToken cancellationToken = default);
@@ -97,44 +98,51 @@ public abstract class RoslynCommandTranslatorBase<TCommand, TResult> : RoslynCom
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IRoslynCommandResult>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IRoslynCommandResult>> Execute(
         IRoslynCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (command is not TCommand typedCommand)
         {
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynCommandLog.CommandTypeMismatch(
+            return Failure.From(RoslynCommandLog<RoslynCommandTranslatorBase>.CommandTypeMismatch(
                     Logger,
                     typeof(TCommand).Name,
                     command.GetType().Name));
         }
 
-        RoslynCommandLog.TranslatorExecuting(Logger, GetType().Name, typeof(TCommand).Name);
+        RoslynCommandLog<RoslynCommandTranslatorBase>.TranslatorExecuting(Logger, GetType().Name, typeof(TCommand).Name);
 
         var result = await Translate(typedCommand, solution, cancellationToken).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            RoslynCommandLog.CommandExecutionFailed(Logger, result.CurrentMessage);
-            return result.ToNewResult<IRoslynCommandResult>();
+            RoslynCommandLog<RoslynCommandTranslatorBase>.CommandExecutionFailed(Logger, result.CurrentMessage);
+            return result.PassUp<IRoslynCommandResult>();
         }
 
-        RoslynCommandLog.TranslatorProduced(
-            Logger,
-            GetType().Name,
-            result.Value!.IsMutation ? "mutation" : "query",
-            result.Value is Results.MutationResult produced ? produced.ChangedFiles.Count : 0,
-            result.Value.Summary);
+        // A None has nothing to describe; it is re-typed whole with the rest, never forced into a success (FDW-8862).
+        if (resultValue is not null)
+        {
+            RoslynCommandLog<RoslynCommandTranslatorBase>.TranslatorProduced(
+                Logger,
+                GetType().Name,
+                resultValue.IsMutation ? "mutation" : "query",
+                resultValue is Results.MutationResult produced ? produced.ChangedFiles.Count : 0,
+                resultValue.Summary);
+        }
 
-        return GenericResult<IRoslynCommandResult>.Success(result.Value!);
+        return result.As<TResult, IRoslynCommandResult>();
     }
 
     /// <summary>
     /// Translates and executes the command against the solution.
     /// </summary>
-    public abstract Task<IGenericResult<TResult>> Translate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<TResult>> Translate(
         TCommand command,
         Solution solution,
         CancellationToken cancellationToken = default);
@@ -183,8 +191,6 @@ public abstract class RoslynCommandTranslatorBase<TSelf, TCommand, TResult>
     /// <inheritdoc/>
     public override void UseLoggerFactory(ILoggerFactory loggerFactory)
     {
-        if (loggerFactory is null) throw new ArgumentNullException(nameof(loggerFactory));
-
         Logger = loggerFactory.CreateLogger<TSelf>();
         base.UseLoggerFactory(loggerFactory);
     }

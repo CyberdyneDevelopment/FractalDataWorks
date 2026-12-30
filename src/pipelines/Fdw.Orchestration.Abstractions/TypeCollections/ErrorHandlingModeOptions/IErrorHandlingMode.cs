@@ -14,6 +14,8 @@ namespace Fdw.Orchestration.Abstractions.TypeCollections.ErrorHandlingModeOption
 /// Options include stopping execution, skipping and continuing, retrying,
 /// or redirecting failed items to a dead letter destination.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IErrorHandlingMode : ITypeOption<int, ErrorHandlingModeBase>
 {
     /// <summary>
@@ -43,7 +45,7 @@ public interface IErrorHandlingMode : ITypeOption<int, ErrorHandlingModeBase>
     /// <param name="context">Execution context information.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating how the error was handled.</returns>
-    Task<IGenericResult> HandleError(
+    Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default);

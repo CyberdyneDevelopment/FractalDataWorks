@@ -4,6 +4,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Clients.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -16,12 +17,12 @@ public static class CategoryRules
     /// <summary>Checks a write and finds the parent it names.</summary>
     /// <param name="payload">The category in the request.</param>
     /// <param name="tree">The tree as it is now.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="currentParentId">The parent the category sits under now, when it already exists; null for a new category or a top-level one.</param>
     /// <returns>The identity of the parent, null for a top-level category, or the refusal that names every problem.</returns>
-    public static IGenericResult<Guid?> Parent(CategoryPayload payload, CategoryTree tree, Guid? currentParentId = null)
+    [ReturnsResultCodes(20016)]
+    public static Result<Guid?> Parent(CategoryPayload payload, CategoryTree tree, ILogger logger, Guid? currentParentId = null)
     {
-        ArgumentNullException.ThrowIfNull(payload);
-        ArgumentNullException.ThrowIfNull(tree);
         List<string> problems = [];
         if (string.IsNullOrWhiteSpace(payload.Name) || payload.Name.Contains('/', StringComparison.Ordinal))
         {
@@ -53,8 +54,8 @@ public static class CategoryRules
         }
 
         return problems.Count > 0
-            ? CategoryRefusal.Of<Guid?>(string.Join("; ", problems))
-            : GenericResult<Guid?>.Success(parent?.Node.Id);
+            ? CategoryRefusal.Of<Guid?>(string.Join("; ", problems), logger)
+            : (parent?.Node.Id) is { } found ? Result<Guid?>.Succeeded(found) : Result<Guid?>.NoValue();
     }
 
     // The parent a write names. A name more than one tenant or organisation holds says which only when it is the parent the category already
@@ -84,43 +85,43 @@ public static class CategoryRules
     /// <param name="parentId">The parent the category is to sit under; null for the top of a hierarchy.</param>
     /// <param name="tenantId">The tenant the category belongs to.</param>
     /// <param name="visibilityGroupId">The organisation the category belongs to; null when it belongs to the whole tenant.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal that names the parent.</returns>
     /// <remarks>
     /// A parent covers the category when everyone can read it (a shared tenant's, with no organisation), or when it is the category's own
     /// tenant's and no narrower than the category's organisation.
     /// </remarks>
-    public static IGenericResult Scope(CategoryTree tree, Guid? parentId, Guid tenantId, Guid? visibilityGroupId)
+    [ReturnsResultCodes(20016)]
+    public static Result Scope(CategoryTree tree, Guid? parentId, Guid tenantId, Guid? visibilityGroupId, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(tree);
         if (parentId is not { } id)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (tree.Find(id) is not { } held)
         {
-            return CategoryRefusal.Of<bool>("the parent is not a category");
+            return CategoryRefusal.Of("the parent is not a category", logger);
         }
 
-        var parent = held.Node;
-        var shared = parent.VisibilityGroupId is null && parent.TenantId is { } owner && SharedTenants.Shares(owner);
-        var covers = parent.TenantId == tenantId && (parent.VisibilityGroupId is null || parent.VisibilityGroupId == visibilityGroupId);
-        return shared || covers
-            ? GenericResult.Success()
-            : CategoryRefusal.Of<bool>(
-                $"the parent '{parent.Name}' belongs to another tenant or organisation, so people who can see this category could not see its parent");
+        // The same rule judges what a glossary term is filed under (CategoryLinks.Scoped, FDW-9615).
+        return CategoryScope.Covers(held.Node, tenantId, visibilityGroupId)
+            ? Result.Succeeded()
+            : CategoryRefusal.Of(
+                $"the parent '{held.Node.Name}' belongs to another tenant or organisation, so people who can see this category could not see its parent", logger);
     }
 
     /// <summary>Checks that moving a category under a parent makes no cycle.</summary>
     /// <param name="tree">The tree as it is now.</param>
     /// <param name="categoryId">The category being moved.</param>
     /// <param name="parentId">The parent it is to sit under; null for the top of the tree.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal that says the category would sit under itself.</returns>
-    public static IGenericResult Move(CategoryTree tree, Guid categoryId, Guid? parentId)
+    [ReturnsResultCodes(20016)]
+    public static Result Move(CategoryTree tree, Guid categoryId, Guid? parentId, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(tree);
         return tree.WouldMakeCycle(categoryId, parentId)
-            ? CategoryRefusal.Of<bool>("the category cannot sit under itself or under a category below it")
-            : GenericResult.Success();
+            ? CategoryRefusal.Of("the category cannot sit under itself or under a category below it", logger)
+            : Result.Succeeded();
     }
 }

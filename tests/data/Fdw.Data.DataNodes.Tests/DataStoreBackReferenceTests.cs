@@ -31,6 +31,7 @@ public sealed class DataStoreBackReferenceTests
 
         return new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = storeId,
             Name = StoreName,
             Paths =
@@ -39,10 +40,12 @@ public sealed class DataStoreBackReferenceTests
                 {
                     Id = connPathId,
                     Name = "conn",
+                    PathValue = "conn",
                     Containers =
                     [
                         new DataContainerConfiguration
                         {
+                            TypeId = "Endpoint",
                             Id = Guid.NewGuid(),
                             Name = "Connection",
                             Fields = [],
@@ -53,10 +56,12 @@ public sealed class DataStoreBackReferenceTests
                 {
                     Id = dataPathId,
                     Name = "data",
+                    PathValue = "data",
                     Containers =
                     [
                         new DataContainerConfiguration
                         {
+                            TypeId = "Endpoint",
                             Id = Guid.NewGuid(),
                             Name = "DataStore",
                             Fields = [],
@@ -73,10 +78,10 @@ public sealed class DataStoreBackReferenceTests
         builder.Configure(CreateStoreConfig()).IsSuccess.ShouldBeTrue();
 
         var buildResult = await builder.Build(TestContext.Current.CancellationToken);
-        buildResult.IsSuccess.ShouldBeTrue();
-        buildResult.Value.ShouldNotBeNull();
+        buildResult.HasSucceeded(out var build).ShouldBeTrue();
+        build.ShouldNotBeNull();
 
-        return buildResult.Value;
+        return build;
     }
 
     [Fact]
@@ -104,12 +109,12 @@ public sealed class DataStoreBackReferenceTests
     {
         // Arrange — path 'data' genuinely does not register 'Connection'; the miss is expected.
         var dataPath = (await BuildStore()).Path("data");
-        dataPath.IsSuccess.ShouldBeTrue();
-        dataPath.Value.ShouldNotBeNull();
+        dataPath.HasSucceeded(out var dataPathValue).ShouldBeTrue();
+        dataPathValue.ShouldNotBeNull();
 
         // Act — before the back-reference was wired this threw NullReferenceException from
         // ContainerNotFoundResult while building its ResultDetails.
-        var result = dataPath.Value.Container("Connection");
+        var result = dataPathValue.Container("Connection");
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -123,11 +128,11 @@ public sealed class DataStoreBackReferenceTests
     {
         // Arrange — Node and Container share ContainerNotFoundResult, so both surfaces must be proven.
         var dataPath = (await BuildStore()).Path("data");
-        dataPath.IsSuccess.ShouldBeTrue();
-        dataPath.Value.ShouldNotBeNull();
+        dataPath.HasSucceeded(out var dataPathValue).ShouldBeTrue();
+        dataPathValue.ShouldNotBeNull();
 
         // Act
-        var result = dataPath.Value.Node("Connection");
+        var result = dataPathValue.Node("Connection");
 
         // Assert
         result.IsSuccess.ShouldBeFalse();

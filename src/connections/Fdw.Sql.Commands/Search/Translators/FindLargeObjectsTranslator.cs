@@ -16,11 +16,12 @@ public sealed class FindLargeObjectsTranslator : SqlCommandTranslatorBase<FindLa
 {
     public FindLargeObjectsTranslator() : base("FindLargeObjects", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(FindLargeObjectsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(FindLargeObjectsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<FindLargeObjectsTranslator>.Instance;
-        FindLargeObjectsTranslatorLog.Translating(logger, nameof(FindLargeObjectsCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(FindLargeObjectsTranslatorLog.NotYetImplemented(logger, nameof(FindLargeObjectsCommand))));
+        FindLargeObjectsTranslatorLog<FindLargeObjectsTranslator>.Translating(logger, nameof(FindLargeObjectsCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(FindLargeObjectsTranslatorLog<FindLargeObjectsTranslator>.NotYetImplemented(logger, nameof(FindLargeObjectsCommand))));
     }
 }

@@ -14,10 +14,10 @@ public sealed class ConnectionDisabledDto
     /// <summary>Gets or sets when the connection was disabled.</summary>
     public DateTimeOffset DisabledAt { get; set; }
 
-    /// <summary>Gets or sets why, in the words a person reads: the threshold that fired, or what an administrator wrote.</summary>
+    /// <summary>Gets or sets why, in the words a person reads: the evaluation that fired, or what an administrator wrote.</summary>
     public required string Reason { get; set; }
 
-    /// <summary>Gets or sets who or what disabled it: the threshold firing, or the person.</summary>
+    /// <summary>Gets or sets who or what disabled it: the evaluation firing, or the person.</summary>
     public required string DisabledBy { get; set; }
 
     /// <summary>Maps the stored state of a disabled connection.</summary>

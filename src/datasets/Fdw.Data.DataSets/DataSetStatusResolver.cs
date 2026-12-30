@@ -21,19 +21,16 @@ public static class DataSetStatusResolver
     /// <param name="input">What the rules read about the data set.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>The status, or the coded failure when no option applies.</returns>
-    public static IGenericResult<IDataSetStatus> Resolve(string dataSetName, DataSetStatusInput input, ILogger logger)
+    [ReturnsResultCodes(90002)]
+    public static Result<IDataSetStatus> Resolve(string dataSetName, DataSetStatusInput input, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(logger);
         var status = DataSetStatuses.All()
             .OrderByDescending(option => option.Rank)
             .ThenBy(option => option.Name, StringComparer.Ordinal)
             .FirstOrDefault(option => option.Applies(input));
 
         return status is null
-            ? GenericResult<IDataSetStatus>.Failure(
-                DataSetsResultCodes.ByName("NoDataSetStatusApplies"), logger,
-                ResultDetails.Create("name", dataSetName, "writerCount", input.Writers.Count))
-            : GenericResult<IDataSetStatus>.Success(status);
+            ? Failure.From(DataSetsResultCodes.ByName("NoDataSetStatusApplies"), logger, ResultDetails.Create("name", dataSetName, "writerCount", input.Writers.Count))
+            : Result<IDataSetStatus>.Succeeded(status);
     }
 }

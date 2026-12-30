@@ -8,12 +8,13 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Web.Http.Authentication.Logging;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// A delegating handler that attaches a bearer token to outgoing HTTP requests
-/// and retries once with a refreshed token on 401 Unauthorized responses.
+/// and retries once with a refreshed token on 401 Unauthorized responses. A request whose token could not be obtained is not sent.
 /// </summary>
 public sealed class RetryingBearerTokenHandler : DelegatingHandler
 {
@@ -35,10 +36,6 @@ public sealed class RetryingBearerTokenHandler : DelegatingHandler
         IAuthExpirationNotifier? expirationNotifier,
         ILogger<RetryingBearerTokenHandler> logger)
     {
-        ArgumentNullException.ThrowIfNull(tokenProvider);
-        ArgumentNullException.ThrowIfNull(refreshHandler);
-        ArgumentNullException.ThrowIfNull(logger);
-
         _tokenProvider = tokenProvider;
         _refreshHandler = refreshHandler;
         _expirationNotifier = expirationNotifier;
@@ -52,62 +49,73 @@ public sealed class RetryingBearerTokenHandler : DelegatingHandler
     {
         var path = request.RequestUri?.PathAndQuery ?? string.Empty;
 
-        try
-        {
-            var token = await _tokenProvider.GetAccessToken(cancellationToken).ConfigureAwait(false);
-
-            if (!string.IsNullOrEmpty(token))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                BearerTokenLog.TokenAttached(_logger, path);
-            }
-            else
-            {
-                BearerTokenLog.NoTokenAvailable(_logger, path);
-            }
-        }
-        catch (Exception ex)
-        {
-            BearerTokenLog.TokenAttachmentError(_logger, ex, path);
-        }
+        await Attach(request, path, cancellationToken).ConfigureAwait(false);
 
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized && _refreshHandler.CanRefresh)
         {
-            BearerTokenLog.UnauthorizedRefreshAttempt(_logger, path);
+            BearerTokenLog<RetryingBearerTokenHandler>.UnauthorizedRefreshAttempt(_logger, path);
 
             var refreshed = await _refreshHandler.TryRefresh(cancellationToken).ConfigureAwait(false);
 
             if (refreshed)
             {
-                BearerTokenLog.TokenRefreshedRetrying(_logger, path);
-
-                var newToken = await _tokenProvider.GetAccessToken(cancellationToken).ConfigureAwait(false);
-
-                using var retryRequest = CloneHttpRequestMessage(request);
-
-                if (!string.IsNullOrEmpty(newToken))
-                {
-                    retryRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", newToken);
-                }
+                BearerTokenLog<RetryingBearerTokenHandler>.TokenRefreshedRetrying(_logger, path);
 
                 response.Dispose();
+
+                using var retryRequest = CloneHttpRequestMessage(request);
+                await Attach(retryRequest, path, cancellationToken).ConfigureAwait(false);
+
                 response = await base.SendAsync(retryRequest, cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                BearerTokenLog.TokenRefreshFailed(_logger, path);
+                BearerTokenLog<RetryingBearerTokenHandler>.TokenRefreshFailed(_logger, path);
 
                 if (_expirationNotifier is not null)
                 {
-                    await _expirationNotifier.NotifySessionExpired().ConfigureAwait(false);
-                    BearerTokenLog.SessionExpiredNotificationSent(_logger, path);
+                    await _expirationNotifier.NotifySessionExpired(cancellationToken).ConfigureAwait(false);
+                    BearerTokenLog<RetryingBearerTokenHandler>.SessionExpiredNotificationSent(_logger, path);
                 }
             }
         }
 
         return response;
+    }
+
+    // Puts the provider's token on the request. A failure or a cancel of the provider stops the request.
+    private async Task Attach(HttpRequestMessage request, string path, CancellationToken cancellationToken)
+    {
+        Result<string> token;
+        try
+        {
+            token = await _tokenProvider.GetAccessToken(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            BearerTokenLog<RetryingBearerTokenHandler>.TokenAttachmentError(_logger, ex, path);
+            throw;
+        }
+
+        if (token.IsCancelled)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new AccessTokenNotObtainedException(token.PassUp());
+        }
+
+        if (!token.HasSucceeded(out var value))
+            throw new AccessTokenNotObtainedException(token.Caused(BearerTokenLog<RetryingBearerTokenHandler>.TokenNotObtained(_logger, path, token.CurrentMessage ?? string.Empty)).PassUp());
+
+        if (string.IsNullOrEmpty(value))
+        {
+            BearerTokenLog<RetryingBearerTokenHandler>.NoTokenAvailable(_logger, path);
+            return;
+        }
+
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", value);
+        BearerTokenLog<RetryingBearerTokenHandler>.TokenAttached(_logger, path);
     }
 
     private static HttpRequestMessage CloneHttpRequestMessage(HttpRequestMessage request)

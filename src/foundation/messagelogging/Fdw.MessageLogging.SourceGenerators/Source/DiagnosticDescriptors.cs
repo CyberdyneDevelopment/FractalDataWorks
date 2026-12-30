@@ -217,6 +217,14 @@ namespace Fdw.MessageLogging.Generators
             DiagnosticSeverity.Info,
             isEnabledByDefault: true);
 
+        public static DiagnosticDescriptor MessagePartNotStated { get; } = DiagnosticDescriptorHelper.Create(
+            id: "FDW081",
+            title: new LocalizableResourceString(nameof(SR.MessagePartNotStatedTitle), SR.ResourceManager, typeof(FxResources.Fdw.MessageLogging.Generators.SR)),
+            messageFormat: new LocalizableResourceString(nameof(SR.MessagePartNotStatedMessage), SR.ResourceManager, typeof(FxResources.Fdw.MessageLogging.Generators.SR)),
+            category: "LoggingGenerator",
+            DiagnosticSeverity.Error,
+            isEnabledByDefault: true);
+
         public static DiagnosticDescriptor InvalidTypeCode { get; } = DiagnosticDescriptorHelper.Create(
             id: "SYSLIB1028",
             title: new LocalizableResourceString(nameof(SR.InvalidTypeCodeTitle), SR.ResourceManager, typeof(FxResources.Fdw.MessageLogging.Generators.SR)),

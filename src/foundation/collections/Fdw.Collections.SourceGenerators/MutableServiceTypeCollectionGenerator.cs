@@ -145,6 +145,9 @@ public class MutableServiceTypeCollectionGenerator : IIncrementalGenerator
                 .Where(o => string.Equals(o.CollectionMatchKey, collection.MatchKey, StringComparison.Ordinal))
                 .ToImmutableArray();
 
+            // A name that is not a C# identifier gets no member, and is reported as ST007 (FDW-9813)
+            options = OptionNameIdentifier.KeepIdentifiers(context, collection.ClassName, options);
+
             // Find child collections for this parent
             var childCollections = collections
                 .Where(c => string.Equals(c.ParentCollectionMatchKey, collection.MatchKey, StringComparison.Ordinal) && c.ChildName != null)
@@ -158,10 +161,8 @@ public class MutableServiceTypeCollectionGenerator : IIncrementalGenerator
                 CodeGeneration.ReportSentinelHostileParameters(context, collection.ClassName, collection.BaseConstructorParameters);
 
             // Look up the type symbols to extract abstract members
-            var baseTypeSymbol = compilation.GetTypeByMetadataName(collection.BaseTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.BaseTypeName);
-            var interfaceTypeSymbol = compilation.GetTypeByMetadataName(collection.InterfaceTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.InterfaceTypeName);
+            var baseTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.BaseTypeName);
+            var interfaceTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.InterfaceTypeName);
 
             var abstractMembers = CodeGeneration.ExtractAbstractMembers(baseTypeSymbol, interfaceTypeSymbol);
 
@@ -417,7 +418,7 @@ public class MutableServiceTypeCollectionGenerator : IIncrementalGenerator
 
         // Register
         sb.AppendLine("        /// <summary>Registers every service type in the collection through its Register phase, stopping at the first that fails.</summary>");
-        sb.AppendLine("        public static global::Fdw.Results.IGenericResult<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder> Register(");
+        sb.AppendLine("        public static global::Fdw.Results.Result<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder> Register(");
         sb.AppendLine("            global::Microsoft.Extensions.Hosting.IHostApplicationBuilder builder,");
         sb.AppendLine("            global::Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)");
         sb.AppendLine("        {");
@@ -428,7 +429,7 @@ public class MutableServiceTypeCollectionGenerator : IIncrementalGenerator
         sb.AppendLine("                    return result;");
         sb.AppendLine("            }");
         sb.AppendLine();
-        sb.AppendLine("            return global::Fdw.Results.GenericResult<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder>.Success(builder);");
+        sb.AppendLine("            return global::Fdw.Results.Result<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder>.Succeeded(builder);");
         sb.AppendLine("        }");
         sb.AppendLine();
 

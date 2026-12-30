@@ -33,20 +33,19 @@ public sealed class CreateSnapshotTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<SnapshotData>>> Translate(
+    [ReturnsResultCodes(21013)]
+    public override Task<Result<MutationResult<SnapshotData>>> Translate(
         CreateSnapshotCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(command.SnapshotName))
         {
-            CreateSnapshotTranslatorLog.SnapshotNameRequired(Logger);
-            return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
-                GenericResult<MutationResult<SnapshotData>>.Failure(
-                RoslynResultCodes.ByName("SnapshotNameRequired")));
+            return Task.FromResult<Result<MutationResult<SnapshotData>>>(
+                Failure.From(RoslynResultCodes.ByName("SnapshotNameRequired"), Logger));
         }
 
-        CreateSnapshotTranslatorLog.Creating(Logger, command.SnapshotName);
+        CreateSnapshotTranslatorLog<RoslynCommandTranslatorBase>.Creating(Logger, command.SnapshotName);
 
         // Generate a new snapshot ID - handler will use this to store the snapshot
         var snapshotId = Guid.NewGuid().ToString("N");
@@ -69,9 +68,9 @@ public sealed class CreateSnapshotTranslator
             solution,
             data);
 
-        CreateSnapshotTranslatorLog.Created(Logger, command.SnapshotName, projectCount, documentCount);
+        CreateSnapshotTranslatorLog<RoslynCommandTranslatorBase>.Created(Logger, command.SnapshotName, projectCount, documentCount);
 
-        return Task.FromResult<IGenericResult<MutationResult<SnapshotData>>>(
-            GenericResult<MutationResult<SnapshotData>>.Success(result));
+        return Task.FromResult<Result<MutationResult<SnapshotData>>>(
+            Result<MutationResult<SnapshotData>>.Succeeded(result));
     }
 }

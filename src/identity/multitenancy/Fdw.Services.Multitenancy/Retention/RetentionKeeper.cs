@@ -38,45 +38,47 @@ public sealed class RetentionKeeper : IRetentionKeeper
         IRetentionPolicies policies, ILegalHolds holds, IRetainedDocuments documents, IOrganizationScope organizations,
         ILogger<RetentionKeeper>? logger)
     {
-        _policies = policies ?? throw new ArgumentNullException(nameof(policies));
-        _holds = holds ?? throw new ArgumentNullException(nameof(holds));
-        _documents = documents ?? throw new ArgumentNullException(nameof(documents));
+        _policies = policies;
+        _holds = holds;
+        _documents = documents;
         _logger = logger ?? NullLogger<RetentionKeeper>.Instance;
-        _scope = organizations ?? throw new ArgumentNullException(nameof(organizations));
+        _scope = organizations;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<RetentionRunReport>> Run(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<RetentionRunReport>> Run(Guid organizationId, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(RetentionScope.PolicyWriteRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<RetentionRunReport>();
+            return tenant.PassUp<RetentionRunReport>();
         }
 
-        var tenantId = tenant.Value;
+        var tenantId = tenantValue;
         var policies = await _policies.List(organizationId, cancellationToken).ConfigureAwait(false);
-        if (policies.IsFailure || policies.Value is not { } found)
+        if (!policies.HasSucceeded(out var policiesValue) || policiesValue is not { } found)
         {
-            return policies.ToNewResult<RetentionRunReport>();
+            return policies.PassUp<RetentionRunReport>();
         }
 
         var held = await _holds.HeldDocuments(organizationId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is not { } heldDocuments)
+        if (!held.HasSucceeded(out var heldValue) || heldValue is not { } heldDocuments)
         {
-            return held.ToNewResult<RetentionRunReport>();
+            return held.PassUp<RetentionRunReport>();
         }
 
         var tally = new Tally(tenantId, organizationId, heldDocuments, now);
         foreach (var policy in found)
         {
             var listed = await _documents.List(tenantId, organizationId, policy.DocumentType, cancellationToken).ConfigureAwait(false);
-            if (listed.IsFailure || listed.Value is not { } documents)
+            if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } documents)
             {
                 // Why the application's failure is returned and not a failure of the keeper's own: the cause carries its own status and text (nothing
                 // assigned to the organization is a refusal the caller can act on, not a bad gateway), and the log keeps what the run was doing.
-                RetentionLog.DocumentsNotListed(_logger, policy.DocumentType, organizationId, listed.CurrentMessage);
-                return listed.ToNewResult<RetentionRunReport>();
+                RetentionLog<RetentionKeeper>.DocumentsNotListed(_logger, policy.DocumentType, organizationId, listed.CurrentMessage);
+                return listed.PassUp<RetentionRunReport>();
             }
 
             foreach (var document in documents)
@@ -85,8 +87,8 @@ public sealed class RetentionKeeper : IRetentionKeeper
             }
         }
 
-        RetentionLog.RunFinished(_logger, organizationId, tally.Considered, tally.Ended.Count, tally.Held, tally.Undated, tally.Failed.Count);
-        return GenericResult<RetentionRunReport>.Success(new RetentionRunReport(now, tally.Considered, tally.Held, tally.Undated, tally.Ended, tally.Failed));
+        RetentionLog<RetentionKeeper>.RunFinished(_logger, organizationId, tally.Considered, tally.Ended.Count, tally.Held, tally.Undated, tally.Failed.Count);
+        return Result<RetentionRunReport>.Succeeded(new RetentionRunReport(now, tally.Considered, tally.Held, tally.Undated, tally.Ended, tally.Failed));
     }
 
     // One document against its policy: left alone while undated, within its period or held; otherwise ended, or reported as failed.
@@ -112,14 +114,15 @@ public sealed class RetentionKeeper : IRetentionKeeper
         }
 
         var ended = await _documents.End(tally.TenantId, tally.OrganizationId, document, policy.EndAction, cancellationToken).ConfigureAwait(false);
-        if (ended.IsFailure)
+        if (!ended.IsSuccess)
         {
-            RetentionLog.DocumentNotEnded(_logger, document.DocumentId, tally.OrganizationId, policy.EndAction, ended.CurrentMessage);
+            // The caller is told in the run's report, and the run goes on with the next document.
+            ended.LogAndEnd(reason => RetentionLog<RetentionKeeper>.DocumentNotEnded(_logger, document.DocumentId, tally.OrganizationId, policy.EndAction, reason.Message));
             tally.Failed.Add(new RetentionOutcome(document.DocumentId, document.DocumentType, policy.EndAction, ended.CurrentMessage));
             return;
         }
 
-        RetentionLog.DocumentEnded(_logger, document.DocumentId, document.DocumentType, tally.OrganizationId, policy.EndAction);
+        RetentionLog<RetentionKeeper>.DocumentEnded(_logger, document.DocumentId, document.DocumentType, tally.OrganizationId, policy.EndAction);
         tally.Ended.Add(new RetentionOutcome(document.DocumentId, document.DocumentType, policy.EndAction, null));
     }
 

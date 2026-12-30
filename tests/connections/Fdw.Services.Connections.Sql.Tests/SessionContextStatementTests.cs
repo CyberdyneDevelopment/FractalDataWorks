@@ -21,6 +21,9 @@ public sealed class SessionContextStatementTests
     private const string SetSystem = "EXEC sp_set_session_context @key = N'System', @value = N'1', @read_only = 1;";
     private const string SetUser = "EXEC sp_set_session_context @key = N'UserId', @value = @userId, @read_only = 1;";
     private const string SetTenant = " EXEC sp_set_session_context @key = N'TenantId', @value = @tenantId, @read_only = 1;";
+    private const string CloseTenant = " EXEC sp_set_session_context @key = N'TenantId', @value = NULL, @read_only = 1;";
+    private const string CloseSystem = " EXEC sp_set_session_context @key = N'System', @value = N'0', @read_only = 1;";
+    private const string CloseTenantRun = " EXEC sp_set_session_context @key = N'TenantRun', @value = N'0', @read_only = 1;";
 
     private static MsSqlSessionContextBase Context(string name)
         => MsSqlSessionContextTypes.All().OfType<MsSqlSessionContextBase>().Single(c => string.Equals(c.Name, name, StringComparison.Ordinal));
@@ -62,11 +65,11 @@ public sealed class SessionContextStatementTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void AUserSetsItsUserKeyAndNothingElseWhenItHasNoTenant()
+    public void AUserWithoutATenantSetsItsUserKeyAndClosesTheOthers()
     {
         var statement = UserStatement(null, string.Empty);
 
-        statement.Sql.ShouldBe(SetUser);
+        statement.Sql.ShouldBe(SetUser + CloseTenant + CloseSystem + CloseTenantRun);
         statement.Parameters.ShouldBe(
             [new SessionContextParameter("userId", SqlDbType.UniqueIdentifier, UserId)]);
     }
@@ -74,12 +77,12 @@ public sealed class SessionContextStatementTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void AUserInATenantSetsUserThenTenantAndNoOtherKey()
+    public void AUserInATenantSetsUserThenTenantAndClosesTheOthers()
     {
         // No key lets a user read a Restricted row, whatever the token carries (FDW-1086).
         var statement = UserStatement(TenantId, string.Empty);
 
-        statement.Sql.ShouldBe(SetUser + SetTenant);
+        statement.Sql.ShouldBe(SetUser + SetTenant + CloseSystem + CloseTenantRun);
         statement.Sql.ShouldNotContain("CanReadSecrets");
         statement.Parameters.ShouldBe(
         [
@@ -91,11 +94,11 @@ public sealed class SessionContextStatementTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void TheDenyPrincipalSetsOnlyTheReservedNoAccessUser()
+    public void TheDenyPrincipalSetsTheReservedNoAccessUserAndClosesTheOthers()
     {
         var statement = DenyStatement(string.Empty);
 
-        statement.Sql.ShouldBe(SetUser);
+        statement.Sql.ShouldBe(SetUser + CloseTenant + CloseSystem + CloseTenantRun);
         statement.Parameters.ShouldBe(
             [new SessionContextParameter("userId", SqlDbType.UniqueIdentifier, AuthConstants.NoAccessPrincipalId)]);
     }

@@ -22,10 +22,10 @@ public abstract class ListPermissionsGroupedEndpointBase : EndpointWithoutReques
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListPermissionsGroupedEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="ListPermissionsGroupedEndpointBase"/> class.</summary>
-    protected ListPermissionsGroupedEndpointBase(ILogger logger, IPermissionConfigurationProvider permissionProvider)
+    protected ListPermissionsGroupedEndpointBase(ILogger<ListPermissionsGroupedEndpointBase> logger, IPermissionConfigurationProvider permissionProvider)
     {
         EndpointLogger = logger;
         _permissionProvider = permissionProvider;
@@ -54,25 +54,25 @@ public abstract class ListPermissionsGroupedEndpointBase : EndpointWithoutReques
     public override async Task HandleAsync(CancellationToken ct)
     {
         
-        AuthorizationEndpointLog.ListingPermissions(EndpointLogger);
+        AuthorizationEndpointLog<ListPermissionsGroupedEndpointBase>.ListingPermissions(EndpointLogger);
 
         var allPermissionsResult = await _permissionProvider.Get(ct).ConfigureAwait(false);
-        if (allPermissionsResult.IsFailure)
+        if (!allPermissionsResult.HasSucceeded(out var allPermissionsResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(
+            AuthorizationEndpointLog<ListPermissionsGroupedEndpointBase>.AuthorizationReadFailed(
                 EndpointLogger, "permissions", allPermissionsResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(allPermissionsResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (allPermissionsResult.Value is null)
+        if (allPermissionsResultValue is null)
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(
+            AuthorizationEndpointLog<ListPermissionsGroupedEndpointBase>.AuthorizationReadFailed(
                 EndpointLogger, "permissions", allPermissionsResult.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.ListPermissionsGroupedAllPermissionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<ListPermissionsGroupedEndpointBase>.ListPermissionsGroupedAllPermissionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var allPermissions = allPermissionsResult.Value;
+        var allPermissions = allPermissionsResultValue;
 
         var grouped = allPermissions
             .GroupBy(p => p.Domain, StringComparer.Ordinal)
@@ -94,7 +94,7 @@ public abstract class ListPermissionsGroupedEndpointBase : EndpointWithoutReques
             .OrderBy(g => g.Domain, StringComparer.Ordinal)
             .ToList();
 
-        AuthorizationEndpointLog.ListedPermissions(EndpointLogger, grouped.Sum(g => g.Permissions.Count));
+        AuthorizationEndpointLog<ListPermissionsGroupedEndpointBase>.ListedPermissions(EndpointLogger, grouped.Sum(g => g.Permissions.Count));
 
         await Send.OkAsync(grouped, ct).ConfigureAwait(false);
     }

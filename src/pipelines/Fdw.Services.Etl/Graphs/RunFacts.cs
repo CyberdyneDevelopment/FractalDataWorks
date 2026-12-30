@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Fdw.Services.Etl.Pipelines.Loads;
+using Fdw.Services.Pipelines.Abstractions;
 
 namespace Fdw.Services.Etl.Graphs;
 
@@ -17,6 +20,8 @@ namespace Fdw.Services.Etl.Graphs;
 /// </remarks>
 public static class RunFacts
 {
+    private static readonly JsonSerializerOptions TextOfAPipeline = new() { ReferenceHandler = ReferenceHandler.IgnoreCycles };
+
     /// <summary>The start time of the pipeline's last successful run; the run has no value for it when none is on record.</summary>
     public const string LastSuccessfulRun = PipelineRunParameterValues.LastSuccessfulRun;
 
@@ -30,4 +35,15 @@ public static class RunFacts
     /// <param name="name">The name.</param>
     /// <returns><see langword="true"/> for <c>LastSuccessfulRun</c> and <c>RunStarted</c>, whatever the case.</returns>
     public static bool IsFact(string name) => Names.Any(fact => string.Equals(fact, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a run of a pipeline may use a fact: whether the name stands anywhere in the pipeline's configuration.</summary>
+    /// <param name="pipeline">The pipeline's configuration, read whole.</param>
+    /// <param name="fact">The fact's name.</param>
+    /// <returns>
+    /// <see langword="false"/> only for a graph pipeline that nowhere holds the name, since its steps know the facts by name alone. Any other pipeline is given the run's parameters as they
+    /// are, so it may use every fact.
+    /// </returns>
+    internal static bool MayName(IPipelineImplementationConfiguration pipeline, string fact) =>
+        pipeline is not GraphPipelineConfiguration graph
+        || JsonSerializer.Serialize(graph, TextOfAPipeline).Contains(fact, StringComparison.OrdinalIgnoreCase);
 }

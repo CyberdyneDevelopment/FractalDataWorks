@@ -21,12 +21,11 @@ internal static class PipelineLineageProjection
     /// Projects one configured pipeline to a <see cref="PipelineLineageRecord"/>. A pipeline that is not a graph renders
     /// NODE-ONLY: Name, Id and Implementation set, no uses, with a Warning naming the gap. NO FALLBACKS: linkage is never fabricated.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="configuration">The configured pipeline, as the Pipeline domain hands it back, read whole.</param>
     /// <param name="logger">Logger for verbose composition/linkage tracing.</param>
-    public static PipelineLineageRecord From(IPipelineImplementationConfiguration configuration, ILogger logger)
+    public static PipelineLineageRecord From<TOwner>(IPipelineImplementationConfiguration configuration, ILogger<TOwner> logger)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-
         var record = new PipelineLineageRecord
         {
             Id = configuration.Id,
@@ -36,16 +35,16 @@ internal static class PipelineLineageProjection
 
         if (configuration is not GraphPipelineConfiguration graph)
         {
-            ApiEndpointLog.PipelineNodeOnlyNoBody(logger, configuration.Name);
+            ApiEndpointLog<TOwner>.PipelineNodeOnlyNoBody(logger, configuration.Name);
             return record;
         }
 
-        ApiEndpointLog.PipelineAggregateComposed(logger, configuration.Name, configuration.Implementation);
+        ApiEndpointLog<TOwner>.PipelineAggregateComposed(logger, configuration.Name, configuration.Implementation);
 
         record.IsEnabled = graph.IsEnabled;
         record.Uses = GraphPipelineUses.Of(graph);
 
-        ApiEndpointLog.PipelineLinkageExtracted(
+        ApiEndpointLog<TOwner>.PipelineLinkageExtracted(
             logger, configuration.Name, record.DataSetsRead.Count(), record.ContainersRead.Count(),
             record.DataSetsWritten.Count(), record.ContainersWritten.Count());
 

@@ -13,7 +13,7 @@ namespace Fdw.Calculations.Endpoints;
 public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutRequest<PeriodComparisonTypesResponse>
 {
     /// <summary>Initializes a new instance of the <see cref="ListPeriodComparisonTypesEndpointBase"/> class.</summary>
-    protected ListPeriodComparisonTypesEndpointBase(ILogger logger)
+    protected ListPeriodComparisonTypesEndpointBase(ILogger<ListPeriodComparisonTypesEndpointBase> logger)
     {
         EndpointLogger = logger;
     }
@@ -21,7 +21,7 @@ public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutReq
     /// <summary>
     /// Gets the logger instance. Resolved during HandleAsync.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListPeriodComparisonTypesEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -44,7 +44,7 @@ public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutReq
     public override Task HandleAsync(CancellationToken ct)
     {
         
-        CalculationEndpointLog.ListingPeriodComparisonTypes(EndpointLogger);
+        CalculationEndpointLog<ListPeriodComparisonTypesEndpointBase>.ListingPeriodComparisonTypes(EndpointLogger);
 
         var types = PeriodComparisonTypes.All();
         var dtos = new PeriodComparisonTypePayload[types.Count];
@@ -56,29 +56,12 @@ public abstract class ListPeriodComparisonTypesEndpointBase : EndpointWithoutReq
             {
                 Id = t.Id,
                 Name = t.Name,
-                Description = GetPeriodComparisonDescription(t.Name)
+                Description = t.Description
             };
         }
 
-        CalculationEndpointLog.ListedPeriodComparisonTypes(EndpointLogger, dtos.Length);
+        CalculationEndpointLog<ListPeriodComparisonTypesEndpointBase>.ListedPeriodComparisonTypes(EndpointLogger, dtos.Length);
 
         return Send.OkAsync(new PeriodComparisonTypesResponse { Types = dtos }, ct);
     }
-
-    /// <summary>
-    /// Gets the description for a period comparison type. Override to provide custom descriptions.
-    /// </summary>
-    protected virtual string GetPeriodComparisonDescription(string typeName) => typeName switch
-    {
-        "None" => "No period comparison",
-        "DayOverDay" => "Compares current day to previous day",
-        "WeekOverWeek" => "Compares current week to previous week",
-        "MonthOverMonth" => "Compares current month to previous month",
-        "MonthToDate" => "Compares current month-to-date to previous month-to-date",
-        "QuarterOverQuarter" => "Compares current quarter to previous quarter",
-        "QuarterToDate" => "Compares current quarter-to-date to previous quarter-to-date",
-        "YearOverYear" => "Compares current year to previous year",
-        "YearToDate" => "Compares current year-to-date to previous year-to-date",
-        _ => $"Performs {typeName} period comparison"
-    };
 }

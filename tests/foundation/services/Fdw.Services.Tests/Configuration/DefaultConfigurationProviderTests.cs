@@ -37,11 +37,11 @@ public class DefaultConfigurationProviderTests
     {
         var mockGateway = new Mock<IConfigurationGateway>();
         mockGateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataGatewayTransaction>.Success(new RecordingTransaction(mockGateway.Object)));
+            .ReturnsAsync(() => Result<IDataGatewayTransaction>.Succeeded(new RecordingTransaction(mockGateway.Object)));
         mockGateway.Setup(g => g.DataStores).Returns((IReadOnlyList<IDataStore>)Array.Empty<IDataStore>());
         mockGateway
             .Setup(g => g.Execute<IEnumerable<TestDualConfig>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TestDualConfig>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<TestDualConfig>>.Succeeded(rows));
 
         return new TestDualConfigProvider(GatewayProviderFor(mockGateway.Object));
     }
@@ -57,8 +57,8 @@ public class DefaultConfigurationProviderTests
     {
         var result = await MakeProvider().Get(Guid.Empty, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     // ========================================================================
@@ -83,6 +83,7 @@ public class DefaultConfigurationProviderTests
         public string Domain { get; set; } = string.Empty;
         public string Implementation { get; set; } = "Default";
         public string? Description { get; init; }
+        public string? Note { get; set; }
     }
 
     private sealed class TestDualConfigProvider
@@ -182,10 +183,10 @@ public class DefaultConfigurationProviderTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 
 }

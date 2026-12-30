@@ -8,4 +8,4 @@ namespace Fdw.Services.Etl.Abstractions.Flow;
 /// What moved and what each component did. Present whenever the flow started, failed or not, so a failed run can still say which
 /// component failed and how far the rows got; absent only when the flow was refused before it started.
 /// </param>
-public sealed record FlowRunOutcome(IGenericResult Result, FlowRunReport? Report);
+public sealed record FlowRunOutcome(Result Result, FlowRunReport? Report);

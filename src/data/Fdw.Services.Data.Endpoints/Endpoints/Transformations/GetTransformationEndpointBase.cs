@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Clients.Models;
@@ -32,7 +33,7 @@ public abstract class GetTransformationEndpointBase : CrudGetEndpointBase<Transf
         ITransformationConfigurationProvider transformations, IEffectiveSettingsProvider settings) : base(logger)
     {
         _transformations = transformations;
-        _context = new TransformationKindContext(settings, logger);
+        _context = new TransformationKindContext(settings, logger.ForOwner<TransformationKindContext>());
     }
 
     /// <inheritdoc />
@@ -45,19 +46,21 @@ public abstract class GetTransformationEndpointBase : CrudGetEndpointBase<Transf
     protected override string GetResourceIdentifier(TransformationNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<TransformationPayload?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<TransformationPayload?>> FindByIdentifier(
         TransformationNameRequest request, CancellationToken ct)
     {
         var found = await _transformations.Get(request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<TransformationPayload?>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<TransformationPayload?>();
 
-        if (found.Value is null)
-            return GenericResult<TransformationPayload?>.Success(null);
+        if (foundValue is null)
+            return Result<TransformationPayload?>.NoValue();
 
-        var detail = TransformationEndpointSupport.ToDetail(found.Value, _context);
-        return detail.IsFailure
-            ? detail.ToNewResult<TransformationPayload?>()
-            : GenericResult<TransformationPayload?>.Success(detail.Value);
+        var detail = await TransformationEndpointSupport.ToDetail(foundValue, _context, ct).ConfigureAwait(false);
+        return !detail.HasSucceeded(out var detailValue)
+            ? detail.PassUp<TransformationPayload?>()
+            : detailValue is null ? Result<TransformationPayload?>.NoValue() : Result<TransformationPayload?>.Succeeded(detailValue);
     }
 }

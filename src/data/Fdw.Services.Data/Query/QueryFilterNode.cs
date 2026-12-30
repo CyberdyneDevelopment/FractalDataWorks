@@ -36,13 +36,14 @@ public sealed class QueryFilterNode
 
     /// <summary>
     /// Gets or sets a date range's first day or moment, on a condition over a <c>DateTime</c> or <c>DateTimeOffset</c> field,
-    /// in place of <see cref="Operator"/> and <see cref="Value"/>.
+    /// in place of <see cref="Operator"/> and <see cref="Value"/>. A <c>DateTimeOffset</c> field takes a date and time with its
+    /// time zone offset (<c>2026-01-31T09:00:00-06:00</c>); no time zone is filled in for one that has none.
     /// </summary>
     public JsonElement? StartDate { get; set; }
 
     /// <summary>
     /// Gets or sets a date range's last day or moment, on the same kind of condition as <see cref="StartDate"/>. Either
-    /// bound may stand alone. An end date written with no time keeps the whole of that day.
+    /// bound may stand alone. On a <c>DateTime</c> field, an end date written with no time keeps the whole of that day.
     /// </summary>
     public JsonElement? EndDate { get; set; }
 

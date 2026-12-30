@@ -23,30 +23,6 @@ public class ExecutionStatusBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Etl")]
-    public void ConstructorSetsAllPropertiesCorrectly()
-    {
-        var status = new TestExecutionStatus(
-"Running",
-            isTerminal: false,
-            isSuccess: false,
-            isFailure: false,
-            allowsRetry: false,
-            allowsResume: false,
-            isInProgress: true,
-            hasWarnings: false);
-        status.Name.ShouldBe("Running");
-        status.IsTerminal.ShouldBeFalse();
-        status.IsSuccess.ShouldBeFalse();
-        status.IsFailure.ShouldBeFalse();
-        status.AllowsRetry.ShouldBeFalse();
-        status.AllowsResume.ShouldBeFalse();
-        status.IsInProgress.ShouldBeTrue();
-        status.HasWarnings.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
     public void TerminalSuccessStatus()
     {
         var status = new TestExecutionStatus(

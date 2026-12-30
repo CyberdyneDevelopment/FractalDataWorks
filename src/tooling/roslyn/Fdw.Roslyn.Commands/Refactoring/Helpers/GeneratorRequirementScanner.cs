@@ -53,8 +53,6 @@ public static class GeneratorRequirementScanner
         IReadOnlyList<Document> documents,
         CancellationToken cancellationToken = default)
     {
-        if (documents is null) throw new ArgumentNullException(nameof(documents));
-
         var found = new Dictionary<string, GeneratorRequirement>(StringComparer.Ordinal);
 
         foreach (var document in documents)
@@ -92,7 +90,7 @@ public static class GeneratorRequirementScanner
     /// <returns>The simple name without namespace or "Attribute" suffix.</returns>
     private static string Simplify(string written)
     {
-        var lastDot = written.LastIndexOf('.');
+        var lastDot = written.AsSpan().LastIndexOf('.');
         var simple = lastDot >= 0 ? written[(lastDot + 1)..] : written;
 
         return simple.EndsWith("Attribute", StringComparison.Ordinal)

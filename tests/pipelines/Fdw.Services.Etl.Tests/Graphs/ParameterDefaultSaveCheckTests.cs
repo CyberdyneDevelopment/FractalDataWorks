@@ -20,7 +20,7 @@ public sealed class ParameterDefaultSaveCheckTests
     }
 
     private static string[] DefaultProblems(PipelineParameterConfiguration parameter) =>
-        [.. GraphShapeValidator.Problems(With(parameter), NullLogger.Instance)
+        [.. GraphShapeValidator.Problems(With(parameter), NullLogger<ParameterDefaultSaveCheckTests>.Instance)
             .Where(problem => problem.Path.SequenceEqual(["parameters", parameter.Name, "defaultValue"]))
             .Select(problem => problem.Reason)];
 

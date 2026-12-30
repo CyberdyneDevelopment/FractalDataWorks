@@ -4,15 +4,18 @@ Contracts for fixed-width row sources — the column layout a reader is driven b
 
 Implementations live in the sibling packages; this one holds the interfaces, base types and models they agree on, so a consumer can depend on the contract without taking the implementation.
 
-## Models and supporting types (5)
+## Models and supporting types (8)
 
 | Type | Kind | Purpose |
 |---|---|---|
 | `FixedWidthField` | class | Defines one fixed-width field: its name, position, width, and padding rules. Built at runtime from the… |
 | `FixedWidthRowSourceOptions` | class | Options for fixed-width (fixed-length) row reading. The per-field offsets/widths drive RecordParser's… |
 | `FixedWidthRowWriterOptions` | class | Options for fixed-width (fixed-length) row writing. The write-side mirror of . The per-field… |
-| `FixedWidthStreamRowSource` | class | Streaming fixed-width (fixed-length) row source backed by RecordParser's fixed-length raw reader.… |
-| `FixedWidthStreamRowWriter` | class | Writes flat name→value rows as fixed-width (fixed-length) text using RecordParser's driver. The… |
+| `FixedWidthPaddingBase` | class | The base of the padding sides. |
+| `FixedWidthPaddings` | class | TypeCollection of the padding sides, `Left` and `Right`. |
+| `IFixedWidthPadding` | interface | The side a value is padded on in a field. |
+| `LeftFixedWidthPadding` | class | Padding on the left. |
+| `RightFixedWidthPadding` | class | Padding on the right. |
 
 ## Installation
 

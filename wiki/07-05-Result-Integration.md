@@ -1,22 +1,22 @@
 # Result Integration
 
-MessageLogging integrates with the Result pattern. Log methods return `IGenericMessage` which can be passed directly to `GenericResult.Failure()`.
+MessageLogging integrates with the Result pattern. Log methods return `IGenericMessage` which can be passed directly to `Failure.From()`.
 
 ## Pattern
 
 From [`OrderService.cs`](../samples/ReferenceSolution/concepts/03-message-logging/src/Reference.MessageLogging/Services/OrderService.cs):
 
 ```csharp
-public IGenericResult<Order> GetOrder(string orderId)
+public Result<Order> GetOrder(string orderId)
 {
     if (orderId == "NOT_FOUND")
     {
-        return GenericResult<Order>.Failure(
-            OrderLog.OrderNotFound(_logger, orderId));
+        return Failure.From(
+            OrderLog<OrderService>.OrderNotFound(_logger, orderId));
     }
 
     var order = new Order(orderId, "customer-1", "product-1", 1);
-    return GenericResult<Order>.Success(order);
+    return Result<Order>.Succeeded(order);
 }
 ```
 
@@ -29,19 +29,19 @@ public IGenericResult<Order> GetOrder(string orderId)
 
 ## Wrong vs Correct Patterns
 
-Avoid string literals and separate logging:
+`Failure.From` takes no string. Avoid hand-made messages and separate logging:
 
 ```csharp
-// WRONG: String literal - no structured logging
-return GenericResult.Failure("Order not found");
+// WRONG: A message made by hand - nothing is logged (FDW004)
+return Failure.From(new GenericMessage("Order not found"));
 
 // WRONG: Separate logging and result - message duplication
 _logger.LogWarning("Order not found: {Id}", orderId);
-return GenericResult.Failure(new GenericMessage("Order not found"));
+return Failure.From(new GenericMessage("Order not found"));
 
 // CORRECT: MessageLogging method - logs AND returns in one call
-return GenericResult<Order>.Failure(
-    OrderLog.OrderNotFound(_logger, orderId));
+return Failure.From(
+    OrderLog<OrderService>.OrderNotFound(_logger, orderId));
 ```
 
 ## Exception Handling
@@ -56,7 +56,7 @@ From [`OrderLog.cs:165-172`](../samples/ReferenceSolution/concepts/03-message-lo
     Level = LogLevel.Error,
     Message = "Order '{orderId}': Unexpected error during processing")]
 public static partial IGenericMessage ProcessingException(
-    ILogger logger,
+    ILogger<T> logger,
     Exception exception,
     string orderId);
 ```
@@ -68,8 +68,8 @@ catch (Exception ex)
 {
     // CRITICAL PATTERN: Catch → Log → Return (never rethrow!)
     // The message is logged AND returned
-    return GenericResult<Order>.Failure(
-        OrderLog.ProcessingException(_logger, ex, orderId));
+    return Failure.From(
+        OrderLog<OrderService>.ProcessingException(_logger, ex, orderId));
 }
 ```
 

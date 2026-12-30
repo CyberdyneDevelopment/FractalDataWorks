@@ -29,7 +29,7 @@ public sealed class PipelineTestController : IPipelineTestController
     {
         var state = new PipelineTestExecutionState();
         _states[executionId] = state;
-        EtlLog.TestControllerRegistered(_logger, executionId);
+        EtlLog<PipelineTestController>.TestControllerRegistered(_logger, executionId);
         return state;
     }
 
@@ -40,7 +40,7 @@ public sealed class PipelineTestController : IPipelineTestController
         {
             state.PauseEvent.Dispose();
             state.Cts.Dispose();
-            EtlLog.TestControllerUnregistered(_logger, executionId);
+            EtlLog<PipelineTestController>.TestControllerUnregistered(_logger, executionId);
         }
     }
 
@@ -49,7 +49,7 @@ public sealed class PipelineTestController : IPipelineTestController
     {
         if (!_states.TryGetValue(executionId, out var state)) return;
         state.PauseEvent.Reset();
-        EtlLog.TestExecutionPaused(_logger, executionId);
+        EtlLog<PipelineTestController>.TestExecutionPaused(_logger, executionId);
     }
 
     /// <inheritdoc/>
@@ -58,7 +58,7 @@ public sealed class PipelineTestController : IPipelineTestController
         if (!_states.TryGetValue(executionId, out var state)) return;
         state.StepPending = false;
         state.PauseEvent.Set();
-        EtlLog.TestExecutionResumed(_logger, executionId);
+        EtlLog<PipelineTestController>.TestExecutionResumed(_logger, executionId);
     }
 
     /// <inheritdoc/>
@@ -67,7 +67,7 @@ public sealed class PipelineTestController : IPipelineTestController
         if (!_states.TryGetValue(executionId, out var state)) return;
         state.StepPending = true;
         state.PauseEvent.Set();
-        EtlLog.TestExecutionStepped(_logger, executionId);
+        EtlLog<PipelineTestController>.TestExecutionStepped(_logger, executionId);
     }
 
     /// <inheritdoc/>
@@ -80,7 +80,7 @@ public sealed class PipelineTestController : IPipelineTestController
             state.Cts.Cancel();
         }
 
-        EtlLog.TestExecutionAborted(_logger, executionId);
+        EtlLog<PipelineTestController>.TestExecutionAborted(_logger, executionId);
     }
 
     /// <inheritdoc/>

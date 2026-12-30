@@ -20,7 +20,7 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 /// </summary>
 public sealed class ScriptTokenTests
 {
-    private static IReadOnlyDictionary<string, object?> Values(params (string Name, object? Value)[] values) =>
+    private static Dictionary<string, object?> Values(params (string Name, object? Value)[] values) =>
         values.ToDictionary(pair => pair.Name, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
 
     [Fact]
@@ -32,10 +32,10 @@ public sealed class ScriptTokenTests
         ScriptTokens.Holds("SELECT * FROM dbo.T WHERE Year = @Year").ShouldBeFalse();
         ScriptTokens.Names("SELECT $( A ), $(B) FROM $(A)").ShouldBe(["A", "B", "A"]);
 
-        var untouched = ScriptTokens.Render("run", "SELECT 1", Values(), NullLogger.Instance);
+        var untouched = ScriptTokens.Render("run", "SELECT 1", Values(), NullLogger<ScriptTokenTests>.Instance);
 
-        untouched.IsSuccess.ShouldBeTrue(untouched.CurrentMessage);
-        untouched.Value.ShouldBe("SELECT 1");
+        untouched.HasSucceeded(out var untouchedValue).ShouldBeTrue(untouched.CurrentMessage);
+        untouchedValue.ShouldBe("SELECT 1");
     }
 
     [Fact]
@@ -44,10 +44,10 @@ public sealed class ScriptTokenTests
     public void ATokenIsReplacedByTheValueOfItsNameWhateverTheCase()
     {
         var rendered = ScriptTokens.Render(
-            "run", "SELECT * FROM $(schema).$(TABLE), $(Table)", Values(("Schema", "BreweryData"), ("table", "BreweryMicro")), NullLogger.Instance);
+            "run", "SELECT * FROM $(schema).$(TABLE), $(Table)", Values(("Schema", "BreweryData"), ("table", "BreweryMicro")), NullLogger<ScriptTokenTests>.Instance);
 
-        rendered.IsSuccess.ShouldBeTrue(rendered.CurrentMessage);
-        rendered.Value.ShouldBe("SELECT * FROM BreweryData.BreweryMicro, BreweryMicro");
+        rendered.HasSucceeded(out var renderedValue).ShouldBeTrue(rendered.CurrentMessage);
+        renderedValue.ShouldBe("SELECT * FROM BreweryData.BreweryMicro, BreweryMicro");
     }
 
     [Theory]
@@ -60,7 +60,7 @@ public sealed class ScriptTokenTests
     [Trait("Category", "DataIntegrity")]
     public void AValueThatIsNotANameIsRefusedAndIsNotWritten(string value)
     {
-        var rendered = ScriptTokens.Render("run", "SELECT * FROM $(Table)", Values(("Table", value)), NullLogger.Instance);
+        var rendered = ScriptTokens.Render("run", "SELECT * FROM $(Table)", Values(("Table", value)), NullLogger<ScriptTokenTests>.Instance);
 
         rendered.IsFailure.ShouldBeTrue();
         rendered.CurrentMessage.ShouldNotBeNull().ShouldContain("Table");
@@ -75,8 +75,8 @@ public sealed class ScriptTokenTests
     [Trait("Category", "DataIntegrity")]
     public void ANameWithNoValueIsRefusedNamingTheOwnerAndTheName()
     {
-        var absent = ScriptTokens.Render("purge", "SELECT * FROM $(Table)", Values(), NullLogger.Instance);
-        var empty = ScriptTokens.Render("purge", "SELECT * FROM $(Table)", Values(("Table", null)), NullLogger.Instance);
+        var absent = ScriptTokens.Render("purge", "SELECT * FROM $(Table)", Values(), NullLogger<ScriptTokenTests>.Instance);
+        var empty = ScriptTokens.Render("purge", "SELECT * FROM $(Table)", Values(("Table", null)), NullLogger<ScriptTokenTests>.Instance);
 
         foreach (var rendered in new[] { absent, empty })
         {
@@ -135,10 +135,10 @@ public sealed class ScriptTokenTests
 
         deferred.IsSuccess.ShouldBeTrue(deferred.CurrentMessage);
 
-        var rendered = ComponentParameters.RenderLate(source, Values(("Table", "BreweryMicro")), NullLogger.Instance);
+        var rendered = ComponentParameters.RenderLate(source, Values(("Table", "BreweryMicro")), NullLogger<ScriptTokenTests>.Instance);
 
-        rendered.IsSuccess.ShouldBeTrue(rendered.CurrentMessage);
-        rendered.Value!.ScriptText.ShouldBe("SELECT * FROM dbo.BreweryMicro");
+        rendered.HasSucceeded(out var renderedValue).ShouldBeTrue(rendered.CurrentMessage);
+        renderedValue!.ScriptText.ShouldBe("SELECT * FROM dbo.BreweryMicro");
         source.ScriptText.ShouldBe("SELECT * FROM dbo.$(Table)");
     }
 
@@ -154,7 +154,7 @@ public sealed class ScriptTokenTests
     {
         var graph = Steps(ExecuteSql("DELETE FROM dbo.$(Nowhere)"));
 
-        var problem = GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldHaveSingleItem();
+        var problem = GraphShapeValidator.Problems(graph, NullLogger<ScriptTokenTests>.Instance).ShouldHaveSingleItem();
 
         problem.Path.ShouldBe(["components", "purge", "settings", "script"]);
         problem.Reason.ShouldContain("Nowhere");
@@ -169,7 +169,7 @@ public sealed class ScriptTokenTests
         graph.Parameters.Add(new PipelineParameterConfiguration { Name = "Table", ParameterType = "String" });
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "Column", DataType = "String", ValueText = "Id" });
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<ScriptTokenTests>.Instance).ShouldBeEmpty();
     }
 
     private static GraphPipelineConfiguration SqlSourceAfter(int sourceOrdinal)
@@ -190,10 +190,10 @@ public sealed class ScriptTokenTests
     [Trait("Category", "Etl")]
     public void ASqlSourceMayNameAVariableAComponentOfALowerStageSetsAndNotOneThatNoLowerStageSets()
     {
-        GraphShapeValidator.Problems(SqlSourceAfter(sourceOrdinal: 6), NullLogger.Instance)
+        GraphShapeValidator.Problems(SqlSourceAfter(sourceOrdinal: 6), NullLogger<ScriptTokenTests>.Instance)
             .ShouldNotContain(problem => problem.Reason.Contains("$(Table)", StringComparison.Ordinal));
 
-        GraphShapeValidator.Problems(SqlSourceAfter(sourceOrdinal: 4), NullLogger.Instance)
+        GraphShapeValidator.Problems(SqlSourceAfter(sourceOrdinal: 4), NullLogger<ScriptTokenTests>.Instance)
             .ShouldContain(problem => problem.Reason.Contains("no component of a lower stage", StringComparison.Ordinal) && problem.Reason.Contains("$(Table)", StringComparison.Ordinal));
     }
 }

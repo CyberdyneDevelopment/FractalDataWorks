@@ -160,6 +160,26 @@ public sealed class MsSqlSessionContextCachePartitionTests
         MsSqlSessionContextTypes.For(null).MaxCacheDuration(null).ShouldBe(TimeSpan.MaxValue);
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void TheDenyPrincipalKeepsNoEmptyAnswer()
+    {
+        // The deny principal is what a request reads as before its own context is set: an empty answer then says nothing about the caller.
+        MsSqlSessionContextTypes.For(null).KeepsEmptyReads(null).ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Caching")]
+    public void AUserAndTheSystemKeepAnEmptyAnswer()
+    {
+        var principal = Principal(UserA, TenantA);
+
+        MsSqlSessionContextTypes.For(principal).KeepsEmptyReads(principal).ShouldBeTrue();
+        MsSqlSessionContextTypes.For(new SystemAuthenticationContext()).KeepsEmptyReads(new SystemAuthenticationContext()).ShouldBeTrue();
+    }
+
     private static StubAuthenticationContext Principal(
         Guid userId,
         Guid? tenantId = null,

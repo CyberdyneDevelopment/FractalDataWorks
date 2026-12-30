@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Fdw.Services.Connections.Tests.RowQuery;
 
 /// <summary>
-/// Unit coverage for <see cref="RecordQueryValidator"/> — the AND-of-equality-or-IN, at-most-one-INNER-join
+/// Unit coverage for <see cref="RecordQueryValidator"/> — the AND-of-equality-or-IN, INNER-join
 /// query-shape guard <see cref="RecordQueryEvaluator"/> runs before <see cref="RecordRowMatcher"/>
 /// evaluates a command. Anything outside that grammar must fail loud, never silently match/miss rows.
 /// </summary>
@@ -22,7 +22,7 @@ public sealed class RecordQueryValidatorTests
     [Trait("Category", "UnsupportedGrammar")]
     public void ValidateShapeRejectsAnUnrecognisedFilterNodeType()
     {
-        var result = RecordQueryValidator.ValidateShape(new UnrecognisedFilterNode(), [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(new UnrecognisedFilterNode(), [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -42,16 +42,34 @@ public sealed class RecordQueryValidatorTests
             ]
         };
 
-        var result = RecordQueryValidator.ValidateShape(group, [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(group, [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Category", "RowQuery")]
+    [Trait("Category", "UnsupportedGrammar")]
+    public void ValidateShapeRejectsAGatheredJoinAndARelatedRowsCondition()
+    {
+        var gathered = new JoinExpression
+        {
+            TargetContainerName = "Description",
+            JoinType = "Inner",
+            JoinConditions = [("Id", "ThingId")],
+            Gathered = new GatheredRows { Alias = "OwnDescription", OrderField = "Ordinal", TextField = "Text" },
+        };
+        var related = new RelatedRowsFilter { TargetContainerName = "Description", KeyConditions = [("Id", "ThingId")] };
+
+        RecordQueryValidator.ValidateShape(null, [gathered], NullLogger<RecordQueryValidatorTests>.Instance).IsSuccess.ShouldBeFalse();
+        RecordQueryValidator.ValidateShape(related, [], NullLogger<RecordQueryValidatorTests>.Instance).IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "RowQuery")]
     public void ValidateShapeSucceedsForANullFilterAndNoJoins()
     {
-        var result = RecordQueryValidator.ValidateShape(null, [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(null, [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -62,7 +80,7 @@ public sealed class RecordQueryValidatorTests
     {
         var condition = new FilterCondition { PropertyName = "Name", Operator = new EqualOperator(), Value = "EnvSecrets" };
 
-        var result = RecordQueryValidator.ValidateShape(condition, [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(condition, [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -73,7 +91,7 @@ public sealed class RecordQueryValidatorTests
     {
         var condition = new FilterCondition { PropertyName = "Id", Operator = new InOperator(), Value = new[] { "a", "b" } };
 
-        var result = RecordQueryValidator.ValidateShape(condition, [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(condition, [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -92,7 +110,7 @@ public sealed class RecordQueryValidatorTests
             ]
         };
 
-        var result = RecordQueryValidator.ValidateShape(group, [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(group, [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -104,7 +122,7 @@ public sealed class RecordQueryValidatorTests
     {
         var condition = new FilterCondition { PropertyName = "Name", Operator = new NotEqualOperator(), Value = "EnvSecrets" };
 
-        var result = RecordQueryValidator.ValidateShape(condition, [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(condition, [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -124,7 +142,7 @@ public sealed class RecordQueryValidatorTests
             ]
         };
 
-        var result = RecordQueryValidator.ValidateShape(group, [], NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(group, [], NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -144,7 +162,7 @@ public sealed class RecordQueryValidatorTests
             }
         };
 
-        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -160,7 +178,7 @@ public sealed class RecordQueryValidatorTests
             new JoinExpression { SourceContainerName = "SecretManagerConfiguration", TargetContainerName = "SecretManager", JoinType = "INNER", JoinConditions = [("SecretManagerRowId", "RowId")] }
         };
 
-        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -175,7 +193,7 @@ public sealed class RecordQueryValidatorTests
             new JoinExpression { SourceContainerName = "Other", TargetContainerName = "SecretManager", JoinType = "INNER", JoinConditions = [("SecretManagerRowId", "RowId")] }
         };
 
-        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -190,7 +208,7 @@ public sealed class RecordQueryValidatorTests
             new JoinExpression { TargetContainerName = "SecretManager", JoinType = "LEFT", JoinConditions = [("SecretManagerRowId", "RowId")] }
         };
 
-        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -198,7 +216,7 @@ public sealed class RecordQueryValidatorTests
     [Fact]
     [Trait("Category", "RowQuery")]
     [Trait("Category", "SingleJoin")]
-    public void ValidateShapeRejectsAJoinWithCompositeConditionPairs()
+    public void ValidateShapeAcceptsAJoinWithSeveralConditionPairs()
     {
         var joins = new List<IJoinExpression>
         {
@@ -210,7 +228,22 @@ public sealed class RecordQueryValidatorTests
             }
         };
 
-        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger.Instance);
+        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger<RecordQueryValidatorTests>.Instance);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Category", "RowQuery")]
+    [Trait("Category", "DataSets.FDW6809")]
+    public void ValidateShapeRejectsAnInnerJoinWithNoCondition()
+    {
+        var joins = new List<IJoinExpression>
+        {
+            new JoinExpression { TargetContainerName = "SecretManager", JoinType = "INNER", JoinConditions = [] }
+        };
+
+        var result = RecordQueryValidator.ValidateShape(null, joins, NullLogger<RecordQueryValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }

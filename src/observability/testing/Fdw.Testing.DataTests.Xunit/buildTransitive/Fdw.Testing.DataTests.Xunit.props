@@ -1,0 +1,16 @@
+<Project>
+  <!-- The defaults of what a test project may state (FDW-9694). -->
+  <PropertyGroup>
+    <!-- The language of a feature with no "# language:" line: Gherkin's own default. -->
+    <FdwDataTestLanguage Condition="'$(FdwDataTestLanguage)' == ''">en</FdwDataTestLanguage>
+    <!-- Where the Cucumber Messages of a run are written, from the test assembly's folder. -->
+    <FdwDataTestMessagesFolder Condition="'$(FdwDataTestMessagesFolder)' == ''">DataTestMessages</FdwDataTestMessagesFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <CompilerVisibleProperty Include="ProjectDir" />
+    <CompilerVisibleProperty Include="RootNamespace" />
+    <CompilerVisibleProperty Include="FdwDataTestLanguage" />
+    <CompilerVisibleProperty Include="FdwDataTestMessagesFolder" />
+  </ItemGroup>
+</Project>

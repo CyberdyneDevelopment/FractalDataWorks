@@ -32,19 +32,19 @@ public sealed class RetentionKeeperTests
     {
         var policies = new Mock<IRetentionPolicies>();
         policies.Setup(p => p.List(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(
-            GenericResult<IReadOnlyList<RetentionPolicy>>.Success([new RetentionPolicy(Guid.NewGuid(), Finance, "Contract", 7, 0, 0, "SignedDate", "Delete")]));
+            Result<IReadOnlyList<RetentionPolicy>>.Succeeded([new RetentionPolicy(Guid.NewGuid(), Finance, "Contract", 7, 0, 0, "SignedDate", "Delete")]));
         var holds = new Mock<ILegalHolds>();
         holds.Setup(h => h.HeldDocuments(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISet<string>>.Success(new HashSet<string>(held, StringComparer.Ordinal)));
+            .ReturnsAsync(Result<ISet<string>>.Succeeded(new HashSet<string>(held, StringComparer.Ordinal)));
         var retained = new Mock<IRetainedDocuments>();
         retained.Setup(d => d.List(Tenant, Finance, "Contract", It.IsAny<CancellationToken>())).ReturnsAsync(listingFails
-            ? GenericResult<IReadOnlyList<RetainedDocument>>.Failure(new GenericMessage("the store is down"))
-            : GenericResult<IReadOnlyList<RetainedDocument>>.Success(documents));
+            ? Failure.From(new GenericMessage("the store is down"))
+            : Result<IReadOnlyList<RetainedDocument>>.Succeeded(documents));
         retained.Setup(d => d.End(Tenant, Finance, It.IsAny<RetainedDocument>(), "Delete", It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, Guid _, RetainedDocument document, string _, CancellationToken _) =>
                 failToEnd is not null && failToEnd.Contains(document.DocumentId, StringComparer.Ordinal)
-                    ? GenericResult.Failure(new GenericMessage("the file is locked"))
-                    : GenericResult.Success());
+                    ? Failure.From(new GenericMessage("the file is locked"))
+                    : Result.Succeeded());
         return (new RetentionKeeper(policies.Object, holds.Object, retained.Object, RetentionTestScope.Scope(true).Object, NullLogger<RetentionKeeper>.Instance), retained);
     }
 
@@ -59,9 +59,9 @@ public sealed class RetentionKeeperTests
 
         var report = await keeper.Run(Finance, Now, TestContext.Current.CancellationToken);
 
-        report.IsSuccess.ShouldBeTrue();
-        report.Value!.Ended.Select(outcome => outcome.DocumentId).ShouldBe(["old.pdf"]);
-        report.Value.Held.ShouldBe(0);
+        report.HasSucceeded(out var reportValue).ShouldBeTrue();
+        reportValue!.Ended.Select(outcome => outcome.DocumentId).ShouldBe(["old.pdf"]);
+        reportValue.Held.ShouldBe(0);
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public sealed class RetentionKeeperTests
 
         var report = await keeper.Run(Finance, Now, TestContext.Current.CancellationToken);
 
-        report.Value!.Ended.ShouldBeEmpty();
-        report.Value.Held.ShouldBe(1);
+        report.ShouldHaveSucceeded()!.Ended.ShouldBeEmpty();
+        report.ShouldHaveSucceeded().Held.ShouldBe(1);
         EndedNever(documents, "held.pdf");
     }
 
@@ -85,8 +85,8 @@ public sealed class RetentionKeeperTests
 
         var report = await keeper.Run(Finance, Now, TestContext.Current.CancellationToken);
 
-        report.Value!.Considered.ShouldBe(1);
-        report.Value.Ended.ShouldBeEmpty();
+        report.ShouldHaveSucceeded()!.Considered.ShouldBe(1);
+        report.ShouldHaveSucceeded().Ended.ShouldBeEmpty();
         EndedNever(documents, "new.pdf");
     }
 
@@ -98,8 +98,8 @@ public sealed class RetentionKeeperTests
 
         var report = await keeper.Run(Finance, Now, TestContext.Current.CancellationToken);
 
-        report.Value!.Undated.ShouldBe(1);
-        report.Value.Ended.ShouldBeEmpty();
+        report.ShouldHaveSucceeded()!.Undated.ShouldBe(1);
+        report.ShouldHaveSucceeded().Ended.ShouldBeEmpty();
         EndedNever(documents, "undated.pdf");
     }
 
@@ -112,9 +112,9 @@ public sealed class RetentionKeeperTests
 
         var report = await keeper.Run(Finance, Now, TestContext.Current.CancellationToken);
 
-        report.Value!.Failed.Select(outcome => outcome.DocumentId).ShouldBe(["locked.pdf"]);
-        report.Value.Failed[0].Reason.ShouldNotBeNull();
-        report.Value.Ended.Select(outcome => outcome.DocumentId).ShouldBe(["free.pdf"]);
+        report.ShouldHaveSucceeded()!.Failed.Select(outcome => outcome.DocumentId).ShouldBe(["locked.pdf"]);
+        report.ShouldHaveSucceeded().Failed[0].Reason.ShouldNotBeNull();
+        report.ShouldHaveSucceeded().Ended.Select(outcome => outcome.DocumentId).ShouldBe(["free.pdf"]);
     }
 
     [Fact]

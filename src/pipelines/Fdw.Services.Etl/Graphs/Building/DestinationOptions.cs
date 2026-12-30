@@ -40,6 +40,10 @@ internal static class DestinationOptions
         row.DeletedAtColumn = component.DeletedAtColumn;
         row.SoftDeleteMarkerColumn = component.SoftDeleteMarkerColumn;
         row.SoftDeleteMarkerValue = component.SoftDeleteMarkerValue;
+        row.StageContainer = component.StageContainer;
+        row.StageKeyColumn = component.StageKeyColumn;
+        row.SweepRejectedRowsRule = component.SweepRejectedRowsRule;
+        row.UnmatchedKeysRule = component.UnmatchedKeysRule;
         row.ValueSources = [.. component.ValueSources.OrderBy(source => source.Ordinal).Select(ValueSource)];
         return row;
     }
@@ -64,10 +68,11 @@ internal static class DestinationOptions
     }
 
     /// <summary>Checks the load options of a destination with the rules the load validator holds.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="component">The component; one that states no load kind is not a destination and has nothing to check here.</param>
     /// <param name="logger">The logger the load validator reports to.</param>
     /// <returns>A problem for each option group the validator refuses, placed on the setting that starts the group.</returns>
-    internal static IReadOnlyList<GraphProblem> Problems(PipelineComponentConfiguration component, ILogger logger)
+    internal static IReadOnlyList<GraphProblem> Problems<TOwner>(PipelineComponentConfiguration component, ILogger<TOwner> logger)
     {
         // Why nothing for a missing or unknown load kind: the settings check and the builder report it.
         if (component.LoadKind is null)
@@ -83,15 +88,28 @@ internal static class DestinationOptions
 
         var row = Row(component, kind);
         var owner = string.Concat("graph destination '", component.Name, "'");
-        var checks = new (string? Setting, IGenericResult Result)[]
+        var checks = new (string? Setting, Result Result)[]
         {
-            (null, ColumnListsBound(component) ? GenericResult.Success() : PipelineLoadValidator.ValidateColumnLists(owner, row, kind, kind.Name, logger)),
+            (null, ColumnListsBound(component) ? Result.Succeeded() : PipelineLoadValidator.ValidateColumnLists(owner, row, kind, kind.Name, logger)),
             ("effectiveFromColumn", PipelineLoadValidator.ValidateVersioning(owner, row, kind, kind.Name, logger)),
             ("softDeleteMode", PipelineLoadValidator.ValidateSoftDelete(owner, row, kind, kind.Name, logger)),
-            ("valueSources", PipelineLoadValidator.ValidateValueSources(owner, row, hasSourceDataSet: false, logger)),
+            ("stageContainer", PipelineLoadValidator.ValidateStage(owner, row, StagesKeys(component), logger)),
+            ("unmatchedKeysRule", PipelineLoadValidator.ValidateUnmatchedKeys(owner, row, kind, logger)),
+            ("valueSources", PipelineLoadValidator.ValidateValueSources(owner, row, logger)),
         };
         return [.. checks.Where(check => check.Result.IsFailure).Select(check => Problem(component, check.Setting, check.Result))];
     }
+
+    /// <summary>
+    /// Whether a destination stages its keys (FDW-4956): it states the AbsentFromSource soft delete and writes a database, not a file. Its stage container,
+    /// stage key column and rejected-rows rule are then required.
+    /// </summary>
+    /// <param name="component">The destination.</param>
+    /// <returns><see langword="true"/> when the destination stages its keys.</returns>
+    internal static bool StagesKeys(PipelineComponentConfiguration component) =>
+        !string.IsNullOrWhiteSpace(component.SoftDeleteMode)
+        && ReferenceEquals(Fdw.Commands.Data.SoftDeletes.SoftDeleteModes.ByName(component.SoftDeleteMode), Fdw.Commands.Data.SoftDeletes.SoftDeleteModes.AbsentFromSource)
+        && LoadAddressing.Of(component.TargetKind, component.PhysicalPath, component.PhysicalName, component.SplitField) is null;
 
     // Why the column check waits: a column list a run supplies (FDW-1745) is not known when the graph is saved, and the load validator judges the lists whole.
     // The run builds the destination from the lists it was given, and the same validator judges them then.
@@ -103,10 +121,11 @@ internal static class DestinationOptions
     /// <param name="kind">The load kind it states.</param>
     /// <param name="logger">The logger the load validator reports to.</param>
     /// <returns>Success, or the refusal that names what is wrong with the lists.</returns>
-    internal static IGenericResult ColumnLists(PipelineComponentConfiguration component, ILoadStepKind kind, ILogger logger) =>
+    [ReturnsResultCodeRange(20015, 20020)]
+    internal static Result ColumnLists(PipelineComponentConfiguration component, ILoadStepKind kind, ILogger<FlowBuildContext> logger) =>
         PipelineLoadValidator.ValidateColumnLists(string.Concat("graph destination '", component.Name, "'"), Row(component, kind), kind, kind.Name, logger);
 
-    private static GraphProblem Problem(PipelineComponentConfiguration component, string? setting, IGenericResult refused) =>
+    private static GraphProblem Problem(PipelineComponentConfiguration component, string? setting, Result refused) =>
         new(
             setting is null ? ["components", component.Name, "settings"] : ["components", component.Name, "settings", setting],
             refused.CurrentMessage is { Length: > 0 } reason
@@ -118,7 +137,6 @@ internal static class DestinationOptions
         Name = source.ColumnName,
         ColumnName = source.ColumnName,
         SourceKind = source.SourceKind,
-        SourceField = source.SourceField,
         SequenceName = source.SequenceName,
         SequenceSchema = source.SequenceSchema,
         SequenceDatabase = source.SequenceDatabase,

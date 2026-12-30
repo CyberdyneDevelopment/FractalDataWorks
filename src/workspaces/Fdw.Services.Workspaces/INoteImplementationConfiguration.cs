@@ -23,8 +23,20 @@ public interface INoteImplementationConfiguration : IImplementationConfiguration
     /// <summary>Gets or sets the Note AuthorUserId.</summary>
     Guid AuthorUserId { get; set; }
 
-    /// <summary>Gets or sets the Note PromotedToRequestId.</summary>
-    Guid? PromotedToRequestId { get; set; }
+    /// <summary>Gets or sets the Note NoteKind: the name of a <c>WorkspaceNoteKinds</c> option.</summary>
+    string NoteKind { get; set; }
+
+    /// <summary>Gets or sets the Note ParentNoteId.</summary>
+    Guid? ParentNoteId { get; set; }
+
+    /// <summary>Gets or sets the Note IsAnswered.</summary>
+    bool IsAnswered { get; set; }
+
+    /// <summary>Gets or sets the Note AnsweredByUserId.</summary>
+    Guid? AnsweredByUserId { get; set; }
+
+    /// <summary>Gets or sets the Note AnsweredAt.</summary>
+    DateTimeOffset? AnsweredAt { get; set; }
 
     /// <summary>Gets or sets the Note TenantId.</summary>
     Guid? TenantId { get; set; }

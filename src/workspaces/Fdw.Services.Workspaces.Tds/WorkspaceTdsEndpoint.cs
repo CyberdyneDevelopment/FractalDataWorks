@@ -51,64 +51,68 @@ public sealed class WorkspaceTdsEndpoint : TdsEndpointBase
     public WorkspaceTdsEndpoint(IWorkspaceReadService workspaces, IDataGatewayProvider dataGateways, ILogger<WorkspaceTdsEndpoint>? logger)
         : base(logger)
     {
-        _workspaces = workspaces ?? throw new ArgumentNullException(nameof(workspaces));
-        _dataGateways = dataGateways ?? throw new ArgumentNullException(nameof(dataGateways));
+        _workspaces = workspaces;
+        _dataGateways = dataGateways;
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IReadOnlyList<string>>> Schemas(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<string>>> Schemas(CancellationToken cancellationToken = default)
     {
         var readable = await _workspaces.Readable(cancellationToken).ConfigureAwait(false);
-        return readable.IsFailure
-            ? readable.ToNewResult<IReadOnlyList<string>>()
-            : GenericResult<IReadOnlyList<string>>.Success([.. readable.Value!.Select(d => d.Name)]);
+        return !readable.HasSucceeded(out var readableValue)
+            ? readable.PassUp<IReadOnlyList<string>>()
+            : Result<IReadOnlyList<string>>.Succeeded([.. readableValue!.Select(d => d.Name)]);
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IReadOnlyList<SqlTable>>> Tables(string schema, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<SqlTable>>> Tables(string schema, CancellationToken cancellationToken = default)
     {
         var workspace = await _workspaces.Readable(schema, cancellationToken).ConfigureAwait(false);
-        if (workspace.IsFailure)
-            return workspace.ToNewResult<IReadOnlyList<SqlTable>>();
+        if (!workspace.HasSucceeded(out var workspaceValue))
+            return workspace.PassUp<IReadOnlyList<SqlTable>>();
 
-        var attached = await _workspaces.DataSets(workspace.Value!, cancellationToken).ConfigureAwait(false);
-        return attached.IsFailure
-            ? attached.ToNewResult<IReadOnlyList<SqlTable>>()
-            : GenericResult<IReadOnlyList<SqlTable>>.Success(
-                [.. attached.Value!.Where(d => d.ViewFilters.Count == 0).Select(d => Table(workspace.Value!.Name, d))]);
+        var attached = await _workspaces.DataSets(workspaceValue!, cancellationToken).ConfigureAwait(false);
+        return !attached.HasSucceeded(out var attachedValue)
+            ? attached.PassUp<IReadOnlyList<SqlTable>>()
+            : Result<IReadOnlyList<SqlTable>>.Succeeded([.. attachedValue!.Where(d => d.ViewFilters.Count == 0).Select(d => Table(workspaceValue!.Name, d))]);
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<SqlTable>> Table(string schema, string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<SqlTable>> Table(string schema, string name, CancellationToken cancellationToken = default)
     {
         var attached = await _workspaces.DataSet(schema, name, cancellationToken).ConfigureAwait(false);
-        if (attached.IsFailure) return attached.ToNewResult<SqlTable>();
+        if (!attached.HasSucceeded(out var attachedValue)) return attached.PassUp<SqlTable>();
 
-        return attached.Value!.ViewFilters.Count > 0
+        return attachedValue!.ViewFilters.Count > 0
             ? DataSetVariationChain.Invalid<SqlTable>(
                 Logger, name, "it stores a filter, and the filter cannot be applied over TDS yet, so the view is not offered here")
-            : GenericResult<SqlTable>.Success(Table(schema, attached.Value!));
+            : Result<SqlTable>.Succeeded(Table(schema, attachedValue!));
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Rows(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Rows(
         SqlTable table, QueryCommand<Dictionary<string, object?>> command, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(command);
         var rows = await _dataGateways.ByName(GatewayName)
             .Execute<IEnumerable<Dictionary<string, object?>>>(command, new DataSetTarget(table.Target), cancellationToken)
             .ConfigureAwait(false);
-        if (rows.IsFailure)
-            return rows.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+        if (!rows.HasSucceeded(out var rowsValue))
+            return rows.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
 
-        if (rows.Value is null)
+        if (rowsValue is null)
         {
-            return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Failure(
-                DataServiceResultCodes.ByName("DataQueryReturnedNoValue"), Logger, ResultDetails.Create("dataSet", table.Target));
+            return Failure.From(DataServiceResultCodes.ByName("DataQueryReturnedNoValue"), Logger, ResultDetails.Create("dataSet", table.Target));
         }
 
-        return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows.Value.ToList());
+        return Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(rowsValue.ToList());
     }
 
     private static SqlTable Table(string schema, ReadableDataSet attached)

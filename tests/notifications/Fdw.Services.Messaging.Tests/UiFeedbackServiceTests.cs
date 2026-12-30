@@ -7,12 +7,18 @@ using Fdw.Claims.Abstractions;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Messages;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Messaging.Abstractions;
 using Fdw.Services.Messaging.Configuration;
+using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Tests.Shared;
+using Fdw.Commands.Data;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 
 namespace Fdw.Services.Messaging.Tests;
 
@@ -21,12 +27,14 @@ namespace Fdw.Services.Messaging.Tests;
 /// seeded with and records which container each write touched, so these tests are about what the service decides (what it refuses, who may do what, which
 /// tenants a caller reaches, what a list is ordered by), not about the store's filtering.
 /// </summary>
+[Collection(MessagingDefaultsOverrideCollection.Name)]
 public sealed class UiFeedbackServiceTests
 {
     private static readonly Guid TenantA = Guid.NewGuid();
     private static readonly Guid TenantB = Guid.NewGuid();
     private static readonly Guid Ana = Guid.NewGuid();
     private static readonly Guid Ben = Guid.NewGuid();
+    private static readonly Guid SystemTenant = Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD");
 
     private sealed class StubGatewayProvider(IDataGateway gateway) : IDataGatewayProvider
     {
@@ -38,57 +46,104 @@ public sealed class UiFeedbackServiceTests
         public IAuthenticationContext? Current { get; set; }
     }
 
+    // The settings the service reads: only the setting that maps routes to the permissions that answer them, as the fixture states it.
+    private sealed class StubSettings(Fixture fixture) : IEffectiveSettingsProvider
+    {
+
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
+
+        public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
+        {
+            if (string.Equals(settingName, SettingDefinitions.UiFeedbackQuestionAnswerers, StringComparison.Ordinal) && fixture.AnswerersSetting is { } stated)
+            {
+                value = (T)(object)stated;
+                return true;
+            }
+
+            value = default!;
+            return false;
+        }
+    }
+
     private sealed class Fixture
     {
         public Fixture()
+            : this(Declared())
+        {
+        }
+
+        public Fixture(UiFeedbackLimits limits)
         {
             var gateway = new Mock<IDataGateway>(MockBehavior.Loose);
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackRow>>.Success(Rows.ToList()));
+                .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
+                {
+                    RowReads.Add(command);
+                    return RowsReadBringsNothing ? Result<IEnumerable<UiFeedbackRow>>.NoValue() : Result<IEnumerable<UiFeedbackRow>>.Succeeded(Rows.ToList());
+                });
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackAnchorRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackAnchorRow>>.Success(Anchors.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<UiFeedbackAnchorRow>>.Succeeded(Anchors.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackTagRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackTagRow>>.Success(Tags.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<UiFeedbackTagRow>>.Succeeded(Tags.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackScreenshotRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackScreenshotRow>>.Success(Pictures.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<UiFeedbackScreenshotRow>>.Succeeded(Pictures.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<AlertActionRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<AlertActionRow>>.Success(Acks.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<AlertActionRow>>.Succeeded(Acks.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackAgreementRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackAgreementRow>>.Success(Agreements.ToList()));
+                .ReturnsAsync(() => ScriptedAgreementReads.Count > 0
+                    ? ScriptedAgreementReads.Dequeue()
+                    : Result<IEnumerable<UiFeedbackAgreementRow>>.Succeeded(Agreements.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackCommentMarkRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackCommentMarkRow>>.Success(Comments.Select(c => new UiFeedbackCommentMarkRow { FeedbackId = c.FeedbackId }).ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<UiFeedbackCommentMarkRow>>.Succeeded(Comments.Select(c => new UiFeedbackCommentMarkRow { FeedbackId = c.FeedbackId }).ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<UiFeedbackCommentRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<UiFeedbackCommentRow>>.Success(Comments.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<UiFeedbackCommentRow>>.Succeeded(Comments.ToList()));
             gateway
                 .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Returns<IDataCommand, DataStoreTarget, CancellationToken>((_, target, _) =>
                 {
                     Writes.Add(target.Container);
-                    return Task.FromResult<IGenericResult<int>>(
-                        Writes.Count == FailWrite ? GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")) : GenericResult<int>.Success(UpdatedRows));
+                    return Task.FromResult<Result<int>>(
+                        Writes.Count == FailWrite ? Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed"))
+                        : Writes.Count == CancelWrite ? Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<int>()
+                        : Result<int>.Succeeded(UpdatedRows));
                 });
 
             var messaging = new Mock<IMessagingConfigurationProvider>(MockBehavior.Loose);
+            // Dispatch reads WithoutFilledMembers now (FDW-10803); answer that overload with the by-name setup below.
+            messaging
+                .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+                .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => messaging.Object.Get(name, ct));
             messaging
                 .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IMessagingImplementationConfiguration>.Success(
-                    new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
+                .ReturnsAsync(Result<IMessagingImplementationConfiguration>.Succeeded(new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
 
             var holders = new Mock<IPermissionHolders>(MockBehavior.Loose);
             holders
                 .Setup(h => h.Get(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => TenantLookup ?? GenericResult<IReadOnlyList<Guid>>.Success(TenantReaders));
+                .ReturnsAsync((string permission, Guid _, CancellationToken _) => string.Equals(permission, "ui-feedback:read", StringComparison.Ordinal)
+                    ? TenantLookup ?? Result<IReadOnlyList<Guid>>.Succeeded(TenantReaders)
+                    : AnswererLookup ?? Result<IReadOnlyList<Guid>>.Succeeded(TenantAnswerers.Where(h => h.Permission == permission).Select(h => h.UserId).ToList()));
+            holders
+                .Setup(h => h.GetInOrganization(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string permission, Guid _, Guid organization, CancellationToken _) =>
+                {
+                    OrganizationsAsked.Add(organization);
+                    return Result<IReadOnlyList<Guid>>.Succeeded(OrganizationAnswerers.Where(h => h.Permission == permission && h.OrganizationId == organization).Select(h => h.UserId).ToList());
+                });
             holders
                 .Setup(h => h.GetOnPlatform(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => PlatformLookup ?? GenericResult<IReadOnlyList<Guid>>.Success(PlatformReaders));
+                .ReturnsAsync(() => PlatformLookup ?? Result<IReadOnlyList<Guid>>.Succeeded(PlatformReaders));
 
             var messages = new Mock<IMessageService>(MockBehavior.Loose);
             messages
@@ -97,18 +152,18 @@ public sealed class UiFeedbackServiceTests
                 {
                     Told.Add(request);
                     return request.RecipientUserId == UnreachableReader
-                        ? GenericResult<MessagePayload>.Failure(new GenericMessage("the message store is down"))
-                        : GenericResult<MessagePayload>.Success(new MessagePayload { Id = Guid.NewGuid() });
+                        ? Failure.From(new GenericMessage("the message store is down"))
+                        : Result<MessagePayload>.Succeeded(new MessagePayload { Id = Guid.NewGuid() });
                 });
             messages
                 .Setup(m => m.GetMessages(It.IsAny<MessageQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IReadOnlyList<MessagePayload>>.Success(Alerts.ToList()));
+                .ReturnsAsync(() => Result<IReadOnlyList<MessagePayload>>.Succeeded(Alerts.ToList()));
             messages
                 .Setup(m => m.MarkRead(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid id, CancellationToken _) =>
                 {
                     MarkedRead.Add(id);
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
 
             // A person's name is read from their account (FDW-2199), so the account answers the name SignedInAs was given, and fails for a person it does not know.
@@ -116,18 +171,46 @@ public sealed class UiFeedbackServiceTests
             names
                 .Setup(n => n.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid id, CancellationToken _) => AccountNames.TryGetValue(id, out var name)
-                    ? GenericResult<string>.Success(name)
-                    : GenericResult<string>.Failure(new GenericMessage("the signed-in person has no account")));
+                    ? Result<string>.Succeeded(name)
+                    : Failure.From(new GenericMessage("the signed-in person has no account")));
 
             Service = new UiFeedbackService(
-                NullLogger<UiFeedbackService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, Accessor, names.Object, holders.Object, messages.Object);
+                NullLogger<UiFeedbackService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, Accessor, Reach.Scopes(Accessor), names.Object, holders.Object,
+                messages.Object, limits,
+                new Lazy<IEffectiveSettingsProvider>(() => new StubSettings(this)));
         }
+
+        /// <summary>The value of the setting that maps routes to the permissions that answer them; null when the deployment states none.</summary>
+        public string? AnswerersSetting { get; set; } =
+            "[{\"routePrefix\":\"/documents\",\"permission\":\"document-setup:write\"},{\"routePrefix\":\"/data\",\"permission\":\"data:write\"},"
+            + "{\"routePrefix\":\"/datasets\",\"permission\":\"datasets:write\"},{\"routePrefix\":\"/datasets/$name/fields\",\"permission\":\"fields:write\"}]";
+
+        /// <summary>The people who hold a permission through a role in the comment's tenant, other than the read permission.</summary>
+        public List<(Guid UserId, string Permission)> TenantAnswerers { get; } = [];
+
+        /// <summary>The people who hold a permission through what an organization grants them.</summary>
+        public List<(Guid UserId, string Permission, Guid OrganizationId)> OrganizationAnswerers { get; } = [];
+
+        /// <summary>The organizations whose holders were asked for.</summary>
+        public List<Guid> OrganizationsAsked { get; } = [];
+
+        /// <summary>When set, the lookup of the tenant's answerers answers this.</summary>
+        public Result<IReadOnlyList<Guid>>? AnswererLookup { get; set; }
 
         public UiFeedbackService Service { get; }
 
         public StubAccessor Accessor { get; } = new();
 
+        /// <summary>The server settings that widen what a caller reaches (FDW-8429).</summary>
+        public ExecutionReachStore Reach { get; } = new();
+
+        /// <summary>The reads of comment rows the service asked the store for.</summary>
+        public List<IDataCommand> RowReads { get; } = [];
+
         public List<UiFeedbackRow> Rows { get; } = [];
+
+        /// <summary>When set, the read of the comments succeeds with no value at all.</summary>
+        public bool RowsReadBringsNothing { get; set; }
 
         public List<UiFeedbackTagRow> Tags { get; } = [];
 
@@ -139,6 +222,9 @@ public sealed class UiFeedbackServiceTests
         public List<AlertActionRow> Acks { get; } = [];
 
         public List<UiFeedbackAgreementRow> Agreements { get; } = [];
+
+        /// <summary>The answers the next reads of the agreements give, in order, before the read answers with <see cref="Agreements"/>.</summary>
+        public Queue<Result<IEnumerable<UiFeedbackAgreementRow>>> ScriptedAgreementReads { get; } = new();
 
         public List<UiFeedbackCommentRow> Comments { get; } = [];
 
@@ -152,10 +238,10 @@ public sealed class UiFeedbackServiceTests
         public List<Guid> PlatformReaders { get; } = [];
 
         /// <summary>When set, the lookup of the tenant's readers answers this instead of <see cref="TenantReaders"/>.</summary>
-        public IGenericResult<IReadOnlyList<Guid>>? TenantLookup { get; set; }
+        public Result<IReadOnlyList<Guid>>? TenantLookup { get; set; }
 
         /// <summary>When set, the lookup of the platform's readers answers this instead of <see cref="PlatformReaders"/>.</summary>
-        public IGenericResult<IReadOnlyList<Guid>>? PlatformLookup { get; set; }
+        public Result<IReadOnlyList<Guid>>? PlatformLookup { get; set; }
 
         /// <summary>The one reader whose message fails to be created.</summary>
         public Guid? UnreachableReader { get; set; }
@@ -178,8 +264,16 @@ public sealed class UiFeedbackServiceTests
         /// <summary>The number (from 1) of the write that fails; 0 for none.</summary>
         public int FailWrite { get; set; }
 
+        /// <summary>The number (from 1) of the write that is cancelled, by its code alone and with no message; 0 for none.</summary>
+        public int CancelWrite { get; set; }
+
+        // Why read and write: the routes that save and comment asked for the write right before the service did, so a reader in these tests could always write.
         public Fixture SignedInAs(Guid userId, Guid tenantId, string name, bool globalTenant = false)
-            => SignedIn(userId, tenantId, name, globalTenant, ["ui-feedback:read"]);
+            => SignedIn(userId, tenantId, name, globalTenant, ["ui-feedback:read", "ui-feedback:write"]);
+
+        /// <summary>Signs in a person who holds none of the comment rights, only the permissions stated, acting in an organization when one is named.</summary>
+        public Fixture SignedInHolding(Guid userId, Guid tenantId, string name, string[] permissions, Guid? organizationId = null)
+            => SignedIn(userId, tenantId, name, false, permissions, organizationId);
 
         /// <summary>Signs in a person who holds neither right to see comments.</summary>
         public Fixture SignedInWithoutRights(Guid userId, Guid tenantId, string name)
@@ -189,7 +283,7 @@ public sealed class UiFeedbackServiceTests
         public Fixture SignedInAsReviewer(Guid userId, Guid tenantId, string name)
             => SignedIn(userId, tenantId, name, false, ["ui-feedback:write"]);
 
-        private Fixture SignedIn(Guid userId, Guid tenantId, string name, bool globalTenant, string[] permissions)
+        private Fixture SignedIn(Guid userId, Guid tenantId, string name, bool globalTenant, string[] permissions, Guid? organizationId = null)
         {
             var context = new Mock<IAuthenticationContext>(MockBehavior.Loose);
             context.SetupGet(c => c.IsAuthenticated).Returns(true);
@@ -198,6 +292,7 @@ public sealed class UiFeedbackServiceTests
             context.SetupGet(c => c.Username).Returns(userId.ToString("D"));
             AccountNames[userId] = name;
             context.SetupGet(c => c.ActiveTenantId).Returns(tenantId);
+            context.SetupGet(c => c.ActiveOrgId).Returns(organizationId);
             context.SetupGet(c => c.IsSystemContext).Returns(false);
             context.SetupGet(c => c.Permissions).Returns(permissions);
             context.SetupGet(c => c.Claims).Returns(globalTenant
@@ -245,6 +340,21 @@ public sealed class UiFeedbackServiceTests
 
     private static Fixture AnaInA() => new Fixture().SignedInAs(Ana, TenantA, "Ana");
 
+    // The limits the messaging option declares, as a host that changes none of them and states none in its configuration gets them (FDW-7058).
+    private static UiFeedbackLimits Declared() => new(
+        MessagingDefaults.Of("MaxBodyLength"),
+        MessagingDefaults.Of("MaxPictureBytes"),
+        MessagingDefaults.Of("MaxAnchors"),
+        MessagingDefaults.Of("MaxAnchorLength"),
+        MessagingDefaults.Of("MaxPageSize"));
+
+    private static UiFeedbackLimits WithPictureLimit(int maxPictureBytes) => new(
+        MessagingDefaults.Of("MaxBodyLength"),
+        maxPictureBytes,
+        MessagingDefaults.Of("MaxAnchors"),
+        MessagingDefaults.Of("MaxAnchorLength"),
+        MessagingDefaults.Of("MaxPageSize"));
+
     private static CreateUiFeedbackRequest ValidRequest()
         => new()
         {
@@ -281,16 +391,16 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Create(request, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         fixture.Writes.ShouldBe(["UiFeedback", "UiFeedbackTag", "UiFeedbackTag", "UiFeedbackAnchor", "UiFeedbackAnchor", "UiFeedbackScreenshot"]);
-        result.Value!.State.ShouldBe("Open");
-        result.Value.AcknowledgedByMe.ShouldBeFalse();
-        result.Value.IsMine.ShouldBeTrue();
-        result.Value.AuthorName.ShouldBe("Ana");
-        result.Value.Urgency.ShouldBe("High");
-        result.Value.Tags.ShouldBe(["CalculationIssue", "UsabilityIssue"]);
-        result.Value.HasScreenshot.ShouldBeTrue();
-        result.Value.AnchorsJson.ShouldBe(["{\"role\":\"table\",\"name\":\"Totals\"}", "{\"role\":\"heading\",\"name\":\"Report\"}"]);
+        resultValue!.State.ShouldBe("Open");
+        resultValue.AcknowledgedByMe.ShouldBeFalse();
+        resultValue.IsMine.ShouldBeTrue();
+        resultValue.AuthorName.ShouldBe("Ana");
+        resultValue.Urgency.ShouldBe("High");
+        resultValue.Tags.ShouldBe(["CalculationIssue", "UsabilityIssue"]);
+        resultValue.HasScreenshot.ShouldBeTrue();
+        resultValue.AnchorsJson.ShouldBe(["{\"role\":\"table\",\"name\":\"Totals\"}", "{\"role\":\"heading\",\"name\":\"Report\"}"]);
     }
 
     [Theory]
@@ -338,18 +448,18 @@ public sealed class UiFeedbackServiceTests
             case "anchor-not-json": request.AnchorsJson = ["{not json"]; break;
             case "anchor-not-an-object": request.AnchorsJson = ["{\"role\":\"table\"}", "[1,2]"]; break;
             case "anchor-blank": request.AnchorsJson = [" "]; break;
-            case "anchors-too-many": request.AnchorsJson = [.. Enumerable.Repeat("{\"role\":\"table\"}", UiFeedbackLimits.MaxAnchors + 1)]; break;
-            case "anchor-too-long": request.AnchorsJson = ["{\"name\":\"" + new string('x', UiFeedbackLimits.MaxAnchorLength) + "\"}"]; break;
+            case "anchors-too-many": request.AnchorsJson = [.. Enumerable.Repeat("{\"role\":\"table\"}", fixture.Service.Limits.MaxAnchors + 1)]; break;
+            case "anchor-too-long": request.AnchorsJson = ["{\"name\":\"" + new string('x', fixture.Service.Limits.MaxAnchorLength) + "\"}"]; break;
             case "urgency-missing": request.Urgency = null; break;
             case "urgency-unknown": request.Urgency = "Whenever"; break;
             case "tag-unknown": request.Tags = ["Annoying"]; break;
             case "tag-twice": request.Tags = ["UsabilityIssue", "UsabilityIssue"]; break;
             case "tags-missing": request.Tags = null; break;
             case "body-blank": request.Body = ""; break;
-            case "body-long": request.Body = new string('x', UiFeedbackLimits.MaxBodyLength + 1); break;
+            case "body-long": request.Body = new string('x', fixture.Service.Limits.MaxBodyLength + 1); break;
             case "shot-not-a-data-url": request.Screenshot = "https://elsewhere/shot.png"; break;
             case "shot-not-png": request.Screenshot = "data:image/png;base64," + Convert.ToBase64String(new byte[32]); break;
-            case "shot-too-big": request.Screenshot = PngDataUrl(UiFeedbackLimits.MaxPictureBytes + 10); break;
+            case "shot-too-big": request.Screenshot = PngDataUrl(fixture.Service.Limits.MaxPictureBytes + 10); break;
             default: throw new InvalidOperationException(mistake);
         }
 
@@ -358,6 +468,91 @@ public sealed class UiFeedbackServiceTests
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Code == code);
         result.CurrentMessage!.ShouldContain(field);
+        fixture.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task CreateKeepsAThreeMegabytePictureUnderTheDeclaredDefault()
+    {
+        // FDW-7058: the old 2 MB cap is gone; the declared default holds a picture larger than it.
+        var fixture = AnaInA();
+        var request = ValidRequest();
+        request.Screenshot = PngDataUrl(3 * 1024 * 1024);
+
+        var result = await fixture.Service.Create(request, Ct);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.HasScreenshot.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task CreateKeepsAPictureAboveTheDeclaredDefaultWhenTheHostConfiguresMore()
+    {
+        var configured = MessagingDefaults.Of("MaxPictureBytes") + 1024;
+        var fixture = new Fixture(WithPictureLimit(configured)).SignedInAs(Ana, TenantA, "Ana");
+        var request = ValidRequest();
+        request.Screenshot = PngDataUrl(MessagingDefaults.Of("MaxPictureBytes") + 512);
+
+        var result = await fixture.Service.Create(request, Ct);
+
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
+        fixture.Writes.ShouldContain("UiFeedbackScreenshot");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task CreateRefusesAPictureOverAConfiguredLimitAndNamesThatLimit()
+    {
+        var fixture = new Fixture(WithPictureLimit(1000)).SignedInAs(Ana, TenantA, "Ana");
+        var request = ValidRequest();
+        request.Screenshot = PngDataUrl(2000);
+
+        var result = await fixture.Service.Create(request, Ct);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-21001");
+        result.CurrentMessage!.ShouldContain("screenshot");
+        result.CurrentMessage!.ShouldContain("1000 bytes");
+        fixture.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task CreateKeepsANoteLongerThanTheDeclaredDefaultWhenTheHostConfiguresMore()
+    {
+        // FDW-7101: the note columns are NVARCHAR(MAX), so a configured length above the old 4000 is the only limit a note meets.
+        var fixture = new Fixture(new UiFeedbackLimits(MessagingDefaults.Of("MaxBodyLength") * 2, MessagingDefaults.Of("MaxPictureBytes"),
+            MessagingDefaults.Of("MaxAnchors"), MessagingDefaults.Of("MaxAnchorLength"), MessagingDefaults.Of("MaxPageSize")))
+            .SignedInAs(Ana, TenantA, "Ana");
+        var request = ValidRequest();
+        request.Body = new string('x', MessagingDefaults.Of("MaxBodyLength") + 1000);
+
+        var result = await fixture.Service.Create(request, Ct);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Body.Length.ShouldBe(MessagingDefaults.Of("MaxBodyLength") + 1000);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task CreateRefusesANoteOverAConfiguredLengthAndNamesThatLength()
+    {
+        var fixture = new Fixture(new UiFeedbackLimits(10, MessagingDefaults.Of("MaxPictureBytes"), MessagingDefaults.Of("MaxAnchors"),
+            MessagingDefaults.Of("MaxAnchorLength"), MessagingDefaults.Of("MaxPageSize"))).SignedInAs(Ana, TenantA, "Ana");
+        var request = ValidRequest();
+        request.Body = new string('x', 11);
+
+        var result = await fixture.Service.Create(request, Ct);
+
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage!.ShouldContain("longer than 10 characters");
         fixture.Writes.ShouldBeEmpty();
     }
 
@@ -408,15 +603,15 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Create(ValidRequest(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         result.Messages.ShouldBeEmpty();
         fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben, Cy, Dee], ignoreOrder: true);
         var alert = fixture.Told.First();
         alert.MessageType.ShouldBe("UiFeedback");
         alert.SenderUserId.ShouldBe(Ana);
         alert.TenantId.ShouldBe(TenantA);
-        alert.ReferenceId.ShouldBe(result.Value!.Id.ToString("D"));
-        alert.ActionUrl.ShouldBe($"/feedback/{result.Value.Id:D}");
+        alert.ReferenceId.ShouldBe(resultValue!.Id.ToString("D"));
+        alert.ActionUrl.ShouldBe($"/feedback/{resultValue.Id:D}");
         alert.Subject.ShouldBe("Ana left a UI comment on /datasets/$name");
         alert.Severity.ShouldBe("Warning");
     }
@@ -447,7 +642,7 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Create(ValidRequest(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Code == "MESSAGING-71005");
         fixture.Writes.ShouldContain("UiFeedback");
         fixture.Told.Select(m => m.RecipientUserId).ShouldContain(Cy);
@@ -459,12 +654,12 @@ public sealed class UiFeedbackServiceTests
     public async Task ReadersThatCannotBeFoundAreReportedAndTheCommentIsKept()
     {
         var fixture = AnaInA();
-        fixture.TenantLookup = GenericResult<IReadOnlyList<Guid>>.Failure(new GenericMessage("the roles are unreadable"));
+        fixture.TenantLookup = Failure.From(new GenericMessage("the roles are unreadable"));
         fixture.PlatformReaders.Add(Dee);
 
         var result = await fixture.Service.Create(ValidRequest(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Code == "MESSAGING-71006");
         fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Dee]);
     }
@@ -476,11 +671,11 @@ public sealed class UiFeedbackServiceTests
     {
         var fixture = AnaInA();
         fixture.TenantReaders.Add(Ben);
-        fixture.PlatformLookup = GenericResult<IReadOnlyList<Guid>>.Failure(new GenericMessage("the tenants are unreadable"));
+        fixture.PlatformLookup = Failure.From(new GenericMessage("the tenants are unreadable"));
 
         var result = await fixture.Service.Create(ValidRequest(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Code == "MESSAGING-71006");
         fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben]);
     }
@@ -510,9 +705,9 @@ public sealed class UiFeedbackServiceTests
 
         var found = await fixture.Service.Find(comment.Id, Ct);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value!.Id.ShouldBe(comment.Id);
-        found.Value.TenantId.ShouldBe(TenantA);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue!.Id.ShouldBe(comment.Id);
+        foundValue.TenantId.ShouldBe(TenantA);
     }
 
     [Fact]
@@ -526,10 +721,10 @@ public sealed class UiFeedbackServiceTests
         var outOfReach = await fixture.Service.Find(theirs.Id, Ct);
         var missing = await fixture.Service.Find(Guid.NewGuid(), Ct);
 
-        outOfReach.IsSuccess.ShouldBeTrue();
-        outOfReach.Value.ShouldBeNull();
-        missing.IsSuccess.ShouldBeTrue();
-        missing.Value.ShouldBeNull();
+        outOfReach.HasSucceeded(out var outOfReachValue).ShouldBeTrue();
+        outOfReachValue.ShouldBeNull();
+        missing.HasSucceeded(out var missingValue).ShouldBeTrue();
+        missingValue.ShouldBeNull();
     }
 
     [Fact]
@@ -542,8 +737,8 @@ public sealed class UiFeedbackServiceTests
 
         var found = await fixture.Service.Find(comment.Id, Ct);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue.ShouldBeNull();
     }
 
     [Fact]
@@ -556,8 +751,8 @@ public sealed class UiFeedbackServiceTests
 
         var found = await fixture.Service.Find(security.Id, Ct);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue.ShouldBeNull();
     }
 
     [Fact]
@@ -605,9 +800,10 @@ public sealed class UiFeedbackServiceTests
         var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
         var opened = await fixture.Service.Get(pending.Id, Ct);
 
-        listed.Value!.Single(c => c.Id == acknowledged.Id).AcknowledgedByMe.ShouldBeTrue();
-        listed.Value.Single(c => c.Id == pending.Id).AcknowledgedByMe.ShouldBeFalse();
-        opened.Value!.AcknowledgedByMe.ShouldBeFalse();
+        var comments = listed.ShouldHaveSucceeded().ShouldNotBeNull();
+        comments.Single(c => c.Id == acknowledged.Id).AcknowledgedByMe.ShouldBeTrue();
+        comments.Single(c => c.Id == pending.Id).AcknowledgedByMe.ShouldBeFalse();
+        opened.ShouldHaveSucceeded().ShouldNotBeNull().AcknowledgedByMe.ShouldBeFalse();
     }
 
     // ── Reach ───────────────────────────────────────────────────────────────
@@ -636,9 +832,26 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Get(theirs.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.IsMine.ShouldBeFalse();
-        result.Value.AuthorName.ShouldBe("Ben");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.IsMine.ShouldBeFalse();
+        resultValue.AuthorName.ShouldBe("Ben");
+    }
+
+    // A run acting in the global tenant reads executions of every tenant (FDW-7989); a comment is not an execution, so such a run reaches only its own
+    // tenant's comments, as before.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ARunOfTheGlobalTenantDoesNotReachAnotherTenantsComment()
+    {
+        var fixture = new Fixture();
+        var theirs = fixture.Add(TenantB, Ben);
+        fixture.Accessor.Current = new TenantRunAuthenticationContext(Guid.NewGuid(), "Orders", Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"), ["etl-runner"], []);
+
+        var result = await fixture.Service.Get(theirs.Id, Ct);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
     }
 
     // ── Edit and delete are the author's ────────────────────────────────────
@@ -669,9 +882,9 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Edit(mine.Id, "clearer note", Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Body.ShouldBe("clearer note");
-        result.Value.UpdatedAt.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Body.ShouldBe("clearer note");
+        resultValue.UpdatedAt.ShouldNotBeNull();
         fixture.Writes.ShouldBe(["UiFeedback"]);
     }
 
@@ -715,10 +928,10 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Resolve(open.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.State.ShouldBe("Resolved");
-        result.Value.ResolvedByName.ShouldBe("Ana");
-        result.Value.ResolvedAt.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.State.ShouldBe("Resolved");
+        resultValue.ResolvedByName.ShouldBe("Ana");
+        resultValue.ResolvedAt.ShouldNotBeNull();
     }
 
     [Fact]
@@ -731,10 +944,10 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Reopen(resolved.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.State.ShouldBe("Open");
-        result.Value.ResolvedByName.ShouldBeNull();
-        result.Value.ResolvedAt.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.State.ShouldBe("Open");
+        resultValue.ResolvedByName.ShouldBeNull();
+        resultValue.ResolvedAt.ShouldBeNull();
     }
 
     [Fact]
@@ -786,9 +999,10 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.List(new UiFeedbackQuery { SortByUrgency = true }, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Select(c => c.Urgency).ShouldBe(["SecurityIssue", "High", "High", "Low"]);
-        result.Value[1].CreatedAt.ShouldBeGreaterThan(result.Value[2].CreatedAt);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var byUrgency = resultValue.ShouldNotBeNull();
+        byUrgency.Select(c => c.Urgency).ShouldBe(["SecurityIssue", "High", "High", "Low"]);
+        byUrgency[1].CreatedAt.ShouldBeGreaterThan(byUrgency[2].CreatedAt);
     }
 
     [Fact]
@@ -803,8 +1017,9 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.List(new UiFeedbackQuery { Tag = "FeatureRequest" }, Ct);
 
-        result.Value!.Select(c => c.Id).ShouldBe([tagged.Id]);
-        result.Value[0].Tags.ShouldBe(["FeatureRequest"]);
+        var taggedOnly = result.ShouldHaveSucceeded().ShouldNotBeNull();
+        taggedOnly.Select(c => c.Id).ShouldBe([tagged.Id]);
+        taggedOnly[0].Tags.ShouldBe(["FeatureRequest"]);
     }
 
     [Theory]
@@ -824,7 +1039,7 @@ public sealed class UiFeedbackServiceTests
         switch (mistake)
         {
             case "take-zero": query.Take = 0; break;
-            case "take-over": query.Take = UiFeedbackLimits.MaxPageSize + 1; break;
+            case "take-over": query.Take = fixture.Service.Limits.MaxPageSize + 1; break;
             case "skip-negative": query.Skip = -1; break;
             case "state-unknown": query.State = "Closed"; break;
             case "urgency-unknown": query.Urgency = "Whenever"; break;
@@ -883,9 +1098,67 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.List(new UiFeedbackQuery(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
     }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APlatformAdministratorsListAsksTheStoreToLeaveOutTheSystemTenant()
+    {
+        var fixture = new Fixture().SignedInAs(Ana, TenantA, "Ana", globalTenant: true);
+        fixture.Add(TenantB, Cy);
+
+        var result = await fixture.Service.List(new UiFeedbackQuery(), Ct);
+
+        result.HasSucceeded(out _).ShouldBeTrue();
+        var read = fixture.RowReads.ShouldHaveSingleItem().ShouldBeAssignableTo<QueryCommand<UiFeedbackRow>>().ShouldNotBeNull();
+        var tenant = Conditions((read.Filter as FilterExpression)?.Root).Single(c => c.PropertyName == "TenantId");
+        tenant.Operator.Name.ShouldBe("NotEqual");
+        tenant.Value.ShouldBe(SystemTenant);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APlatformAdministratorReachesASystemTenantCommentOnlyWhereTheSettingIsOn(bool on)
+    {
+        var fixture = new Fixture().SignedInAs(Ana, TenantA, "Ana", globalTenant: true);
+        if (on)
+            fixture.Reach.State(SettingDefinitions.GlobalCallerReachesSystemTenant, "true");
+        var system = fixture.Add(SystemTenant, Ben);
+
+        var result = await fixture.Service.Get(system.Id, Ct);
+
+        result.HasSucceeded(out _).ShouldBe(on, result.CurrentMessage);
+        if (!on)
+            result.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task ACallerActingInTheSystemTenantListsNothingAndAsksTheStoreNothing()
+    {
+        var fixture = new Fixture().SignedInAs(Ana, SystemTenant, "Ana");
+        fixture.Add(SystemTenant, Ben);
+
+        var result = await fixture.Service.List(new UiFeedbackQuery(), Ct);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
+        fixture.RowReads.ShouldBeEmpty();
+    }
+
+    private static IEnumerable<FilterCondition> Conditions(IFilterNode? node) => node switch
+    {
+        FilterCondition c => [c],
+        FilterGroup g => g.Nodes.SelectMany(Conditions),
+        _ => []
+    };
 
     // ── Picture ─────────────────────────────────────────────────────────────
 
@@ -900,9 +1173,9 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.GetPicture(withPicture.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ContentType.ShouldBe("image/png");
-        result.Value.Content.ShouldBe(new byte[] { 1, 2, 3 });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ContentType.ShouldBe("image/png");
+        resultValue.Content.ShouldBe(new byte[] { 1, 2, 3 });
     }
 
     [Fact]
@@ -933,8 +1206,8 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.List(new UiFeedbackQuery(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Select(c => c.Id).ShouldBe([theirs.Id, mine.Id]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Select(c => c.Id).ShouldBe([theirs.Id, mine.Id]);
     }
 
     [Fact]
@@ -961,8 +1234,8 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.List(new UiFeedbackQuery(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Select(c => c.Id).ShouldBe([security.Id]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Select(c => c.Id).ShouldBe([security.Id]);
     }
 
     [Theory]
@@ -978,8 +1251,8 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Get(theirs.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.IsMine.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.IsMine.ShouldBeFalse();
     }
 
     [Fact]
@@ -1020,7 +1293,7 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Get(mine.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -1066,7 +1339,7 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Agree(theirs.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBe(["UiFeedbackAgreement"]);
     }
 
@@ -1081,10 +1354,10 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Agree(theirs.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         fixture.Writes.ShouldBeEmpty();
-        result.Value!.AgreedByMe.ShouldBeTrue();
-        result.Value.AgreeCount.ShouldBe(1);
+        resultValue!.AgreedByMe.ShouldBeTrue();
+        resultValue.AgreeCount.ShouldBe(1);
     }
 
     [Fact]
@@ -1134,11 +1407,11 @@ public sealed class UiFeedbackServiceTests
         var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
         var opened = await fixture.Service.Get(theirs.Id, Ct);
 
-        listed.IsSuccess.ShouldBeTrue();
-        listed.Value!.Single(c => c.Id == theirs.Id).AgreeCount.ShouldBe(2);
-        listed.Value!.Single(c => c.Id == theirs.Id).AgreedByMe.ShouldBeTrue();
-        listed.Value!.Single(c => c.Id == other.Id).AgreedByMe.ShouldBeFalse();
-        opened.Value!.AgreeCount.ShouldBe(2);
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue!.Single(c => c.Id == theirs.Id).AgreeCount.ShouldBe(2);
+        listedValue!.Single(c => c.Id == theirs.Id).AgreedByMe.ShouldBeTrue();
+        listedValue!.Single(c => c.Id == other.Id).AgreedByMe.ShouldBeFalse();
+        opened.ShouldHaveSucceeded()!.AgreeCount.ShouldBe(2);
     }
 
     [Fact]
@@ -1151,7 +1424,7 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.TakeBackAgreement(theirs.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBe(["UiFeedbackAgreement"]);
     }
 
@@ -1183,6 +1456,68 @@ public sealed class UiFeedbackServiceTests
         result.IsFailure.ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AListWhoseReadSucceedsWithNoValueIsAnsweredAsTheStoresFailure()
+    {
+        // FDW-7926: the store passes up a cancel whole; a read that succeeded with nothing is still the store's failure, never a success.
+        var fixture = AnaInA();
+        fixture.RowsReadBringsNothing = true;
+
+        var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
+
+        listed.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnEditWhoseWriteWasCancelledPassesTheCancelUp()
+    {
+        // FDW-7831: a cancel made from its code alone carries no message; the store passes it up as the cancel, never as a failure of its own.
+        var fixture = AnaInA();
+        fixture.CancelWrite = 1;
+        var mine = fixture.Add(TenantA, Ana);
+
+        var result = await fixture.Service.Edit(mine.Id, "clearer note", Ct);
+
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACancelledAgreementWritePassesTheCancelUp()
+    {
+        var fixture = ReviewerAna();
+        fixture.CancelWrite = 1;
+        var theirs = fixture.Add(TenantA, Ben);
+
+        var result = await fixture.Service.Agree(theirs.Id, Ct);
+
+        result.IsCancelled.ShouldBeTrue(result.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnAgreementWriteThatFailedAndWhoseRecheckWasCancelledPassesTheCancelUp()
+    {
+        // FDW-6830: the recheck is asked again after the write failed; a cancel on it is the answer, never the write's failure.
+        var fixture = ReviewerAna();
+        fixture.FailWrite = 1;
+        var theirs = fixture.Add(TenantA, Ben);
+        fixture.ScriptedAgreementReads.Enqueue(Result<IEnumerable<UiFeedbackAgreementRow>>.Succeeded([]));
+        fixture.ScriptedAgreementReads.Enqueue(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IEnumerable<UiFeedbackAgreementRow>>());
+
+        var result = await fixture.Service.Agree(theirs.Id, Ct);
+
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
+
     // ── Comments on a note (FDW-2248) ───────────────────────────────────────
 
     private static UiFeedbackCommentRow CommentOn(UiFeedbackRow note, Guid person, string body, int minutesAgo = 0)
@@ -1207,12 +1542,12 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.AddComment(theirs.Id, "Same here on the totals column", Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         fixture.Writes.ShouldBe(["UiFeedbackComment"]);
-        result.Value!.FeedbackId.ShouldBe(theirs.Id);
-        result.Value.AuthorUserId.ShouldBe(Ana);
-        result.Value.AuthorName.ShouldBe("Ana");
-        result.Value.Body.ShouldBe("Same here on the totals column");
+        resultValue!.FeedbackId.ShouldBe(theirs.Id);
+        resultValue.AuthorUserId.ShouldBe(Ana);
+        resultValue.AuthorName.ShouldBe("Ana");
+        resultValue.Body.ShouldBe("Same here on the totals column");
     }
 
     [Theory]
@@ -1240,7 +1575,7 @@ public sealed class UiFeedbackServiceTests
         var fixture = ReviewerAna();
         var theirs = fixture.Add(TenantA, Ben);
 
-        var result = await fixture.Service.AddComment(theirs.Id, new string('x', UiFeedbackLimits.MaxBodyLength + 1), Ct);
+        var result = await fixture.Service.AddComment(theirs.Id, new string('x', fixture.Service.Limits.MaxBodyLength + 1), Ct);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Code == "MESSAGING-21001");
@@ -1291,9 +1626,9 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.ListComments(theirs.Id, 0, 50, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         // The order is the store's ORDER BY (CreatedAt, Id); the fake gateway ignores it, so this shows the service returns every comment of the note.
-        result.Value!.Select(c => c.Body).ShouldBe(["second", "first"], ignoreOrder: true);
+        resultValue!.Select(c => c.Body).ShouldBe(["second", "first"], ignoreOrder: true);
     }
 
     [Theory]
@@ -1340,9 +1675,9 @@ public sealed class UiFeedbackServiceTests
         var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
         var opened = await fixture.Service.Get(busy.Id, Ct);
 
-        listed.Value!.Single(c => c.Id == busy.Id).CommentCount.ShouldBe(2);
-        listed.Value!.Single(c => c.Id == quiet.Id).CommentCount.ShouldBe(0);
-        opened.Value!.CommentCount.ShouldBe(2);
+        listed.ShouldHaveSucceeded()!.Single(c => c.Id == busy.Id).CommentCount.ShouldBe(2);
+        listed.ShouldHaveSucceeded()!.Single(c => c.Id == quiet.Id).CommentCount.ShouldBe(0);
+        opened.ShouldHaveSucceeded()!.CommentCount.ShouldBe(2);
     }
 
     // ── A person's name is read from their account (FDW-2199) ───────────────
@@ -1356,8 +1691,8 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Create(ValidRequest(), Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.AuthorName.ShouldBe("Ana");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.AuthorName.ShouldBe("Ana");
     }
 
     [Fact]
@@ -1384,8 +1719,8 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Resolve(note.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ResolvedByName.ShouldBe("Ben");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ResolvedByName.ShouldBe("Ben");
     }
 
     [Fact]
@@ -1414,8 +1749,8 @@ public sealed class UiFeedbackServiceTests
 
         var result = await fixture.Service.Reopen(note.Id, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ResolvedByName.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ResolvedByName.ShouldBeNull();
     }
 
     [Fact]
@@ -1429,9 +1764,9 @@ public sealed class UiFeedbackServiceTests
         var agreed = await fixture.Service.Agree(note.Id, Ct);
         var commented = await fixture.Service.AddComment(note.Id, "Same here", Ct);
 
-        agreed.IsSuccess.ShouldBeTrue();
-        commented.IsSuccess.ShouldBeTrue();
-        commented.Value!.AuthorName.ShouldBe("Ana");
+        agreed.HasSucceeded(out _).ShouldBeTrue();
+        commented.HasSucceeded(out var commentedValue).ShouldBeTrue();
+        commentedValue!.AuthorName.ShouldBe("Ana");
     }
 
     [Fact]
@@ -1469,8 +1804,8 @@ public sealed class UiFeedbackServiceTests
         var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
 
         var expected = new[] { "{\"name\":\"first\"}", "{\"name\":\"second\"}", "{\"name\":\"third\"}" };
-        opened.Value!.AnchorsJson.ShouldBe(expected);
-        listed.Value!.Single().AnchorsJson.ShouldBe(expected);
+        opened.ShouldHaveSucceeded()!.AnchorsJson.ShouldBe(expected);
+        listed.ShouldHaveSucceeded()!.Single().AnchorsJson.ShouldBe(expected);
     }
 
     [Fact]
@@ -1486,8 +1821,8 @@ public sealed class UiFeedbackServiceTests
 
         var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
 
-        listed.Value!.Single(c => c.Id == first.Id).AnchorsJson.ShouldBe(["{\"name\":\"mine\"}"]);
-        listed.Value!.Single(c => c.Id == second.Id).AnchorsJson.ShouldBe(["{\"name\":\"theirs\"}"]);
+        listed.ShouldHaveSucceeded()!.Single(c => c.Id == first.Id).AnchorsJson.ShouldBe(["{\"name\":\"mine\"}"]);
+        listed.ShouldHaveSucceeded()!.Single(c => c.Id == second.Id).AnchorsJson.ShouldBe(["{\"name\":\"theirs\"}"]);
     }
 
     [Fact]
@@ -1504,5 +1839,442 @@ public sealed class UiFeedbackServiceTests
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(m => m.Message == "the stand-in call failed");
         fixture.Writes.ShouldBe(["UiFeedback", "UiFeedbackTag", "UiFeedbackTag", "UiFeedbackAnchor", "UiFeedbackAnchor", "UiFeedbackComment", "UiFeedbackAgreement", "AlertAction", "AlertEveryoneAction", "UiFeedbackTag", "UiFeedbackScreenshot", "UiFeedback"]);
+    }
+
+    // ── Questions ───────────────────────────────────────────────────────────
+
+    private static readonly Guid Eve = Guid.NewGuid();
+    private static readonly Guid Fay = Guid.NewGuid();
+    private static readonly Guid Finance = Guid.NewGuid();
+
+    private static CreateUiFeedbackRequest QuestionOn(string route, params string[] tags)
+    {
+        var request = ValidRequest();
+        request.Route = route;
+        request.Urgency = "Normal";
+        request.Tags = tags.Length == 0 ? ["Question"] : tags;
+        request.Body = "Where does this number come from?";
+        return request;
+    }
+
+    private static UiFeedbackRow QuestionIn(Fixture fixture, Guid authorId, string route, string urgency = "Normal")
+    {
+        var row = fixture.Add(TenantA, authorId, urgency);
+        row.Route = route;
+        fixture.Tags.Add(new UiFeedbackTagRow { FeedbackId = row.Id, Tag = "Question" });
+        return row;
+    }
+
+    private static Fixture DatasetOwnerEve() => new Fixture().SignedInHolding(Eve, TenantA, "Eve", ["datasets:write"]);
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task AQuestionIsToldToTheHoldersOfThePermissionItsScreenMapsToOnceAndAsAQuestion()
+    {
+        var fixture = AnaInA();
+        fixture.TenantReaders.Add(Ben);
+        fixture.TenantAnswerers.AddRange([(Eve, "datasets:write"), (Eve, "datasets:write"), (Fay, "data:write")]);
+
+        var result = await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        result.Messages.ShouldBeEmpty();
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben, Eve], ignoreOrder: true);
+        var asked = fixture.Told.Single(m => m.RecipientUserId == Eve);
+        asked.Subject.ShouldBe("Ana asked a question on /datasets/$name");
+        asked.MessageType.ShouldBe("UiFeedback");
+        asked.ActionUrl.ShouldBe($"/feedback/{resultValue!.Id:D}");
+    }
+
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    [InlineData("/datasets/$name/fields/$field", "fields:write")]
+    [InlineData("/datasets/$name/fields", "fields:write")]
+    [InlineData("/datasets", "datasets:write")]
+    [InlineData("/datasets/$name", "datasets:write")]
+    [InlineData("/data/sources", "data:write")]
+    [InlineData("/documents/", "document-setup:write")]
+    public async Task TheLongestRoutePrefixThatMatchesWholeSegmentsSaysWhoAnswers(string route, string permission)
+    {
+        var fixture = AnaInA();
+        fixture.TenantAnswerers.Add((Eve, permission));
+        fixture.TenantAnswerers.AddRange(new[] { "fields:write", "datasets:write", "data:write", "document-setup:write" }
+            .Where(other => other != permission).Select(other => (Fay, other)));
+
+        await fixture.Service.Create(QuestionOn(route), Ct);
+
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Eve]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task AQuestionOnAScreenNoPrefixMatchesIsToldOnlyToTheReaders()
+    {
+        var fixture = AnaInA();
+        fixture.TenantReaders.Add(Ben);
+        fixture.TenantAnswerers.Add((Eve, "datasets:write"));
+
+        var result = await fixture.Service.Create(QuestionOn("/pipelines"), Ct);
+
+        result.Messages.ShouldBeEmpty();
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task ADeploymentWithNoAnswerersSettingTellsAQuestionOnlyToTheReaders()
+    {
+        var fixture = AnaInA();
+        fixture.AnswerersSetting = null;
+        fixture.TenantReaders.Add(Ben);
+        fixture.TenantAnswerers.Add((Eve, "datasets:write"));
+
+        var result = await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        result.HasSucceeded(out _).ShouldBeTrue();
+        result.Messages.ShouldBeEmpty();
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben]);
+    }
+
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    [InlineData("not json")]
+    [InlineData("[{\"routePrefix\":\"datasets\",\"permission\":\"datasets:write\"}]")]
+    [InlineData("[{\"routePrefix\":\"/datasets\",\"permission\":\" \"}]")]
+    [InlineData("[{\"routePrefix\":\"/datasets\",\"permission\":\"a:write\"},{\"routePrefix\":\"/datasets/\",\"permission\":\"b:write\"}]")]
+    public async Task ASettingThatIsNotAListOfPrefixesAndPermissionsIsReportedAndTheQuestionIsKeptAndToldToItsReaders(string setting)
+    {
+        var fixture = AnaInA();
+        fixture.AnswerersSetting = setting;
+        fixture.TenantReaders.Add(Ben);
+
+        var result = await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        result.HasSucceeded(out _).ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-61005");
+        fixture.Writes.ShouldContain("UiFeedback");
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AnAnswererWhoIsTheAuthorOrAlreadyAReaderIsNotToldTwice()
+    {
+        var fixture = AnaInA();
+        fixture.TenantReaders.Add(Ben);
+        fixture.PlatformReaders.Add(Cy);
+        fixture.TenantAnswerers.AddRange([(Ana, "datasets:write"), (Ben, "datasets:write"), (Cy, "datasets:write"), (Eve, "datasets:write")]);
+
+        await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben, Cy, Eve], ignoreOrder: true);
+        fixture.Told.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AQuestionAskedInAnOrganizationIsToldToThoseItsRolesGiveThePermissionToo()
+    {
+        var other = Guid.NewGuid();
+        var fixture = new Fixture().SignedInHolding(Ana, TenantA, "Ana", [], Finance);
+        fixture.TenantAnswerers.Add((Eve, "document-setup:write"));
+        fixture.OrganizationAnswerers.AddRange([(Fay, "document-setup:write", Finance), (Dee, "document-setup:write", other), (Cy, "datasets:write", Finance)]);
+
+        await fixture.Service.Create(QuestionOn("/documents/$id"), Ct);
+
+        fixture.OrganizationsAsked.ShouldBe([Finance]);
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Eve, Fay], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AQuestionAskedInNoOrganizationAsksForNoOrganizationsHolders()
+    {
+        var fixture = AnaInA();
+        fixture.OrganizationAnswerers.Add((Fay, "datasets:write", Finance));
+
+        await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        fixture.OrganizationsAsked.ShouldBeEmpty();
+        fixture.Told.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task ACommentThatIsNotAQuestionIsToldToNoAnswerer()
+    {
+        var fixture = AnaInA();
+        fixture.TenantAnswerers.Add((Eve, "datasets:write"));
+
+        await fixture.Service.Create(QuestionOn("/datasets/$name", "UsabilityIssue"), Ct);
+
+        fixture.Told.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnAnswererWhoCannotBeToldIsReportedAndTheQuestionAndTheOtherAnswerersAreKept()
+    {
+        var fixture = AnaInA();
+        fixture.TenantAnswerers.AddRange([(Eve, "datasets:write"), (Fay, "datasets:write")]);
+        fixture.UnreachableReader = Eve;
+
+        var result = await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        result.HasSucceeded(out _).ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-71007");
+        fixture.Writes.ShouldContain("UiFeedback");
+        fixture.Told.Select(m => m.RecipientUserId).ShouldContain(Fay);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnswerersThatCannotBeFoundAreReportedAndTheQuestionIsKept()
+    {
+        var fixture = AnaInA();
+        fixture.TenantReaders.Add(Ben);
+        fixture.AnswererLookup = Failure.From(new GenericMessage("the roles are unreadable"));
+
+        var result = await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        result.HasSucceeded(out _).ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-71008");
+        fixture.Told.Select(m => m.RecipientUserId).ShouldBe([Ben]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonWithoutTheCommentRightsMayAskAQuestion()
+    {
+        var fixture = new Fixture().SignedInHolding(Ana, TenantA, "Ana", []);
+
+        var result = await fixture.Service.Create(QuestionOn("/datasets/$name"), Ct);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Tags.ShouldBe(["Question"]);
+        resultValue.IsMine.ShouldBeTrue();
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData("UsabilityIssue")]
+    [InlineData("Question,FeatureRequest")]
+    public async Task APersonWithoutTheWriteRightMayLeaveNothingButAQuestion(string tags)
+    {
+        var fixture = new Fixture().SignedInHolding(Ana, TenantA, "Ana", ["ui-feedback:read"]);
+
+        var result = await fixture.Service.Create(QuestionOn("/datasets/$name", tags.Split(',')), Ct);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-100002");
+        fixture.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonWithoutTheWriteRightMayNotLeaveACommentWithNoTag()
+    {
+        var fixture = new Fixture().SignedInHolding(Ana, TenantA, "Ana", []);
+        var request = QuestionOn("/datasets/$name");
+        request.Tags = [];
+
+        var result = await fixture.Service.Create(request, Ct);
+
+        result.Messages.ShouldContain(m => m.Code == "MESSAGING-100002");
+        fixture.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAnswererOpensTheQuestionItsPictureAndItsThreadAndAnswersIt()
+    {
+        var fixture = DatasetOwnerEve();
+        var question = QuestionIn(fixture, Ana, "/datasets/$name");
+        question.HasScreenshot = true;
+        fixture.Pictures.Add(new UiFeedbackScreenshotRow { FeedbackId = question.Id, ContentType = "image/png", Picture = [1, 2, 3] });
+        fixture.Comments.Add(new UiFeedbackCommentRow { Id = Guid.NewGuid(), FeedbackId = question.Id, AuthorUserId = Ana, AuthorName = "Ana", Body = "Anyone?", CreatedAt = DateTimeOffset.UtcNow });
+
+        var opened = await fixture.Service.Get(question.Id, Ct);
+        var picture = await fixture.Service.GetPicture(question.Id, Ct);
+        var thread = await fixture.Service.ListComments(question.Id, 0, 50, Ct);
+        var answer = await fixture.Service.AddComment(question.Id, "It is the sum of the rows", Ct);
+
+        opened.HasSucceeded(out _).ShouldBeTrue();
+        picture.HasSucceeded(out _).ShouldBeTrue();
+        thread.HasSucceeded(out var threadValue).ShouldBeTrue();
+        threadValue!.Count.ShouldBe(1);
+        answer.HasSucceeded(out _).ShouldBeTrue();
+        fixture.Writes.ShouldBe(["UiFeedbackComment"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAnswererFindsTheAlertOfAQuestionPutToThem()
+    {
+        var fixture = DatasetOwnerEve();
+        var question = QuestionIn(fixture, Ana, "/datasets/$name");
+
+        var found = await fixture.Service.Find(question.Id, Ct);
+
+        found.ShouldHaveSucceeded().ShouldNotBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAnswerersRightOpensASecurityQuestionPutToThem()
+    {
+        var fixture = DatasetOwnerEve();
+        var question = QuestionIn(fixture, Ana, "/datasets/$name", "SecurityIssue");
+
+        var opened = await fixture.Service.Get(question.Id, Ct);
+
+        opened.HasSucceeded(out _).ShouldBeTrue();
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData("/datasets/$name", false)]
+    [InlineData("/documents/$id", true)]
+    [InlineData("/pipelines", true)]
+    public async Task AnAnswererCannotOpenWhatWasNotPutToThemAndItDoesNotExistForThem(string route, bool question)
+    {
+        var fixture = DatasetOwnerEve();
+        var comment = question ? QuestionIn(fixture, Ana, route) : fixture.Add(TenantA, Ana);
+        comment.Route = route;
+
+        var opened = await fixture.Service.Get(comment.Id, Ct);
+        var picture = await fixture.Service.GetPicture(comment.Id, Ct);
+        var thread = await fixture.Service.ListComments(comment.Id, 0, 50, Ct);
+        var answer = await fixture.Service.AddComment(comment.Id, "An answer", Ct);
+        var found = await fixture.Service.Find(comment.Id, Ct);
+
+        opened.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+        picture.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+        thread.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+        answer.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+        found.ShouldHaveSucceeded().ShouldBeNull();
+        fixture.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAnswererCannotOpenAQuestionOfAnotherTenant()
+    {
+        var fixture = DatasetOwnerEve();
+        var question = QuestionIn(fixture, Ana, "/datasets/$name");
+        question.TenantId = TenantB;
+
+        var opened = await fixture.Service.Get(question.Id, Ct);
+
+        opened.Messages.ShouldContain(m => m.Code == "MESSAGING-31004");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAnswererMayNotChangeTheQuestion()
+    {
+        var fixture = DatasetOwnerEve();
+        var question = QuestionIn(fixture, Ana, "/datasets/$name");
+
+        var edited = await fixture.Service.Edit(question.Id, "changed", Ct);
+
+        edited.Messages.ShouldContain(m => m.Code == "MESSAGING-100000");
+        fixture.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task TheAskerWithoutTheCommentRightsRepliesInTheThreadOfTheirQuestion()
+    {
+        var fixture = new Fixture().SignedInHolding(Ana, TenantA, "Ana", []);
+        var question = QuestionIn(fixture, Ana, "/pipelines");
+
+        var reply = await fixture.Service.AddComment(question.Id, "Thanks", Ct);
+
+        reply.HasSucceeded(out _).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AReaderWithoutTheWriteRightMayNotCommentOnANoteThatIsNotAQuestionPutToThem()
+    {
+        var fixture = new Fixture().SignedInHolding(Ben, TenantA, "Ben", ["ui-feedback:read"]);
+        var note = fixture.Add(TenantA, Ana);
+
+        var comment = await fixture.Service.AddComment(note.Id, "Seen", Ct);
+
+        comment.Messages.ShouldContain(m => m.Code == "MESSAGING-100003");
+        fixture.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task APersonWithoutTheCommentRightsListsTheirOwnCommentsAndTheQuestionsPutToThem()
+    {
+        var fixture = DatasetOwnerEve();
+        var own = fixture.Add(TenantA, Eve);
+        var asked = QuestionIn(fixture, Ana, "/datasets/$name");
+        QuestionIn(fixture, Ana, "/documents/$id");
+        fixture.Add(TenantA, Ana);
+
+        var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
+
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue!.Select(c => c.Id).ShouldBe([own.Id, asked.Id], ignoreOrder: true);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task AskedOfMeListsOnlyTheQuestionsPutToTheCaller()
+    {
+        var fixture = new Fixture().SignedInHolding(Eve, TenantA, "Eve", ["ui-feedback:read", "ui-feedback:write", "datasets:write"]);
+        fixture.Add(TenantA, Eve);
+        var asked = QuestionIn(fixture, Ana, "/datasets/$name");
+        QuestionIn(fixture, Ana, "/documents/$id");
+        fixture.Add(TenantA, Ana);
+
+        var listed = await fixture.Service.List(new UiFeedbackQuery { AskedOfMe = true }, Ct);
+
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue!.Select(c => c.Id).ShouldBe([asked.Id]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AListThatWouldShowAnAnswererAnotherTenantsQuestionFailsInsteadOfShowingIt()
+    {
+        var fixture = DatasetOwnerEve();
+        var question = QuestionIn(fixture, Ana, "/datasets/$name");
+        question.TenantId = TenantB;
+
+        var listed = await fixture.Service.List(new UiFeedbackQuery(), Ct);
+
+        listed.IsFailure.ShouldBeTrue();
+        listed.Messages.ShouldContain(m => m.Code == "MESSAGING-91001");
     }
 }

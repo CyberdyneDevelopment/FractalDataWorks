@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -31,7 +32,7 @@ public class SchemaDiscoveryHub : RealTimeHubBase<ISchemaDiscoveryHubClient>
 
     /// <inheritdoc/>
     /// <remarks>Joins the connection to its per-user group; skips (logged) when unauthenticated.</remarks>
-    protected override Task OnJoin() => JoinAuthenticatedUserScope();
+    protected override Task OnJoin(CancellationToken cancellationToken = default) => JoinAuthenticatedUserScope(cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -60,5 +61,5 @@ public class SchemaDiscoveryHub : RealTimeHubBase<ISchemaDiscoveryHubClient>
     /// </summary>
     /// <returns>A task representing the subscription operation.</returns>
     [Authorize(Policy = "system:admin")]
-    public Task SubscribeToAllDiscoveries() => JoinScope("all-discoveries");
+    public Task SubscribeToAllDiscoveries() => JoinScope("all-discoveries", Context.ConnectionAborted);
 }

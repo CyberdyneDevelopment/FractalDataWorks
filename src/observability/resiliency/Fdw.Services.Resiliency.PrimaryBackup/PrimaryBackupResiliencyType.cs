@@ -3,6 +3,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Resiliency;
 using Fdw.Services.Resiliency.Abstractions;
@@ -41,26 +42,22 @@ public sealed class PrimaryBackupResiliencyType : ResiliencyTypeBase
     /// The schedule trigger uses <see cref="IScheduleClient"/> obtained from the DI root
     /// via the extended context (cast to <see cref="IPrimaryBackupResiliencyContext"/>).
     /// </remarks>
-    public override async Task<IGenericResult> Execute(
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(
+        Func<CancellationToken, Task<Result>> runStage,
         IGenericConfiguration config,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken)
     {
-        if (runStage == null) throw new ArgumentNullException(nameof(runStage));
-        if (config == null) throw new ArgumentNullException(nameof(config));
-        if (ctx == null) throw new ArgumentNullException(nameof(ctx));
-
         if (config is not PrimaryBackupResiliencyConfiguration pbConfig)
         {
-            return GenericResult.Failure(
-                PrimaryBackupLog.WrongConfigurationType(NullLogger.Instance, config.GetType().Name));
+            return Failure.From(PrimaryBackupLog<PrimaryBackupResiliencyType>.WrongConfigurationType(NullLogger<PrimaryBackupResiliencyType>.Instance, config.GetType().Name));
         }
 
         if (ctx is not IPrimaryBackupResiliencyContext pbCtx)
         {
-            return GenericResult.Failure(
-                PrimaryBackupLog.WrongContextType(NullLogger.Instance, ctx.ExecutionId, ctx.GetType().Name));
+            return Failure.From(PrimaryBackupLog<PrimaryBackupResiliencyType>.WrongContextType(NullLogger<PrimaryBackupResiliencyType>.Instance, ctx.ExecutionId, ctx.GetType().Name));
         }
 
         // Attempt 1: run with primary source.
@@ -68,17 +65,22 @@ public sealed class PrimaryBackupResiliencyType : ResiliencyTypeBase
         if (primaryResult.IsSuccess)
             return primaryResult;
 
+        // Only a failure of the primary turns to the backup, read by its status (FDW-6065): a stage that was cancelled is not a failure, so it passes up whole
+        // and the backup is not run. IsFailure cannot tell it apart until FDW-6067.
+        if (!primaryResult.IsFailure)
+            return primaryResult;
+
         // Primary failed — signal backup activation to the run delegate via context.
         pbCtx.ActivateBackup(pbConfig.BackupDataSetId);
-        ResiliencyLog.BackupSourceActivated(pbCtx.Logger, ctx.ExecutionId, pbConfig.BackupDataSetId);
+        ResiliencyLog<PrimaryBackupResiliencyType>.BackupSourceActivated(pbCtx.Logger.ForOwner<PrimaryBackupResiliencyType>(), ctx.ExecutionId, pbConfig.BackupDataSetId);
 
         // Attempt 2: re-run stage with backup source active in context.
         var backupResult = await runStage(cancellationToken).ConfigureAwait(false);
 
-        if (!backupResult.IsSuccess)
+        if (backupResult.IsFailure)
         {
-            ResiliencyLog.AttemptFailed(
-                pbCtx.Logger,
+            ResiliencyLog<PrimaryBackupResiliencyType>.AttemptFailed(
+                pbCtx.Logger.ForOwner<PrimaryBackupResiliencyType>(),
                 ctx.ExecutionId,
                 2,
                 backupResult.FailureReason().Message);
@@ -89,14 +91,12 @@ public sealed class PrimaryBackupResiliencyType : ResiliencyTypeBase
                 pbConfig.RefreshScheduleId.ToString("N"), cancellationToken)
             .ConfigureAwait(false);
 
-        if (!scheduleResult.IsSuccess)
-        {
-            PrimaryBackupLog.ScheduleToggleFailed(
-                pbCtx.Logger,
-                ctx.ExecutionId,
-                pbConfig.RefreshScheduleId,
-                scheduleResult.FailureReason().Message);
-        }
+        // The stage has run on the backup, and its result is the answer whether or not the refresh is scheduled.
+        scheduleResult.LogAndEnd(reason => PrimaryBackupLog<PrimaryBackupResiliencyType>.ScheduleToggleFailed(
+            pbCtx.Logger.ForOwner<PrimaryBackupResiliencyType>(),
+            ctx.ExecutionId,
+            pbConfig.RefreshScheduleId,
+            reason.Message));
 
         return backupResult;
     }

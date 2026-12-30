@@ -12,7 +12,9 @@ public interface IPipelineValidator
     /// <summary>
     /// Validates a pipeline definition.
     /// </summary>
-    IGenericResult ValidatePipeline(PipelineEditModel pipeline);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result ValidatePipeline(PipelineEditModel pipeline);
 
     /// <summary>
     /// Checks if adding a connection would create a cycle.

@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Quality;
 using Microsoft.AspNetCore.Http;
 using Fdw.Services.Catalog.Clients.Models;
@@ -66,8 +67,8 @@ public abstract class CreateDataSetAnnotationEndpointBase : Endpoint<DataSetAnno
         }
 
         var tagged = await DataSetAnnotationTags.Replace(
-            _tags, _dataSets, _authentication, req.DataSetName, req.Tags, Logger, ct).ConfigureAwait(false);
-        if (tagged.IsFailure)
+            _tags, _dataSets, _authentication, req.DataSetName, req.Tags, Logger.ForOwner<CreateDataSetAnnotationEndpointBase>(), ct).ConfigureAwait(false);
+        if (!tagged.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tagged, HttpContext)).ConfigureAwait(false);
             return;

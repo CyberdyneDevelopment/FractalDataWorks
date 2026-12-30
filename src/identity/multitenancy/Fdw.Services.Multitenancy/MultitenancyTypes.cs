@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System;
@@ -26,7 +27,7 @@ namespace Fdw.Services.Multitenancy;
 /// configurationSchema.json, alongside its Connections/SecretManagers/DataStores). Unlike
 /// <c>HealthMonitorTypes</c> (which registers every option's factory so a shared provider can dispatch
 /// by name at runtime), both options register the SAME interfaces (<c>ITenantProvider</c>,
-/// <c>IOrganizationProvider</c>), so running both would leave the winner to non-deterministic discovery
+/// <c>IOrganizationConfigurationProvider</c>), so running both would leave the winner to non-deterministic discovery
 /// order instead of host configuration.
 /// </para>
 /// <para>
@@ -36,8 +37,10 @@ namespace Fdw.Services.Multitenancy;
 /// instead of hand-writing those three methods: <see cref="SelectAndConfigureSingleOption"/> resolves
 /// the single configured choice and drives that ONE option's Configure/Register
 /// directly, instead of the generated blanket Configure/Register that would iterate every discovered
-/// option; Register/Initialize become no-ops since Configure already did the only work needed. This
-/// makes the domain self-selecting — it is not excluded from the collect; it
+/// option. Register adds only the domain's configuration provider. Initialize forwards to the selected
+/// option's own Initialize: because Configure and Register drive that option by hand, the generated
+/// collect never reaches it, and without the forward its implementation would never be registered with
+/// the domain provider (every tenant read then failed). This makes the domain self-selecting — it is not excluded from the collect; it
 /// participates in the ordinary PlatformServices Configure/Register/Initialize collects like every other
 /// domain, and the "exactly one option runs" guarantee lives here instead of in each host's Program.cs.
 /// </para>
@@ -59,11 +62,14 @@ public partial class MultitenancyTypes : ServiceTypeCollectionBase<MultitenancyT
     [System.Runtime.CompilerServices.ModuleInitializer]
     internal static void RegisterOverrides()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<IMultitenancyConfigurationProvider>();
+
         Configuration(SelectAndConfigureSingleOption);
         Registration(static (builder, _) =>
         {
             builder.Services.AddSingleton<IMultitenancyConfigurationProvider, MultitenancyConfigurationProvider>(sp => new MultitenancyConfigurationProvider(sp.GetRequiredService<ILogger<MultitenancyConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), MultitenancyTypes.ConfigurationConnection, "settings", "Multitenancy"));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         // Forward to the option Configure selected. This collection drives its one option's Configure
         // and Register by hand, so the generated collect that would have run the option's Initialize
@@ -90,9 +96,11 @@ public partial class MultitenancyTypes : ServiceTypeCollectionBase<MultitenancyT
     /// choice is missing, or names a Implementation that does not match any registered option
     /// (NO FALLBACKS — never a silent default).
     /// </returns>
-    private static IGenericResult<IHostApplicationBuilder> SelectAndConfigureSingleOption(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<IHostApplicationBuilder> SelectAndConfigureSingleOption(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
-        var logger = loggerFactory?.CreateLogger("MultitenancyTypes") ?? NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger("MultitenancyTypes").ForOwner<MultitenancyTypes>() ?? NullLogger<MultitenancyTypes>.Instance;
 
         var schema = builder.Services
             .FirstOrDefault(d => d.ServiceType == typeof(ConfigurationSchema))
@@ -101,25 +109,25 @@ public partial class MultitenancyTypes : ServiceTypeCollectionBase<MultitenancyT
 
         if (string.IsNullOrWhiteSpace(choice))
         {
-            return GenericResult<IHostApplicationBuilder>.Failure(MultitenancyLog.ChoiceMissing(logger));
+            return Failure.From(MultitenancyLog<MultitenancyTypes>.ChoiceMissing(logger));
         }
 
         var option = ByName(choice);
         if (option == NotFound)
         {
-            return GenericResult<IHostApplicationBuilder>.Failure(MultitenancyLog.ChoiceNotFound(logger, choice));
+            return Failure.From(MultitenancyLog<MultitenancyTypes>.ChoiceNotFound(logger, choice));
         }
 
         var configured = option.Configure(builder);
-        if (configured.IsFailure)
+        if (!configured.HasSucceeded(out _))
             return configured;
 
         var registered = option.Register(builder, loggerFactory);
-        if (registered.IsFailure)
+        if (!registered.HasSucceeded(out _))
             return registered;
 
         builder.Services.AddSingleton<IMultitenancyType>(option);
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 }

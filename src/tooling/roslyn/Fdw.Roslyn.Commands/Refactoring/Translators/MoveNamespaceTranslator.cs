@@ -34,51 +34,43 @@ public sealed class MoveNamespaceTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IRoslynCommandResult>> Translate(
+    [ReturnsResultCodes(21000, 21007, 31021, 31023, 41001)]
+    [ReturnsResultCodeRange(31030, 31031)]
+    public override async Task<Result<IRoslynCommandResult>> Translate(
         MoveNamespaceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (command is null)
         {
-            MoveNamespaceTranslatorLog.CommandCannotBeNull(Logger);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+            return Failure.From(RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
         }
 
         if (string.IsNullOrWhiteSpace(command.OldNamespace) || string.IsNullOrWhiteSpace(command.NewNamespace))
         {
-            MoveNamespaceTranslatorLog.NamespaceRequired(Logger);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NamespaceRequired"));
+            return Failure.From(RoslynResultCodes.ByName("NamespaceRequired"), Logger);
         }
 
-        MoveNamespaceTranslatorLog.Moving(Logger, command.OldNamespace, command.NewNamespace, command.DryRun);
+        MoveNamespaceTranslatorLog<RoslynCommandTranslatorBase>.Moving(Logger, command.OldNamespace, command.NewNamespace, command.DryRun);
 
         if (string.Equals(command.OldNamespace, command.NewNamespace, StringComparison.Ordinal))
         {
-            MoveNamespaceTranslatorLog.TargetSameAsCurrent(Logger, command.OldNamespace);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TargetSameAsCurrent"),
-                ResultDetails.Create().With("Namespace", command.OldNamespace));
+            return Failure.From(RoslynResultCodes.ByName("TargetSameAsCurrent"),
+                Logger, ResultDetails.Create().With("Namespace", command.OldNamespace));
         }
 
         if (!solution.Projects.Any(p => TestProjectDetector.IsTestProject(p.Name)))
         {
-            MoveNamespaceTranslatorLog.TestProjectsNotLoaded(Logger);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("TestProjectsNotLoaded"),
-                ResultDetails.Create().With("ExcludedCount", "all"));
+            return Failure.From(RoslynResultCodes.ByName("TestProjectsNotLoaded"),
+                Logger, ResultDetails.Create().With("ExcludedCount", "all"));
         }
 
         var rewrite = await RewriteSolution(solution, command, cancellationToken).ConfigureAwait(false);
 
         if (rewrite.ChangedFiles.Count == 0)
         {
-            MoveNamespaceTranslatorLog.NoTypesMatchedSelector(Logger, command.OldNamespace);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("NoTypesMatchedSelector"),
-                ResultDetails.Create().With("Selector", command.OldNamespace));
+            return Failure.From(RoslynResultCodes.ByName("NoTypesMatchedSelector"),
+                Logger, ResultDetails.Create().With("Selector", command.OldNamespace));
         }
 
         var affectedProjectIds = ChangedProjectIds(rewrite);
@@ -94,9 +86,7 @@ public sealed class MoveNamespaceTranslator
         var unverifiable = probed.Where(b => string.Equals(b.Kind, "ProbeUnavailable", StringComparison.Ordinal)).ToList();
         if (!command.DryRun && !command.AcceptUnverified && unverifiable.Count > 0)
         {
-            MoveNamespaceTranslatorLog.ChangeCannotBeVerified(Logger, command.NewNamespace, unverifiable.Count);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("ChangeCannotBeVerified"),
+            return Failure.From(RoslynResultCodes.ByName("ChangeCannotBeVerified"), Logger,
                 ResultDetails.Create()
                     .With("ProjectCount", unverifiable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("Detail", unverifiable[0].Detail));
@@ -107,9 +97,7 @@ public sealed class MoveNamespaceTranslator
 
         if (!command.DryRun && !command.AcceptUnverified && probed.Count > 0)
         {
-            MoveNamespaceTranslatorLog.ChangeWouldNotCompile(Logger, command.NewNamespace, collisions, unresolved);
-            return GenericResult<IRoslynCommandResult>.Failure(
-                RoslynResultCodes.ByName("ChangeWouldNotCompile"),
+            return Failure.From(RoslynResultCodes.ByName("ChangeWouldNotCompile"), Logger,
                 ResultDetails.Create()
                     .With("CollisionCount", collisions.ToString(System.Globalization.CultureInfo.InvariantCulture))
                     .With("UnresolvedCount", unresolved.ToString(System.Globalization.CultureInfo.InvariantCulture))
@@ -138,14 +126,12 @@ public sealed class MoveNamespaceTranslator
             $"{(command.DryRun ? "[DryRun] " : string.Empty)}Renamed namespace '{command.OldNamespace}' to " +
             $"'{command.NewNamespace}': {rewrite.ReferenceCount} reference(s) across {rewrite.ChangedFiles.Count} file(s)";
 
-        MoveNamespaceTranslatorLog.Moved(Logger, command.OldNamespace, command.NewNamespace, rewrite.ReferenceCount, rewrite.ChangedFiles.Count, command.DryRun);
+        MoveNamespaceTranslatorLog<RoslynCommandTranslatorBase>.Moved(Logger, command.OldNamespace, command.NewNamespace, rewrite.ReferenceCount, rewrite.ChangedFiles.Count, command.DryRun);
 
         if (command.DryRun)
-            return GenericResult<IRoslynCommandResult>.Success(
-                new QueryResult<MoveNamespaceData>(summary, data));
+            return Result<IRoslynCommandResult>.Succeeded(new QueryResult<MoveNamespaceData>(summary, data));
 
-        return GenericResult<IRoslynCommandResult>.Success(
-            new MutationResult<MoveNamespaceData>(
+        return Result<IRoslynCommandResult>.Succeeded(new MutationResult<MoveNamespaceData>(
                 summary,
                 rewrite.Solution,
                 rewrite.ChangedFiles,

@@ -17,7 +17,10 @@ public interface IEtlRowMapperProvider
     /// </summary>
     /// <param name="configuration">The mapper configuration.</param>
     /// <returns>A result containing the created mapper or failure information.</returns>
-    IGenericResult<IEtlRowMapper> Create(EtlRowMapperConfiguration configuration);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IEtlRowMapper> Create(EtlRowMapperConfiguration configuration);
 
     /// <summary>
     /// Registers a mapper factory for a service option type.

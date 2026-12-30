@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System;
 using System.Collections.Generic;
 using Fdw.Services.Calculations.Abstractions.Fluency;
@@ -83,8 +84,8 @@ public class CalculationEquivalenceTests
     private static CompiledCalculation CompileArray(CalculationArrayDefinition array)
     {
         var compiled = new CalculationCompiler().Compile(array, Limits);
-        compiled.IsSuccess.ShouldBeTrue();
-        return compiled.Value!;
+        compiled.HasSucceeded(out var compiledValue).ShouldBeTrue();
+        return compiledValue!;
     }
 
     // With canFail false every result succeeds on every generated record; with true the array holds a Guard that fails when the
@@ -132,9 +133,9 @@ public class CalculationEquivalenceTests
             builder.Result("z19", Require(Field("xm")));
         }
 
-        var built = builder.Build(Limits);
-        built.IsSuccess.ShouldBeTrue();
-        return built.Value!;
+        var built = builder.Build(Limits, NullLogger.Instance);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue();
+        return builtValue!;
     }
 
     private static Dictionary<string, object?> RandomRecord(Random random)

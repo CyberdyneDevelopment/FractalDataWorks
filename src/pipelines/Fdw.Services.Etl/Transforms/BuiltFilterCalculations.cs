@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Data.Transformations;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Calculations.Compilation;
 using Fdw.Services.Data.Abstractions;
@@ -21,8 +22,8 @@ namespace Fdw.Services.Etl.Transforms;
 /// supplies for its inputs, in process.
 /// </summary>
 /// <remarks>
-/// The calculation is compiled by the same engine and against the same limit settings as a Compute stage, and may yield a date-time,
-/// which a Compute stage may not. The current time comes from the <see cref="TimeProvider"/> the host registered, once per
+/// The calculation is compiled by the same engine and against the same limit settings as a Compute stage, and may yield a number, a date or a date-time.
+/// The current time comes from the <see cref="TimeProvider"/> the host registered, once per
 /// evaluation. Every input the calculation declares needs a value and every value needs a declared input; a missing one fails the
 /// evaluation naming the calculation and the input, and nothing is assumed.
 /// </remarks>
@@ -33,12 +34,13 @@ public sealed class BuiltFilterCalculations : IFilterCalculations
     {
         ["Number"] = typeof(decimal),
         ["Flag"] = typeof(bool),
+        ["Date"] = typeof(DateOnly),
     };
 
     private readonly ITransformationConfigurationProvider _transformations;
     private readonly IEffectiveSettingsProvider _settings;
     private readonly TimeProvider _clock;
-    private readonly ILogger _logger;
+    private readonly ILogger<BuiltFilterCalculations> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BuiltFilterCalculations"/> class.
@@ -53,75 +55,84 @@ public sealed class BuiltFilterCalculations : IFilterCalculations
         TimeProvider clock,
         ILogger<BuiltFilterCalculations>? logger = null)
     {
-        _transformations = transformations ?? throw new ArgumentNullException(nameof(transformations));
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _transformations = transformations;
+        _settings = settings;
+        _clock = clock;
         _logger = logger ?? NullLogger<BuiltFilterCalculations>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<FilterCalculationValue>> Evaluate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<FilterCalculationValue>> Evaluate(
         string calculation, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default)
     {
         var built = await Find(calculation, cancellationToken).ConfigureAwait(false);
-        if (built.IsFailure)
+        if (!built.HasSucceeded(out var builtValue))
         {
-            return built.ToNewResult<FilterCalculationValue>();
+            return built.PassUp<FilterCalculationValue>();
         }
 
-        var record = Record(calculation, built.Value!, inputs);
-        if (record.IsFailure)
+        var record = Record(calculation, builtValue!, inputs);
+        if (!record.HasSucceeded(out var recordValue))
         {
-            return record.ToNewResult<FilterCalculationValue>();
+            return record.PassUp<FilterCalculationValue>();
         }
 
-        var compiled = Compile(calculation, built.Value!);
-        if (compiled.IsFailure)
+        var compiled = await Compile(calculation, builtValue!, cancellationToken).ConfigureAwait(false);
+        if (!compiled.HasSucceeded(out var compiledValue))
         {
-            return compiled.ToNewResult<FilterCalculationValue>();
+            return compiled.PassUp<FilterCalculationValue>();
         }
 
         var state = new CalculationRunState { Clock = _clock.GetUtcNow };
-        var results = new decimal[compiled.Value!.EmittedNames.Count];
-        if (!compiled.Value!.TryEvaluate(record.Value!, results, state))
+        var results = new decimal[compiledValue!.EmittedNames.Count];
+        if (!compiledValue!.TryEvaluate(recordValue!, results, state))
         {
-            FilterCalculationLog.CalculationFailed(_logger, calculation);
-            return compiled.Value!.Describe(state).ToNewResult<FilterCalculationValue>();
+            FilterCalculationLog<BuiltFilterCalculations>.CalculationFailed(_logger, calculation);
+            return compiledValue!.Describe(state).PassUp<FilterCalculationValue>();
         }
 
-        FilterCalculationLog.Evaluated(_logger, calculation, inputs.Count);
-        var kind = compiled.Value!.EmittedKinds[0];
-        return GenericResult<FilterCalculationValue>.Success(new FilterCalculationValue(kind.ClrType, kind.Read(results[0])));
+        FilterCalculationLog<BuiltFilterCalculations>.Evaluated(_logger, calculation, inputs.Count);
+        var kind = compiledValue!.EmittedKinds[0];
+        return Result<FilterCalculationValue>.Succeeded(new FilterCalculationValue(kind.ClrType, kind.Read(results[0])));
     }
 
-    private async Task<IGenericResult<BuiltTransformationConfiguration>> Find(string calculation, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<BuiltTransformationConfiguration>> Find(string calculation, CancellationToken cancellationToken)
     {
-        var found = await _transformations.Get(calculation, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        // A failed read is passed up with its own code; only a calculation that is not there answers CalculationNotFound (FDW-8952).
+        // Record-only: a built calculation reads the transformation's fields, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
+        var read = (await _transformations.Get(calculation, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(FilterCalculationLog<BuiltFilterCalculations>.CalculationNotFound(_logger, calculation)));
+        if (!read.HasSucceeded(out var readValue))
         {
-            return GenericResult<BuiltTransformationConfiguration>.Failure(FilterCalculationLog.CalculationNotFound(_logger, calculation));
+            return read.PassUp<BuiltTransformationConfiguration>();
         }
 
-        if (found.Value is not BuiltTransformationConfiguration built)
+        if (readValue is not BuiltTransformationConfiguration built)
         {
-            return GenericResult<BuiltTransformationConfiguration>.Failure(
-                FilterCalculationLog.NotASingleValue(_logger, calculation, found.Value.Implementation, "records"));
+            return Failure.From(
+                FilterCalculationLog<BuiltFilterCalculations>.NotASingleValue(_logger, calculation, readValue!.Implementation, "records"));
         }
 
         return built.TableOutputs.Count > 0
-            ? GenericResult<BuiltTransformationConfiguration>.Failure(FilterCalculationLog.NotASingleValue(_logger, calculation, built.Implementation, "tables"))
-            : GenericResult<BuiltTransformationConfiguration>.Success(built);
+            ? Failure.From(FilterCalculationLog<BuiltFilterCalculations>.NotASingleValue(_logger, calculation, built.Implementation, "tables"))
+            : Result<BuiltTransformationConfiguration>.Succeeded(built);
     }
 
     // The record the calculation reads: one value per declared input, each of the type the input declares.
-    private IGenericResult<IReadOnlyDictionary<string, object?>> Record(
+    [ReturnsResultCodes(21000)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    private Result<IReadOnlyDictionary<string, object?>> Record(
         string calculation, BuiltTransformationConfiguration built, IReadOnlyDictionary<string, object?> inputs)
     {
         foreach (var supplied in inputs.Keys)
         {
             if (!built.Inputs.Any(declared => string.Equals(declared.Name, supplied, StringComparison.Ordinal)))
             {
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(FilterCalculationLog.InputNotDeclared(_logger, calculation, supplied));
+                return Failure.From(FilterCalculationLog<BuiltFilterCalculations>.InputNotDeclared(_logger, calculation, supplied));
             }
         }
 
@@ -130,45 +141,47 @@ public sealed class BuiltFilterCalculations : IFilterCalculations
         {
             if (!inputs.TryGetValue(declared.Name, out var value) || value is null)
             {
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(FilterCalculationLog.InputNotSupplied(_logger, calculation, declared.Name));
+                return Failure.From(FilterCalculationLog<BuiltFilterCalculations>.InputNotSupplied(_logger, calculation, declared.Name));
             }
 
             if (!InputTypes.TryGetValue(declared.ValueType, out var expected) || value.GetType() != expected)
             {
-                return GenericResult<IReadOnlyDictionary<string, object?>>.Failure(
-                    FilterCalculationLog.InputWrongType(_logger, calculation, declared.Name, declared.ValueType, value.GetType().Name));
+                return Failure.From(
+                    FilterCalculationLog<BuiltFilterCalculations>.InputWrongType(_logger, calculation, declared.Name, declared.ValueType, value.GetType().Name));
             }
 
             record[declared.Name] = value;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(record);
+        return Result<IReadOnlyDictionary<string, object?>>.Succeeded(record);
     }
 
-    private IGenericResult<CompiledCalculation> Compile(string calculation, BuiltTransformationConfiguration built)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<CompiledCalculation>> Compile(string calculation, BuiltTransformationConfiguration built, CancellationToken cancellationToken)
     {
-        var limits = CalculationLimitSettings.Read(_settings, _logger);
-        if (limits.IsFailure)
+        var limits = await CalculationLimitSettings.Read(_settings, _logger, cancellationToken).ConfigureAwait(false);
+        if (!limits.HasSucceeded(out var limitsValue))
         {
-            return limits.ToNewResult<CompiledCalculation>();
+            return limits.PassUp<CompiledCalculation>();
         }
 
-        var array = BuiltTransformationConverter.ToArray(built, limits.Value!);
-        if (array.IsFailure)
+        var array = BuiltTransformationConverter.ToArray(built, limitsValue!, _logger);
+        if (!array.HasSucceeded(out var arrayValue))
         {
-            return array.ToNewResult<CompiledCalculation>();
+            return array.PassUp<CompiledCalculation>();
         }
 
-        var kept = array.Value!.Results.Count(result => result.Emit);
+        var kept = arrayValue!.Results.Count(result => result.Emit);
         if (kept != 1)
         {
-            return GenericResult<CompiledCalculation>.Failure(FilterCalculationLog.NotOneKeptResult(_logger, calculation, kept));
+            return Failure.From(FilterCalculationLog<BuiltFilterCalculations>.NotOneKeptResult(_logger, calculation, kept));
         }
 
-        var compiled = new CalculationCompiler().Compile(array.Value!, limits.Value!, allowDateTimeResults: true);
-        if (compiled.IsFailure)
+        var compiled = new CalculationCompiler().Compile(arrayValue!, limitsValue!, allowDateTimeResults: true);
+        if (!compiled.IsSuccess)
         {
-            FilterCalculationLog.CalculationRefused(_logger, calculation);
+            FilterCalculationLog<BuiltFilterCalculations>.CalculationRefused(_logger, calculation);
         }
 
         return compiled;

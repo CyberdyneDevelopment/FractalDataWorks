@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Transformations;
@@ -24,7 +26,9 @@ namespace Fdw.Services.Data.Endpoints;
 /// </remarks>
 internal static class BuiltSetSupport
 {
-    internal static IGenericResult<BuiltTransformationConfiguration> Prepare(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<BuiltTransformationConfiguration>> Prepare(
         IEffectiveSettingsProvider settings,
         string name,
         string? description,
@@ -32,54 +36,57 @@ internal static class BuiltSetSupport
         IList<TableInputPayload> tables,
         IList<DerivedValuePayload> derived,
         IList<TableOutputPayload> outputs,
-        ILogger logger)
+        ILogger<TransformationKindContext> logger,
+        CancellationToken cancellationToken)
     {
-        var limits = CalculationLimitSettings.Read(settings, logger);
-        if (limits.IsFailure)
+        var limits = await CalculationLimitSettings.Read(settings, logger, cancellationToken).ConfigureAwait(false);
+        if (!limits.HasSucceeded(out var limitsValue))
         {
-            return limits.ToNewResult<BuiltTransformationConfiguration>();
+            return limits.PassUp<BuiltTransformationConfiguration>();
         }
 
-        var setLimits = CalculationLimitSettings.ReadSet(settings, logger);
-        if (setLimits.IsFailure)
+        var setLimits = await CalculationLimitSettings.ReadSet(settings, logger, cancellationToken).ConfigureAwait(false);
+        if (!setLimits.HasSucceeded(out var setLimitsValue))
         {
-            return setLimits.ToNewResult<BuiltTransformationConfiguration>();
+            return setLimits.PassUp<BuiltTransformationConfiguration>();
         }
 
         var scalars = BuiltTransformationSupport.Inputs(inputs, logger);
-        if (scalars.IsFailure)
+        if (!scalars.HasSucceeded(out var scalarsValue))
         {
-            return scalars.ToNewResult<BuiltTransformationConfiguration>();
+            return scalars.PassUp<BuiltTransformationConfiguration>();
         }
 
-        var definition = BuiltSetMapper.ToDefinition(name, tables, derived, outputs, limits.Value!.MaxDepth, logger);
-        if (definition.IsFailure)
+        var definition = BuiltSetMapper.ToDefinition(name, tables, derived, outputs, limitsValue!.MaxDepth, logger);
+        if (!definition.HasSucceeded(out var definitionValue))
         {
-            return definition.ToNewResult<BuiltTransformationConfiguration>();
+            return definition.PassUp<BuiltTransformationConfiguration>();
         }
 
-        return Build(name, description, scalars.Value!, definition.Value!, limits.Value!, setLimits.Value!, logger);
+        return Build(name, description, scalarsValue!, definitionValue!, limitsValue!, setLimitsValue!, logger);
     }
 
-    private static IGenericResult<BuiltTransformationConfiguration> Build(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<BuiltTransformationConfiguration> Build(
         string name,
         string? description,
         IReadOnlyList<BuiltTransformationInputConfiguration> scalars,
         CalculationSetDefinition definition,
         CalculationLimits limits,
         SetLimits setLimits,
-        ILogger logger)
+        ILogger<TransformationKindContext> logger)
     {
         var visible = BuiltSetVisibility.Check(definition, scalars.Select(scalar => scalar.Name), logger);
-        if (visible.IsFailure)
+        if (!visible.IsSuccess)
         {
-            return visible.ToNewResult<BuiltTransformationConfiguration>();
+            return visible.PassUp<BuiltTransformationConfiguration>();
         }
 
         var compiled = new CalculationSetCompiler().Compile(definition, limits, setLimits);
-        if (compiled.IsFailure)
+        if (!compiled.HasSucceeded(out _))
         {
-            return compiled.ToNewResult<BuiltTransformationConfiguration>();
+            return compiled.PassUp<BuiltTransformationConfiguration>();
         }
 
         var built = new BuiltTransformationConfiguration
@@ -93,9 +100,9 @@ internal static class BuiltSetSupport
             built.Inputs.Add(scalar);
         }
 
-        var written = BuiltTransformationSetWriter.Apply(built, definition);
-        return written.IsFailure
-            ? written.ToNewResult<BuiltTransformationConfiguration>()
-            : GenericResult<BuiltTransformationConfiguration>.Success(built);
+        var written = BuiltTransformationSetWriter.Apply(built, definition, logger);
+        return !written.IsSuccess
+            ? written.PassUp<BuiltTransformationConfiguration>()
+            : Result<BuiltTransformationConfiguration>.Succeeded(built);
     }
 }

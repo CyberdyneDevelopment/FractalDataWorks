@@ -14,5 +14,7 @@ public interface IFlowFailureHook : IFlowStep
     /// <param name="failure">The failure that ended the run.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the work was done; otherwise why it was not.</returns>
-    Task<IGenericResult> OnFailure(FlowStepContext context, IGenericResult failure, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> OnFailure(FlowStepContext context, Result failure, CancellationToken cancellationToken = default);
 }

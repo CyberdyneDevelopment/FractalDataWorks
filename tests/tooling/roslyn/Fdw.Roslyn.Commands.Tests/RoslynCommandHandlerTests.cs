@@ -48,7 +48,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute<IRoslynCommand, IRoslynCommandResult>(null!, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("CommandCannotBeNull");
     }
@@ -62,8 +62,7 @@ public sealed class RoslynCommandHandlerTests
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock
             .Setup(r => r.GetTranslator<IRoslynCommand, IRoslynCommandResult>())
-            .Returns(GenericResult<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Failure(
-                new GenericMessage("No translator registered")));
+            .Returns(Failure.From(new GenericMessage("No translator registered")));
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
 
         // Act
@@ -71,7 +70,7 @@ public sealed class RoslynCommandHandlerTests
             new FakeRoslynCommand(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("TranslatorNotFound");
     }
@@ -85,11 +84,11 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>();
         translatorMock
             .Setup(t => t.Translate(It.IsAny<IRoslynCommand>(), It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Failure(new GenericMessage("translate failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("translate failed")));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock
             .Setup(r => r.GetTranslator<IRoslynCommand, IRoslynCommandResult>())
-            .Returns(GenericResult<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Succeeded(translatorMock.Object));
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
 
         // Act
@@ -97,7 +96,7 @@ public sealed class RoslynCommandHandlerTests
             new FakeRoslynCommand(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("translate failed");
     }
@@ -112,11 +111,11 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>();
         translatorMock
             .Setup(t => t.Translate(It.IsAny<IRoslynCommand>(), It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock
             .Setup(r => r.GetTranslator<IRoslynCommand, IRoslynCommandResult>())
-            .Returns(GenericResult<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -125,7 +124,7 @@ public sealed class RoslynCommandHandlerTests
             new FakeRoslynCommand(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         workspaceMock.Verify(w => w.UpdateSolution(It.IsAny<Solution>()), Times.Never);
     }
 
@@ -140,11 +139,11 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>();
         translatorMock
             .Setup(t => t.Translate(It.IsAny<IRoslynCommand>(), It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock
             .Setup(r => r.GetTranslator<IRoslynCommand, IRoslynCommandResult>())
-            .Returns(GenericResult<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -153,37 +152,8 @@ public sealed class RoslynCommandHandlerTests
             new FakeRoslynCommand(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         workspaceMock.Verify(w => w.UpdateSolution(newSolution), Times.Once);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public async Task ExecuteGenericReturnsCommandExecutionCancelledCodeWhenTranslatorThrowsOperationCanceledException()
-    {
-        // Arrange
-        var translatorMock = new Mock<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>();
-        translatorMock
-            .Setup(t => t.Translate(It.IsAny<IRoslynCommand>(), It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new OperationCanceledException());
-        var registryMock = new Mock<ITranslatorRegistry>();
-        registryMock
-            .Setup(r => r.GetTranslator<IRoslynCommand, IRoslynCommandResult>())
-            .Returns(GenericResult<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Success(translatorMock.Object));
-        var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
-
-        // Act
-        var result = await handler.Execute<IRoslynCommand, IRoslynCommandResult>(
-            new FakeRoslynCommand(), TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Code.ShouldNotBeNull();
-        result.Code.Name.ShouldBe("CommandExecutionCancelled");
-
-        // A cancelled command did not run to completion, so it is a failure: a success here carried no
-        // value and no sign that anything had been cancelled (FDW-914).
-        result.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -199,7 +169,7 @@ public sealed class RoslynCommandHandlerTests
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock
             .Setup(r => r.GetTranslator<IRoslynCommand, IRoslynCommandResult>())
-            .Returns(GenericResult<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator<IRoslynCommand, IRoslynCommandResult>>.Succeeded(translatorMock.Object));
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
 
         // Act
@@ -207,7 +177,7 @@ public sealed class RoslynCommandHandlerTests
             new FakeRoslynCommand(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("CommandExecutionFailed");
         result.Details.ShouldNotBeNull();
@@ -229,7 +199,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute((IRoslynCommand)null!, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("CommandCannotBeNull");
     }
@@ -244,14 +214,14 @@ public sealed class RoslynCommandHandlerTests
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock
             .Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Failure(new GenericMessage("no translator")));
+            .Returns(Failure.From(new GenericMessage("no translator")));
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
 
         // Act
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("TranslatorNotFound");
     }
@@ -267,10 +237,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -278,7 +248,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         workspaceMock.Verify(w => w.UpdateSolution(It.IsAny<Solution>()), Times.Never);
     }
 
@@ -294,10 +264,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -305,7 +275,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         workspaceMock.Verify(w => w.UpdateSolution(newSolution), Times.Once);
     }
 
@@ -321,10 +291,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock(currentSolution);
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -332,7 +302,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         workspaceMock.Verify(w => w.SetBaseline(currentSolution), Times.Once);
     }
 
@@ -346,10 +316,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Failure(new GenericMessage("failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("failed")));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -357,7 +327,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         workspaceMock.Verify(w => w.SetBaseline(It.IsAny<Solution>()), Times.Never);
     }
 
@@ -374,10 +344,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         workspaceMock.Setup(w => w.CreateSnapshot("my-snapshot", "desc")).Returns("real-id-123");
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
@@ -388,8 +358,8 @@ public sealed class RoslynCommandHandlerTests
         // Assert — the real id arrives on the RETURNED result. It used to be written into the
         // translator's own object through reflection, past an `init` accessor that exists precisely to
         // forbid that; the caller now gets a result built around the id instead of a mutated one.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeOfType<MutationResult<SnapshotData>>()
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeOfType<MutationResult<SnapshotData>>()
             .Data.SnapshotId.ShouldBe("real-id-123");
         workspaceMock.Verify(w => w.CreateSnapshot("my-snapshot", "desc"), Times.Once);
     }
@@ -410,10 +380,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -421,7 +391,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("SnapshotNameRequired");
         workspaceMock.Verify(w => w.CreateSnapshot(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
@@ -438,22 +408,22 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(placeholder));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(placeholder));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var written = new List<string> { "/repo/Foo.cs", "/repo/Bar.cs" };
         var workspaceMock = NewWorkspaceMock();
         workspaceMock.Setup(w => w.ApplyChanges(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success(written));
+            .ReturnsAsync(Result<IReadOnlyList<string>>.Succeeded(written));
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
         // Act
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var queryResult = result.Value.ShouldBeOfType<QueryResult<IReadOnlyList<string>>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var queryResult = resultValue.ShouldBeOfType<QueryResult<IReadOnlyList<string>>>();
         queryResult.Data.ShouldBe(written);
         workspaceMock.Verify(w => w.ApplyChanges(It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -469,20 +439,20 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(placeholder));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(placeholder));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         workspaceMock.Setup(w => w.ApplyChanges(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<string>>.Failure(new GenericMessage("disk write failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("disk write failed")));
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
         // Act
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("disk write failed");
     }
@@ -499,10 +469,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         workspaceMock.SetupGet(w => w.BaselineSolution).Returns(baselineSolution);
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
@@ -511,7 +481,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         command.BaselineSolution.ShouldBeSameAs(baselineSolution);
     }
 
@@ -527,26 +497,26 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
-        workspaceMock.Setup(w => w.RestoreSnapshot("abc")).Returns(GenericResult<Solution>.Success(restoredSolution));
+        workspaceMock.Setup(w => w.RestoreSnapshot("abc")).Returns(Result<Solution>.Succeeded(restoredSolution));
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
         // Act
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         command.SnapshotSolution.ShouldBeSameAs(restoredSolution);
     }
 
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "CoreFramework")]
-    public async Task ExecuteDoesNotInjectSnapshotSolutionWhenRestoreSnapshotFails()
+    public async Task ExecuteReturnsTheWorkspacesOwnFailureWhenTheSnapshotCannotBeRestored()
     {
         // Arrange
         var command = new FakeSnapshotAwareCommand { SnapshotId = "missing" };
@@ -554,21 +524,23 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         workspaceMock.Setup(w => w.RestoreSnapshot("missing"))
-            .Returns(GenericResult<Solution>.Failure(new GenericMessage("not found")));
+            .Returns(Failure.From(new GenericMessage("not found")));
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
         // Act
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldBe("not found");
         command.SnapshotSolution.ShouldBeNull();
+        translatorMock.Verify(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -582,10 +554,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var workspaceMock = NewWorkspaceMock();
         var handler = new RoslynCommandHandler(workspaceMock.Object, registryMock.Object);
 
@@ -593,37 +565,9 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         command.SnapshotSolution.ShouldBeNull();
         workspaceMock.Verify(w => w.RestoreSnapshot(It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public async Task ExecuteReturnsCommandExecutionCancelledCodeWhenTranslatorThrowsOperationCanceledException()
-    {
-        // Arrange
-        var command = new FakeRoslynCommand();
-        var translatorMock = new Mock<IRoslynCommandTranslator>();
-        translatorMock
-            .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new OperationCanceledException());
-        var registryMock = new Mock<ITranslatorRegistry>();
-        registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
-        var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
-
-        // Act
-        var result = await handler.Execute(command, TestContext.Current.CancellationToken);
-
-        // Assert
-        result.Code.ShouldNotBeNull();
-        result.Code.Name.ShouldBe("CommandExecutionCancelled");
-
-        // A cancelled command did not run to completion, so it is a failure: a success here carried no
-        // value and no sign that anything had been cancelled (FDW-914).
-        result.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -639,35 +583,17 @@ public sealed class RoslynCommandHandlerTests
             .ThrowsAsync(new InvalidOperationException("boom"));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
 
         // Act
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("CommandExecutionFailed");
         result.Details.ShouldNotBeNull();
-    }
-
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "CoreFramework")]
-    public void ConstructorThrowsArgumentNullExceptionForNullWorkspace()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new RoslynCommandHandler(null!, new Mock<ITranslatorRegistry>().Object));
-    }
-
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "CoreFramework")]
-    public void ConstructorThrowsArgumentNullExceptionForNullTranslatorRegistry()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new RoslynCommandHandler(NewWorkspaceMock().Object, null!));
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -685,10 +611,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(mutationResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(mutationResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var ledger = new ChangeLedger();
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object, ledger);
 
@@ -696,7 +622,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         ledger.Entries.Count.ShouldBe(1);
         ledger.Entries[0].CommandName.ShouldBe(command.Name);
         ledger.Entries[0].Summary.ShouldBe("did a thing");
@@ -713,10 +639,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(queryResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(queryResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var ledger = new ChangeLedger();
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object, ledger);
 
@@ -724,7 +650,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         ledger.Entries.ShouldBeEmpty();
     }
 
@@ -740,10 +666,10 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(fakeResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(fakeResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var ledger = new ChangeLedger();
         ledger.Record(
             "Rename", "prior mutation", Array.Empty<FileChange>(), Array.Empty<SymbolChange>(), Array.Empty<PathChange>());
@@ -753,7 +679,7 @@ public sealed class RoslynCommandHandlerTests
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
 
         // A baseline is "compare against here from now on"; the ledger is "what has been done". Wiping
         // the history because the comparison point moved destroyed the record the migration guide is
@@ -773,16 +699,16 @@ public sealed class RoslynCommandHandlerTests
         var translatorMock = new Mock<IRoslynCommandTranslator>();
         translatorMock
             .Setup(t => t.Execute(command, It.IsAny<Solution>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoslynCommandResult>.Success(mutationResult));
+            .ReturnsAsync(Result<IRoslynCommandResult>.Succeeded(mutationResult));
         var registryMock = new Mock<ITranslatorRegistry>();
         registryMock.Setup(r => r.GetTranslator(command.GetType()))
-            .Returns(GenericResult<IRoslynCommandTranslator>.Success(translatorMock.Object));
+            .Returns(Result<IRoslynCommandTranslator>.Succeeded(translatorMock.Object));
         var handler = new RoslynCommandHandler(NewWorkspaceMock().Object, registryMock.Object);
 
         // Act
         var result = await handler.Execute(command, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 }

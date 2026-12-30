@@ -37,14 +37,18 @@ public sealed class CalculationCompiler
     /// <param name="chain">The tree.</param>
     /// <param name="limits">The stated limits.</param>
     /// <returns>The compiled calculation, or the coded refusal.</returns>
-    public IGenericResult<CompiledCalculation> Compile(CalculationNode chain, CalculationLimits limits) =>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<CompiledCalculation> Compile(CalculationNode chain, CalculationLimits limits) =>
         Compile(new CalculationArrayDefinition("chain", new[] { new CalculationResultDefinition("result", chain, true) }), limits);
 
     /// <summary>Compiles an array.</summary>
     /// <param name="array">The array.</param>
     /// <param name="limits">The stated limits.</param>
     /// <returns>The compiled calculation, or the coded refusal.</returns>
-    public IGenericResult<CompiledCalculation> Compile(CalculationArrayDefinition array, CalculationLimits limits) =>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<CompiledCalculation> Compile(CalculationArrayDefinition array, CalculationLimits limits) =>
         Compile(array, limits, allowDateTimeResults: false);
 
     /// <summary>Compiles an array, saying whether a result may be a date-time.</summary>
@@ -55,26 +59,26 @@ public sealed class CalculationCompiler
     /// that reads every result as a number, which is then refused a tree whose result is a date-time.
     /// </param>
     /// <returns>The compiled calculation, or the coded refusal.</returns>
-    public IGenericResult<CompiledCalculation> Compile(CalculationArrayDefinition array, CalculationLimits limits, bool allowDateTimeResults)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<CompiledCalculation> Compile(CalculationArrayDefinition array, CalculationLimits limits, bool allowDateTimeResults)
     {
-        CalculationCompilerLog.CompileStarted(_logger, array.Name, array.Results.Count);
-        var validation = CalculationArrayValidator.Validate(array, limits, allowDateTimeResults);
-        if (validation.IsFailure)
+        CalculationCompilerLog<CalculationCompiler>.CompileStarted(_logger, array.Name, array.Results.Count);
+        var validation = CalculationArrayValidator.Validate(array, limits, _logger, allowDateTimeResults);
+        if (!validation.IsSuccess)
         {
-            CalculationCompilerLog.CompileRefused(_logger, array.Name, validation.Code?.Name);
-            return validation.ToNewResult<CompiledCalculation>();
+            CalculationCompilerLog<CalculationCompiler>.CompileRefused(_logger, array.Name, validation.Code?.Name);
+            return validation.PassUp<CompiledCalculation>();
         }
 
         try
         {
-            return GenericResult<CompiledCalculation>.Success(Build(array));
+            return Result<CompiledCalculation>.Succeeded(Build(array));
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
         {
-            CalculationCompilerLog.CompileRefused(_logger, array.Name, "OperandTypeMismatch");
-            return GenericResult<CompiledCalculation>.Failure(
-                CalculationTreeResultCodes.ByName("OperandTypeMismatch"),
-                ResultDetails.Create("node", array.Name, "reason", exception.Message));
+            return Failure.From(CalculationTreeResultCodes.ByName("OperandTypeMismatch"),
+                _logger, ResultDetails.Create("node", array.Name, "reason", exception.Message));
         }
     }
 
@@ -94,8 +98,8 @@ public sealed class CalculationCompiler
             }
         }
 
-        var compiled = new CompiledCalculation(unit.Compile(statements), emitted, unit.EmittedKinds, names, unit.Labels);
-        CalculationCompilerLog.CompileCompleted(_logger, array.Name, names.Count, emitted.Count, unit.Labels.Count);
+        var compiled = new CompiledCalculation(unit.Compile(statements), emitted, unit.EmittedKinds, names, unit.Labels, _logger);
+        CalculationCompilerLog<CalculationCompiler>.CompileCompleted(_logger, array.Name, names.Count, emitted.Count, unit.Labels.Count);
         return compiled;
     }
 }

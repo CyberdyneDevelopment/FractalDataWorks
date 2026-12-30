@@ -9,6 +9,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -40,7 +41,7 @@ public sealed class MsSqlInsertTranslatorGapTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -69,10 +70,10 @@ public sealed class MsSqlInsertTranslatorGapTests
         command.Setup(c => c.InputData).Returns(new[] { entity });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - no insertable fields causes failure via catch handler
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -95,13 +96,13 @@ public sealed class MsSqlInsertTranslatorGapTests
         command.Setup(c => c.InputData).Returns(new[] { entity });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters.Count.ShouldBe(2);
-        result.Value.Parameters["@p0"].Value.ShouldBe("TestUser");
-        result.Value.Parameters["@p1"].Value.ShouldBe(30);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters.Count.ShouldBe(2);
+        resultValue.Parameters["@p0"].Value.ShouldBe("TestUser");
+        resultValue.Parameters["@p1"].Value.ShouldBe(30);
     }
 
     [Fact]
@@ -123,11 +124,11 @@ public sealed class MsSqlInsertTranslatorGapTests
         command.Setup(c => c.InputData).Returns(new[] { entity });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
     }
 
     [Fact]
@@ -140,7 +141,7 @@ public sealed class MsSqlInsertTranslatorGapTests
         var containerSchema = new Mock<IContainerSchema>();
         var fields = new[] { CreateField("ProductName").Object };
         containerSchema.Setup(s => s.Fields).Returns(fields);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Orders");
@@ -153,11 +154,11 @@ public sealed class MsSqlInsertTranslatorGapTests
         command.Setup(c => c.InputData).Returns(new[] { entity });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("[TestDb].[sales].[Orders]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("[TestDb].[sales].[Orders]");
     }
 
     [Fact]
@@ -181,13 +182,13 @@ public sealed class MsSqlInsertTranslatorGapTests
         command.Setup(c => c.InputData).Returns(new[] { entity });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("[FirstName], [LastName], [Email], [Phone]");
-        result.Value.CommandText.ShouldContain("@p0, @p1, @p2, @p3");
-        result.Value.Parameters.Count.ShouldBe(4);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("[FirstName], [LastName], [Email], [Phone]");
+        resultValue.CommandText.ShouldContain("@p0, @p1, @p2, @p3");
+        resultValue.Parameters.Count.ShouldBe(4);
     }
 
     [Fact]
@@ -209,11 +210,11 @@ public sealed class MsSqlInsertTranslatorGapTests
         command.Setup(c => c.InputData).Returns(new[] { entity });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - should succeed, MissingProp is just not added as parameter
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -236,11 +237,11 @@ public sealed class MsSqlInsertTranslatorGapTests
         command.Setup(c => c.InputData).Returns(new[] { entity });
 
         // Act
-        var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters["@p1"].SqlDbType.ShouldBe(System.Data.SqlDbType.VarBinary);
-        result.Value.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters["@p1"].SqlDbType.ShouldBe(System.Data.SqlDbType.VarBinary);
+        resultValue.Parameters["@p1"].Value.ShouldBe(DBNull.Value);
     }
 }

@@ -58,6 +58,10 @@ public partial class HostTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static HostTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<HostConfigurationProvider>();
+        AttachesAtStart<PipelineRunsConfigurationProvider>();
+
         // Why this replaces the base's default rather than appending onto it: this class owns its own
         // phase body (the STC001 analyzer enforces that distinction), so the cascade every option's
         // Register() runs as part of has to be reproduced here explicitly, the same way
@@ -68,7 +72,7 @@ public partial class HostTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var result = option.Register(builder, loggerFactory);
-                if (result.IsFailure)
+                if (!result.HasSucceeded(out var resultValue))
                 {
                     return result;
                 }
@@ -92,7 +96,7 @@ public partial class HostTypes : ServiceTypeCollectionBase<
             });
             builder.Services.TryAddSingleton<IHostConfigurationProvider>(sp => sp.GetRequiredService<HostConfigurationProvider>());
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return RegisterPipelineRuns(builder, loggerFactory);
         });
 
         Initialization((host, loggerFactory) =>
@@ -100,13 +104,53 @@ public partial class HostTypes : ServiceTypeCollectionBase<
             foreach (var option in Options.OrderBy(o => o is IHostPipelinePosition ? 0 : 1).ThenBy(o => (o as IHostPipelinePosition)?.PipelinePosition))
             {
                 var result = option.Initialize(host, loggerFactory);
-                if (result.IsFailure)
+                if (!result.HasSucceeded(out var resultValue))
                 {
                     return result;
                 }
             }
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
+    }
+
+    /// <summary>
+    /// Registers the PipelineRuns domain, reads this host's row from it, and registers what the row states as the host's <see cref="IHostPipelineRuns"/>.
+    /// </summary>
+    /// <param name="builder">The host application builder.</param>
+    /// <param name="loggerFactory">Optional logger factory for startup diagnostics.</param>
+    /// <returns>The builder, or the failure of the read that stops the host.</returns>
+    /// <remarks>
+    /// Read here, in the earliest domain, because the pipeline and run registrations that follow decide from it which background services the host runs:
+    /// the operational store the host names and whether it takes up queued runs are the host's own setup, read on the server tier like its other rows.
+    /// </remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<IHostApplicationBuilder> RegisterPipelineRuns(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    {
+        builder.Services.AddSingleton<IHostPipelineRunsConfigurationProvider, HostPipelineRunsConfigurationProvider>(sp =>
+            new HostPipelineRunsConfigurationProvider(
+                sp.GetService<ILogger<HostPipelineRunsConfigurationProvider>>() ?? NullLogger<HostPipelineRunsConfigurationProvider>.Instance,
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), HostTypes.ConfigurationConnection, "hst", "HostPipelineRunsConfiguration"));
+
+        builder.Services.TryAddSingleton<PipelineRunsConfigurationProvider>(sp =>
+        {
+            var domain = new PipelineRunsConfigurationProvider(
+                sp.GetService<ILogger<PipelineRunsConfigurationProvider>>() ?? NullLogger<PipelineRunsConfigurationProvider>.Instance,
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), HostTypes.ConfigurationConnection, "hst", "PipelineRuns");
+            domain.Register(HostImplementationName, sp.GetRequiredService<IHostPipelineRunsConfigurationProvider>());
+            return domain;
+        });
+        builder.Services.TryAddSingleton<IPipelineRunsConfigurationProvider>(sp => sp.GetRequiredService<PipelineRunsConfigurationProvider>());
+
+        var runs = HostPipelineRunsStart.ReadAtRegistration(builder, loggerFactory);
+        if (!runs.HasSucceeded(out var runsValue) || runsValue is not { } read)
+        {
+            return runs.PassUp<IHostApplicationBuilder>();
+        }
+
+        builder.Services.AddSingleton<IHostPipelineRuns>(read);
+        builder.Services.AddSingleton<IOperationalStores>(new HostOperationalStores(read));
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 }

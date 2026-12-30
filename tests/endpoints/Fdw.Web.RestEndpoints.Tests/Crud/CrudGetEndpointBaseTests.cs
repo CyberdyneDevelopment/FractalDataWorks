@@ -47,7 +47,7 @@ public class CrudGetEndpointBaseTests
 
     private class WidgetByRouteEndpoint : CrudGetEndpointBase<WidgetRequest, WidgetDetail>
     {
-        public WidgetByRouteEndpoint() : base(NullLogger.Instance)
+        public WidgetByRouteEndpoint() : base(NullLogger<CrudGetEndpointBase<WidgetRequest, WidgetDetail>>.Instance)
         {
         }
 
@@ -59,8 +59,8 @@ public class CrudGetEndpointBaseTests
 
         protected override string GetResourceIdentifier(WidgetRequest request) => request.Name;
 
-        protected override Task<IGenericResult<WidgetDetail?>> FindByIdentifier(WidgetRequest request, CancellationToken ct)
-            => Task.FromResult(GenericResult<WidgetDetail?>.Success(null));
+        protected override Task<Result<WidgetDetail?>> FindByIdentifier(WidgetRequest request, CancellationToken ct)
+            => Task.FromResult(Result<WidgetDetail?>.NoValue());
     }
 
     private sealed class WidgetByBodyEndpoint : WidgetByRouteEndpoint

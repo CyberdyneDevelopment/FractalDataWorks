@@ -31,7 +31,7 @@ public static class SqlExpressions
         [ParameterlessCallType.SystemUser] = static s => s.Context.Session.UserName,
     };
 
-    private static readonly Dictionary<Type, Func<ScalarExpression, SqlScope, IGenericResult<object?>>> Evaluators = new()
+    private static readonly Dictionary<Type, Func<ScalarExpression, SqlScope, Result<object?>>> Evaluators = new()
     {
         [typeof(IntegerLiteral)] = static (e, s) => Integer((Literal)e, s),
         [typeof(NumericLiteral)] = static (e, s) => Numeric((Literal)e, s),
@@ -64,10 +64,10 @@ public static class SqlExpressions
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The value (null for NULL), or the refusal.</returns>
-    public static IGenericResult<object?> Evaluate(ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Evaluate(ScalarExpression expression, SqlScope scope)
     {
-        ArgumentNullException.ThrowIfNull(expression);
-        ArgumentNullException.ThrowIfNull(scope);
         return Evaluators.TryGetValue(expression.GetType(), out var evaluate)
             ? evaluate(expression, scope)
             : SqlRefusal.Refuse<object?>(SqlServerErrors.NotSupported(SqlText.Of(expression), expression.StartLine), scope.Context.Logger);
@@ -77,21 +77,25 @@ public static class SqlExpressions
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The number, or the refusal.</returns>
-    public static IGenericResult<long> Whole(ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<long> Whole(ScalarExpression expression, SqlScope scope)
     {
         var value = Evaluate(expression, scope);
-        if (value.IsFailure)
-            return value.ToNewResult<long>();
+        if (!value.HasSucceeded(out var valueValue))
+            return value.PassUp<long>();
 
-        return value.Value is { } number && SqlValues.TryNumber(number, out var exact) && exact == decimal.Truncate(exact)
-            ? GenericResult<long>.Success((long)exact)
+        return valueValue is { } number && SqlValues.TryNumber(number, out var exact) && exact == decimal.Truncate(exact)
+            ? Result<long>.Succeeded((long)exact)
             : SqlRefusal.Refuse<long>(SqlServerErrors.ConversionFailed("bigint", expression.StartLine), scope.Context.Logger);
     }
 
-    private static IGenericResult<object?> Ok(object? value) => GenericResult<object?>.Success(value);
+    [ReturnsResultCodes]
+    private static Result<object?> Ok(object? value) => value is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(value);
 
     // An integer literal past int's range is, in SQL Server, a numeric.
-    private static IGenericResult<object?> Integer(Literal literal, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Integer(Literal literal, SqlScope scope)
     {
         if (int.TryParse(literal.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var small))
             return Ok(small);
@@ -99,17 +103,20 @@ public static class SqlExpressions
         return Numeric(literal, scope);
     }
 
-    private static IGenericResult<object?> Numeric(Literal literal, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Numeric(Literal literal, SqlScope scope)
         => decimal.TryParse(literal.Value.TrimStart('$', '£', '€', '¥'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? Ok(number)
             : SqlRefusal.Refuse<object?>(SqlServerErrors.ConversionFailed("numeric", literal.StartLine), scope.Context.Logger);
 
-    private static IGenericResult<object?> Real(Literal literal, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Real(Literal literal, SqlScope scope)
         => double.TryParse(literal.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
             ? Ok(number)
             : SqlRefusal.Refuse<object?>(SqlServerErrors.ConversionFailed("float", literal.StartLine), scope.Context.Logger);
 
-    private static IGenericResult<object?> Binary(Literal literal, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Binary(Literal literal, SqlScope scope)
     {
         var hex = literal.Value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? literal.Value[2..] : literal.Value;
         if (hex.Length % 2 != 0)
@@ -121,30 +128,34 @@ public static class SqlExpressions
             : SqlRefusal.Refuse<object?>(SqlServerErrors.ConversionFailed("varbinary", literal.StartLine), scope.Context.Logger);
     }
 
-    private static IGenericResult<object?> Variable(VariableReference reference, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Variable(VariableReference reference, SqlScope scope)
         => scope.Context.Variables.TryGet(reference.Name, out var value)
             ? Ok(value)
             : SqlRefusal.Refuse<object?>(SqlServerErrors.MustDeclareVariable(reference.Name, reference.StartLine), scope.Context.Logger);
 
-    private static IGenericResult<object?> Cast(ScalarExpression parameter, DataTypeReference type, SqlScope scope, int line, bool tryOnly)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<object?> Cast(ScalarExpression parameter, DataTypeReference type, SqlScope scope, int line, bool tryOnly)
     {
         var value = Evaluate(parameter, scope);
-        if (value.IsFailure)
+        if (!value.HasSucceeded(out var valueValue))
             return value;
 
         var target = SqlConversions.Resolve(type, inCast: true, line, scope.Context.Logger);
-        if (target.IsFailure)
-            return target.ToNewResult<object?>();
+        if (!target.HasSucceeded(out var targetValue))
+            return target.PassUp<object?>();
 
-        if (target.Value!.TryConvert(value.Value, out var converted))
+        if (targetValue!.TryConvert(valueValue, out var converted))
             return Ok(converted);
 
         return tryOnly
             ? Ok(null)
-            : SqlRefusal.Refuse<object?>(SqlServerErrors.ConversionFailed(target.Value.ToString(), line), scope.Context.Logger);
+            : SqlRefusal.Refuse<object?>(SqlServerErrors.ConversionFailed(targetValue.ToString(), line), scope.Context.Logger);
     }
 
-    private static IGenericResult<object?> Parameterless(ParameterlessCall call, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<object?> Parameterless(ParameterlessCall call, SqlScope scope)
         => ParameterlessCalls.TryGetValue(call.ParameterlessCallType, out var read)
             ? Ok(read(scope))
             : SqlRefusal.Refuse<object?>(SqlServerErrors.NotSupported(SqlText.Of(call), call.StartLine), scope.Context.Logger);

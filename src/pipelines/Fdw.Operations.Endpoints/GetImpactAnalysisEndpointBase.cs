@@ -27,13 +27,15 @@ namespace Fdw.Operations.Endpoints;
 /// <summary>
 /// Endpoint to get impact analysis for a DataStore or Connection change.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class GetImpactAnalysisEndpointBase : Endpoint<ImpactAnalysisRequest, ImpactAnalysisResponse>
 {
     private readonly DataSetConfigurationProvider _dataSetProvider;
     private readonly CategoryConfigurationProvider _categories;
     private readonly ILogger<GetImpactAnalysisEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetImpactAnalysisEndpointBase"/> class.</summary>
     protected GetImpactAnalysisEndpointBase(
         DataSetConfigurationProvider dataSetProvider, CategoryConfigurationProvider categories, ILogger<GetImpactAnalysisEndpointBase> logger)
     {
@@ -61,9 +63,9 @@ public abstract class GetImpactAnalysisEndpointBase : Endpoint<ImpactAnalysisReq
     /// <summary>Analyzes the impact of a change to a connection or data store on dependent DataSets.</summary>
     public override async Task HandleAsync(ImpactAnalysisRequest req, CancellationToken ct)
     {
-        EndpointLog.GettingResource(_logger, "impact analysis", req.TargetName);
+        EndpointLog<GetImpactAnalysisEndpointBase>.GettingResource(_logger, "impact analysis", req.TargetName);
 
-        IGenericResult<IReadOnlyList<ImpactedDataSetResponse>> analysis = GenericResult<IReadOnlyList<ImpactedDataSetResponse>>.Success([]);
+        Result<IReadOnlyList<ImpactedDataSetResponse>> analysis = Result<IReadOnlyList<ImpactedDataSetResponse>>.Succeeded([]);
 
         if (req.TargetType.Equals("connection", StringComparison.OrdinalIgnoreCase))
         {
@@ -75,7 +77,7 @@ public abstract class GetImpactAnalysisEndpointBase : Endpoint<ImpactAnalysisReq
         }
 
         // A read that failed is a failed analysis, not "nothing is impacted".
-        if (analysis.IsFailure || analysis.Value is not { } impactedDataSets)
+        if (!analysis.HasSucceeded(out var analysisValue) || analysisValue is not { } impactedDataSets)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(analysis, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
@@ -94,12 +96,12 @@ public abstract class GetImpactAnalysisEndpointBase : Endpoint<ImpactAnalysisReq
     }
 
     /// <summary>Analyzes the impact of a connection change by finding all sources using that connection.</summary>
-    protected virtual Task<IGenericResult<IReadOnlyList<ImpactedDataSetResponse>>> AnalyzeConnectionImpact(
+    protected virtual Task<Result<IReadOnlyList<ImpactedDataSetResponse>>> AnalyzeConnectionImpact(
         string connectionName, CancellationToken ct) =>
         Impact(source => string.Equals(source.ConnectionName, connectionName, StringComparison.OrdinalIgnoreCase), ct);
 
     /// <summary>Analyzes the impact of a data store change by finding all sources using that data store.</summary>
-    protected virtual Task<IGenericResult<IReadOnlyList<ImpactedDataSetResponse>>> AnalyzeDataStoreImpact(
+    protected virtual Task<Result<IReadOnlyList<ImpactedDataSetResponse>>> AnalyzeDataStoreImpact(
         string dataStoreName, CancellationToken ct) =>
         Impact(source => string.Equals(source.DataStoreName, dataStoreName, StringComparison.OrdinalIgnoreCase), ct);
 
@@ -114,19 +116,17 @@ public abstract class GetImpactAnalysisEndpointBase : Endpoint<ImpactAnalysisReq
     /// compile error, and only two properties were ever passed.
     /// </para>
     /// </remarks>
-    protected virtual async Task<IGenericResult<IReadOnlyList<ImpactedDataSetResponse>>> Impact(
+    protected virtual async Task<Result<IReadOnlyList<ImpactedDataSetResponse>>> Impact(
         Func<DataSetSourceConfiguration, bool> matches, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(matches);
-
         var dataSets = await _dataSetProvider.Get(ct).ConfigureAwait(false);
-        if (dataSets.IsFailure || dataSets.Value is not { } all)
-            return dataSets.ToNewResult<IReadOnlyList<ImpactedDataSetResponse>>();
+        if (!dataSets.HasSucceeded(out var dataSetsValue) || dataSetsValue is not { } all)
+            return dataSets.PassUp<IReadOnlyList<ImpactedDataSetResponse>>();
 
         // The category tree the data sets sit in: an impacted data set answers the path of its category.
         var tree = await CategoryTrees.Load(_categories, DataSetCategoryConfiguration.ImplementationName, _logger, ct).ConfigureAwait(false);
-        if (tree.IsFailure || tree.Value is null)
-            return tree.ToNewResult<IReadOnlyList<ImpactedDataSetResponse>>();
+        if (!tree.HasSucceeded(out var treeValue) || treeValue is null)
+            return tree.PassUp<IReadOnlyList<ImpactedDataSetResponse>>();
 
         var impacted = new List<ImpactedDataSetResponse>();
 
@@ -136,30 +136,30 @@ public abstract class GetImpactAnalysisEndpointBase : Endpoint<ImpactAnalysisReq
             if (affectedSources.Count == 0)
                 continue;
 
-            var path = CategoryPath(tree.Value, dataSet);
-            if (path.IsFailure)
-                return path.ToNewResult<IReadOnlyList<ImpactedDataSetResponse>>();
+            var path = CategoryPath(treeValue, dataSet);
+            if (!path.HasSucceeded(out var pathValue))
+                return path.PassUp<IReadOnlyList<ImpactedDataSetResponse>>();
 
             impacted.Add(new ImpactedDataSetResponse
             {
                 DataSetName = dataSet.Name,
-                Category = path.Value,
+                Category = pathValue,
                 ImpactLevel = affectedSources.Exists(s => s.Priority == 1) ? "High" : "Medium",
                 AffectedSourceCount = affectedSources.Count,
                 AffectedSources = affectedSources.ConvertAll(s => s.SourceName)
             });
         }
 
-        return GenericResult<IReadOnlyList<ImpactedDataSetResponse>>.Success(impacted);
+        return Result<IReadOnlyList<ImpactedDataSetResponse>>.Succeeded(impacted);
     }
 
     // The path of the data set's category, null when it sits under none. A data set that cites a category that is not in the tree is a
     // fault in the store and is reported as one.
-    private IGenericResult<string?> CategoryPath(CategoryTree tree, IDataSetImplementationConfiguration dataSet)
+    private Result<string?> CategoryPath(CategoryTree tree, IDataSetImplementationConfiguration dataSet)
     {
         var label = CategoryLinks.Label(tree, DataSetCategoryConfiguration.ImplementationName, dataSet.CategoryId, _logger);
-        return label.IsFailure || label.Value is null
-            ? label.ToNewResult<string?>()
-            : GenericResult<string?>.Success(label.Value.Path);
+        return !label.HasSucceeded(out var labelValue) || labelValue is null
+            ? label.PassUp<string?>()
+            : labelValue.Path is { } path ? Result<string?>.Succeeded(path) : Result<string?>.NoValue();
     }
 }

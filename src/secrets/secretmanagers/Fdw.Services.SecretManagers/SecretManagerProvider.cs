@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Fdw.Services;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.SecretManagers.Abstractions;
 
 namespace Fdw.Services.SecretManagers;
@@ -26,12 +27,19 @@ public sealed class SecretManagerProvider
           ISecretManagerConfigurationProvider>,
       ISecretManagerProvider
 {
+    /// <summary>Gets how this provider reads the configuration it builds a service from.</summary>
+    /// <remarks>This domain has no description fill today, so its configuration is read whole (FDW-7354).</remarks>
+    protected override ConfigurationReadOptions ReadOptions => ConfigurationReadOptions.Whole;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SecretManagerProvider"/> class.
     /// </summary>
     /// <param name="logger">The logger instance.</param>
-    public SecretManagerProvider(ILogger<SecretManagerProvider> logger)
+    /// <param name="slotValues">What fills the slot placeholders a secret manager's declared fields state (FDW-8433); without it such a secret manager is refused.</param>
+    public SecretManagerProvider(ILogger<SecretManagerProvider> logger, ISlotValues? slotValues = null)
         : base(logger)
-    {
-    }
+        => SlotValues = slotValues;
+
+    /// <inheritdoc />
+    protected override ISlotValues? SlotValues { get; }
 }

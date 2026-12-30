@@ -16,7 +16,7 @@ public sealed class DataSetStatusWindowNotStatedCode : DataSetsResultCodeBase
 {
     /// <summary>Initializes a new instance of the <see cref="DataSetStatusWindowNotStatedCode"/> class.</summary>
     public DataSetStatusWindowNotStatedCode()
-        : base(90003, "DataSetStatusWindowNotStated",
+        : base(61009, "DataSetStatusWindowNotStated",
             ResultSeverities.ByName("Error"),
             "The status of a data set needs the setting '{setting}', which is not stated for this caller or server: state how many hours a completed run counts as recent",
             isRetryable: false)

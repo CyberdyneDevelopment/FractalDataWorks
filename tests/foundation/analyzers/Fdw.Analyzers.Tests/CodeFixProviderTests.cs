@@ -11,10 +11,10 @@ public class CodeFixProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "SourceGen")]
-    public void UncheckedGenericResultCodeFixFixesCorrectDiagnosticId()
+    public void UncheckedResultCodeFixFixesCorrectDiagnosticId()
     {
         // Arrange
-        var provider = new UncheckedGenericResultCodeFixProvider();
+        var provider = new UncheckedResultCodeFixProvider();
 
         // Act
         var ids = provider.FixableDiagnosticIds;
@@ -71,10 +71,10 @@ public class CodeFixProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "SourceGen")]
-    public void UncheckedGenericResultCodeFixProvidesFixAllProvider()
+    public void UncheckedResultCodeFixProvidesFixAllProvider()
     {
         // Arrange
-        var provider = new UncheckedGenericResultCodeFixProvider();
+        var provider = new UncheckedResultCodeFixProvider();
 
         // Act
         var fixAllProvider = provider.GetFixAllProvider();

@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Services.Etl.Scripts;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Scripts;
@@ -40,15 +41,15 @@ public abstract class RunScriptEndpointBase : ScriptRunEndpointBase<ScriptRunReq
     public override async Task HandleAsync(ScriptRunRequest req, CancellationToken ct)
     {
         var found = await ScriptRead.Find(_provider, req.Name, RunLogger, ct).ConfigureAwait(false);
-        if (found.IsFailure)
+        if (!found.HasSucceeded(out var foundValue))
         {
-            await Answer(found.ToNewResult<ScriptResultPayload>(), ct).ConfigureAwait(false);
+            await Answer(found.PassUp<ScriptResultPayload>(), ct).ConfigureAwait(false);
             return;
         }
 
-        if (found.Value is not { } script)
+        if (foundValue is not { } script)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelinesAnswerLog.RunScriptNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelinesAnswerLog<RunScriptEndpointBase>.RunScriptNotFound(Logger.ForOwner<RunScriptEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 

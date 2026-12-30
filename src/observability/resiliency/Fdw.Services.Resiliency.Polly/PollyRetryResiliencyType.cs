@@ -3,6 +3,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Resiliency;
@@ -37,69 +38,66 @@ public sealed class PollyRetryResiliencyType : ResiliencyTypeBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Execute(
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(
+        Func<CancellationToken, Task<Result>> runStage,
         IGenericConfiguration config,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken)
     {
-        if (runStage == null) throw new ArgumentNullException(nameof(runStage));
-        if (config == null) throw new ArgumentNullException(nameof(config));
-        if (ctx == null) throw new ArgumentNullException(nameof(ctx));
-
         var logger = ctx is ILoggerProvider lp
-            ? lp.CreateLogger(nameof(PollyRetryResiliencyType))
-            : NullLogger.Instance;
+            ? lp.CreateLogger(nameof(PollyRetryResiliencyType)).ForOwner<PollyRetryResiliencyType>()
+            : NullLogger<PollyRetryResiliencyType>.Instance;
 
         if (config is not PollyRetryResiliencyConfiguration pollyConfig)
         {
-            return GenericResult.Failure(
-                PollyRetryLog.WrongConfigurationType(logger, config.GetType().Name));
+            return Failure.From(PollyRetryLog<PollyRetryResiliencyType>.WrongConfigurationType(logger, config.GetType().Name));
         }
 
         var refusal = Refusal(pollyConfig, logger);
         if (refusal is not null)
         {
-            return GenericResult.Failure(refusal);
+            return Failure.From(refusal);
         }
 
         var maxRetries = pollyConfig.MaxRetries!.Value;
         var pipeline = BuildPipeline(pollyConfig, ToDelayBackoffType(pollyConfig.BackoffKind!)!.Value);
         try
         {
-            var pollyResult = await pipeline.ExecuteAsync(
+            // Why the result as Polly ends with it: a failure is always thrown into the retry, and when the retries run out Polly throws the
+            // last one, so what Polly returns is a success or a cancelled stage.
+            return await pipeline.ExecuteAsync(
                 async (ct) =>
                 {
                     var stageResult = await runStage(ct).ConfigureAwait(false);
+
                     if (!stageResult.IsSuccess)
                     {
-                        throw new ResiliencyRetryException(stageResult.FailureReason().Message);
+                        // Why the throw: a stage that did not succeed because its token was cancelled was stopped by the timeout or by the
+                        // caller. Thrown, the timeout's own cancel becomes its timeout and the caller's is caught below as cancelled.
+                        ct.ThrowIfCancellationRequested();
+
+                        // Why the status: only a failure is retried. A stage that was cancelled is returned as it is, so Polly ends with it
+                        // and it passes up cancelled (FDW-6065).
+                        if (stageResult.IsFailure)
+                        {
+                            throw new ResiliencyRetryException(stageResult);
+                        }
                     }
 
                     return stageResult;
                 }, cancellationToken)
             .ConfigureAwait(false);
-
-            if (!pollyResult.IsSuccess)
-            {
-                return GenericResult.Failure(
-                    PollyRetryLog.RetriesExhausted(
-                        logger,
-                        ctx.ExecutionId,
-                        maxRetries,
-                        pollyResult.FailureReason().Message));
-            }
-
-            return pollyResult;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            // The caller's cancel is not a failure: it ends the retries and passes up as cancelled (FDW-6065).
+            return Cancelled.From(PollyRetryLog<PollyRetryResiliencyType>.StageCancelled(logger, ctx.ExecutionId));
         }
-        catch (ResiliencyRetryException ex)
+        catch (ResiliencyRetryException ex) when (ex.Refusal is { } lastFailure)
         {
-            return GenericResult.Failure(
-                PollyRetryLog.RetriesExhausted(
+            return lastFailure.Caused(PollyRetryLog<PollyRetryResiliencyType>.RetriesExhausted(
                     logger,
                     ctx.ExecutionId,
                     maxRetries,
@@ -107,9 +105,10 @@ public sealed class PollyRetryResiliencyType : ResiliencyTypeBase
         }
     }
 
-    // Why a refusal: every value of a policy is its definer's to state (Mike, FDW-3931: "you are defining a resilience policy. why in the
-    // fuck would you have a default?"). The first one left out, or a backoff kind that is not one, is named.
-    private static IGenericMessage? Refusal(PollyRetryResiliencyConfiguration config, ILogger logger)
+    // Why a refusal: every value of a policy is its definer's to state (FDW-3931): none has a
+    // default. The first one left out, or a backoff kind that is not one, is named.
+    [ReturnsResultCodeRange(21001, 21002)]
+    private static IGenericMessage? Refusal(PollyRetryResiliencyConfiguration config, ILogger<PollyRetryResiliencyType> logger)
     {
         var unstated = config.MaxRetries is null ? nameof(config.MaxRetries)
             : config.BackoffKind is null ? nameof(config.BackoffKind)
@@ -118,30 +117,30 @@ public sealed class PollyRetryResiliencyType : ResiliencyTypeBase
             : null;
         if (unstated is not null)
         {
-            return PollyRetryLog.PolicyValueNotStated(logger, config.Name, unstated);
+            return PollyRetryLog<PollyRetryResiliencyType>.PolicyValueNotStated(logger, config.Name, unstated);
         }
 
-        return ToDelayBackoffType(config.BackoffKind!) is null ? PollyRetryLog.BackoffKindUnknown(logger, config.Name, config.BackoffKind!) : null;
+        return ToDelayBackoffType(config.BackoffKind!) is null ? PollyRetryLog<PollyRetryResiliencyType>.BackoffKindUnknown(logger, config.Name, config.BackoffKind!) : null;
     }
 
-    private static ResiliencePipeline<IGenericResult> BuildPipeline(
+    private static ResiliencePipeline<Result> BuildPipeline(
         PollyRetryResiliencyConfiguration config, DelayBackoffType backoff)
     {
-        var builder = new ResiliencePipelineBuilder<IGenericResult>();
+        var builder = new ResiliencePipelineBuilder<Result>();
 
         if (config.TimeoutSeconds.HasValue)
         {
             builder.AddTimeout(TimeSpan.FromSeconds(config.TimeoutSeconds.Value));
         }
 
-        builder.AddRetry(new RetryStrategyOptions<IGenericResult>
+        builder.AddRetry(new RetryStrategyOptions<Result>
         {
             MaxRetryAttempts = config.MaxRetries!.Value,
             Delay = TimeSpan.FromMilliseconds(config.BaseDelayMs!.Value),
             MaxDelay = TimeSpan.FromMilliseconds(config.MaxDelayMs!.Value),
             BackoffType = backoff,
             UseJitter = config.JitterPercent.HasValue && config.JitterPercent.Value > 0,
-            ShouldHandle = new PredicateBuilder<IGenericResult>()
+            ShouldHandle = new PredicateBuilder<Result>()
                 .Handle<ResiliencyRetryException>()
         });
 

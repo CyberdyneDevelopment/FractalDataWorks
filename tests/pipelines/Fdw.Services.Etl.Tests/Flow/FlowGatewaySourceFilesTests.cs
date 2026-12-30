@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data.RowSources.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
@@ -26,18 +26,18 @@ public sealed class FlowGatewaySourceFilesTests
 
     private static Dictionary<string, object?> Other(int id, string title) => new() { ["Id"] = id, ["Title"] = title };
 
-    // A gateway that reads a declared container at another address: the file named answers its rows a page at a time, as the paging asks.
+    // A gateway that reads a declared container at another address: the file named opens as one stable read of its rows (FDW-4911).
     private static IEtlDataGateway Gateway(Dictionary<string, List<Dictionary<string, object?>>> files, List<string> reads)
     {
         var gateway = new Mock<IEtlDataGateway>();
         gateway
-            .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget _, string? path, string? name, CancellationToken _) =>
             {
-                var paging = ((QueryCommand<Dictionary<string, object?>>)command).Paging!;
-                reads.Add($"{name}@{paging.Skip}");
-                IEnumerable<Dictionary<string, object?>> page = files[name!].Skip(paging.Skip).Take(paging.Take ?? int.MaxValue).ToList();
-                return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(page));
+                ((IQueryCommand)command).Paging.ShouldBeNull();
+                reads.Add($"open {name}");
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([.. files[name!]], reads)));
             });
         return gateway.Object;
     }
@@ -52,14 +52,14 @@ public sealed class FlowGatewaySourceFilesTests
             new() { ["a.csv"] = [Row(1, "x"), Row(2, "y"), Row(3, "z")], ["b.csv"] = [Row(4, "p"), Row(5, "q")] }, reads);
         var (sink, rows) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForContainerFiles("src", gateway, "Landing", "inbound", "Orders", pageSize: 2, files: ["a.csv", "b.csv"]), sink],
+            [FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", gateway, "Landing", "inbound", "Orders", pageSize: 2, files: ["a.csv", "b.csv"]), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe([1, 2, 3, 4, 5]);
-        reads.ShouldBe(["a.csv@0", "a.csv@2", "b.csv@0", "b.csv@2"]);
+        reads.ShouldBe(["open a.csv", "closed after 3", "open b.csv", "closed after 2"]);
     }
 
     [Fact]
@@ -72,14 +72,14 @@ public sealed class FlowGatewaySourceFilesTests
             new() { ["a.csv"] = [Row(1, "x"), Row(2, "y"), Row(3, "z")], ["b.csv"] = [Row(4, "p"), Row(5, "q"), Row(6, "r")], ["c.csv"] = [Row(7, "s")] }, reads);
         var (sink, rows) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForContainerFiles("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv", "c.csv"], rowCap: 4), sink],
+            [FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv", "c.csv"], rowCap: 4), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe([1, 2, 3, 4]);
-        reads.ShouldNotContain(read => read.StartsWith("c.csv", StringComparison.Ordinal));
+        reads.ShouldBe(["open a.csv", "closed after 3", "open b.csv", "closed after 1"]);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class FlowGatewaySourceFilesTests
         var gateway = Gateway(new() { ["a.csv"] = [Row(1, "x")], ["b.csv"] = [Other(2, "t")] }, reads);
         var (sink, _) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForContainerFiles("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv"]), sink],
+            [FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv"]), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
@@ -112,7 +112,7 @@ public sealed class FlowGatewaySourceFilesTests
         var plain = new PagedSourceGateway([], []).Provider.ByName("Main")!;
         var etl = Gateway(new(), new());
 
-        Should.Throw<ArgumentException>(() => FlowGatewaySource.ForContainerFiles("src", plain, "Landing", null, "Orders", 10, ["a.csv"]));
-        Should.Throw<ArgumentOutOfRangeException>(() => FlowGatewaySource.ForContainerFiles("src", etl, "Landing", null, "Orders", 10, []));
+        Should.Throw<ArgumentException>(() => FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", plain, "Landing", null, "Orders", 10, ["a.csv"]));
+        Should.Throw<ArgumentOutOfRangeException>(() => FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", etl, "Landing", null, "Orders", 10, []));
     }
 }

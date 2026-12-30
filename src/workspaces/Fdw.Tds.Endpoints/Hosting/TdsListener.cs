@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Tds.Endpoints.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -37,7 +38,7 @@ public sealed class TdsListener : BackgroundService
 
     private readonly ITdsEndpointOptionsSource _source;
     private readonly IServiceScopeFactory _scopes;
-    private readonly ILogger _logger;
+    private readonly ILogger<TdsListener> _logger;
     private readonly ConcurrentDictionary<int, Task> _connections = new();
     private int _issued = -1;
 
@@ -47,8 +48,8 @@ public sealed class TdsListener : BackgroundService
     /// <param name="logger">The logger.</param>
     public TdsListener(ITdsEndpointOptionsSource source, IServiceScopeFactory scopes, ILogger<TdsListener>? logger)
     {
-        _source = source ?? throw new ArgumentNullException(nameof(source));
-        _scopes = scopes ?? throw new ArgumentNullException(nameof(scopes));
+        _source = source;
+        _scopes = scopes;
         _logger = logger ?? NullLogger<TdsListener>.Instance;
     }
 
@@ -56,25 +57,25 @@ public sealed class TdsListener : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var options = await _source.Read(stoppingToken).ConfigureAwait(false);
-        if (options.IsFailure)
+        if (!options.HasSucceeded(out var optionsValue))
         {
-            var reason = TdsEndpointLog.ConfigurationInvalid(_logger, "SQL Server endpoint", "its options cannot be read");
-            throw new InvalidOperationException(reason.Message);
+            var reason = TdsEndpointLog<TdsListener>.ConfigurationInvalid(_logger, "SQL Server endpoint", $"its options cannot be read: {options.CurrentMessage}");
+            throw new InvalidOperationException(reason.Message, new UnsuccessfulResultException(options.PassUp()));
         }
 
-        using var slots = new SemaphoreSlim(options.Value!.MaximumConnections, options.Value.MaximumConnections);
-        var listener = new TcpListener(options.Value.ListenOn);
+        using var slots = new SemaphoreSlim(optionsValue!.MaximumConnections, optionsValue.MaximumConnections);
+        var listener = new TcpListener(optionsValue.ListenOn);
         listener.Start();
-        TdsEndpointLog.ListenerStarted(_logger, options.Value.ListenOn.ToString(), options.Value.Identity.ServerName);
+        TdsEndpointLog<TdsListener>.ListenerStarted(_logger, optionsValue.ListenOn.ToString(), optionsValue.Identity.ServerName);
         try
         {
-            await Accept(listener, options.Value, slots, stoppingToken).ConfigureAwait(false);
+            await Accept(listener, optionsValue, slots, stoppingToken).ConfigureAwait(false);
         }
         finally
         {
             listener.Dispose();
             await Task.WhenAll(_connections.Values).ConfigureAwait(false);
-            TdsEndpointLog.ListenerStopped(_logger, options.Value.ListenOn.ToString());
+            TdsEndpointLog<TdsListener>.ListenerStopped(_logger, optionsValue.ListenOn.ToString());
         }
     }
 
@@ -87,7 +88,7 @@ public sealed class TdsListener : BackgroundService
                 var client = await listener.AcceptTcpClientAsync(stoppingToken).ConfigureAwait(false);
                 if (!await slots.WaitAsync(0, stoppingToken).ConfigureAwait(false))
                 {
-                    TdsEndpointLog.NotSupported(_logger, $"a connection from {client.Client.RemoteEndPoint} beyond the {options.MaximumConnections} allowed");
+                    TdsEndpointLog<TdsListener>.NotSupported(_logger, $"a connection from {client.Client.RemoteEndPoint} beyond the {options.MaximumConnections} allowed");
                     client.Dispose();
                     continue;
                 }
@@ -114,15 +115,15 @@ public sealed class TdsListener : BackgroundService
             using (client)
             {
                 client.NoDelay = true;
-                TdsEndpointLog.ConnectionAccepted(_logger, $"{client.Client.RemoteEndPoint}", sessionId);
+                TdsEndpointLog<TdsListener>.ConnectionAccepted(_logger, $"{client.Client.RemoteEndPoint}", sessionId);
                 await using var network = client.GetStream();
                 var reason = await new TdsConnection(options, _scopes, _logger).Serve(network, sessionId, stoppingToken).ConfigureAwait(false);
-                TdsEndpointLog.ConnectionClosed(_logger, sessionId, reason);
+                TdsEndpointLog<TdsListener>.ConnectionClosed(_logger, sessionId, reason);
             }
         }
         catch (Exception ex)
         {
-            TdsEndpointLog.ConnectionFaulted(_logger, ex, sessionId);
+            TdsEndpointLog<TdsListener>.ConnectionFaulted(_logger, ex, sessionId);
         }
         finally
         {

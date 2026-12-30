@@ -26,7 +26,7 @@ public sealed class CredentialServiceProviderTests
         _configuration.SetupGet(c => c.Name).Returns(Name);
         _configuration.SetupGet(c => c.Implementation).Returns(Implementation);
         _implementation.Setup(i => i.Create(It.IsAny<ICredentialServiceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ICredentialService>.Success(new Mock<ICredentialService>().Object));
+            .ReturnsAsync(() => Result<ICredentialService>.Succeeded(new Mock<ICredentialService>().Object));
 
         _provider.Register(_configurations.Object);
         _provider.Register(Implementation, () => _implementation.Object);
@@ -36,14 +36,14 @@ public sealed class CredentialServiceProviderTests
     public async Task AFailedReadIsNotKeptAndTheNextCallReadsAgain()
     {
         _configurations.SetupSequence(c => c.Get(Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialServiceImplementationConfiguration>.Failure(new GenericMessage("read failed")))
-            .ReturnsAsync(GenericResult<ICredentialServiceImplementationConfiguration>.Success(_configuration.Object));
+            .ReturnsAsync(Failure.From(new GenericMessage("read failed")))
+            .ReturnsAsync(Result<ICredentialServiceImplementationConfiguration>.Succeeded(_configuration.Object));
 
         var first = await _provider.Get(Name, TestContext.Current.CancellationToken);
         var second = await _provider.Get(Name, TestContext.Current.CancellationToken);
 
         first.IsFailure.ShouldBeTrue();
-        second.IsSuccess.ShouldBeTrue(second.CurrentMessage);
+        second.HasSucceeded(out _).ShouldBeTrue(second.CurrentMessage);
         _configurations.Verify(c => c.Get(Name, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
@@ -52,7 +52,7 @@ public sealed class CredentialServiceProviderTests
     {
         using var source = new CancellationTokenSource();
         _configurations.Setup(c => c.Get(Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialServiceImplementationConfiguration>.Success(_configuration.Object));
+            .ReturnsAsync(Result<ICredentialServiceImplementationConfiguration>.Succeeded(_configuration.Object));
 
         await _provider.Get(Name, source.Token);
 
@@ -63,7 +63,7 @@ public sealed class CredentialServiceProviderTests
     public async Task EachLookupByNameReadsThroughTheBase()
     {
         _configurations.Setup(c => c.Get(Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialServiceImplementationConfiguration>.Success(_configuration.Object));
+            .ReturnsAsync(Result<ICredentialServiceImplementationConfiguration>.Succeeded(_configuration.Object));
 
         await _provider.Get(Name, TestContext.Current.CancellationToken);
         await _provider.Get(Name, TestContext.Current.CancellationToken);
@@ -77,11 +77,11 @@ public sealed class CredentialServiceProviderTests
     {
         var id = Guid.NewGuid();
         _configurations.Setup(c => c.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialServiceImplementationConfiguration>.Success(_configuration.Object));
+            .ReturnsAsync(Result<ICredentialServiceImplementationConfiguration>.Succeeded(_configuration.Object));
 
         var result = await _provider.Get(new CredentialServiceRequest(id, null), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _implementation.Verify(i => i.Create(_configuration.Object, It.IsAny<CancellationToken>()), Times.Once);
     }
 

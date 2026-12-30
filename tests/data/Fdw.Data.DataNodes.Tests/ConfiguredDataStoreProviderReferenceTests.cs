@@ -37,15 +37,16 @@ public sealed class ConfiguredDataStoreProviderReferenceTests
         store.SetupGet(s => s.Name).Returns("Warehouse");
         store.SetupGet(s => s.ConnectionId).Returns(ConnectionId);
         _configurationProvider
-            .Setup(p => p.Get("Warehouse", ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store.Object));
+            .Setup(p => p.Get("Warehouse", ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store.Object));
 
         var result = await CreateSut().GetReference("Warehouse", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(new DataStoreReference("Warehouse", ConnectionId, false));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(new DataStoreReference("Warehouse", ConnectionId, false));
         _configurationProvider.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurationProvider.Verify(p => p.Get(It.IsAny<string>(), It.Is<int>(levels => levels != ConfigurationLevels.RecordOnly), It.IsAny<CancellationToken>()), Times.Never);
+        _configurationProvider.Verify(p => p.Get(It.IsAny<string>(), It.Is<int>(levels => levels != ConfigurationLevels.RecordOnly), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         _builderSelector.VerifyNoOtherCalls();
     }
 
@@ -55,12 +56,12 @@ public sealed class ConfiguredDataStoreProviderReferenceTests
     public async Task AStoreThatIsNotThereOrNotVisibleIsNotFoundAndNothingIsBuilt()
     {
         _configurationProvider
-            .Setup(p => p.Get("Hidden", ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("not visible")));
+            .Setup(p => p.Get("Hidden", ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage("not visible")));
 
         var result = await CreateSut().GetReference("Hidden", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _builderSelector.VerifyNoOtherCalls();
     }
 
@@ -70,14 +71,14 @@ public sealed class ConfiguredDataStoreProviderReferenceTests
     public async Task AReadThatBrokeIsNotReportedAsAStoreThatIsNotThere()
     {
         // FDW-4281: the ETL gateway refuses a script on any failure that is not "missing", so a broken lookup must keep its own failure here as Get(name) does.
-        var broke = GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("the configuration read broke"));
+        var broke = Failure.From(new GenericMessage("the configuration read broke"));
         _configurationProvider
-            .Setup(p => p.Get("Warehouse", ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
+            .Setup(p => p.Get("Warehouse", ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync(broke);
 
         var result = await CreateSut().GetReference("Warehouse", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         FailureCategory.IsMissing(result).ShouldBeFalse();
         _builderSelector.VerifyNoOtherCalls();
     }
@@ -92,7 +93,7 @@ public sealed class ConfiguredDataStoreProviderReferenceTests
     {
         var result = await CreateSut().GetReference(name!, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _configurationProvider.VerifyNoOtherCalls();
         _builderSelector.VerifyNoOtherCalls();
     }

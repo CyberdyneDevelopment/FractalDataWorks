@@ -45,17 +45,17 @@ public abstract class ListConnectionTypeDefaultValuePoliciesEndpointBase : CrudL
         "Returns the default-value policy names a connection of this type can use. Empty when the type registers none.";
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<List<DefaultValuePolicySummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<DefaultValuePolicySummaryDto>>> LoadItems(CancellationToken ct)
     {
         if (HttpContext.Request.RouteValues["Type"] is not string { Length: > 0 } connectionType)
-            return Task.FromResult(GenericResult<List<DefaultValuePolicySummaryDto>>.Failure(
-                ConnectionTypeEndpointLog.ConnectionTypeRouteValueMissing(Logger)));
+            return Task.FromResult<Result<List<DefaultValuePolicySummaryDto>>>(Failure.From(ConnectionTypeEndpointLog<CrudListEndpointBase<DefaultValuePolicySummaryDto>>.ConnectionTypeRouteValueMissing(Logger)));
 
         var known = Fdw.Services.Connections.ConnectionTypes.All()
             .Any(kvp => string.Equals(kvp.Value.Name, connectionType, StringComparison.Ordinal));
         if (!known)
-            return Task.FromResult(GenericResult<List<DefaultValuePolicySummaryDto>>.Failure(
-                ConnectionTypeEndpointLog.ConnectionTypeUnknown(Logger, connectionType)));
+            return Task.FromResult<Result<List<DefaultValuePolicySummaryDto>>>(Failure.From(ConnectionTypeEndpointLog<CrudListEndpointBase<DefaultValuePolicySummaryDto>>.ConnectionTypeUnknown(Logger, connectionType)));
 
         // A known connection type with no DefaultValues entry registers no policies.
         var entry = DefaultValues.ByName(connectionType);
@@ -63,7 +63,7 @@ public abstract class ListConnectionTypeDefaultValuePoliciesEndpointBase : CrudL
             ? []
             : [.. entry.Policies.Select(p => new DefaultValuePolicySummaryDto { Name = p.Name }).OrderBy(p => p.Name, StringComparer.Ordinal)];
 
-        ConnectionTypeEndpointLog.ListedDefaultValuePolicies(Logger, connectionType, policies.Count);
-        return Task.FromResult(GenericResult<List<DefaultValuePolicySummaryDto>>.Success(policies));
+        ConnectionTypeEndpointLog<CrudListEndpointBase<DefaultValuePolicySummaryDto>>.ListedDefaultValuePolicies(Logger, connectionType, policies.Count);
+        return Task.FromResult(Result<List<DefaultValuePolicySummaryDto>>.Succeeded(policies));
     }
 }

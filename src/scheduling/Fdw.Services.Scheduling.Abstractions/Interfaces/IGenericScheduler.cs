@@ -16,6 +16,8 @@ namespace Fdw.Services.Scheduling.Abstractions;
 /// ExecutionHandler when schedules trigger. The scheduler is concerned only with timing and
 /// schedule management, not with the actual execution of processes.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGenericScheduler : IDisposable, IGenericServiceBase
 {
     /// <summary>
@@ -39,7 +41,7 @@ public interface IGenericScheduler : IDisposable, IGenericServiceBase
     /// according to its cron expression. The schedule must have a valid cron expression
     /// and reference a process that the ExecutionHandler can handle.
     /// </remarks>
-    Task<IGenericResult> Schedule(IGenericSchedule schedule, CancellationToken cancellationToken = default);
+    Task<Result> Schedule(IGenericSchedule schedule, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Removes a schedule from the scheduling engine.
@@ -51,7 +53,7 @@ public interface IGenericScheduler : IDisposable, IGenericServiceBase
     /// Once unscheduled, the schedule will no longer trigger automatic executions.
     /// Any currently executing instance triggered by this schedule will continue to run.
     /// </remarks>
-    Task<IGenericResult> Unschedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> Unschedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Temporarily pauses a schedule, preventing it from triggering.
@@ -63,7 +65,7 @@ public interface IGenericScheduler : IDisposable, IGenericServiceBase
     /// A paused schedule remains registered but will not trigger execution until resumed.
     /// The schedule's next execution time continues to be calculated but is not acted upon.
     /// </remarks>
-    Task<IGenericResult> PauseSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> PauseSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resumes a previously paused schedule.
@@ -75,7 +77,7 @@ public interface IGenericScheduler : IDisposable, IGenericServiceBase
     /// A resumed schedule will immediately recalculate its next execution time and
     /// begin triggering according to its cron expression.
     /// </remarks>
-    Task<IGenericResult> ResumeSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> ResumeSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves all schedules currently registered with the scheduler.
@@ -88,7 +90,7 @@ public interface IGenericScheduler : IDisposable, IGenericServiceBase
     /// The results can be filtered to show only active schedules or include all schedules
     /// regardless of their state.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyCollection<IGenericSchedule>>> GetSchedules(bool includeInactive = true, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyCollection<IGenericSchedule>>> GetSchedules(bool includeInactive = true, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves a specific schedule by its identifier.
@@ -100,7 +102,7 @@ public interface IGenericScheduler : IDisposable, IGenericServiceBase
     /// This method allows lookup of individual schedules for inspection or management.
     /// Returns null if no schedule with the specified identifier exists.
     /// </remarks>
-    Task<IGenericResult<IGenericSchedule?>> GetSchedule(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result<IGenericSchedule?>> GetSchedule(string scheduleId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Immediately triggers a scheduled process, bypassing the normal schedule timing.
@@ -113,5 +115,5 @@ public interface IGenericScheduler : IDisposable, IGenericServiceBase
     /// its next scheduled time. The schedule itself remains unchanged and will continue
     /// to trigger at its normal intervals. The execution is handled by the ExecutionHandler.
     /// </remarks>
-    Task<IGenericResult> TriggerNow(string scheduleId, CancellationToken cancellationToken = default);
+    Task<Result> TriggerNow(string scheduleId, CancellationToken cancellationToken = default);
 }

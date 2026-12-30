@@ -22,7 +22,7 @@ public class AttachWorkspaceResourceRefusalTests
         var result = await new Probe().Attach("Quakes", "Spreadsheet");
 
         result.IsFailure.ShouldBeTrue();
-        result.Code!.Name.ShouldBe("WorkspaceResourceKindUnknown");
+        result.Code!.Name.ShouldBe("WorkspaceItemTypeUnknown");
         var shown = result.Code.FormatClientMessage(result.Details).ShouldNotBeNull();
         shown.ShouldContain("resourceType 'Spreadsheet'");
         shown.ShouldContain("DataView");
@@ -34,7 +34,7 @@ public class AttachWorkspaceResourceRefusalTests
         var result = await new Probe().Label("Quakes", "Pipeline");
 
         result.IsFailure.ShouldBeTrue();
-        result.Code!.Name.ShouldBe("WorkspaceResourceKindNotAttachable");
+        result.Code!.Name.ShouldBe("WorkspaceItemTypeNotAttachable");
         result.Code.FormatClientMessage(result.Details)
             .ShouldBe("Workspace 'Quakes' rejected: a Pipeline cannot be attached yet; its kind is registered but no label resolver is wired for it");
     }
@@ -47,10 +47,10 @@ public class AttachWorkspaceResourceRefusalTests
         {
         }
 
-        public Task<IGenericResult<WorkspaceMapNodeDto>> Attach(string workspace, string kind)
+        public Task<Result<WorkspaceMapNodeDto>> Attach(string workspace, string kind)
             => Create(new AttachWorkspaceResourceRequest { Name = workspace, ResourceType = kind, ResourceId = Guid.NewGuid(), Relationship = "Uses" }, CancellationToken.None);
 
-        public Task<IGenericResult<string>> Label(string workspace, string kind)
+        public Task<Result<string>> Label(string workspace, string kind)
             => ResolveResourceLabel(workspace, kind, Guid.NewGuid(), CancellationToken.None);
     }
 }

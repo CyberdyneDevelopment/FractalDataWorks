@@ -43,7 +43,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         IRoslynWorkspaceFactory? workspaceFactory = null,
         ILogger<WorkspaceManager>? logger = null)
     {
-        _sessionStore = sessionStore ?? throw new ArgumentNullException(nameof(sessionStore));
+        _sessionStore = sessionStore;
         _workspaceFactory = workspaceFactory ?? DefaultWorkspaceFactory;
         _logger = logger ?? NullLogger<WorkspaceManager>.Instance;
     }
@@ -52,14 +52,15 @@ public sealed class WorkspaceManager : IWorkspaceManager
     public int WorkspaceCount => _workspaces.Count;
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<Guid>> LoadWorkspace(string solutionPath, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(21001, 31005, 71000, 71006, 91001)]
+    public async Task<Result<Guid>> LoadWorkspace(string solutionPath, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(solutionPath))
-            return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("SolutionPathRequired"));
+            return Failure.From(WorkspaceResultCodes.ByName("SolutionPathRequired"), _logger);
 
         if (!File.Exists(solutionPath))
-            return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"),
+            return Failure.From(
+                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
                 ResultDetails.Create("SolutionPath", solutionPath));
 
         await _loadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -67,7 +68,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
         {
             var workspaceId = Guid.NewGuid();
 
-            WorkspaceManagementLog.WorkspaceLoading(_logger, solutionPath);
+            WorkspaceManagementLog<WorkspaceManager>.WorkspaceLoading(_logger, solutionPath);
 
             var workspace = await _workspaceFactory.CreateFromSolution(solutionPath, cancellationToken).ConfigureAwait(false);
 
@@ -83,19 +84,16 @@ public sealed class WorkspaceManager : IWorkspaceManager
             if (!_workspaces.TryAdd(workspaceId, managed))
             {
                 (workspace as IDisposable)?.Dispose();
-                return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("WorkspaceRegistrationFailed"));
+                return Failure.From(WorkspaceResultCodes.ByName("WorkspaceRegistrationFailed"), _logger);
             }
 
-            WorkspaceManagementLog.WorkspaceLoaded(_logger, workspaceId, managed.Name, workspace.CurrentSolution.ProjectIds.Count);
+            WorkspaceManagementLog<WorkspaceManager>.WorkspaceLoaded(_logger, workspaceId, managed.Name, workspace.CurrentSolution.ProjectIds.Count);
 
-            return GenericResult<Guid>.Success(workspaceId);
+            return Result<Guid>.Succeeded(workspaceId);
         }
         catch (Exception ex)
         {
-            WorkspaceManagementLog.WorkspaceLoadFailed(_logger, ex, solutionPath);
-            return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("WorkspaceLoadFailed"),
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceManagementLog<WorkspaceManager>.WorkspaceLoadFailed(_logger, ex, solutionPath));
         }
         finally
         {
@@ -104,40 +102,45 @@ public sealed class WorkspaceManager : IWorkspaceManager
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IRoslynWorkspace>> GetWorkspace(Guid workspaceId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31006)]
+    public Task<Result<IRoslynWorkspace>> GetWorkspace(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         if (_workspaces.TryGetValue(workspaceId, out var managed))
         {
-            return Task.FromResult(GenericResult<IRoslynWorkspace>.Success(managed.Workspace));
+            return Task.FromResult(Result<IRoslynWorkspace>.Succeeded(managed.Workspace));
         }
 
-        return Task.FromResult(GenericResult<IRoslynWorkspace>.Failure(
-            WorkspaceResultCodes.ByName("WorkspaceNotFound"),
+        return Task.FromResult<Result<IRoslynWorkspace>>(Failure.From(
+            WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger,
             ResultDetails.Create("WorkspaceId", workspaceId)));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<bool>> UnloadWorkspace(Guid workspaceId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31006)]
+    public Task<Result<bool>> UnloadWorkspace(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         if (_workspaces.TryRemove(workspaceId, out var managed))
         {
-            WorkspaceManagementLog.WorkspaceUnloading(_logger, workspaceId, managed.Name);
+            WorkspaceManagementLog<WorkspaceManager>.WorkspaceUnloading(_logger, workspaceId, managed.Name);
 
             (managed.Workspace as IDisposable)?.Dispose();
-            return Task.FromResult(GenericResult<bool>.Success(true));
+            return Task.FromResult(Result<bool>.Succeeded(true));
         }
 
-        return Task.FromResult(GenericResult<bool>.Failure(
-            WorkspaceResultCodes.ByName("WorkspaceNotFound"),
+        return Task.FromResult<Result<bool>>(Failure.From(
+            WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger,
             ResultDetails.Create("WorkspaceId", workspaceId)));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<Guid>> SaveSession(Guid workspaceId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31006)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public async Task<Result<Guid>> SaveSession(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         if (!_workspaces.TryGetValue(workspaceId, out var managed))
-            return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("WorkspaceNotFound"),
+            return Failure.From(
+                WorkspaceResultCodes.ByName("WorkspaceNotFound"), _logger,
                 ResultDetails.Create("WorkspaceId", workspaceId));
 
         var workspace = managed.Workspace;
@@ -191,42 +194,48 @@ public sealed class WorkspaceManager : IWorkspaceManager
         }
 
         var result = await _sessionStore.Save(session, cancellationToken).ConfigureAwait(false);
+        if (result.IsCancelled)
+            return result.PassUp<Guid>();
         if (!result.IsSuccess)
-            return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"),
-                ResultDetails.Create("ErrorMessage", result.CurrentMessage));
+            return result.Chain(
+                WorkspaceResultCodes.ByName("SessionSaveFailed"), _logger,
+                ResultDetails.Create("ErrorMessage", result.CurrentMessage)).PassUp<Guid>();
 
-        WorkspaceManagementLog.SessionSaved(_logger, sessionId, workspaceId, managed.Name, session.Snapshots.Count);
+        WorkspaceManagementLog<WorkspaceManager>.SessionSaved(_logger, sessionId, workspaceId, managed.Name, session.Snapshots.Count);
 
-        return GenericResult<Guid>.Success(sessionId);
+        return Result<Guid>.Succeeded(sessionId);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<Guid>> ResumeSession(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(21001)]
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public async Task<Result<Guid>> ResumeSession(Guid sessionId, CancellationToken cancellationToken = default)
     {
         var sessionResult = await _sessionStore.Load(sessionId, cancellationToken).ConfigureAwait(false);
-        if (!sessionResult.IsSuccess)
-            return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SessionLoadFailed"),
-                ResultDetails.Create("ErrorMessage", sessionResult.CurrentMessage));
-
-        var session = sessionResult.Value!;
+        if (sessionResult.IsCancelled)
+            return sessionResult.PassUp<Guid>();
+        if (!sessionResult.HasSucceeded(out var session) || session is null)
+            return sessionResult.Chain(
+                WorkspaceResultCodes.ByName("SessionLoadFailed"), _logger,
+                ResultDetails.Create("ErrorMessage", sessionResult.CurrentMessage)).PassUp<Guid>();
 
         if (!File.Exists(session.SolutionPath))
-            return GenericResult<Guid>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"),
+            return Failure.From(
+                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
                 ResultDetails.Create("SolutionPath", session.SolutionPath));
 
-        WorkspaceManagementLog.SessionResuming(_logger, sessionId, session.Name, session.SolutionPath);
+        WorkspaceManagementLog<WorkspaceManager>.SessionResuming(_logger, sessionId, session.Name, session.SolutionPath);
 
         // Load the workspace from the solution
         var loadResult = await LoadWorkspace(session.SolutionPath, cancellationToken).ConfigureAwait(false);
-        if (!loadResult.IsSuccess)
+        if (!loadResult.HasSucceeded(out var loadResultValue))
             return loadResult;
 
-        var workspaceId = loadResult.Value;
+        var workspaceId = loadResultValue;
         if (!_workspaces.TryGetValue(workspaceId, out var managed))
-            return GenericResult<Guid>.Failure(WorkspaceResultCodes.ByName("WorkspaceRetrievalFailed"));
+            return Failure.From(WorkspaceResultCodes.ByName("WorkspaceRetrievalFailed"), _logger);
 
         var workspace = managed.Workspace;
 
@@ -237,7 +246,7 @@ public sealed class WorkspaceManager : IWorkspaceManager
             workspace.ApplyDocumentChanges(
                 new Dictionary<string, string>(baselineRecord.DocumentChanges, StringComparer.Ordinal));
 
-            WorkspaceManagementLog.BaselineChangesApplied(_logger, baselineRecord.DocumentChanges.Count);
+            WorkspaceManagementLog<WorkspaceManager>.BaselineChangesApplied(_logger, baselineRecord.DocumentChanges.Count);
         }
 
         // Recreate snapshots (excluding baseline which we already applied)
@@ -246,16 +255,16 @@ public sealed class WorkspaceManager : IWorkspaceManager
             // Create the snapshot with the stored name and description
             var newSnapshotId = workspace.CreateSnapshot(snapshotRecord.Name, snapshotRecord.Description ?? string.Empty);
 
-            WorkspaceManagementLog.SnapshotRecreated(_logger, snapshotRecord.Name, newSnapshotId);
+            WorkspaceManagementLog<WorkspaceManager>.SnapshotRecreated(_logger, snapshotRecord.Name, newSnapshotId);
         }
 
-        WorkspaceManagementLog.SessionResumedWithSnapshots(
+        WorkspaceManagementLog<WorkspaceManager>.SessionResumedWithSnapshots(
             _logger,
             sessionId,
             workspaceId,
             session.Snapshots.Count(s => !string.Equals(s.Id, "baseline", StringComparison.Ordinal)));
 
-        return GenericResult<Guid>.Success(workspaceId);
+        return Result<Guid>.Succeeded(workspaceId);
     }
 
     /// <inheritdoc/>

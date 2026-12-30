@@ -60,7 +60,7 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(config, workspace: null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("SolutionPath is required");
     }
 
@@ -83,7 +83,7 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(config, workspace: null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Solution file not found");
     }
 
@@ -106,7 +106,7 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(config, workspace: null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("ModeName is required");
     }
 
@@ -129,7 +129,7 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(config, workspace: null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("is not a valid RoslynWorkspace mode");
     }
 
@@ -147,9 +147,9 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(ValidSnapshotConfig(), workspace: null);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeAssignableTo<IRoslynWorkspaceConnection>();
-        var conn = (IRoslynWorkspaceConnection)result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeAssignableTo<IRoslynWorkspaceConnection>();
+        var conn = (IRoslynWorkspaceConnection)resultValue!;
         conn.Mode.Name.ShouldBe("Snapshot");
 
         // Snapshot mode must NOT have loaded the workspace at creation time
@@ -179,9 +179,9 @@ public class RoslynWorkspaceConnectionFactoryTests
             NullLogger<RoslynWorkspaceConnection>.Instance);
 
         var result = factory.Create(ValidSnapshotConfig(), workspace: null);
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
 
-        var conn = (IRoslynWorkspaceConnection)result.Value!;
+        var conn = (IRoslynWorkspaceConnection)resultValue!;
 
         // Execute GetGraph — this should load workspace once, then dispose it
         await conn.Client.GetGraph(CancellationToken.None);
@@ -216,9 +216,9 @@ public class RoslynWorkspaceConnectionFactoryTests
             NullLogger<RoslynWorkspaceConnection>.Instance);
 
         var result = factory.Create(ValidSnapshotConfig(), workspace: null);
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
 
-        var conn = (IRoslynWorkspaceConnection)result.Value!;
+        var conn = (IRoslynWorkspaceConnection)resultValue!;
 
         cts.Cancel();
 
@@ -244,10 +244,10 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(ValidLiveConfig(), mockWorkspace.Object);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeAssignableTo<IRoslynWorkspaceConnection>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeAssignableTo<IRoslynWorkspaceConnection>();
 
-        var conn = (IRoslynWorkspaceConnection)result.Value!;
+        var conn = (IRoslynWorkspaceConnection)resultValue!;
         conn.Mode.Name.ShouldBe("Live");
 
         // The provider opens the live workspace before calling the factory; the factory never opens one.
@@ -268,7 +268,7 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(ValidLiveConfig(), workspace: null);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public class RoslynWorkspaceConnectionFactoryTests
 
         var result = factory.Create(ValidSnapshotConfig());
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNullOrEmpty();
     }
 }

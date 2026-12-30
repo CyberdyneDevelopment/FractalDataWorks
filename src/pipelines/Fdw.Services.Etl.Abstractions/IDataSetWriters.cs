@@ -22,5 +22,7 @@ public interface IDataSetWriters
     /// The data set's name (compared ignoring case) to its writers. A data set no visible pipeline writes is absent. A writer that names its data set by a placeholder
     /// (<c>{{Parameter}}</c>) is left out: its data set is only known for a run. The read costs a fixed number of statements however many pipelines there are.
     /// </returns>
-    Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>> ByDataSet(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>> ByDataSet(CancellationToken cancellationToken = default);
 }

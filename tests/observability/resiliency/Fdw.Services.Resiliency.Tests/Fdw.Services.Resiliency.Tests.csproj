@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -20,5 +19,6 @@
     <ProjectReference Include="..\..\..\..\src\observability\resiliency\Fdw.Services.Resiliency.Polly\Fdw.Services.Resiliency.Polly.csproj" />
     <ProjectReference Include="..\..\..\..\src\observability\resiliency\Fdw.Services.Resiliency.PrimaryBackup\Fdw.Services.Resiliency.PrimaryBackup.csproj" />
     <ProjectReference Include="..\..\..\..\src\observability\resiliency\Fdw.Services.Resiliency.RetryNotify\Fdw.Services.Resiliency.RetryNotify.csproj" />
+    <ProjectReference Include="..\..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
 </Project>

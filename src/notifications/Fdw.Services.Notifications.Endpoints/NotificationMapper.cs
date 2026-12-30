@@ -1,3 +1,4 @@
+using Fdw.Configuration;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Notifications.Configuration;
 
@@ -11,7 +12,7 @@ public static class NotificationMapper
 {
     /// <summary>Maps an implementation record, as read by name, to the detail the get answers.</summary>
     /// <param name="notification">The implementation record the provider read.</param>
-    /// <returns>The detail, carrying the stored enabled flag and secret names.</returns>
+    /// <returns>The detail, carrying the stored enabled flag and secret names, and the description of a notification whose kind keeps one.</returns>
     public static NotificationDetailDto ToDetail(INotificationImplementationConfiguration notification) => new()
     {
         Id = notification.Id,
@@ -20,7 +21,7 @@ public static class NotificationMapper
         IsEnabled = notification.IsEnabled,
         SecretManagerName = notification.SecretManagerName,
         SecretKeyName = notification.SecretKeyName,
-        Description = notification.Description
+        Description = (notification as IDescribedConfiguration)?.Description
     };
 
     /// <summary>Maps a domain row, as read by the list, to the summary the list answers.</summary>

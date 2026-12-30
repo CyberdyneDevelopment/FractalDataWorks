@@ -31,10 +31,11 @@ public sealed class ConstantNode : CalculationNodeBase
         node.Flag.HasValue ? typeof(bool) : typeof(decimal);
 
     /// <inheritdoc />
-    public override IGenericResult Check(CalculationNode node, ICalculationScope scope) =>
+    [ReturnsResultCodes(22012)]
+    public override Result Check(CalculationNode node, ICalculationScope scope) =>
         node.Value.HasValue != node.Flag.HasValue
-            ? GenericResult.Success()
-            : Invalid(node, "a Constant needs exactly one of a number or a flag");
+            ? Result.Succeeded()
+            : Invalid(node, scope, "a Constant needs exactly one of a number or a flag");
 
     /// <inheritdoc />
     public override Expression Emit(NodeEmission emission)

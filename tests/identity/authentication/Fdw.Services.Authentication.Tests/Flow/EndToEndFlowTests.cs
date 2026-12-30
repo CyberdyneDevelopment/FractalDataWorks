@@ -40,8 +40,8 @@ public sealed class EndToEndFlowTests
 
         public SecurityKey Key => _credentials.Key;
 
-        public Task<IGenericResult<SigningCredentials>> Current(CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<SigningCredentials>.Success(_credentials));
+        public Task<Result<SigningCredentials>> Current(CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<SigningCredentials>.Succeeded(_credentials));
     }
 
     private static HostileStep Proves(string method) => new()
@@ -118,12 +118,13 @@ public sealed class EndToEndFlowTests
             new StaticFlowProvider(flow),
             steps.Lookup,
             new Mock<ITenantProvider>().Object,
-            new RecordingSignIns());
+            new Mock<ITenantAccess>().Object,
+            new RecordingSignIns(), new NothingEndedRecheck());
 
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var issued = ((FlowResult.Completed)result.Value!).Token;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var issued = ((FlowResult.Completed)resultValue!).Token;
 
         var validated = await new JsonWebTokenHandler().ValidateTokenAsync(issued.AccessToken,
             new TokenValidationParameters
@@ -227,12 +228,13 @@ public sealed class EndToEndFlowTests
             new StaticFlowProvider(flow),
             steps.Lookup,
             new Mock<ITenantProvider>().Object,
-            new RecordingSignIns());
+            new Mock<ITenantAccess>().Object,
+            new RecordingSignIns(), new NothingEndedRecheck());
 
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        ((FlowResult.Completed)result.Value!).Token.ExpiresAt.ShouldBe(fiveMinutes);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        ((FlowResult.Completed)resultValue!).Token.ExpiresAt.ShouldBe(fiveMinutes);
     }
 
     [Fact]
@@ -294,11 +296,11 @@ public sealed class EndToEndFlowTests
         var issuer = new RecordingIssuer();
         var runner = new AuthenticationRunner(
             TestAssuranceLevels.Policy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object, new InMemoryExecutionStore(),
-            new StaticFlowProvider(flow), steps.Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns());
+            new StaticFlowProvider(flow), steps.Lookup, new Mock<ITenantProvider>().Object, new Mock<ITenantAccess>().Object, new RecordingSignIns(), new NothingEndedRecheck());
 
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         issuer.IssueCount.ShouldBe(0);
     }
 }

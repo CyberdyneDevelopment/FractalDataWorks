@@ -36,14 +36,24 @@ public abstract class SecretManagerServiceBase<TSecretCommand, TSecretManagerCon
     }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<object?>> Execute(ISecretManagerCommand managementCommand, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<object?>> Execute(ISecretManagerCommand managementCommand, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<TResult>> Execute<TResult>(ISecretManagerCommand<TResult> managementCommand, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<TResult>> Execute<TResult>(ISecretManagerCommand<TResult> managementCommand, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> ExecuteBatch(IReadOnlyList<ISecretManagerCommand> commands, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> ExecuteBatch(IReadOnlyList<ISecretManagerCommand> commands, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public abstract IGenericResult ValidateCommand(ISecretManagerCommand managementCommand);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    [ReturnsResultCodeRange(120000, 129999)]
+    public abstract Result ValidateCommand(ISecretManagerCommand managementCommand);
 }

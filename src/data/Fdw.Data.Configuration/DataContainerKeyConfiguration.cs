@@ -38,12 +38,16 @@ public sealed partial class DataContainerKeyConfiguration : IGenericConfiguratio
     public string TypeId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Logical Id of the referenced key (FK→PK linking at the key level).
+    /// Logical Id of the referenced key (FK→PK linking at the key level). A foreign key states its target by this id and by nothing else: the key belongs to one
+    /// container, so the id says the container too, and no table or key name is stored (FDW-9984). A write of a Foreign key without it, or with an id no key holds, is refused.
     /// <see langword="null"/> for non-referencing keys (PrimaryKey, Surrogate, Natural).
     /// </summary>
     public Guid? ReferencedKeyId { get; set; }
 
     /// <summary>Optional description of this key's purpose.</summary>
+    // Why [NotStored]: the description is kept in the descriptions table in the language of the caller's tenant, owned by the data store (FDW-6589), which this
+    // table cannot hold, so the column is gone; the data store provider fills it on every read that composes it. Off the mapper, it is no list field either.
+    [NotStored]
     public string? Description { get; set; }
 
     /// <summary>Whether this is the current active version.</summary>
@@ -51,18 +55,6 @@ public sealed partial class DataContainerKeyConfiguration : IGenericConfiguratio
 
     /// <summary>Whether this record has been soft-deleted.</summary>
     public bool IsDeleted { get; set; }
-
-    /// <summary>
-    /// JSON-bound: name of the referenced container (resolved to <see cref="ReferencedKeyId"/> at startup).
-    /// </summary>
-    [NotMapped]
-    public string? ReferencedContainerName { get; set; }
-
-    /// <summary>
-    /// JSON-bound: name of the referenced key on the referenced container (e.g. "PK_logical").
-    /// </summary>
-    [NotMapped]
-    public string? ReferencedKeyName { get; set; }
 
     /// <summary>
     /// JSON-bound: whether this Foreign key states that the referenced container's row OWNS the row that holds the key (FDW-4240). An owner key

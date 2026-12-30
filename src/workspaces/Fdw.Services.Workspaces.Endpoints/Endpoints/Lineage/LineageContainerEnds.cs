@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Workspaces.Endpoints;
 
 /// <summary>
-/// Adds the containers pipelines read and write directly to the lineage read (FDW-3824): a container node, and the edge that joins it to the
+/// Adds the containers pipelines read and write directly to the lineage read (FDW-3824), and those their SQL steps' scripts read and write (FDW-5457): a container node, and the edge that joins it to the
 /// pipeline, so a step from a container to a data set or the other way is a flow like any other.
 /// </summary>
 /// <remarks>
@@ -33,21 +33,34 @@ internal static class LineageContainerEnds
     /// <param name="logger">The logger.</param>
     /// <param name="ct">The cancellation token.</param>
     public static async Task Add(
-        MapState state, MapSources sources, List<MapNodeDto> nodes, List<MapEdgeDto> edges, ILogger logger, CancellationToken ct)
+        MapState state, MapSources sources, List<MapNodeDto> nodes, List<MapEdgeDto> edges, ILogger<LineageReader> logger, CancellationToken ct)
     {
         var named = state.Pipelines
             .SelectMany(pipeline => pipeline.SourceContainers.Select(container => (pipeline.Id, Container: container, Reads: true))
                 .Concat(pipeline.DestinationContainers.Select(container => (pipeline.Id, Container: container, Reads: false))))
             .Where(end => state.DataStoresByName.ContainsKey(end.Container.Store))
             .ToList();
+        var scripts = state.Pipelines
+            .SelectMany(pipeline => pipeline.Scripts.Select(script => (pipeline.Id, Script: script)))
+            .Where(step => state.DataStoresByName.ContainsKey(step.Script.DataStore))
+            .ToList();
         var stores = new Dictionary<string, IDataStoreImplementationConfiguration>(StringComparer.OrdinalIgnoreCase);
-        foreach (var storeName in named.Select(end => end.Container.Store).Distinct(StringComparer.OrdinalIgnoreCase))
+
+        // A script may use tables of the other data stores of its step's connection (FDW-9967), so those in scope are read with the stores the pipelines name.
+        var connections = scripts
+            .Where(step => state.DataStoreConnections.ContainsKey(step.Script.DataStore))
+            .Select(step => state.DataStoreConnections[step.Script.DataStore])
+            .ToHashSet();
+        foreach (var storeName in named.Select(end => end.Container.Store)
+            .Concat(scripts.Select(step => step.Script.DataStore))
+            .Concat(state.DataStoreConnections.Where(held => connections.Contains(held.Value)).Select(held => held.Key))
+            .Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var read = await sources.DataStores.Get(storeName, PathsAndContainers, ct).ConfigureAwait(false);
+            var read = await sources.Store(storeName, PathsAndContainers, ct).ConfigureAwait(false);
             var store = MapSources.Resolve(read, MapKinds.DataStore, storeName, "a pipeline", state, logger);
             if (store is null)
             {
-                if (state.Outcome.IsFailure) return;
+                if (!state.Outcome.IsSuccess) return;
                 continue;
             }
 
@@ -56,9 +69,27 @@ internal static class LineageContainerEnds
 
         foreach (var end in named)
             AddEnd(state, stores, end.Id, end.Container, end.Reads, nodes, edges, logger);
+
+        // A SQL step's script names the tables it reads and writes (FDW-5457); each is an end like a container the pipeline names.
+        foreach (var step in scripts.Where(step => stores.ContainsKey(step.Script.DataStore)))
+        {
+            foreach (var end in LineageScriptEnds.Of(step.Id, step.Script, stores[step.Script.DataStore], ConnectionStores(state, stores, step.Script.DataStore), logger))
+                AddEnd(state, stores, step.Id, end.Container, end.Reads, nodes, edges, logger);
+        }
     }
 
-    private static void AddEnd(
+    // The other data stores read for this lineage that are on a data store's connection, in name order.
+    private static List<IDataStoreImplementationConfiguration> ConnectionStores(
+        MapState state, Dictionary<string, IDataStoreImplementationConfiguration> stores, string storeName)
+        => [.. stores
+            .Where(other => !string.Equals(other.Key, storeName, StringComparison.OrdinalIgnoreCase)
+                && state.DataStoreConnections.TryGetValue(storeName, out var connection)
+                && state.DataStoreConnections.TryGetValue(other.Key, out var otherConnection)
+                && connection == otherConnection)
+            .OrderBy(other => other.Key, StringComparer.Ordinal)
+            .Select(other => other.Value)];
+
+    internal static void AddEnd(
         MapState state,
         Dictionary<string, IDataStoreImplementationConfiguration> stores,
         Guid pipelineId,
@@ -66,15 +97,20 @@ internal static class LineageContainerEnds
         bool reads,
         List<MapNodeDto> nodes,
         List<MapEdgeDto> edges,
-        ILogger logger)
+        ILogger<LineageReader> logger)
     {
         if (!stores.TryGetValue(reference.Store, out var store)) return;
 
+        // A working area counts as nothing: the end is judged by the name it states, before the store is asked for it (FDW-6391).
+        if (WorkingAreas.Contains(store, reference.Path)) return;
+
         var found = Find(store, reference);
+        if (found is { } held && WorkingAreas.Contains(store, held.Path.Name)) return;
+
         if (found is not { } container)
         {
             state.NoteUnresolved();
-            WorkspaceMapLog.ReferenceUnresolved(
+            WorkspaceMapLog<LineageReader>.ReferenceUnresolved(
                 logger, MapKinds.Container, reference.Name, $"a pipeline, in data store '{reference.Store}' path '{reference.Path}'");
             return;
         }

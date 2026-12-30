@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.Etl.Webhooks;
 using Fdw.Services.Pipelines.Webhooks;
 
@@ -20,14 +22,16 @@ public static class WebhookBodyMapper
     /// <summary>Reads the values.</summary>
     /// <param name="body">The text of the body; empty means the call carried none.</param>
     /// <param name="maps">The trigger's mappings.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The name and text of each value found, in the order of the mappings; or the refusal when the body is not JSON.</returns>
-    public static IGenericResult<IReadOnlyList<KeyValuePair<string, string>>> Map(string body, IEnumerable<WebhookTriggerParameterMapConfiguration> maps)
+    [ReturnsResultCodes(20993)]
+    public static Result<IReadOnlyList<KeyValuePair<string, string>>> Map(string body, IEnumerable<WebhookTriggerParameterMapConfiguration> maps, ILogger logger)
     {
         var supplied = new List<KeyValuePair<string, string>>();
         using var enumerator = maps.GetEnumerator();
         if (!enumerator.MoveNext() || string.IsNullOrWhiteSpace(body))
         {
-            return GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Success(supplied);
+            return Result<IReadOnlyList<KeyValuePair<string, string>>>.Succeeded(supplied);
         }
 
         JsonDocument document;
@@ -37,7 +41,7 @@ public static class WebhookBodyMapper
         }
         catch (JsonException ex)
         {
-            return WebhookCallRefusal.Of<IReadOnlyList<KeyValuePair<string, string>>>($"the body is not JSON ({ex.Message})");
+            return WebhookCallRefusal.Of<IReadOnlyList<KeyValuePair<string, string>>>($"the body is not JSON ({ex.Message})", logger);
         }
 
         using (document)
@@ -52,8 +56,18 @@ public static class WebhookBodyMapper
             while (enumerator.MoveNext());
         }
 
-        return GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Success(supplied);
+        return Result<IReadOnlyList<KeyValuePair<string, string>>>.Succeeded(supplied);
     }
+
+    // A found value as text: null and undefined are no value, a string is itself, a boolean is lower case, anything else is as written.
+    private static readonly Dictionary<JsonValueKind, Func<JsonElement, string?>> ValueTexts = new()
+    {
+        [JsonValueKind.Null] = _ => null,
+        [JsonValueKind.Undefined] = _ => null,
+        [JsonValueKind.String] = value => value.GetString(),
+        [JsonValueKind.True] = _ => "true",
+        [JsonValueKind.False] = _ => "false",
+    };
 
     private static string? Find(JsonElement root, string path)
     {
@@ -66,13 +80,6 @@ public static class WebhookBodyMapper
             }
         }
 
-        return current.ValueKind switch
-        {
-            JsonValueKind.Null or JsonValueKind.Undefined => null,
-            JsonValueKind.String => current.GetString(),
-            JsonValueKind.True => "true",
-            JsonValueKind.False => "false",
-            _ => current.GetRawText(),
-        };
+        return ValueTexts.TryGetValue(current.ValueKind, out var text) ? text(current) : current.GetRawText();
     }
 }

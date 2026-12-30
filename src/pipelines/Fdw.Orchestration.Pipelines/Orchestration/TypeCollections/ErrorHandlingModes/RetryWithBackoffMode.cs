@@ -20,7 +20,7 @@ namespace Fdw.Orchestration.TypeCollections.ErrorHandlingModes;
 /// The actual retry execution is handled by Polly via the resilience pipeline.
 /// This mode signals intent and provides configuration for the retry behavior.
 /// </remarks>
-[TypeOption(typeof(ErrorHandlingModesCollection), "RetryWithBackoff", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(ErrorHandlingModesCollection), "RetryWithBackoff")]
 public sealed class RetryWithBackoffMode : ErrorHandlingModeBase
 {
     /// <summary>
@@ -36,13 +36,14 @@ public sealed class RetryWithBackoffMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes(91002)]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(
-            GenericResult.Failure(ErrorHandlingLogger.StepAttemptFailed(
-                NullLogger.Instance, context.StepId, context.AttemptNumber, error.Message)));
+        return Task.FromResult<Result>(
+            Failure.From(ErrorHandlingLogger<RetryWithBackoffMode>.StepAttemptFailed(
+                NullLogger<RetryWithBackoffMode>.Instance, context.StepId, context.AttemptNumber, error.Message)));
     }
 }

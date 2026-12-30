@@ -31,22 +31,21 @@ public sealed class ListReferencesTranslator : RoslynCommandTranslatorBase<ListR
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<ReferenceListResult>>> Translate(
+    [ReturnsResultCodes(31015)]
+    public override Task<Result<QueryResult<ReferenceListResult>>> Translate(
         ListReferencesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ListReferencesTranslatorLog.Listing(Logger, command.ProjectName);
+        ListReferencesTranslatorLog<RoslynCommandTranslatorBase>.Listing(Logger, command.ProjectName);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            ListReferencesTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
-            return Task.FromResult<IGenericResult<QueryResult<ReferenceListResult>>>(
-                GenericResult<QueryResult<ReferenceListResult>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
+            return Task.FromResult<Result<QueryResult<ReferenceListResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -81,8 +80,8 @@ public sealed class ListReferencesTranslator : RoslynCommandTranslatorBase<ListR
             $"Found {allReferences.Count} references in {project.Name}",
             result);
 
-        ListReferencesTranslatorLog.Listed(Logger, project.Name, allReferences.Count);
+        ListReferencesTranslatorLog<RoslynCommandTranslatorBase>.Listed(Logger, project.Name, allReferences.Count);
 
-        return Task.FromResult(GenericResult<QueryResult<ReferenceListResult>>.Success(queryResult));
+        return Task.FromResult(Result<QueryResult<ReferenceListResult>>.Succeeded(queryResult));
     }
 }

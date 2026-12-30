@@ -17,14 +17,18 @@ internal sealed class ConnectionDocumentStateHistory : IDocumentStateHistory
     /// <param name="runner">Sends the commands for the store's organization.</param>
     public ConnectionDocumentStateHistory(DocumentRecordCommandRunner runner)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner = runner;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IStateChange>>> List(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IStateChange>>> List(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListStateChangesCommand(organizationId, documentId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<long>> Enter(Guid organizationId, IStateChange change, long expectedRevision, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<long>> Enter(Guid organizationId, IStateChange change, long expectedRevision, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new EnterStateCommand(organizationId, change, expectedRevision), cancellationToken);
 }

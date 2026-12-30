@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
@@ -9,10 +10,12 @@ using Fdw.Operations.Abstractions.Results;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Conventions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Web.Endpoints.Contracts;
+using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Web.RestEndpoints.Logging;
 using FdwErrorResponse = Fdw.Web.RestEndpoints.Models.ErrorResponse;
 using Microsoft.AspNetCore.Http;
@@ -51,7 +54,7 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
     private readonly IOperationDispatcher? _dispatcher;
 
     /// <summary>Initializes a new instance of the <see cref="TriggerEndpointBase{TRequest}"/> class.</summary>
-    protected TriggerEndpointBase(ILogger logger, IExecutionTracker tracker, IOperationDispatcher? dispatcher = null)
+    protected TriggerEndpointBase(ILogger<TriggerEndpointBase<TRequest>> logger, IExecutionTracker tracker, IOperationDispatcher? dispatcher = null)
     {
         Logger = logger;
         _tracker = tracker;
@@ -101,7 +104,7 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
     /// <summary>
     /// Gets the logger instance. Resolved during HandleAsync.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<TriggerEndpointBase<TRequest>> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -175,62 +178,46 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
             }
 
             // Create execution item
-            // The run belongs to the tenant the caller acts in; the tracker refuses an item with none.
+            // The run belongs to the tenant RunTenantOf states (the caller's own unless the trigger states its run's); the tracker refuses an item
+            // with none, with the empty tenant (FDW-7989), or with a tenant the caller may not change.
             var createResult = await tracker.CreateItem(
                 ItemType,
                 req.Name,
-                new ClaimsPrincipalAuthenticationContext(HttpContext.User).ActiveTenantId,
+                RunTenantOf(req),
+                subjectId: null,
+                dueAt: null,
                 parentId: null,
                 correlationId: correlationId,
                 triggerSource: triggerSource,
                 parameters: (IReadOnlyDictionary<string, object?>?)req.Parameters,
                 cancellationToken: ct).ConfigureAwait(false);
 
-            if (!createResult.IsSuccess)
+            // Why the tracker's own refusal is the answer (FDW-7989): its code says whose mistake it is. The empty tenant, no tenant and a tenant the
+            // caller may not act in are the caller's (400); a store that cannot be written is not. A fixed 500 called every one a server error.
+            if (!createResult.HasSucceeded(out var create))
             {
-                var errorMessage = createResult.FailureReason().Message;
-                var failCode = OperationsResultCodes.ByName("TriggerValidationFailed");
-                OnTriggerFailed(req.Name, errorMessage);
-                await SendResultCodeResponse(failCode, 500,
-                    ResultDetails.Create("Reason", errorMessage), ct).ConfigureAwait(false);
+                // A cancel is no failed trigger (FDW-6830): it is not reported as one, and it answers as itself, 499, from the result's own type.
+                if (createResult.IsFailure)
+                {
+                    OnTriggerFailed(req.Name, createResult.FailureReason().Message);
+                }
+
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(createResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var execution = createResult.Value!;
+            var execution = create!;
 
-            // Transition to Triggered state
-            var triggerResult = await tracker.TransitionState(
-                execution.Id,
-                ExecutionStateTypes.Triggered,
-                message: $"{ResourceName} triggered via API",
-                actor: "API:TriggerEndpoint",
-                cancellationToken: ct).ConfigureAwait(false);
-
-            if (!triggerResult.IsSuccess)
-            {
-                OnTriggerFailed(req.Name, triggerResult.FailureReason().Message);
-                // Still return the execution ID since it was created
-            }
-
-            // Dispatch if a dispatcher is registered
-            var dispatcher = _dispatcher;
-            if (dispatcher is not null)
-            {
-                var dispatchResult = await dispatcher.Dispatch(execution, ct).ConfigureAwait(false);
-                if (!dispatchResult.IsSuccess)
-                {
-                    OnTriggerFailed(req.Name, dispatchResult.FailureReason().Message);
-                }
-            }
+            var problems = await Start(execution, req.Name, ct).ConfigureAwait(false);
 
             OnTriggerAccepted(req.Name, execution.Id, correlationId);
 
             // Return 201 Created with TriggerAccepted code
-            await SendTriggerResponse(execution, correlationId, ct).ConfigureAwait(false);
+            await SendTriggerResponse(execution, correlationId, problems, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not ValidationFailureException)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<TriggerEndpointBase<TRequest>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = msg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -241,6 +228,61 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
             }, statusCode: 500)).ConfigureAwait(false);
         }
     }
+
+    // Moves the created execution to Triggered and dispatches it. The execution exists whatever happens here, so the answer stays 201 and carries what went wrong (FDW-10710).
+    private async Task<IReadOnlyList<IGenericMessage>> Start(IExecutionItem execution, string name, CancellationToken ct)
+    {
+        var problems = new List<IGenericMessage>();
+        var triggerResult = await _tracker.TransitionState(
+            execution.Id,
+            ExecutionStateTypes.Triggered,
+            message: $"{ResourceName} triggered via API",
+            actor: "API:TriggerEndpoint",
+            cancellationToken: ct).ConfigureAwait(false);
+
+        if (triggerResult.IsFailure)
+        {
+            var reason = triggerResult.FailureReason().Message;
+            OnTriggerFailed(name, reason);
+            problems.AddRange(triggerResult.Caused(WebRestEndpointsAnswerLog<TriggerEndpointBase<TRequest>>.ExecutionNotTriggered(Logger, execution.Id, ResourceName, name, reason)).Messages);
+        }
+        else if (triggerResult.IsCancelled)
+        {
+            // A cancel is no failed trigger (FDW-6830), but the caller is told of it.
+            problems.AddRange(triggerResult.Caused(WebRestEndpointsAnswerLog<TriggerEndpointBase<TRequest>>.ExecutionTriggerCancelled(Logger, execution.Id, ResourceName, name)).Messages);
+        }
+
+        if (_dispatcher is null)
+            return problems;
+
+        var dispatchResult = await _dispatcher.Dispatch(execution, ct).ConfigureAwait(false);
+        if (dispatchResult.IsFailure)
+        {
+            var reason = dispatchResult.FailureReason().Message;
+            OnTriggerFailed(name, reason);
+            problems.AddRange(dispatchResult.Caused(WebRestEndpointsAnswerLog<TriggerEndpointBase<TRequest>>.ExecutionNotDispatched(Logger, execution.Id, ResourceName, name, reason)).Messages);
+        }
+        else if (dispatchResult.IsCancelled)
+        {
+            problems.AddRange(dispatchResult.Caused(WebRestEndpointsAnswerLog<TriggerEndpointBase<TRequest>>.ExecutionDispatchCancelled(Logger, execution.Id, ResourceName, name)).Messages);
+        }
+
+        return problems;
+    }
+
+    /// <summary>
+    /// Gets the tenant the triggered run belongs to, which its execution item is recorded in (FDW-7989).
+    /// </summary>
+    /// <param name="req">The trigger request.</param>
+    /// <returns>The run's tenant, or <see langword="null"/> when there is none, which the tracker refuses.</returns>
+    /// <remarks>
+    /// The base answers the tenant the caller acts in, its token's <c>tenantId</c> claim. A trigger whose run belongs to another tenant than its caller
+    /// states that tenant here: an event trigger called by a workload, say, whose run is the global tenant's. What it states is judged by the tracker
+    /// all the same: the empty tenant is refused (OPERATIONS-21007), and so is a tenant the caller may not change (OPERATIONS-21006), so stating one
+    /// widens nothing. A caller that acts in no tenant of its own (a workload whose token states none) is accepted only when the trigger acts as a
+    /// tenant run of the run's tenant around the call, as the reference pipeline trigger does with its relayed view.
+    /// </remarks>
+    protected virtual Guid? RunTenantOf(TRequest req) => new ClaimsPrincipalAuthenticationContext(HttpContext.User).ActiveTenantId;
 
     // The caller states its own correlation id and trigger source; the endpoint makes up neither (FDW-3990).
     private async Task RefuseMissingField(TRequest req, CancellationToken ct)
@@ -255,7 +297,11 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
     /// <summary>
     /// Sends the 201 Created response. Override to customize (e.g., add Location header).
     /// </summary>
-    protected virtual Task SendTriggerResponse(IExecutionItem execution, string correlationId, CancellationToken ct)
+    /// <param name="execution">The execution created.</param>
+    /// <param name="correlationId">The correlation ID of the trigger.</param>
+    /// <param name="problems">What went wrong after the execution was created. The response shows the texts written for a client.</param>
+    /// <param name="ct">The cancellation token.</param>
+    protected virtual Task SendTriggerResponse(IExecutionItem execution, string correlationId, IReadOnlyList<IGenericMessage> problems, CancellationToken ct)
     {
         var acceptedCode = OperationsResultCodes.ByName("TriggerAccepted");
         return Send.ResponseAsync(new TriggerOperationResponse
@@ -264,7 +310,8 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
             CorrelationId = correlationId,
             State = execution.State.Name,
             IsDryRun = false,
-            Message = acceptedCode.Code
+            Message = acceptedCode.Code,
+            Warnings = [.. problems.OfType<IClientMessage>().Select(problem => problem.ClientText).Where(text => text.Length > 0)]
         }, 201, ct);
     }
 
@@ -283,7 +330,7 @@ public abstract class TriggerEndpointBase<TRequest> : Endpoint<TRequest, Trigger
                 Code = resultCode.Code,
                 Error = resultCode.MessageTemplate,
                 Details = details?.Data
-            }, statusCode: statusCode));
+            }, statusCode: statusCode)).WaitAsync(ct);
     }
 
     /// <summary>

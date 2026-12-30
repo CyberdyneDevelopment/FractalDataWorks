@@ -24,7 +24,7 @@ internal sealed class SessionAuthenticator : ISessionAuthenticator
 {
     private readonly ISessionStore _sessions;
     private readonly ITokenRevocationStore _revocations;
-    private readonly ILogger _log;
+    private readonly ILogger<SessionAuthenticator> _log;
 
     /// <summary>Initializes a new instance of the <see cref="SessionAuthenticator"/> class.</summary>
     /// <param name="sessions">Resolves the presented session.</param>
@@ -35,37 +35,38 @@ internal sealed class SessionAuthenticator : ISessionAuthenticator
         ITokenRevocationStore revocations,
         ILogger<SessionAuthenticator>? logger = null)
     {
-        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
-        _revocations = revocations ?? throw new ArgumentNullException(nameof(revocations));
+        _sessions = sessions;
+        _revocations = revocations;
         _log = logger ?? NullLogger<SessionAuthenticator>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AuthenticatedSession>> Authenticate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AuthenticatedSession>> Authenticate(
         string sessionId, string serviceName, string authenticationType, CancellationToken cancellationToken = default)
     {
         var used = await _sessions.Use(sessionId, serviceName, cancellationToken).ConfigureAwait(false);
-        if (used.IsFailure)
-            return used.ToNewResult<AuthenticatedSession>();
+        if (!used.HasSucceeded(out var usedValue))
+            return used.PassUp<AuthenticatedSession>();
 
-        if (used.Value is not { } session)
-            return GenericResult<AuthenticatedSession>.Failure(SessionLog.SessionReadReturnedNoValue(_log, serviceName));
+        if (usedValue is not { } session)
+            return Failure.From(SessionLog<SessionAuthenticator>.SessionReadReturnedNoValue(_log, serviceName));
 
         // The user-wide revocation that ends a user's bearer tokens ends their sessions too: a session
         // began at its CreatedAt exactly as a token was issued at its iat.
         var revoked = await _revocations
             .IsRevoked(session.Id, session.UserId, session.CreatedAt, cancellationToken)
             .ConfigureAwait(false);
-        if (revoked.IsFailure)
-            return revoked.ToNewResult<AuthenticatedSession>();
+        if (!revoked.HasSucceeded(out var revokedValue))
+            return revoked.PassUp<AuthenticatedSession>();
 
-        if (revoked.Value)
-            return GenericResult<AuthenticatedSession>.Failure(
-                SessionLog.SessionUserRevoked(_log, session.Id, serviceName, session.UserId));
+        if (revokedValue)
+            return Failure.From(SessionLog<SessionAuthenticator>.SessionUserRevoked(_log, session.Id, serviceName, session.UserId));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
             SessionPrincipal.Claims(session), authenticationType, ClaimDefinitions.sub.Name, ClaimDefinitions.roles.Name));
 
-        return GenericResult<AuthenticatedSession>.Success(new AuthenticatedSession(session, principal));
+        return Result<AuthenticatedSession>.Succeeded(new AuthenticatedSession(session, principal));
     }
 }

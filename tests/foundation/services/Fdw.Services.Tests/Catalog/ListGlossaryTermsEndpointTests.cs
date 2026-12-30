@@ -44,8 +44,7 @@ public class ListGlossaryTermsEndpointTests
         var provider = new Mock<IGlossaryTermVersionConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<GlossaryTermVersionDomainConfiguration>>.Success(
-                new ConfigurationPage<GlossaryTermVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(Array.Empty<GlossaryTermVersionDomainConfiguration>()))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<GlossaryTermVersionDomainConfiguration>>.Succeeded(new ConfigurationPage<GlossaryTermVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(Array.Empty<GlossaryTermVersionDomainConfiguration>()))));
         return provider.Object;
     }
 
@@ -54,7 +53,7 @@ public class ListGlossaryTermsEndpointTests
         var ancestry = new Mock<IPlaceAncestry>();
         ancestry
             .Setup(a => a.Get(PlaceKinds.Tenant, Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Tenant, Tenant, 0)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Tenant, Tenant, 0)]));
         return ancestry.Object;
     }
 
@@ -78,8 +77,7 @@ public class ListGlossaryTermsEndpointTests
         var provider = new Mock<ICategoryConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
+            .ReturnsAsync(() => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(0, rows.Length + 1, false, _ => Stream(rows))));
         return provider.Object;
     }
 
@@ -109,8 +107,7 @@ public class ListGlossaryTermsEndpointTests
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback<DomainQuery, CancellationToken>((query, _) => asked.Add(query))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>.Success(
-                new ConfigurationPage<GlossaryTermDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(rows), query.IncludeTotal ? rows.Length : null)));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<GlossaryTermDomainConfiguration>>.Succeeded(new ConfigurationPage<GlossaryTermDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(rows), query.IncludeTotal ? rows.Length : null)));
         return (provider, asked);
     }
 
@@ -125,7 +122,7 @@ public class ListGlossaryTermsEndpointTests
         IsApproved = approved,
     };
 
-    private static async Task<IGenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>> Load(
+    private static async Task<Result<ConfigurationPage<GlossaryTermDomainConfiguration>>> Load(
         Mock<IGlossaryTermConfigurationProvider> terms, string query, int skip = 0, int take = 25)
     {
         var endpoint = new Endpoint(terms.Object, Categories(), query);
@@ -142,7 +139,7 @@ public class ListGlossaryTermsEndpointTests
 
         var page = await Load(provider, string.Empty, skip: 40, take: 10);
 
-        page.IsSuccess.ShouldBeTrue();
+        page.HasSucceeded(out _).ShouldBeTrue();
         var query = asked.ShouldHaveSingleItem();
         query.Skip.ShouldBe(40);
         query.Take.ShouldBe(10);
@@ -211,15 +208,15 @@ public class ListGlossaryTermsEndpointTests
 
         var summary = await endpoint.Summarize(onThePage);
 
-        summary.IsSuccess.ShouldBeTrue();
-        summary.Value!.Name.ShouldBe("MTD");
-        summary.Value.Definition.ShouldBe("MTD defined");
-        summary.Value.Owner.ShouldBe("Finance");
-        summary.Value.StandsFor.ShouldBe("Month to date");
-        summary.Value.IsApproved.ShouldBe(true);
-        summary.Value.Category.ShouldBe("loans");
-        summary.Value.CategoryPath.ShouldBe("Finance / Loans");
-        summary.Value.VersionCount.ShouldBe(1);
+        summary.HasSucceeded(out var summaryValue).ShouldBeTrue();
+        summaryValue!.Name.ShouldBe("MTD");
+        summaryValue.Definition.ShouldBe("MTD defined");
+        summaryValue.Owner.ShouldBe("Finance");
+        summaryValue.StandsFor.ShouldBe("Month to date");
+        summaryValue.IsApproved.ShouldBe(true);
+        summaryValue.Category.ShouldBe("loans");
+        summaryValue.CategoryPath.ShouldBe("Finance / Loans");
+        summaryValue.VersionCount.ShouldBe(1);
     }
 
     [Fact]
@@ -238,7 +235,7 @@ public class ListGlossaryTermsEndpointTests
         private IQueryCollection _query;
 
         public Endpoint(IGlossaryTermConfigurationProvider provider, ICategoryConfigurationProvider categories, string query)
-            : base(NullLogger.Instance, provider, categories, NoVersions(), TenantOnly(), new Mock<IScopeAuthority>().Object, SignedInToTheTenant())
+            : base(NullLogger<ListGlossaryTermsEndpointBase>.Instance, provider, categories, NoVersions(), TenantOnly(), new Mock<IScopeAuthority>().Object, SignedInToTheTenant())
         {
             _query = Parse(query);
         }
@@ -254,13 +251,13 @@ public class ListGlossaryTermsEndpointTests
             _query = Parse(query);
             var context = new DefaultHttpContext();
             context.Request.QueryString = new QueryString(query);
-            Search = ListSearch.Parse(context, NullLogger.Instance).Value!;
+            Search = ListSearch.Parse(context, NullLogger<Endpoint>.Instance).ShouldHaveSucceeded()!;
         }
 
-        public Task<IGenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>> Page(PaginatedListRequest paging)
+        public Task<Result<ConfigurationPage<GlossaryTermDomainConfiguration>>> Page(PaginatedListRequest paging)
             => LoadPage(paging, CancellationToken.None);
 
-        public Task<IGenericResult<GlossaryTermListItem>> Summarize(GlossaryTermDomainConfiguration term)
+        public Task<Result<GlossaryTermListItem>> Summarize(GlossaryTermDomainConfiguration term)
             => ToSummary(term, CancellationToken.None);
 
         private static IQueryCollection Parse(string query)

@@ -20,7 +20,7 @@ public sealed class ConfigurationGatewayProvider : IConfigurationGatewayProvider
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ILogger<ConfigurationGatewayProvider> _logger;
-    private readonly Func<string, IGenericResult<IConfigurationGateway>>? _build;
+    private readonly Func<string, Result<IConfigurationGateway>>? _build;
 
     /// <summary>Initializes a new instance of the <see cref="ConfigurationGatewayProvider"/> class.</summary>
     /// <param name="build">Builds the gateway for a declared connection, on first request.</param>
@@ -32,7 +32,7 @@ public sealed class ConfigurationGatewayProvider : IConfigurationGatewayProvider
     /// has finished before any gateway is needed, so no host has to know that order.
     /// </remarks>
     public ConfigurationGatewayProvider(
-        Func<string, IGenericResult<IConfigurationGateway>>? build = null,
+        Func<string, Result<IConfigurationGateway>>? build = null,
         ILogger<ConfigurationGatewayProvider>? logger = null)
     {
         _build = build;
@@ -45,51 +45,50 @@ public sealed class ConfigurationGatewayProvider : IConfigurationGatewayProvider
     public int KeyChunkSize => ConfigurationGatewayTypes.KeyChunkSize;
 
     /// <inheritdoc/>
-    public IGenericResult<IConfigurationGateway> Get(string connectionName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IConfigurationGateway> Get(string connectionName)
     {
         if (string.IsNullOrWhiteSpace(connectionName))
-            return GenericResult<IConfigurationGateway>.Failure(
-                ConfigurationGatewayProviderLog.ConnectionNameMissing(_logger));
+            return Failure.From(ConfigurationGatewayProviderLog<ConfigurationGatewayProvider>.ConnectionNameMissing(_logger));
 
         if (_gateways.TryGetValue(connectionName, out var gateway))
-            return GenericResult<IConfigurationGateway>.Success(gateway);
+            return Result<IConfigurationGateway>.Succeeded(gateway);
 
         if (_build is not null)
         {
             var built = _build(connectionName);
-            if (built.IsSuccess && built.Value is not null)
+            if (built.HasSucceeded(out var builtValue) && builtValue is not null)
             {
-                _gateways.TryAdd(connectionName, built.Value);
-                return GenericResult<IConfigurationGateway>.Success(_gateways[connectionName]);
+                _gateways.TryAdd(connectionName, builtValue);
+                return Result<IConfigurationGateway>.Succeeded(_gateways[connectionName]);
             }
 
-            if (built.IsFailure)
+            if (!built.IsSuccess)
                 return built;
         }
 
         return
-            GenericResult<IConfigurationGateway>.Failure(
-                DataServiceResultCodes.ByName("NoConfigurationGateway"),
-                ResultDetails.Create("ConnectionName", connectionName, "Registered", Held()));
+            Failure.From(DataServiceResultCodes.ByName("NoConfigurationGateway"),
+                _logger, ResultDetails.Create("ConnectionName", connectionName, "Registered", Held()));
     }
 
     /// <inheritdoc />
-    public IGenericResult Register(IConfigurationGateway gateway)
+    [ReturnsResultCodes(21804, 21805, 41763)]
+    public Result Register(IConfigurationGateway gateway)
     {
         if (gateway is null)
-            return GenericResult.Failure(ConfigurationGatewayProviderLog.GatewayNull(_logger));
+            return Failure.From(ConfigurationGatewayProviderLog<ConfigurationGatewayProvider>.GatewayNull(_logger));
 
         if (string.IsNullOrWhiteSpace(gateway.ConnectionName))
-            return GenericResult.Failure(
-                ConfigurationGatewayProviderLog.GatewayNamesNoConnection(_logger, gateway.GetType().Name));
+            return Failure.From(ConfigurationGatewayProviderLog<ConfigurationGatewayProvider>.GatewayNamesNoConnection(_logger, gateway.GetType().Name));
 
         if (!_gateways.TryAdd(gateway.ConnectionName, gateway))
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("ConfigurationGatewayAlreadyRegistered"),
+            return Failure.From(DataServiceResultCodes.ByName("ConfigurationGatewayAlreadyRegistered"), _logger,
                 ResultDetails.Create("ConnectionName", gateway.ConnectionName));
 
-        ConfigurationGatewayProviderLog.GatewayRegistered(_logger, gateway.ConnectionName, gateway.GetType().Name);
-        return GenericResult.Success();
+        ConfigurationGatewayProviderLog<ConfigurationGatewayProvider>.GatewayRegistered(_logger, gateway.ConnectionName, gateway.GetType().Name);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>

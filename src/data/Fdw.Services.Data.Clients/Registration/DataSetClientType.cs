@@ -26,7 +26,7 @@ public sealed class DataSetClientType : ApiClientTypeBase<DataSetApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class DataSetClientType : ApiClientTypeBase<DataSetApiClient>
                 var logger = sp.GetService<ILogger<DataSetApiClient>>() ?? NullLogger<DataSetApiClient>.Instance;
                 return new DataSetApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

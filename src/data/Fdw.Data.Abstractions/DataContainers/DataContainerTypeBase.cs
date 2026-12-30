@@ -76,7 +76,9 @@ public abstract class DataContainerTypeBase : TypeOptionBase<DataContainerTypeBa
     public abstract IGenericConfiguration CreateDefaultConfiguration();
 
     /// <inheritdoc/>
-    public abstract IGenericResult<ContainerTypeMetadata> GetTypeMetadata(DataLocation location);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Result<ContainerTypeMetadata> GetTypeMetadata(DataLocation location);
 
 
     /// <summary>

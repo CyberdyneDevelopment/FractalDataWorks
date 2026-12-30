@@ -28,13 +28,13 @@ public sealed class ScriptedRowsTests
         table.Rows.Add(2, System.DBNull.Value);
 
         using var reader = table.CreateDataReader();
-        var rows = await ScriptedRows.Read(reader, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var rows = await ScriptedRows.Read(reader, null, NullLogger<ScriptedRowsTests>.Instance, TestContext.Current.CancellationToken);
 
-        rows.IsSuccess.ShouldBeTrue(rows.CurrentMessage);
-        rows.Value!.Count.ShouldBe(2);
-        rows.Value[0]["Id"].ShouldBe(1);
-        rows.Value[0]["name"].ShouldBe("Bills");
-        rows.Value[1]["Name"].ShouldBeNull();
+        rows.HasSucceeded(out var rowsValue).ShouldBeTrue(rows.CurrentMessage);
+        rowsValue!.Count.ShouldBe(2);
+        rowsValue[0]["Id"].ShouldBe(1);
+        rowsValue[0]["name"].ShouldBe("Bills");
+        rowsValue[1]["Name"].ShouldBeNull();
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class ScriptedRowsTests
         table.Rows.Add(1, 2);
 
         using var reader = table.CreateDataReader();
-        var rows = await ScriptedRows.Read(reader, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var rows = await ScriptedRows.Read(reader, null, NullLogger<ScriptedRowsTests>.Instance, TestContext.Current.CancellationToken);
 
         rows.IsSuccess.ShouldBeFalse();
         rows.CurrentMessage.ShouldNotBeNull().ShouldContain("ID");
@@ -63,7 +63,7 @@ public sealed class ScriptedRowsTests
         table.Rows.Add(3);
 
         using var reader = table.CreateDataReader();
-        var rows = await ScriptedRows.Read(reader, 2, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var rows = await ScriptedRows.Read(reader, 2, NullLogger<ScriptedRowsTests>.Instance, TestContext.Current.CancellationToken);
 
         rows.IsSuccess.ShouldBeFalse();
         rows.CurrentMessage.ShouldNotBeNull().ShouldContain("2 row");
@@ -79,9 +79,9 @@ public sealed class ScriptedRowsTests
         table.Rows.Add(2);
 
         using var reader = table.CreateDataReader();
-        var rows = await ScriptedRows.Read(reader, 2, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var rows = await ScriptedRows.Read(reader, 2, NullLogger<ScriptedRowsTests>.Instance, TestContext.Current.CancellationToken);
 
-        rows.IsSuccess.ShouldBeTrue(rows.CurrentMessage);
-        rows.Value!.Select(row => row["Id"]).ShouldBe([1, 2]);
+        rows.HasSucceeded(out var rowsValue).ShouldBeTrue(rows.CurrentMessage);
+        rowsValue!.Select(row => row["Id"]).ShouldBe([1, 2]);
     }
 }

@@ -8,8 +8,9 @@ namespace Fdw.Services.Data.Logging;
 /// MessageLogging for DataContainerDetailLoader operations.
 /// EventId range: 7045-7059
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class DataContainerDetailLoaderLog
+public static partial class DataContainerDetailLoaderLog<T>
 {
     /// <summary>
     /// Logs that field loading has started for a container.
@@ -19,8 +20,9 @@ public static partial class DataContainerDetailLoaderLog
     /// <param name="typeId">The type identifier of the container.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11021, Level = LogLevel.Trace,
-        Message = "[DataContainerDetailLoader] Starting field load for container {containerRowId} (typeId='{typeId}')")]
-    public static partial IGenericMessage LoadFieldsStarted(ILogger logger, string containerRowId, string typeId);
+        Message = "[DataContainerDetailLoader] Starting field load for container {containerRowId} (typeId='{typeId}')",
+        TypeCode = new[] { 'C', 'O', 'N', 'T', 'A', 'I', 'N', 'E', 'R', 'D', 'E', 'T', 'A', 'I', 'L' })]
+    public static partial IGenericMessage LoadFieldsStarted(ILogger<T> logger, string containerRowId, string typeId);
 
     /// <summary>
     /// Logs that field loading completed for a container, reporting the number of fields loaded.
@@ -31,7 +33,7 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11022, Level = LogLevel.Information,
         Message = "[DataContainerDetailLoader] Loaded {fieldCount} fields for container {containerRowId}")]
-    public static partial IGenericMessage LoadFieldsCompleted(ILogger logger, int fieldCount, string containerRowId);
+    public static partial IGenericMessage LoadFieldsCompleted(ILogger<T> logger, int fieldCount, string containerRowId);
 
     /// <summary>
     /// Logs that field loading failed for a container.
@@ -42,8 +44,9 @@ public static partial class DataContainerDetailLoaderLog
     /// <param name="error">The error describing why the field load failed.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71004, Level = LogLevel.Error,
-        Message = "[DataContainerDetailLoader] Field load failed for container {containerRowId}: {error}")]
-    public static partial IGenericMessage LoadFieldsFailed(ILogger logger, Exception exception, string containerRowId, string error);
+        Message = "[DataContainerDetailLoader] Field load failed for container {containerRowId}: {error}",
+        TypeCode = new[] { 'C', 'O', 'N', 'T', 'A', 'I', 'N', 'E', 'R', 'D', 'E', 'T', 'A', 'I', 'L' })]
+    public static partial IGenericMessage LoadFieldsFailed(ILogger<T> logger, Exception exception, string containerRowId, string error);
 
     /// <summary>
     /// Logs that key loading has started for a container.
@@ -54,7 +57,7 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11023, Level = LogLevel.Trace,
         Message = "[DataContainerDetailLoader] Starting key load for container {containerRowId} (typeId='{typeId}')")]
-    public static partial IGenericMessage LoadKeysStarted(ILogger logger, string containerRowId, string typeId);
+    public static partial IGenericMessage LoadKeysStarted(ILogger<T> logger, string containerRowId, string typeId);
 
     /// <summary>
     /// Logs that key loading completed for a container, reporting the number of keys loaded.
@@ -65,7 +68,7 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11024, Level = LogLevel.Information,
         Message = "[DataContainerDetailLoader] Loaded {keyCount} keys for container {containerRowId}")]
-    public static partial IGenericMessage LoadKeysCompleted(ILogger logger, int keyCount, string containerRowId);
+    public static partial IGenericMessage LoadKeysCompleted(ILogger<T> logger, int keyCount, string containerRowId);
 
     /// <summary>
     /// Logs that key loading failed for a container.
@@ -77,7 +80,7 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71005, Level = LogLevel.Error,
         Message = "[DataContainerDetailLoader] Key load failed for container {containerRowId}: {error}")]
-    public static partial IGenericMessage LoadKeysFailed(ILogger logger, Exception exception, string containerRowId, string error);
+    public static partial IGenericMessage LoadKeysFailed(ILogger<T> logger, Exception exception, string containerRowId, string error);
 
     /// <summary>
     /// Logs that the field cache was hit for a container.
@@ -87,7 +90,7 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11025, Level = LogLevel.Trace,
         Message = "[DataContainerDetailLoader] Cache hit for container {containerRowId} fields")]
-    public static partial IGenericMessage FieldsCacheHit(ILogger logger, string containerRowId);
+    public static partial IGenericMessage FieldsCacheHit(ILogger<T> logger, string containerRowId);
 
     /// <summary>
     /// Logs that the key cache was hit for a container.
@@ -97,7 +100,7 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11026, Level = LogLevel.Trace,
         Message = "[DataContainerDetailLoader] Cache hit for container {containerRowId} keys")]
-    public static partial IGenericMessage KeysCacheHit(ILogger logger, string containerRowId);
+    public static partial IGenericMessage KeysCacheHit(ILogger<T> logger, string containerRowId);
 
     /// <summary>
     /// Logs that a container's typeId is not an MsSql family, so empty fields are returned.
@@ -108,7 +111,7 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61005, Level = LogLevel.Warning,
         Message = "[DataContainerDetailLoader] typeId '{typeId}' is not an MsSql family — returning empty fields for container {containerRowId}")]
-    public static partial IGenericMessage FieldTypeNotSupported(ILogger logger, string typeId, string containerRowId);
+    public static partial IGenericMessage FieldTypeNotSupported(ILogger<T> logger, string typeId, string containerRowId);
 
     /// <summary>
     /// Logs that a container's typeId is not an MsSql family, so empty keys are returned.
@@ -119,5 +122,5 @@ public static partial class DataContainerDetailLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61006, Level = LogLevel.Warning,
         Message = "[DataContainerDetailLoader] typeId '{typeId}' is not an MsSql family — returning empty keys for container {containerRowId}")]
-    public static partial IGenericMessage KeyTypeNotSupported(ILogger logger, string typeId, string containerRowId);
+    public static partial IGenericMessage KeyTypeNotSupported(ILogger<T> logger, string typeId, string containerRowId);
 }

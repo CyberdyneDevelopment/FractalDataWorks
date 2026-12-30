@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 
 namespace Fdw.Services.Users.Endpoints;
 
@@ -27,4 +28,10 @@ public class ApiKeyState
 
     /// <summary>Gets or sets when the key was last used to authenticate.</summary>
     public DateTime? LastUsedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the RFC 9396 authorization details the key was created with (FDW-9649), the JSON array; <c>[]</c> for a key that has none, as
+    /// every key made before FDW-9649.
+    /// </summary>
+    public JsonElement AuthorizationDetails { get; set; }
 }

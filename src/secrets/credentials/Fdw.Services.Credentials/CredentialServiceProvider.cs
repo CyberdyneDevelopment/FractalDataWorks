@@ -29,6 +29,10 @@ public sealed class CredentialServiceProvider
           ICredentialServiceConfigurationProvider>,
       ICredentialServiceProvider
 {
+    /// <summary>Gets how this provider reads the configuration it builds a service from.</summary>
+    /// <remarks>This domain has no description fill today, so its configuration is read whole (FDW-7354).</remarks>
+    protected override ConfigurationReadOptions ReadOptions => ConfigurationReadOptions.Whole;
+
     private readonly ILogger<CredentialServiceProvider> _logger;
 
     /// <summary>
@@ -42,11 +46,13 @@ public sealed class CredentialServiceProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken cancellationToken = default)
     {
         if (request is null || (request.Id is null && string.IsNullOrWhiteSpace(request.Name)))
-            return Task.FromResult<IGenericResult<ICredentialService>>(
-                GenericResult<ICredentialService>.Failure(CredentialServiceLog.EmptyCredentialServiceRequest(_logger)));
+            return Task.FromResult<Result<ICredentialService>>(
+                Failure.From(CredentialServiceLog<CredentialServiceProvider>.EmptyCredentialServiceRequest(_logger)));
 
         if (request.Id.HasValue)
             return Get(request.Id.Value, cancellationToken);

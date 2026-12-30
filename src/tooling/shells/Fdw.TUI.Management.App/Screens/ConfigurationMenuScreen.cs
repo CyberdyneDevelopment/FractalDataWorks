@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Operations.Clients;
+using Fdw.Operations.Clients.Models;
 using Fdw.Results;
 using Fdw.Services.Authorization.Clients;
 using Fdw.Services.Authorization.Clients.Models;
@@ -17,8 +19,6 @@ using Fdw.Services.Multitenancy.Clients.Models;
 using Fdw.Services.Notifications.Clients;
 using Fdw.Services.Notifications.Endpoints;
 using Fdw.Services.Pipelines.Clients.Abstractions;
-using Fdw.Services.Quality.Clients;
-using Fdw.Services.Quality.Clients.Models;
 using Fdw.Services.Scheduling.Clients.Abstractions;
 using Fdw.Services.SecretManagers.Clients;
 using Fdw.Services.SecretManagers.Clients.Models;
@@ -77,7 +77,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     private readonly UserApiClient _userApiClient;
     private readonly RoleApiClient _roleApiClient;
     private readonly TenantApiClient _tenantApiClient;
-    private readonly QualityApiClient _qualityApiClient;
+    private readonly EvaluationApiClient _evaluationApiClient;
     private readonly ProjectApiClient _projectApiClient;
     private readonly NodeApiClient _nodeApiClient;
     private readonly IUIRenderer _renderer;
@@ -105,31 +105,13 @@ public sealed class ConfigurationMenuScreen : ScreenBase
         UserApiClient userApiClient,
         RoleApiClient roleApiClient,
         TenantApiClient tenantApiClient,
-        QualityApiClient qualityApiClient,
+        EvaluationApiClient evaluationApiClient,
         ProjectApiClient projectApiClient,
         NodeApiClient nodeApiClient,
         IUIRenderer renderer,
         IRenderContext renderContext)
         : base(console, theme, screenFactory)
     {
-        ArgumentNullException.ThrowIfNull(connectionManager);
-        ArgumentNullException.ThrowIfNull(connectionApiClient);
-        ArgumentNullException.ThrowIfNull(dataStoreApiClient);
-        ArgumentNullException.ThrowIfNull(dataSetApiClient);
-        ArgumentNullException.ThrowIfNull(pipelineClient);
-        ArgumentNullException.ThrowIfNull(secretManagerApiClient);
-        ArgumentNullException.ThrowIfNull(notificationApiClient);
-        ArgumentNullException.ThrowIfNull(scheduleClient);
-        ArgumentNullException.ThrowIfNull(settingsApiClient);
-        ArgumentNullException.ThrowIfNull(userApiClient);
-        ArgumentNullException.ThrowIfNull(roleApiClient);
-        ArgumentNullException.ThrowIfNull(tenantApiClient);
-        ArgumentNullException.ThrowIfNull(qualityApiClient);
-        ArgumentNullException.ThrowIfNull(projectApiClient);
-        ArgumentNullException.ThrowIfNull(nodeApiClient);
-        ArgumentNullException.ThrowIfNull(renderer);
-        ArgumentNullException.ThrowIfNull(renderContext);
-
         _connectionManager = connectionManager;
         _connectionApiClient = connectionApiClient;
         _dataStoreApiClient = dataStoreApiClient;
@@ -142,7 +124,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
         _userApiClient = userApiClient;
         _roleApiClient = roleApiClient;
         _tenantApiClient = tenantApiClient;
-        _qualityApiClient = qualityApiClient;
+        _evaluationApiClient = evaluationApiClient;
         _projectApiClient = projectApiClient;
         _nodeApiClient = nodeApiClient;
         _renderer = renderer;
@@ -150,7 +132,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     }
 
     /// <inheritdoc />
-    public override async Task<NavigationResult> Show()
+    public override async Task<NavigationResult> Show(CancellationToken cancellationToken = default)
     {
         RenderHeader();
 
@@ -198,7 +180,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
         Console.Write(table);
         Console.WriteLine();
 
-        var prompt = new SelectionPrompt<(string Id, string Label, string Description, Func<Task>? Load)>()
+        var prompt = new SelectionPrompt<(string Id, string Label, string Description, Func<CancellationToken, Task>? Load)>()
             .Title($"[{Theme.Colors.Primary}]Select configuration area:[/]")
             .AddChoices(choices)
             .UseConverter(c => c.Label)
@@ -206,7 +188,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
 
         var selected = Console.Prompt(prompt);
 
-        return await HandleSelection(selected).ConfigureAwait(false);
+        return await HandleSelection(selected, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -221,8 +203,8 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// call — the gate was pointing at a real design problem, not an arbitrary threshold.
     /// A null <c>Load</c> marks the terminal "back" entry.
     /// </remarks>
-    private List<(string Id, string Label, string Description, Func<Task>? Load)> BuildAreas() =>
-        new List<(string Id, string Label, string Description, Func<Task>? Load)>
+    private List<(string Id, string Label, string Description, Func<CancellationToken, Task>? Load)> BuildAreas() =>
+        new List<(string Id, string Label, string Description, Func<CancellationToken, Task>? Load)>
         {
             ("connections", "Database Connections", "Manage SQL Server, REST, and HTTP connections", ShowConnectionsList),
             ("datasets", "DataSets", "Configure data mappings and field definitions", ShowDataSetsList),
@@ -233,7 +215,7 @@ public sealed class ConfigurationMenuScreen : ScreenBase
             ("schedules", "Schedules", "Cron, interval, and one-off pipeline triggers", ShowSchedulesList),
             ("notifications", "Notifications", "Configured notification services", ShowNotificationsList),
             ("notificationrules", "Notification Rules", "Rules that decide when a notification fires", ShowNotificationRulesList),
-            ("qualityrules", "Quality Rules", "Data-quality rule definitions", ShowQualityRulesList),
+            ("evaluations", "Evaluations", "Checks and judgments, and the rules that fire on them", ShowEvaluationsList),
             ("secrets", "Secret Managers", "Azure Key Vault and secret storage", ShowSecretManagersList),
             ("serversettings", "Server Settings", "Instance-level configuration values", ShowServerSettingsList),
             ("users", "Users", "User accounts and their assigned roles", ShowUsersList),
@@ -243,14 +225,15 @@ public sealed class ConfigurationMenuScreen : ScreenBase
         };
 
     private static async Task<NavigationResult> HandleSelection(
-        (string Id, string Label, string Description, Func<Task>? Load) selected)
+        (string Id, string Label, string Description, Func<CancellationToken, Task>? Load) selected,
+        CancellationToken cancellationToken)
     {
         if (selected.Load is null)
         {
             return NavigationResult.Pop();
         }
 
-        await selected.Load().ConfigureAwait(false);
+        await selected.Load(cancellationToken).ConfigureAwait(false);
         return NavigationResult.Stay();
     }
 
@@ -258,48 +241,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's configured connections through the real API client and paints them
     /// through the render-agnostic seam — no hand-rolled console table.
     /// </summary>
-    private async Task ShowConnectionsList()
-    {
-        IReadOnlyList<ConnectionPayload>? connections = null;
-        string? error = null;
-
-        await Console.Status()
-            .Spinner(Spinner.Known.Dots)
-            .SpinnerStyle(new Style(Theme.Colors.Primary))
-            .StartAsync("Loading connections from the instance...", async _ =>
-            {
-                var result = await _connectionApiClient.GetConnections().ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    connections = result.Value;
-                }
-                else
-                {
-                    error = result.CurrentMessage;
-                }
-            }).ConfigureAwait(false);
-
-        if (error is not null)
-        {
-            RenderStatus(error, isError: true);
-            PauseForAcknowledgement();
-            return;
-        }
-
-        if (connections is null)
-        {
-            RenderStatus("The instance reported success but returned no connection data.", isError: true);
-            PauseForAcknowledgement();
-            return;
-        }
-
-        var render = await _renderer.RenderListPage(BuildConnectionsPage(connections), _renderContext).ConfigureAwait(false);
-        if (!render.Success)
-        {
-            RenderStatus(render.Error ?? throw new InvalidOperationException("A failed list page render carries no error, which ListPageResult.Failure never produces."), isError: true);
-            PauseForAcknowledgement();
-        }
-    }
+    private Task ShowConnectionsList(CancellationToken cancellationToken) =>
+        LoadAndRenderList<ConnectionPayload>(
+            "connection",
+            "Loading connections from the instance...",
+            _connectionApiClient.GetConnections,
+            BuildConnectionsPage, cancellationToken);
 
     private static ListPageModel BuildConnectionsPage(IReadOnlyList<ConnectionPayload> connections)
     {
@@ -346,12 +293,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's configured DataStores through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowDataStoresList() =>
+    private Task ShowDataStoresList(CancellationToken cancellationToken) =>
         LoadAndRenderList<DataStoreSummaryPayload>(
             "DataStore",
             "Loading data stores from the instance...",
             _dataStoreApiClient.GetDataStores,
-            BuildDataStoresPage);
+            BuildDataStoresPage, cancellationToken);
 
     private static ListPageModel BuildDataStoresPage(IReadOnlyList<DataStoreSummaryPayload> dataStores)
     {
@@ -393,12 +340,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's configured DataSets through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowDataSetsList() =>
+    private Task ShowDataSetsList(CancellationToken cancellationToken) =>
         LoadAndRenderList<DataSetSummaryPayload>(
             "DataSet",
             "Loading data sets from the instance...",
             _dataSetApiClient.GetDataSets,
-            BuildDataSetsPage);
+            BuildDataSetsPage, cancellationToken);
 
     private static ListPageModel BuildDataSetsPage(IReadOnlyList<DataSetSummaryPayload> dataSets)
     {
@@ -436,12 +383,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's configured pipelines through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowPipelinesList() =>
+    private Task ShowPipelinesList(CancellationToken cancellationToken) =>
         LoadAndRenderList<PipelineSummaryResponse>(
             "Pipeline",
             "Loading pipelines from the instance...",
             _pipelineClient.List,
-            BuildPipelinesPage);
+            BuildPipelinesPage, cancellationToken);
 
     private static ListPageModel BuildPipelinesPage(IReadOnlyList<PipelineSummaryResponse> pipelines)
     {
@@ -472,12 +419,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's configured schedules through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowSchedulesList() =>
+    private Task ShowSchedulesList(CancellationToken cancellationToken) =>
         LoadAndRenderList<ScheduleInfoDto>(
             "Schedule",
             "Loading schedules from the instance...",
             _scheduleClient.List,
-            BuildSchedulesPage);
+            BuildSchedulesPage, cancellationToken);
 
     private static ListPageModel BuildSchedulesPage(IReadOnlyList<ScheduleInfoDto> schedules)
     {
@@ -517,12 +464,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's configured secret managers through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowSecretManagersList() =>
+    private Task ShowSecretManagersList(CancellationToken cancellationToken) =>
         LoadAndRenderList<SecretManagerSummaryPayload>(
             "SecretManager",
             "Loading secret managers from the instance...",
             _secretManagerApiClient.GetSecretManagers,
-            BuildSecretManagersPage);
+            BuildSecretManagersPage, cancellationToken);
 
     private static ListPageModel BuildSecretManagersPage(IReadOnlyList<SecretManagerSummaryPayload> secretManagers)
     {
@@ -555,12 +502,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's configured notification services through the real API client and paints
     /// them through the render-agnostic seam.
     /// </summary>
-    private Task ShowNotificationsList() =>
+    private Task ShowNotificationsList(CancellationToken cancellationToken) =>
         LoadAndRenderList<NotificationSummaryDto>(
             "Notification",
             "Loading notifications from the instance...",
             _notificationApiClient.ListNotifications,
-            BuildNotificationsPage);
+            BuildNotificationsPage, cancellationToken);
 
     private static ListPageModel BuildNotificationsPage(IReadOnlyList<NotificationSummaryDto> notifications)
     {
@@ -596,12 +543,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's notification rules through the real API client and paints them through
     /// the render-agnostic seam.
     /// </summary>
-    private Task ShowNotificationRulesList() =>
+    private Task ShowNotificationRulesList(CancellationToken cancellationToken) =>
         LoadAndRenderList<NotificationRuleSummaryDto>(
             "NotificationRule",
             "Loading notification rules from the instance...",
             _notificationApiClient.ListRules,
-            BuildNotificationRulesPage);
+            BuildNotificationRulesPage, cancellationToken);
 
     private static ListPageModel BuildNotificationRulesPage(IReadOnlyList<NotificationRuleSummaryDto> rules)
     {
@@ -642,12 +589,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's server-level settings through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowServerSettingsList() =>
+    private Task ShowServerSettingsList(CancellationToken cancellationToken) =>
         LoadAndRenderList<ServerSettingResponse>(
             "ServerSetting",
             "Loading server settings from the instance...",
             _settingsApiClient.List,
-            BuildServerSettingsPage);
+            BuildServerSettingsPage, cancellationToken);
 
     private static ListPageModel BuildServerSettingsPage(IReadOnlyList<ServerSettingResponse> settings)
     {
@@ -683,12 +630,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's user accounts through the real API client and paints them through the
     /// render-agnostic seam.
     /// </summary>
-    private Task ShowUsersList() =>
+    private Task ShowUsersList(CancellationToken cancellationToken) =>
         LoadAndRenderList<UserSummaryPayload>(
             "User",
             "Loading users from the instance...",
             _userApiClient.GetUsers,
-            BuildUsersPage);
+            BuildUsersPage, cancellationToken);
 
     private static ListPageModel BuildUsersPage(IReadOnlyList<UserSummaryPayload> users)
     {
@@ -729,12 +676,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's roles through the real API client and paints them through the
     /// render-agnostic seam.
     /// </summary>
-    private Task ShowRolesList() =>
+    private Task ShowRolesList(CancellationToken cancellationToken) =>
         LoadAndRenderList<RoleSummaryPayload>(
             "Role",
             "Loading roles from the instance...",
             _roleApiClient.GetRoles,
-            BuildRolesPage);
+            BuildRolesPage, cancellationToken);
 
     private static ListPageModel BuildRolesPage(IReadOnlyList<RoleSummaryPayload> roles)
     {
@@ -769,12 +716,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's tenants through the real API client and paints them through the
     /// render-agnostic seam.
     /// </summary>
-    private Task ShowTenantsList() =>
+    private Task ShowTenantsList(CancellationToken cancellationToken) =>
         LoadAndRenderList<TenantSummaryPayload>(
             "Tenant",
             "Loading tenants from the instance...",
             ct => _tenantApiClient.GetTenants(includeInactive: true, ct),
-            BuildTenantsPage);
+            BuildTenantsPage, cancellationToken);
 
     private static ListPageModel BuildTenantsPage(IReadOnlyList<TenantSummaryPayload> tenants)
     {
@@ -807,37 +754,37 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     }
 
     /// <summary>
-    /// Fetches the instance's data-quality rules through the real API client and paints them
+    /// Fetches the instance's evaluations through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowQualityRulesList() =>
-        LoadAndRenderList<QualityRuleSummaryPayload>(
-            "Quality Rule",
-            "Loading quality rules from the instance...",
-            _qualityApiClient.GetRules,
-            BuildQualityRulesPage);
+    private Task ShowEvaluationsList(CancellationToken cancellationToken) =>
+        LoadAndRenderList<EvaluationListItemPayload>(
+            "Evaluation",
+            "Loading evaluations from the instance...",
+            ct => _evaluationApiClient.GetEvaluations([], ct),
+            BuildEvaluationsPage, cancellationToken);
 
-    private static ListPageModel BuildQualityRulesPage(IReadOnlyList<QualityRuleSummaryPayload> rules)
+    private static ListPageModel BuildEvaluationsPage(IReadOnlyList<EvaluationListItemPayload> evaluations)
     {
         var page = new ListPageModel
         {
-            Id = "config-quality-rules",
-            Title = "Quality Rules",
-            EntityTypeName = "Quality Rule",
-            Pagination = new PaginationState { TotalItems = rules.Count },
+            Id = "config-evaluations",
+            Title = "Evaluations",
+            EntityTypeName = "Evaluation",
+            Pagination = new PaginationState { TotalItems = evaluations.Count },
         };
 
         page.AddColumn(ListColumnDefinition.Create(ColumnName, "Name"));
         page.AddColumn(ListColumnDefinition.Create(ColumnDescription, "Description"));
         page.AddColumn(ListColumnDefinition.Create(ColumnEnabled, "Enabled"));
 
-        foreach (var rule in rules)
+        foreach (var evaluation in evaluations)
         {
-            var row = new ListRowModel { Id = rule.Name };
-            row.SetValue(ColumnName, rule.Name);
-            row.SetValue(ColumnDescription, rule.Description);
-            row.SetValue(ColumnEnabled, DescribeEnabled(rule.IsEnabled));
-            row.Status = DescribeEnabledStatus(rule.IsEnabled);
+            var row = new ListRowModel { Id = evaluation.Name };
+            row.SetValue(ColumnName, evaluation.Name);
+            row.SetValue(ColumnDescription, evaluation.Description ?? string.Empty);
+            row.SetValue(ColumnEnabled, DescribeEnabled(evaluation.IsEnabled));
+            row.Status = DescribeEnabledStatus(evaluation.IsEnabled);
 
             page.AddRow(row);
         }
@@ -849,12 +796,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's ETL orchestration projects through the real API client and paints
     /// them through the render-agnostic seam.
     /// </summary>
-    private Task ShowEtlProjectsList() =>
+    private Task ShowEtlProjectsList(CancellationToken cancellationToken) =>
         LoadAndRenderList<ProjectConfiguration>(
             "ETL Project",
             "Loading ETL projects from the instance...",
             _projectApiClient.ListProjects,
-            BuildEtlProjectsPage);
+            BuildEtlProjectsPage, cancellationToken);
 
     private static ListPageModel BuildEtlProjectsPage(IReadOnlyList<ProjectConfiguration> projects)
     {
@@ -888,12 +835,12 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     /// Fetches the instance's root orchestration nodes through the real API client and paints them
     /// through the render-agnostic seam.
     /// </summary>
-    private Task ShowEtlNodesList() =>
+    private Task ShowEtlNodesList(CancellationToken cancellationToken) =>
         LoadAndRenderList<OrchestrationNodeImplementationConfiguration>(
             "ETL Node",
             "Loading root orchestration nodes from the instance...",
             _nodeApiClient.ListRootNodes,
-            BuildEtlNodesPage);
+            BuildEtlNodesPage, cancellationToken);
 
     private static ListPageModel BuildEtlNodesPage(IReadOnlyList<OrchestrationNodeImplementationConfiguration> nodes)
     {
@@ -942,32 +889,18 @@ public sealed class ConfigurationMenuScreen : ScreenBase
     private async Task LoadAndRenderList<T>(
         string entityTypeName,
         string loadingMessage,
-        Func<CancellationToken, Task<IGenericResult<IReadOnlyList<T>>>> fetch,
-        Func<IReadOnlyList<T>, ListPageModel> buildPage)
+        Func<CancellationToken, Task<Result<IReadOnlyList<T>>>> fetch,
+        Func<IReadOnlyList<T>, ListPageModel> buildPage,
+        CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<T>? items = null;
-        string? error = null;
-
-        await Console.Status()
+        var loaded = await Console.Status()
             .Spinner(Spinner.Known.Dots)
             .SpinnerStyle(new Style(Theme.Colors.Primary))
-            .StartAsync(loadingMessage, async _ =>
-            {
-                var result = await fetch(default).ConfigureAwait(false);
-                if (result.IsSuccess)
-                {
-                    items = result.Value;
-                }
-                else
-                {
-                    error = result.CurrentMessage;
-                }
-            }).ConfigureAwait(false);
+            .StartAsync(loadingMessage, _ => fetch(cancellationToken)).ConfigureAwait(false);
 
-        if (error is not null)
+        if (!loaded.HasSucceeded(out var items))
         {
-            RenderStatus(error, isError: true);
-            PauseForAcknowledgement();
+            RenderLoadFailure(loaded.WithoutValue());
             return;
         }
 
@@ -978,12 +911,18 @@ public sealed class ConfigurationMenuScreen : ScreenBase
             return;
         }
 
-        var render = await _renderer.RenderListPage(buildPage(items), _renderContext).ConfigureAwait(false);
+        var render = await _renderer.RenderListPage(buildPage(items), _renderContext, cancellationToken).ConfigureAwait(false);
         if (!render.Success)
         {
             RenderStatus(render.Error ?? throw new InvalidOperationException("A failed list page render carries no error, which ListPageResult.Failure never produces."), isError: true);
             PauseForAcknowledgement();
         }
+    }
+
+    private void RenderLoadFailure(Result refusal)
+    {
+        RenderStatus(refusal.CurrentMessage ?? string.Empty, isError: true);
+        PauseForAcknowledgement();
     }
 
     private static string DescribeLastTest(bool? lastTestSuccess) => lastTestSuccess switch

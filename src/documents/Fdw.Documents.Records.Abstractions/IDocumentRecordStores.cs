@@ -13,11 +13,13 @@ namespace Fdw.Documents.Records.Abstractions;
 /// tenant holds (FDW-1581). No assignment, a grant that is gone, or a connection that is not a DocumentRecord connection with the capabilities
 /// the store needs is refused, naming the organization, never answered with another connection.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDocumentRecordStores
 {
     /// <summary>Gets an organization's document records.</summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The organization's records, or the reason there are none.</returns>
-    Task<IGenericResult<IDocumentRecordStore>> For(Guid organizationId, CancellationToken cancellationToken = default);
+    Task<Result<IDocumentRecordStore>> For(Guid organizationId, CancellationToken cancellationToken = default);
 }

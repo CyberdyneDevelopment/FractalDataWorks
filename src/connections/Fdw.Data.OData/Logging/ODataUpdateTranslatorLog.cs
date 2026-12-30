@@ -7,15 +7,16 @@ namespace Fdw.Data.OData.Logging;
 /// <summary>
 /// Message logging for <see cref="Fdw.Data.OData.ODataUpdateTranslator"/>.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("REST")]
-public static partial class ODataUpdateTranslatorLog
+public static partial class ODataUpdateTranslatorLog<T>
 {
     [MessageLogging(
         EventId = 12030,
         Level = LogLevel.Trace,
         Message = "ODataUpdateTranslator translating UpdateCommand for container '{container}'")]
     public static partial IGenericMessage Translating(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     /// <summary>
@@ -26,7 +27,7 @@ public static partial class ODataUpdateTranslatorLog
         Level = LogLevel.Debug,
         Message = "ODataUpdateTranslator resolved resource id '{resourceId}' for container '{container}'")]
     public static partial IGenericMessage ResourceIdResolved(
-        ILogger logger,
+        ILogger<T> logger,
         string container,
         string resourceId);
 
@@ -35,21 +36,21 @@ public static partial class ODataUpdateTranslatorLog
         Level = LogLevel.Information,
         Message = "ODataUpdateTranslator built PUT request for container '{container}'")]
     public static partial IGenericMessage Translated(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     [MessageLogging(
         EventId = 20000,
         Level = LogLevel.Error,
         Message = "ODataUpdateTranslator received a null container")]
-    public static partial IGenericMessage ContainerNull(ILogger logger);
+    public static partial IGenericMessage ContainerNull(ILogger<T> logger);
 
     [MessageLogging(
         EventId = 21002,
         Level = LogLevel.Error,
         Message = "ODataUpdateTranslator: container '{container}' UpdateCommand has no Data in metadata")]
     public static partial IGenericMessage UpdateDataRequired(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     [MessageLogging(
@@ -57,7 +58,7 @@ public static partial class ODataUpdateTranslatorLog
         Level = LogLevel.Error,
         Message = "ODataUpdateTranslator: cannot determine resource id for container '{container}' — need Filter or primary key in data")]
     public static partial IGenericMessage UpdateResourceIdNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     [MessageLogging(
@@ -65,7 +66,7 @@ public static partial class ODataUpdateTranslatorLog
         Level = LogLevel.Error,
         Message = "ODataUpdateTranslator failed to translate update for container '{container}': {errorMessage}")]
     public static partial IGenericMessage UpdateTranslationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         System.Exception exception,
         string container,
         string errorMessage);

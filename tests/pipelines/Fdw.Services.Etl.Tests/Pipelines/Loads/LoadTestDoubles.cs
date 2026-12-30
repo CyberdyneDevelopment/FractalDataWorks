@@ -4,6 +4,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Pipelines.Loads;
 
 namespace Fdw.Services.Etl.Tests.Pipelines.Loads;
@@ -62,7 +63,7 @@ internal static class LoadTestDoubles
         public string Domain => "File";
 
         /// <inheritdoc/>
-        public string FileName => pathValue[(pathValue.LastIndexOf('/') + 1)..];
+        public string FileName => pathValue[(pathValue.AsSpan().LastIndexOf('/') + 1)..];
 
         /// <inheritdoc/>
         public string Extension => System.IO.Path.GetExtension(FileName);
@@ -70,7 +71,7 @@ internal static class LoadTestDoubles
         /// <inheritdoc/>
         public IPath Readdress(string? pathPart, string? namePart)
         {
-            var nameAt = pathValue.LastIndexOf('/') + 1;
+            var nameAt = pathValue.AsSpan().LastIndexOf('/') + 1;
             return new StubFilePath(
                 (string.IsNullOrWhiteSpace(pathPart) ? pathValue[..nameAt] : pathPart.TrimEnd('/') + "/")
                 + (string.IsNullOrWhiteSpace(namePart) ? pathValue[nameAt..] : namePart));
@@ -82,17 +83,22 @@ internal static class LoadTestDoubles
     {
         var provider = new Mock<IDataSetConfigurationProvider>();
 
+        // The load resolver states WithoutFilledMembers now (FDW-10803); answer that overload with the by-name setup below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
+
         // A data set the test did not define is a failure, as it is from the real provider, never a null result.
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("data set not found")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("data set not found")));
         foreach (var (name, sources) in sets)
         {
             var configuration = new Mock<IDataSetImplementationConfiguration>();
             configuration.SetupGet(c => c.Sources).Returns(sources.ToList());
             provider
                 .Setup(p => p.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(configuration.Object));
+                .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(configuration.Object));
         }
 
         return provider;
@@ -108,12 +114,12 @@ internal static class LoadTestDoubles
         var provider = new Mock<IDataStoreProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Failure(new Fdw.Messages.GenericMessage("container not found")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("container not found")));
         foreach (var (store, path, name, value) in containers)
         {
             provider
                 .Setup(p => p.Get(store, path, name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataContainer>.Success(value));
+                .ReturnsAsync(Result<IDataContainer>.Succeeded(value));
         }
 
         return provider;
@@ -125,12 +131,12 @@ internal static class LoadTestDoubles
         var provider = new Mock<IConnectionProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Failure(new Fdw.Messages.GenericMessage("connection not found")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("connection not found")));
         foreach (var (id, connection) in connections)
         {
             provider
                 .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IGenericConnection>.Success(connection));
+                .ReturnsAsync(Result<IGenericConnection>.Succeeded(connection));
         }
 
         return provider;
@@ -151,8 +157,8 @@ internal static class LoadTestDoubles
     /// <summary>A connection type resolver that answers per connection id.</summary>
     internal sealed class TypeResolver(Dictionary<Guid, IConnectionType> types) : IConnectionTypeResolver
     {
-        public Task<IGenericResult<IConnectionType>> ForConnection(Guid connectionId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IConnectionType>>(GenericResult<IConnectionType>.Success(types[connectionId]));
+        public Task<Result<IConnectionType>> ForConnection(Guid connectionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IConnectionType>>(Result<IConnectionType>.Succeeded(types[connectionId]));
     }
 
     /// <summary>A transactional connection that appends what happens on it to a shared event list.</summary>
@@ -165,8 +171,14 @@ internal static class LoadTestDoubles
         /// <param name="name">The connection's name in the events.</param>
         /// <param name="events">Receives "begin:name", "exec:name:Verb", "commit:name" and "rollback:name" in order.</param>
         /// <param name="failVerb">The verb of the command whose execution fails, or <see langword="null"/> when none does.</param>
-        internal RecordingConnection(string name, List<string> events, string? failVerb = null)
+        /// <param name="answer">What a command that reports its unmatched keys answers (FDW-4988); a test that sends none leaves it out.</param>
+        /// <param name="cancelVerb">The verb of the command whose execution answers cancelled (FDW-6067), or <see langword="null"/> when none does.</param>
+        /// <param name="cancelOccurrence">Which execution of <paramref name="cancelVerb"/> answers cancelled, counted from 1; the ones before it succeed.</param>
+        internal RecordingConnection(
+            string name, List<string> events, string? failVerb = null, Func<IDataCommand, Fdw.Commands.Data.Abstractions.BulkWriteAnswer>? answer = null, string? cancelVerb = null,
+            int cancelOccurrence = 1)
         {
+            var cancelSeen = 0;
             _name = name;
             _events = events;
             Commands = [];
@@ -180,23 +192,38 @@ internal static class LoadTestDoubles
                     _events.Add($"exec:{_name}:{command.CommandType}");
                     Commands.Add(command);
                     Targets.Add(container.Path.PathValue);
+                    if (string.Equals(command.CommandType, cancelVerb, StringComparison.Ordinal) && ++cancelSeen == cancelOccurrence)
+                    {
+                        return Cancelled.From(new Fdw.Messages.GenericMessage($"{command.CommandType} cancelled"));
+                    }
+
                     return string.Equals(command.CommandType, failVerb, StringComparison.Ordinal)
-                        ? GenericResult<int>.Failure(new Fdw.Messages.GenericMessage($"{command.CommandType} failed"))
-                        : GenericResult<int>.Success(1);
+                        ? Failure.From(new Fdw.Messages.GenericMessage($"{command.CommandType} failed"))
+                        : Result<int>.Succeeded(1);
+                });
+            transaction
+                .Setup(t => t.Execute<Fdw.Commands.Data.Abstractions.BulkWriteAnswer>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IDataCommand command, IDataContainer container, CancellationToken token) =>
+                {
+                    _events.Add($"answer:{_name}:{command.CommandType}");
+                    Commands.Add(command);
+                    return answer is null
+                        ? Failure.From(new Fdw.Messages.GenericMessage("this test sends no reporting command"))
+                        : Result<BulkWriteAnswer>.Succeeded(answer(command));
                 });
             transaction
                 .Setup(t => t.Commit(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                 {
                     _events.Add($"commit:{_name}");
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
             transaction
                 .Setup(t => t.Rollback(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                 {
                     _events.Add($"rollback:{_name}");
-                    return GenericResult.Success();
+                    return Result.Succeeded();
                 });
 
             var connection = new Mock<ITransactionalDataConnection>();
@@ -205,7 +232,7 @@ internal static class LoadTestDoubles
                 .ReturnsAsync(() =>
                 {
                     _events.Add($"begin:{_name}");
-                    return GenericResult<IDataConnectionTransaction>.Success(transaction.Object);
+                    return Result<IDataConnectionTransaction>.Succeeded(transaction.Object);
                 });
             Connection = connection.Object;
         }

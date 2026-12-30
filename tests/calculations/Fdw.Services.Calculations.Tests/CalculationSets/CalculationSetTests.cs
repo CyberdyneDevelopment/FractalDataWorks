@@ -31,8 +31,8 @@ public class CalculationSetTests
     private static ICompiledCalculationSet Compile(CalculationSetDefinition definition)
     {
         var compiled = new CalculationSetCompiler().Compile(definition, Formulas, Rows);
-        compiled.IsSuccess.ShouldBeTrue(compiled.CurrentMessage);
-        return compiled.Value!;
+        compiled.HasSucceeded(out var compiledValue).ShouldBeTrue(compiled.CurrentMessage);
+        return compiledValue!;
     }
 
     private static CalculationSetDefinition Set(
@@ -54,8 +54,8 @@ public class CalculationSetTests
             Row(("TradeId", "T1"), ("Qty", 100m), ("Price", 9.99m)),
             Row(("TradeId", "T2"), ("Qty", 250m), ("Price", 4.10m))])));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var settled = result.Value!.Tables["Settled"];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var settled = resultValue!.Tables["Settled"];
         settled.Count.ShouldBe(1);
         settled[0]["TradeId"].ShouldBe("T2");
         settled[0]["Notional"].ShouldBe(1025.00m);
@@ -84,8 +84,8 @@ public class CalculationSetTests
 
         failed.IsFailure.ShouldBeTrue();
         refused.IsFailure.ShouldBeTrue();
-        dropped.IsSuccess.ShouldBeTrue(dropped.CurrentMessage);
-        dropped.Value!.Tables["PerUnit"].Select(row => row["TradeId"]).ShouldBe(["T1", "T3"]);
+        dropped.HasSucceeded(out var droppedValue).ShouldBeTrue(dropped.CurrentMessage);
+        droppedValue!.Tables["PerUnit"].Select(row => row["TradeId"]).ShouldBe(["T1", "T3"]);
         failures.Count.ShouldBe(1);
         failures[0].Output.ShouldBe("PerUnit");
         failures[0].Row["TradeId"].ShouldBe("T2");
@@ -106,8 +106,8 @@ public class CalculationSetTests
 
         var result = set.Evaluate(Row(("LoanId", "L7"), ("principal", 1200m), ("months", 3m)), Tables());
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var schedule = result.Value!.Tables["Schedule"];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var schedule = resultValue!.Tables["Schedule"];
         schedule.Select(row => row["Balance"]).ShouldBe(new object[] { 800.00m, 400.00m, 0.00m });
         schedule.Select(row => row["Payment"]).ShouldBe(new object[] { 400.00m, 400.00m, 400.00m });
     }
@@ -145,8 +145,8 @@ public class CalculationSetTests
             Row(("Counterparty", "Acme"), ("TradeId", "T2"), ("Notional", 1025.00m)),
             Row(("Counterparty", "Birch"), ("TradeId", "T3"), ("Notional", 1000.00m))])));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var statement = result.Value!.Tables["Statement"];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var statement = resultValue!.Tables["Statement"];
         statement.Count.ShouldBe(2);
         statement[0]["Counterparty"].ShouldBe("Acme");
         statement[0]["Trades"].ShouldBe(2.00m);
@@ -179,9 +179,9 @@ public class CalculationSetTests
             Row(("TradeId", "T3"), ("Region", "US"), ("Notional", 1000.00m))]), rates));
         var missing = set.Evaluate(NoScalars, Tables(("Trades", [Row(("TradeId", "T4"), ("Region", "JP"), ("Notional", 10m))]), rates));
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Tables["Fees"].Select(row => row["Amount"]).ShouldBe(new object[] { 3.59m, 2.50m });
-        found.Value.Tables["Fees"][0]["FeeName"].ShouldBe("Commission");
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue!.Tables["Fees"].Select(row => row["Amount"]).ShouldBe(new object[] { 3.59m, 2.50m });
+        foundValue.Tables["Fees"][0]["FeeName"].ShouldBe("Commission");
         missing.Code!.Name.ShouldBe("SetLookupKeyNotFound");
     }
 
@@ -196,10 +196,10 @@ public class CalculationSetTests
 
         var result = set.Evaluate(NoScalars, Tables(("Trades", [Row(("TradeId", "T2"), ("Notional", 1025.00m))])));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
         set.OutputNames.ShouldBe(new[] { "Commission", "Tax" });
-        result.Value!.Tables["Commission"][0]["Amount"].ShouldBe(3.59m);
-        result.Value.Tables["Tax"][0]["Amount"].ShouldBe(2.05m);
+        resultValue!.Tables["Commission"][0]["Amount"].ShouldBe(3.59m);
+        resultValue.Tables["Tax"][0]["Amount"].ShouldBe(2.05m);
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class CalculationSetTests
     {
         var oneRow = Set([Table("Trades", "TradeId")], [], new TableOutputDefinition("Out", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId")]));
         var set = Compile(oneRow);
-        var small = new CalculationSetCompiler().Compile(oneRow, Formulas, new SetLimits(1, 10)).Value!;
+        var small = new CalculationSetCompiler().Compile(oneRow, Formulas, new SetLimits(1, 10)).ShouldHaveSucceeded()!;
         var twoRows = Tables(("Trades", [Row(("TradeId", "a")), Row(("TradeId", "b"))]));
         var duplicate = Set([Table("Trades", "TradeId")], [], new TableOutputDefinition("Out", new EachRowSource("Trades"), [new CopyColumn("A", "TradeId"), new CopyColumn("A", "TradeId")]));
         var unknownTable = Set([], [], new TableOutputDefinition("Out", new EachRowSource("Nope"), [new CopyColumn("A", "A")]));

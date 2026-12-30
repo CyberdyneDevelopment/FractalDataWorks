@@ -9,6 +9,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Workspaces.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -33,7 +34,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// <para>
 /// Each row is a workspace holding the data set that the caller may view
 /// (<see cref="IWorkspaceAccessPolicy.MayView"/>), flagged with whether the data route would serve
-/// them rows through it (<see cref="IWorkspaceAccessPolicy.MayRead"/>). A workspace the caller may not
+/// them rows through it (<see cref="IWorkspaceAccessPolicy.MayReadItems"/>). A workspace the caller may not
 /// view is left out, not shown as refused.
 /// </para>
 /// <para>
@@ -68,14 +69,14 @@ public abstract class ListDataSetWorkspacesEndpointBase
         IDataSetVariationConfigurationProvider variations)
     {
         Logger = logger ?? NullLogger<ListDataSetWorkspacesEndpointBase>.Instance;
-        _workspaces = workspaces ?? throw new ArgumentNullException(nameof(workspaces));
-        _access = access ?? throw new ArgumentNullException(nameof(access));
-        _dataSets = dataSets ?? throw new ArgumentNullException(nameof(dataSets));
+        _workspaces = workspaces;
+        _access = access;
+        _dataSets = dataSets;
         _variations = variations;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ListDataSetWorkspacesEndpointBase> Logger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -98,46 +99,46 @@ public abstract class ListDataSetWorkspacesEndpointBase
     public override async Task HandleAsync(DataSetWorkspacesRequest req, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
-        EndpointLogger.ExecutingEndpoint(Logger, GetType().Name, nameof(DataSetWorkspacesRequest));
+        EndpointLogger<ListDataSetWorkspacesEndpointBase>.ExecutingEndpoint(Logger, GetType().Name, nameof(DataSetWorkspacesRequest));
 
         var response = await List(req.DataSetName, ct).ConfigureAwait(false);
-        if (response.IsFailure)
+        if (!response.HasSucceeded(out var responseValue))
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(response, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(response.Value!, ct).ConfigureAwait(false);
-        EndpointLogger.EndpointExecuted(Logger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        await Send.OkAsync(responseValue!, ct).ConfigureAwait(false);
+        EndpointLogger<ListDataSetWorkspacesEndpointBase>.EndpointExecuted(Logger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
-    private async Task<IGenericResult<DataSetWorkspacesResponse>> List(string dataSetName, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataSetWorkspacesResponse>> List(string dataSetName, CancellationToken ct)
     {
         var dataSetId = await VisibleDataSetId(dataSetName, ct).ConfigureAwait(false);
-        if (dataSetId.IsFailure) return dataSetId.ToNewResult<DataSetWorkspacesResponse>();
+        if (!dataSetId.HasSucceeded(out var dataSetIdValue)) return dataSetId.PassUp<DataSetWorkspacesResponse>();
 
-        var all = await _workspaces.Get(ct).ConfigureAwait(false);
-        if (all.IsFailure) return all.ToNewResult<DataSetWorkspacesResponse>();
-        if (all.Value is not { } candidates)
+        var all = await _workspaces.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
+        if (!all.HasSucceeded(out var allValue)) return all.PassUp<DataSetWorkspacesResponse>();
+        if (allValue is not { } candidates)
         {
-            return GenericResult<DataSetWorkspacesResponse>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
-                ResultDetails.Create("name", "*"));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", "*"));
         }
 
-        var varied = await VariationsOf(dataSetId.Value, ct).ConfigureAwait(false);
-        if (varied.IsFailure) return varied.ToNewResult<DataSetWorkspacesResponse>();
+        var varied = await VariationsOf(dataSetIdValue, ct).ConfigureAwait(false);
+        if (!varied.HasSucceeded(out var variedValue)) return varied.PassUp<DataSetWorkspacesResponse>();
 
         var rows = new List<DataSetWorkspaceDto>();
-        foreach (var (workspace, heldName, isVariation) in Held(candidates, dataSetId.Value, dataSetName, varied.Value!))
+        foreach (var (workspace, heldName, isVariation) in Held(candidates, dataSetIdValue, dataSetName, variedValue!))
         {
             var row = await Row(workspace, heldName, isVariation, ct).ConfigureAwait(false);
-            if (row.IsFailure) return row.ToNewResult<DataSetWorkspacesResponse>();
-            if (row.Value is { } found) rows.Add(found);
+            if (!row.HasSucceeded(out var rowValue)) return row.PassUp<DataSetWorkspacesResponse>();
+            if (rowValue is { } found) rows.Add(found);
         }
 
-        return GenericResult<DataSetWorkspacesResponse>.Success(new DataSetWorkspacesResponse
+        return Result<DataSetWorkspacesResponse>.Succeeded(new DataSetWorkspacesResponse
         {
             DataSetName = dataSetName,
             Workspaces =
@@ -149,7 +150,9 @@ public abstract class ListDataSetWorkspacesEndpointBase
     }
 
     /// <summary>The variations of the data set, read as domain rows in one query.</summary>
-    private async Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> VariationsOf(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataSetVariationDomainConfiguration>>> VariationsOf(
         Guid dataSetId, CancellationToken ct)
     {
         var page = await _variations.Get(
@@ -163,17 +166,17 @@ public abstract class ListDataSetWorkspacesEndpointBase
                         Value = dataSetId,
                     },
                 },
-                null, 0, AllVariations, false),
+                null, 0, AllVariations, false, null),
             ct).ConfigureAwait(false);
-        if (page.IsFailure) return page.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue)) return page.PassUp<IReadOnlyList<DataSetVariationDomainConfiguration>>();
 
         var rows = new List<DataSetVariationDomainConfiguration>();
-        await foreach (var row in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
+        await foreach (var row in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
             rows.Add(row);
 
-        return page.Value.Outcome.IsFailure
-            ? page.Value.Outcome.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>()
-            : GenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>.Success(rows);
+        return !pageValue.Outcome.IsSuccess
+            ? pageValue.Outcome.PassUp<IReadOnlyList<DataSetVariationDomainConfiguration>>()
+            : Result<IReadOnlyList<DataSetVariationDomainConfiguration>>.Succeeded(rows);
     }
 
     /// <summary>Each way a workspace holds the data set: attached as itself, or owning a variation of it.</summary>
@@ -195,16 +198,16 @@ public abstract class ListDataSetWorkspacesEndpointBase
     }
 
     /// <summary>Resolves the data set's id as the caller, answering 404 for one that is absent or hidden by row-level security.</summary>
-    private async Task<IGenericResult<Guid>> VisibleDataSetId(string dataSetName, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> VisibleDataSetId(string dataSetName, CancellationToken ct)
     {
         var dataSet = await _dataSets.Get(dataSetName, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet.ToNewResult<Guid>();
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp<Guid>();
 
-        return dataSet.Value is { } found
-            ? GenericResult<Guid>.Success(found.Id)
-            : GenericResult<Guid>.Failure(
-                WorkspacesResultCodes.ByName("DataSetNotVisible"), Logger,
-                ResultDetails.Create("dataSet", dataSetName));
+        return dataSetValue is { } found
+            ? Result<Guid>.Succeeded(found.Id)
+            : Failure.From(WorkspacesResultCodes.ByName("DataSetNotVisible"), Logger, ResultDetails.Create("dataSet", dataSetName));
     }
 
     /// <summary>The caller's row for one workspace; a null value when they may not view it.</summary>
@@ -212,23 +215,26 @@ public abstract class ListDataSetWorkspacesEndpointBase
     /// Refusals are answers here, not errors: the policy has logged each one. An access decision that
     /// could not be made is an error, and fails the whole lookup rather than dropping a row (FDW-937).
     /// </remarks>
-    private async Task<IGenericResult<DataSetWorkspaceDto?>> Row(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataSetWorkspaceDto?>> Row(
         IWorkspaceImplementationConfiguration workspace, string dataSetName, bool isVariation, CancellationToken ct)
     {
-        var viewable = await _access.MayView(workspace, ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(viewable)) return viewable.ToNewResult<DataSetWorkspaceDto?>();
-        if (viewable.IsFailure) return GenericResult<DataSetWorkspaceDto?>.Success(null);
+        var access = await _access.ItemAccess(workspace, ct).ConfigureAwait(false);
+        // A refusal reads as no; an undetermined answer or a cancel passes up whole (FDW-6830).
+        if (WorkspaceAccessRefusals.IsRefusal(access)) return Result<DataSetWorkspaceDto?>.NoValue();
+        if (!access.HasSucceeded(out var accessValue) || accessValue is not { } items) return access.PassUp<DataSetWorkspaceDto?>();
 
-        var queryable = await _access.MayRead(workspace, ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(queryable)) return queryable.ToNewResult<DataSetWorkspaceDto?>();
+        var rights = items.On("DataSet");
+        if (!rights.MayView) return Result<DataSetWorkspaceDto?>.NoValue();
 
-        return GenericResult<DataSetWorkspaceDto?>.Success(new DataSetWorkspaceDto
+        return Result<DataSetWorkspaceDto?>.Succeeded(new DataSetWorkspaceDto
         {
             Name = workspace.Name,
             DisplayName = workspace.DisplayName,
             DataSetName = dataSetName,
             IsVariation = isVariation,
-            CanQuery = queryable.IsSuccess,
+            CanQuery = rights.MayRead,
         });
     }
 

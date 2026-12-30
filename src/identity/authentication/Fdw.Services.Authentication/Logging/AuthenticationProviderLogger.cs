@@ -8,8 +8,9 @@ namespace Fdw.Services.Authentication.Logging;
 /// <summary>
 /// Static logger class for authentication provider operations.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION")]
-public static partial class AuthenticationProviderLogger
+public static partial class AuthenticationProviderLogger<T>
 {
     /// <summary>
     /// Logs when getting an authentication service for a specific type.
@@ -22,7 +23,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Debug,
         Message = "Getting authentication service for type: {authenticationType}")]
     public static partial IGenericMessage GettingAuthentication(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType);
 
     /// <summary>
@@ -36,7 +37,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Error,
         Message = "No factory registered for authentication type: {authenticationType}")]
     public static partial IGenericMessage NoFactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType);
 
     /// <summary>
@@ -50,7 +51,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Debug,
         Message = "Getting authentication service by configuration name: {configurationName}")]
     public static partial IGenericMessage GettingAuthenticationByConfigurationName(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -64,7 +65,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Warning,
         Message = "Authentication configuration not found: {authenticationName}")]
     public static partial IGenericMessage AuthenticationConfigurationNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationName);
 
     /// <summary>
@@ -79,7 +80,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to load configuration '{authenticationName}' for type '{typeName}'")]
     public static partial IGenericMessage ConfigurationLoadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationName,
         string typeName);
 
@@ -95,7 +96,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Information,
         Message = "Loaded authentication configuration '{authenticationName}' (type: {authenticationType})")]
     public static partial IGenericMessage AuthenticationConfigurationLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationName,
         string authenticationType);
 
@@ -111,7 +112,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Error,
         Message = "Factory for authentication '{authenticationName}' not registered in DI. Expected type: {factoryType}")]
     public static partial IGenericMessage FactoryNotRegisteredInDi(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationName,
         string factoryType);
 
@@ -127,7 +128,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Debug,
         Message = "Creating authentication service '{authenticationName}' using factory {factoryType}")]
     public static partial IGenericMessage CreatingAuthenticationWithFactory(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationName,
         string factoryType);
 
@@ -143,7 +144,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to get authentication service by name: {authenticationName}")]
     public static partial IGenericMessage GetAuthenticationByNameException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string authenticationName);
 
@@ -158,7 +159,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Debug,
         Message = "Attempting to get authentication service as type: {targetType}")]
     public static partial IGenericMessage AttemptingTypedAuthentication(
-        ILogger logger,
+        ILogger<T> logger,
         string targetType);
 
     /// <summary>
@@ -172,7 +173,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Debug,
         Message = "Successfully cast authentication service to type: {targetType}")]
     public static partial IGenericMessage AuthenticationCastSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string targetType);
 
     /// <summary>
@@ -187,7 +188,7 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Warning,
         Message = "Failed to cast authentication service to type: {targetType}. Actual type: {actualType}")]
     public static partial IGenericMessage AuthenticationCastFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string targetType,
         string actualType);
 
@@ -196,11 +197,11 @@ public static partial class AuthenticationProviderLogger
     /// </summary>
     /// <param name="logger">The logger instance.</param>
     /// <param name="count">The number of cache entries cleared.</param>
-    [LoggerMessage(
-        EventId = 7214,
+    [MessageLogging(
+        EventId = 11015,
         Level = LogLevel.Debug,
         Message = "Cleared {count} cached authentication configuration(s)")]
-    public static partial void CacheCleared(ILogger logger, int count);
+    public static partial IGenericMessage CacheCleared(ILogger<T> logger, int count);
 
     /// <summary>
     /// Logs when parent provider registration fails.
@@ -213,6 +214,6 @@ public static partial class AuthenticationProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to register parent configuration provider: {error}")]
     public static partial IGenericMessage DomainConfigurationProviderRegistrationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string error);
 }

@@ -36,51 +36,54 @@ public sealed class NotificationDispatcher : INotificationDispatcher
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<INotificationResult>> Send(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<INotificationResult>> Send(
         INotificationRequest request,
         CancellationToken cancellationToken = default)
     {
         if (!_services.TryGetValue(request.ChannelName, out var service))
         {
-            NotificationLogger.ChannelNotFound(_logger, request.ChannelName);
-            return GenericResult<INotificationResult>.Failure(
-                NotificationResultCodes.ByName("ChannelNotFound"),
-                ResultDetails.Create().With("ChannelName", request.ChannelName));
+            return Failure.From(NotificationResultCodes.ByName("ChannelNotFound"),
+                _logger, ResultDetails.Create().With("ChannelName", request.ChannelName));
         }
 
         var validationResult = service.Validate(request);
-        if (!validationResult.IsSuccess)
+        if (validationResult.IsFailure)
         {
-            var message = validationResult.FailureReason().Message;
-            NotificationLogger.ValidationFailed(_logger, message);
-            return GenericResult<INotificationResult>.Failure(
-                NotificationResultCodes.ByName("ValidationFailed"),
-                ResultDetails.Create().With("Message", message));
+            return validationResult.Chain(NotificationResultCodes.ByName("ValidationFailed"), _logger,
+                ResultDetails.Create().With("Message", validationResult.FailureReason().Message)).PassUp<INotificationResult>();
         }
 
-        NotificationLogger.SendingNotification(_logger, request.ChannelName, request.Recipients.Count);
+        if (!validationResult.IsSuccess)
+        {
+            return validationResult.PassUp<INotificationResult>();
+        }
+
+        NotificationLogger<NotificationDispatcher>.SendingNotification(_logger, request.ChannelName, request.Recipients.Count);
 
         var result = await service.Send(request, cancellationToken).ConfigureAwait(false);
 
-        if (result.IsSuccess)
+        if (result.HasSucceeded(out _))
         {
-            NotificationLogger.NotificationSent(_logger, request.RequestId, request.ChannelName);
+            NotificationLogger<NotificationDispatcher>.NotificationSent(_logger, request.RequestId, request.ChannelName);
         }
-        else
+        else if (result.IsFailure)
         {
-            NotificationLogger.NotificationFailed(_logger, request.RequestId, request.ChannelName, result.FailureReason().Message);
+            NotificationLogger<NotificationDispatcher>.NotificationFailed(_logger, request.RequestId, request.ChannelName, result.FailureReason().Message);
         }
 
         return result;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IEnumerable<INotificationResult>>> SendBatch(
+    [ReturnsResultCodes]
+    public async Task<Result<IEnumerable<INotificationResult>>> SendBatch(
         IEnumerable<INotificationRequest> requests,
         CancellationToken cancellationToken = default)
     {
         var requestList = requests.ToList();
-        NotificationLogger.SendingBatch(_logger, requestList.Count);
+        NotificationLogger<NotificationDispatcher>.SendingBatch(_logger, requestList.Count);
 
         var results = new List<INotificationResult>();
         var successCount = 0;
@@ -88,16 +91,17 @@ public sealed class NotificationDispatcher : INotificationDispatcher
 
         foreach (var request in requestList)
         {
+            // A batch its caller cancelled is returned as a cancel, never as a success holding the part sent before it (FDW-6066).
             if (cancellationToken.IsCancellationRequested)
             {
-                break;
+                return Cancelled.From(NotificationLogger<NotificationDispatcher>.BatchCancelled(_logger, results.Count, requestList.Count));
             }
 
             var result = await Send(request, cancellationToken).ConfigureAwait(false);
-            if (result.IsSuccess && result.Value != null)
+            if (result.HasSucceeded(out var resultValue) && resultValue != null)
             {
-                results.Add(result.Value);
-                if (result.Value.IsSuccess)
+                results.Add(resultValue);
+                if (resultValue.IsSuccess)
                 {
                     successCount++;
                 }
@@ -108,14 +112,14 @@ public sealed class NotificationDispatcher : INotificationDispatcher
             }
             else
             {
-                results.Add(NotificationResult.Failed(request.RequestId, result.NoValueReason().Message));
+                results.Add(NotificationResult.Failed(request.RequestId, result));
                 failCount++;
             }
         }
 
-        NotificationLogger.BatchComplete(_logger, successCount, failCount);
+        NotificationLogger<NotificationDispatcher>.BatchComplete(_logger, successCount, failCount);
 
-        return GenericResult<IEnumerable<INotificationResult>>.Success(results);
+        return Result<IEnumerable<INotificationResult>>.Succeeded(results);
     }
 
     /// <inheritdoc/>

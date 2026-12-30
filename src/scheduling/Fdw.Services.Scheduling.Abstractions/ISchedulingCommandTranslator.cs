@@ -30,7 +30,10 @@ public interface ISchedulingCommandTranslator<TNative> : ITypeOption<int>
     /// <param name="command">The scheduling command to translate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the translated native value.</returns>
-    Task<IGenericResult<TNative>> Translate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<TNative>> Translate(
         ISchedulingCommand command,
         CancellationToken cancellationToken = default);
 }

@@ -39,98 +39,103 @@ public sealed class OrganizationMembers : IOrganizationMembers
         IGrantRule grantRule,
         ILogger<OrganizationMembers>? logger)
     {
-        _scope = scope ?? throw new ArgumentNullException(nameof(scope));
-        _roles = roles ?? throw new ArgumentNullException(nameof(roles));
-        _access = access ?? throw new ArgumentNullException(nameof(access));
-        _grantRule = grantRule ?? throw new ArgumentNullException(nameof(grantRule));
+        _scope = scope;
+        _roles = roles;
+        _access = access;
+        _grantRule = grantRule;
         _logger = logger ?? NullLogger<OrganizationMembers>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<OrganizationMemberChange>> Give(Guid organizationId, Guid userId, string roleName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<OrganizationMemberChange>> Give(Guid organizationId, Guid userId, string roleName, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Write, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<OrganizationMemberChange>();
+            return tenant.PassUp<OrganizationMemberChange>();
         }
 
         var role = await _roles.Get(organizationId, roleName, cancellationToken).ConfigureAwait(false);
-        if (role.IsFailure || role.Value is null)
+        if (!role.HasSucceeded(out var roleValue) || roleValue is null)
         {
-            return role.ToNewResult<OrganizationMemberChange>();
+            return role.PassUp<OrganizationMemberChange>();
         }
 
         // Why before anything is written: the caller may give only what they hold themselves (FDW-1577), and a refusal must leave the
         // person's access as it was.
-        var allowed = _grantRule.CanDefine(role.Value.Permissions, tenant.Value);
-        if (allowed.IsFailure)
+        var allowed = _grantRule.CanDefine(roleValue.Permissions, tenantValue);
+        if (!allowed.IsSuccess)
         {
-            return allowed.ToNewResult<OrganizationMemberChange>();
+            return allowed.PassUp<OrganizationMemberChange>();
         }
 
-        var held = await _access.Get(userId, tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is null)
+        var held = await _access.Get(userId, tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null)
         {
-            return held.ToNewResult<OrganizationMemberChange>();
+            return held.PassUp<OrganizationMemberChange>();
         }
 
-        var replaced = await _access.Replace(userId, tenant.Value, organizationId, role.Value.Name, role.Value.Permissions, cancellationToken).ConfigureAwait(false);
-        if (replaced.IsFailure)
+        var replaced = await _access.Replace(userId, tenantValue, organizationId, roleValue.Name, roleValue.Permissions, cancellationToken).ConfigureAwait(false);
+        if (!replaced.IsSuccess)
         {
-            return replaced.ToNewResult<OrganizationMemberChange>();
+            return replaced.PassUp<OrganizationMemberChange>();
         }
 
-        OrganizationAccessLog.MemberGiven(_logger, userId, role.Value.Name, organizationId);
-        return GenericResult<OrganizationMemberChange>.Success(new OrganizationMemberChange(held.Value.Count > 0 ? held.Value[0].RoleName : null, role.Value.Name));
+        OrganizationAccessLog<OrganizationMembers>.MemberGiven(_logger, userId, roleValue.Name, organizationId);
+        return Result<OrganizationMemberChange>.Succeeded(new OrganizationMemberChange(heldValue.Count > 0 ? heldValue[0].RoleName : null, roleValue.Name));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Remove(Guid organizationId, Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Remove(Guid organizationId, Guid userId, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Write, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<string>();
+            return tenant.PassUp<string>();
         }
 
-        var held = await _access.Get(userId, tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is null)
+        var held = await _access.Get(userId, tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null)
         {
-            return held.ToNewResult<string>();
+            return held.PassUp<string>();
         }
 
-        if (held.Value.Count == 0)
+        if (heldValue.Count == 0)
         {
-            return GenericResult<string>.Failure(OrganizationAccessLog.MemberNotFound(_logger, userId, organizationId));
+            return Failure.From(OrganizationAccessLog<OrganizationMembers>.MemberNotFound(_logger, userId, organizationId));
         }
 
-        var cleared = await _access.Clear(userId, tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (cleared.IsFailure)
+        var cleared = await _access.Clear(userId, tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!cleared.IsSuccess)
         {
-            return cleared.ToNewResult<string>();
+            return cleared.PassUp<string>();
         }
 
-        OrganizationAccessLog.MemberRemoved(_logger, userId, organizationId);
-        return GenericResult<string>.Success(held.Value[0].RoleName);
+        OrganizationAccessLog<OrganizationMembers>.MemberRemoved(_logger, userId, organizationId);
+        return Result<string>.Succeeded(heldValue[0].RoleName);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<OrganizationMember>>> List(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<OrganizationMember>>> List(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Read, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<IReadOnlyList<OrganizationMember>>();
+            return tenant.PassUp<IReadOnlyList<OrganizationMember>>();
         }
 
-        var rows = await _access.Members(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
+        var rows = await _access.Members(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            return rows.ToNewResult<IReadOnlyList<OrganizationMember>>();
+            return rows.PassUp<IReadOnlyList<OrganizationMember>>();
         }
 
-        return GenericResult<IReadOnlyList<OrganizationMember>>.Success(
-            [.. rows.Value.GroupBy(row => row.UserId).Select(person => new OrganizationMember(person.Key, person.First().RoleName))]);
+        return Result<IReadOnlyList<OrganizationMember>>.Succeeded([.. rowsValue.GroupBy(row => row.UserId).Select(person => new OrganizationMember(person.Key, person.First().RoleName))]);
     }
 }

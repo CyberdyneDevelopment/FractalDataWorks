@@ -34,7 +34,7 @@ public abstract class SchedulingCommandBase : ISchedulingCommand
         PathName = pathName;
         ScheduleContainerName = scheduleContainerName;
 
-        SchedulingLogger.CommandCreated(NullLogger<SchedulingCommandBase>.Instance, CommandId, CommandType, Category);
+        SchedulingLogger<SchedulingCommandBase>.CommandCreated(NullLogger<SchedulingCommandBase>.Instance, CommandId, CommandType, Category);
     }
 
     /// <inheritdoc />

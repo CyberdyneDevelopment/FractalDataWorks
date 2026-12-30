@@ -27,7 +27,8 @@ public sealed class LogicalKeyType : KeyTypeBase
             isPrimaryKey: true,
             hasConstraint: true,
             isReference: false,
-            isSystemGenerated: false)
+            isSystemGenerated: false,
+            allowsDataSetKey: false)
     {
     }
 

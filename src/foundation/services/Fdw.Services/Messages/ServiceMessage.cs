@@ -18,7 +18,7 @@ public abstract class ServiceMessage : MessageTemplate<MessageSeverity>, IServic
     /// <param name="severity">The severity level of the message.</param>
     /// <param name="message">The human-readable message text.</param>
     /// <param name="code">The message code or identifier (optional).</param>
-    protected ServiceMessage(int id, string name, MessageSeverity severity,
+    protected ServiceMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
         string message, string? code = null)
         : base(id, name, severity, message, code, "Services", null, null) { }
 }

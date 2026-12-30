@@ -4,7 +4,7 @@ This is a day-one walkthrough for someone meeting FDW for the first time: instal
 bootstrap an app with the three-phase service lifecycle, reach a real data store through
 `IDataGateway`, and (as a stretch) see where pipelines fit once you outgrow a single query.
 
-It assumes .NET 10 and a SQL Server instance you can point a connection at. Every type and method
+It assumes .NET 11 and a SQL Server instance you can point a connection at. Every type and method
 named below is real — resolve it in your IDE against the packages you install; nothing here is
 aspirational.
 
@@ -16,7 +16,7 @@ the pieces your app actually uses. For this walkthrough you need:
 | Package | What it gives you |
 |---|---|
 | `Fdw.Abstractions` | Core marker interfaces (`IGenericService`, `IGenericConfiguration`, etc.) |
-| `Fdw.Results` | `GenericResult` / `GenericResult<T>` — the concrete `IGenericResult` implementation |
+| `Fdw.Results` | The readers of `Result` / `Result<T>` (which `Fdw.Abstractions` declares), the result categories and `ResultTypes` |
 | `Fdw.Collections` | `[TypeCollection]` / `[ServiceTypeCollection]` base classes and attributes |
 | `Fdw.Collections.SourceGenerators` | Generates the `Configure`/`Register`/`Initialize` bodies on your `[ServiceTypeCollection]` partial classes (analyzer-only reference) |
 | `Fdw.Commands.Data` | `QueryCommand<T>` and friends, plus the `DataQuery.From<T>(...)` fluent builder |
@@ -149,7 +149,7 @@ manager(s), and data store(s) needed to reach ConfigurationDb. Add this file to 
         "Name": "ConfigurationDb",
         "Implementation": "MsSql",
         "Configuration": {
-          "Server": "localhost",
+          "Server": "<local-address>",
           "Database": "ConfigurationDb",
           "Port": 1433,
           "AuthenticationType": "SqlAuth",
@@ -235,8 +235,8 @@ skill for the read/write path once you're past this walkthrough.
 ```csharp
 public interface IDataGateway
 {
-    Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
-    Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default);
     // ... OpenRecordSource, BeginTransaction
 }
 ```
@@ -276,13 +276,13 @@ var command = DataQuery.From<AgentActionRecord>("ConfigurationDb", "agent", "Age
 
 var result = await gateway.Execute<IEnumerable<AgentActionRecord>>(command);
 
-if (!result.IsSuccess)
+if (!result.HasSucceeded(out var actions))
 {
     Console.WriteLine($"Query failed: {result.CurrentMessage}");
     return;
 }
 
-foreach (var action in result.Value!)
+foreach (var action in actions)
 {
     Console.WriteLine($"[{action.AgentActionId}] {action.Method} {action.Route} — {action.Status}");
 }
@@ -300,10 +300,10 @@ var command = builder.OrderByDescending("RequestedAt").Build();
 var result = await _gateway.Execute<IEnumerable<AgentActionRecord>>(command, cancellationToken);
 ```
 
-Notice the shape of failure handling: `result.IsSuccess` is checked, never a `try`/`catch` around
+Notice the shape of failure handling: the result is checked, never a `try`/`catch` around
 the call, and a failure carries `result.CurrentMessage` rather than throwing. That's
-`IGenericResult` — the return type for anything in FDW that can fail (`Fdw.Abstractions/../
-IGenericResult.cs` in `Fdw.Results.Abstractions`). Nothing above returns `null` for "not found" or
+`Result` — the return type for anything in FDW that can fail (`Fdw.Abstractions/Results/Unions/`,
+namespace `Fdw.Results`). Nothing above returns `null` for "not found" or
 throws for an expected failure.
 
 `QueryCommandBuilder<T>` (what `DataQuery.From<T>` returns) also supports `Join`, type-safe
@@ -342,7 +342,7 @@ For the full onboarding sequence — connection → datastore path/container/fie
 pipeline → trigger — see the `etl-transform` skill and the ETL pipeline steps under
 `Fdw.Etl.Abstractions` / `Fdw.Services.Etl`. That is genuinely more surface than a getting-started
 doc should inline; the mechanism you now understand (three-phase bootstrap, `IDataGateway`,
-`IGenericResult`) is the same mechanism the pipeline domain builds on, not a different one.
+`Result`) is the same mechanism the pipeline domain builds on, not a different one.
 
 ## Where to go next
 

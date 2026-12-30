@@ -88,7 +88,10 @@ public abstract class AuthenticationServiceTypeBase
     /// through a gateway. The option adds its scheme through <see cref="IAuthenticationSchemeProvider"/>
     /// rather than the builder, which is closed by this point.
     /// </remarks>
-    public abstract IGenericResult<AuthenticationSchemeBinding> TakeScheme(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<AuthenticationSchemeBinding> TakeScheme(
         IAuthenticationServiceImplementationConfiguration configuration,
         IAuthenticationSchemeProvider schemes,
         IServiceProvider services,

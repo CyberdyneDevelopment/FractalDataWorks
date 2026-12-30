@@ -41,35 +41,34 @@ public sealed class IdentityTokenCache : IIdentityTokenCache
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IssuedIdentityToken>> GetOrAcquire(
-        string configurationName,
-        IdentityTokenRequest request,
-        Func<CancellationToken, Task<IGenericResult<IssuedIdentityToken>>> acquire,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IssuedIdentityToken>> GetOrAcquire(
+        IdentityTokenKey key,
+        Func<CancellationToken, Task<Result<IssuedIdentityToken>>> acquire,
         CancellationToken cancellationToken = default)
     {
-        if (request is null)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(_logger, configurationName, nameof(request)));
         if (acquire is null)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(_logger, configurationName, nameof(acquire)));
+            return Failure.From(IdentityLog<IdentityTokenCache>.ConfigurationValueMissing(_logger, key.IdentityName, nameof(acquire)));
 
-        if (TryServe(configurationName, request, out var cached))
-            return GenericResult<IssuedIdentityToken>.Success(cached);
+        if (TryServe(key, out var cached))
+            return Result<IssuedIdentityToken>.Succeeded(cached);
 
-        IdentityLog.TokenCacheMiss(_logger, configurationName, request.Audience);
+        IdentityLog<IdentityTokenCache>.TokenCacheMiss(_logger, key.IdentityName, key.Request.Audience);
 
-        var gate = _gates.GetOrAdd(KeyFor(configurationName, request), _ => new SemaphoreSlim(1, 1));
+        var gate = _gates.GetOrAdd(key.Value, _ => new SemaphoreSlim(1, 1));
         if (gate.CurrentCount == 0)
-            IdentityLog.AwaitingInFlightAcquisition(_logger, configurationName, request.Audience);
+            IdentityLog<IdentityTokenCache>.AwaitingInFlightAcquisition(_logger, key.IdentityName, key.Request.Audience);
 
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (TryServe(configurationName, request, out var justAcquired))
-                return GenericResult<IssuedIdentityToken>.Success(justAcquired);
+            if (TryServe(key, out var justAcquired))
+                return Result<IssuedIdentityToken>.Succeeded(justAcquired);
 
             var result = await acquire(cancellationToken).ConfigureAwait(false);
-            if (result.IsSuccess && result.Value is { } issued)
-                _tokens[KeyFor(configurationName, request)] = issued;
+            if (result.HasSucceeded(out var issued) && issued is { })
+                _tokens[key.Value] = issued;
 
             return result;
         }
@@ -80,21 +79,18 @@ public sealed class IdentityTokenCache : IIdentityTokenCache
     }
 
     /// <inheritdoc/>
-    public void Invalidate(string configurationName, IdentityTokenRequest request)
+    public void Invalidate(IdentityTokenKey key)
     {
-        if (request is null)
-            return;
-
-        if (_tokens.TryRemove(KeyFor(configurationName, request), out _))
-            IdentityLog.TokenCacheInvalidated(_logger, configurationName, request.Audience);
+        if (_tokens.TryRemove(key.Value, out _))
+            IdentityLog<IdentityTokenCache>.TokenCacheInvalidated(_logger, key.IdentityName, key.Request.Audience);
     }
 
-    private bool TryServe(string configurationName, IdentityTokenRequest request, out IssuedIdentityToken token)
+    private bool TryServe(IdentityTokenKey key, out IssuedIdentityToken token)
     {
-        if (_tokens.TryGetValue(KeyFor(configurationName, request), out var candidate)
+        if (_tokens.TryGetValue(key.Value, out var candidate)
             && candidate.IsUsableAt(DateTimeOffset.UtcNow, _refreshSkew))
         {
-            IdentityLog.TokenServedFromCache(_logger, configurationName, request.Audience, candidate.ExpiresAt);
+            IdentityLog<IdentityTokenCache>.TokenServedFromCache(_logger, key.IdentityName, key.Request.Audience, candidate.ExpiresAt);
             token = candidate;
             return true;
         }
@@ -102,7 +98,4 @@ public sealed class IdentityTokenCache : IIdentityTokenCache
         token = null!;
         return false;
     }
-
-    private static string KeyFor(string configurationName, IdentityTokenRequest request)
-        => $"{configurationName}{request.CacheKey}";
 }

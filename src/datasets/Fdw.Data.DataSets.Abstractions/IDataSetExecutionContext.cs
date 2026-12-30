@@ -1,4 +1,5 @@
 using Fdw.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataSets.Abstractions;
 
@@ -23,4 +24,9 @@ public interface IDataSetExecutionContext
     /// including its sources). Strategies read structure (sources, joins, fields) from here.
     /// </summary>
     IGenericConfiguration Configuration { get; }
+
+    /// <summary>
+    /// Gets the logger a failure the strategy makes writes its line to.
+    /// </summary>
+    ILogger Logger { get; }
 }

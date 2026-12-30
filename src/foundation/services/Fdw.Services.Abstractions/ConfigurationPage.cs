@@ -23,7 +23,7 @@ namespace Fdw.Services.Abstractions;
 /// </remarks>
 public sealed class ConfigurationPage<T>
 {
-    private IGenericResult _outcome = GenericResult.Success();
+    private Result _outcome = Result.Succeeded();
 
     /// <summary>Initializes a page.</summary>
     /// <param name="skip">How many members precede this page.</param>
@@ -36,9 +36,8 @@ public sealed class ConfigurationPage<T>
     /// <param name="total">
     /// How many members the query selects in all, or <see langword="null"/> when the caller did not ask.
     /// </param>
-    public ConfigurationPage(int skip, int take, bool hasMore, Func<Action<IGenericResult>, IAsyncEnumerable<T>> items, int? total = null)
+    public ConfigurationPage(int skip, int take, bool hasMore, Func<Action<Result>, IAsyncEnumerable<T>> items, int? total = null)
     {
-        if (items is null) throw new ArgumentNullException(nameof(items));
         Skip = skip;
         Take = take;
         HasMore = hasMore;
@@ -62,5 +61,5 @@ public sealed class ConfigurationPage<T>
     public IAsyncEnumerable<T> Items { get; }
 
     /// <summary>Gets how the enumeration of <see cref="Items"/> ended.</summary>
-    public IGenericResult Outcome => _outcome;
+    public Result Outcome => _outcome;
 }

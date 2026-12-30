@@ -31,9 +31,8 @@ public sealed class RoleConfigurationValidator : FdwConfigurationValidator<RoleI
 
         When(x => x.Description is not null, () =>
         {
-            // Why 500: authz.Role.Description is VARCHAR(500), so a longer description is refused here and not by a failed insert (FDW-3932).
             RuleFor(x => x.Description!)
-                .IsSafeString(500);
+                .HasNoControlCharacters();
         });
 
         When(x => x.IsTenantScoped && x.TenantId.HasValue, () =>

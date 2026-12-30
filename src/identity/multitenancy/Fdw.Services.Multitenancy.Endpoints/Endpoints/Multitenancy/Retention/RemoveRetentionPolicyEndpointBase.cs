@@ -20,11 +20,11 @@ public abstract class RemoveRetentionPolicyEndpointBase : Endpoint<RemoveRetenti
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<RemoveRetentionPolicyEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="RemoveRetentionPolicyEndpointBase"/> class.</summary>
     protected RemoveRetentionPolicyEndpointBase(
-        ILogger logger, IRetentionPolicies policies, IAdministrativeAudit audit)
+        ILogger<RemoveRetentionPolicyEndpointBase> logger, IRetentionPolicies policies, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _policies = policies;
@@ -45,6 +45,12 @@ public abstract class RemoveRetentionPolicyEndpointBase : Endpoint<RemoveRetenti
     public override async Task HandleAsync(RemoveRetentionPolicyRequest req, CancellationToken ct)
     {
         var removed = await _policies.Remove(req.OrganizationId, req.DocumentType, ct).ConfigureAwait(false);
+        if (removed.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (removed.IsFailure)
         {
             await Send.ResultAsync(TenantProblem.Of(removed, HttpContext)).ConfigureAwait(false);
@@ -52,11 +58,11 @@ public abstract class RemoveRetentionPolicyEndpointBase : Endpoint<RemoveRetenti
         }
 
         var itemId = $"{req.OrganizationId}:{req.DocumentType}";
-        var audited = await RetentionAudit.Record(_audit, "RetentionPolicyRemoved", "RetentionPolicy", itemId, req.OrganizationId, req.DocumentType, null, null, ct)
+        var audited = await RetentionAudit.Record(_audit, "RetentionPolicyRemoved", "RetentionPolicy", itemId, req.OrganizationId, req.DocumentType, null, null)
             .ConfigureAwait(false);
-        if (audited.IsFailure)
+        if (!audited.IsSuccess)
         {
-            RetentionEndpointLog.ChangeNotAudited(EndpointLogger, "RetentionPolicyRemoved", itemId, audited.CurrentMessage);
+            RetentionEndpointLog<RemoveRetentionPolicyEndpointBase>.ChangeNotAudited(EndpointLogger, "RetentionPolicyRemoved", itemId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

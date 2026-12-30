@@ -28,7 +28,7 @@ public sealed class GraphDelayedStartValidationTests
     [Trait("Category", "DataIntegrity")]
     public void ADelayedStartWithADelayRaisesNoProblem()
     {
-        GraphShapeValidator.Problems(Delayed(600), NullLogger.Instance).Select(Path).ShouldNotContain("delayedStartSeconds");
+        GraphShapeValidator.Problems(Delayed(600), NullLogger<GraphDelayedStartValidationTests>.Instance).Select(Path).ShouldNotContain("delayedStartSeconds");
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class GraphDelayedStartValidationTests
     [Trait("Category", "DataIntegrity")]
     public void ADelayedStartWithATimeOfDayAndItsZoneRaisesNoProblem()
     {
-        var problems = GraphShapeValidator.Problems(Delayed(null, "02:00", "UTC"), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(Delayed(null, "02:00", "UTC"), NullLogger<GraphDelayedStartValidationTests>.Instance);
 
         problems.Select(Path).ShouldNotContain("delayedStartTimeOfDay");
         problems.Select(Path).ShouldNotContain("delayedStartTimeZoneId");
@@ -47,7 +47,7 @@ public sealed class GraphDelayedStartValidationTests
     [Trait("Category", "DataIntegrity")]
     public void ADelayedStartThatStatesNeitherIsRefusedNamingTheGraph()
     {
-        var problem = GraphShapeValidator.Problems(Delayed(null), NullLogger.Instance).Single(p => Path(p) == "delayedStartSeconds");
+        var problem = GraphShapeValidator.Problems(Delayed(null), NullLogger<GraphDelayedStartValidationTests>.Instance).Single(p => Path(p) == "delayedStartSeconds");
 
         problem.Reason.ShouldContain(Delayed(null).Name);
         problem.Reason.ShouldContain("neither a delay");
@@ -58,7 +58,7 @@ public sealed class GraphDelayedStartValidationTests
     [Trait("Category", "DataIntegrity")]
     public void ATimeOfDayWithoutAZoneIsRefused()
     {
-        GraphShapeValidator.Problems(Delayed(null, "02:00"), NullLogger.Instance).Select(Path).ShouldContain("delayedStartTimeZoneId");
+        GraphShapeValidator.Problems(Delayed(null, "02:00"), NullLogger<GraphDelayedStartValidationTests>.Instance).Select(Path).ShouldContain("delayedStartTimeZoneId");
     }
 
     [Theory]
@@ -71,7 +71,7 @@ public sealed class GraphDelayedStartValidationTests
         var graph = Delayed(600, null, null);
         graph.OverflowBehavior = behavior;
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).Select(Path).ShouldContain("delayedStartSeconds");
+        GraphShapeValidator.Problems(graph, NullLogger<GraphDelayedStartValidationTests>.Instance).Select(Path).ShouldContain("delayedStartSeconds");
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class GraphDelayedStartValidationTests
         var graph = Delayed(600);
         graph.OverflowBehavior = "Delay";
 
-        var paths = GraphShapeValidator.Problems(graph, NullLogger.Instance).Select(Path).ToList();
+        var paths = GraphShapeValidator.Problems(graph, NullLogger<GraphDelayedStartValidationTests>.Instance).Select(Path).ToList();
 
         paths.ShouldContain("overflowBehavior");
         paths.ShouldNotContain("delayedStartSeconds");

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Fdw.Documents.Records.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Documents.Records.Abstractions.Definitions;
 
@@ -33,19 +34,16 @@ public static class ScopedDefinitions
     /// <param name="tenantId">The tenant.</param>
     /// <param name="organizationId">The organization, or null for the tenant's own view.</param>
     /// <param name="code">The code.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>
     /// The definition in force with the level it is held at and the level that locked it, or a failure coded
     /// <c>DocumentDefinitionNotConfigured</c> when no level defines the code, or <c>DocumentDefinitionAmbiguous</c> when a level that would
     /// be in force defines it more than once.
     /// </returns>
-    public static IGenericResult<EffectiveDefinition<T>> Effective<T>(IReadOnlyList<T> rows, Guid tenantId, Guid? organizationId, string code)
+    [ReturnsResultCodes(30452, 40453)]
+    public static Result<EffectiveDefinition<T>> Effective<T>(IReadOnlyList<T> rows, Guid tenantId, Guid? organizationId, string code, ILogger logger)
         where T : IScopedDefinition
     {
-        if (rows is null)
-        {
-            throw new ArgumentNullException(nameof(rows));
-        }
-
         if (string.IsNullOrWhiteSpace(code))
         {
             throw new ArgumentException("The code must be named.", nameof(code));
@@ -61,9 +59,8 @@ public static class ScopedDefinitions
 
             if (found.Count > 1)
             {
-                return GenericResult<EffectiveDefinition<T>>.Failure(
-                    DocumentRecordResultCodes.ByName("DocumentDefinitionAmbiguous"),
-                    ResultDetails.Create("Kind", typeof(T).Name, "Code", code, "Level", level)
+                return Failure.From(DocumentRecordResultCodes.ByName("DocumentDefinitionAmbiguous"),
+                    logger, ResultDetails.Create("Kind", typeof(T).Name, "Code", code, "Level", level)
                         .With("Count", found.Count)
                         .With("Scope", ScopeOf(tenantId, organizationId)));
             }
@@ -76,10 +73,9 @@ public static class ScopedDefinitions
         }
 
         return inForce is null
-            ? GenericResult<EffectiveDefinition<T>>.Failure(
-                DocumentRecordResultCodes.ByName("DocumentDefinitionNotConfigured"),
-                ResultDetails.Create("Kind", typeof(T).Name, "Code", code, "Scope", ScopeOf(tenantId, organizationId)))
-            : GenericResult<EffectiveDefinition<T>>.Success(inForce);
+            ? Failure.From(DocumentRecordResultCodes.ByName("DocumentDefinitionNotConfigured"),
+                logger, ResultDetails.Create("Kind", typeof(T).Name, "Code", code, "Scope", ScopeOf(tenantId, organizationId)))
+            : Result<EffectiveDefinition<T>>.Succeeded(inForce);
     }
 
     /// <summary>Finds every code in force for an organization, or for a tenant's own view, each resolved as <see cref="Effective{T}"/> does.</summary>
@@ -87,28 +83,25 @@ public static class ScopedDefinitions
     /// <param name="rows">The rows <see cref="IDocumentDefinitions{T}.Rows"/> returned.</param>
     /// <param name="tenantId">The tenant.</param>
     /// <param name="organizationId">The organization, or null for the tenant's own view.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The definitions in force, one per code; an empty list when no level defines anything; or the first refusal.</returns>
-    public static IGenericResult<IReadOnlyList<EffectiveDefinition<T>>> All<T>(IReadOnlyList<T> rows, Guid tenantId, Guid? organizationId)
+    [ReturnsResultCodes(30452, 40453, 91010)]
+    public static Result<IReadOnlyList<EffectiveDefinition<T>>> All<T>(IReadOnlyList<T> rows, Guid tenantId, Guid? organizationId, ILogger logger)
         where T : IScopedDefinition
     {
-        if (rows is null)
-        {
-            throw new ArgumentNullException(nameof(rows));
-        }
-
         var inForce = new List<EffectiveDefinition<T>>();
         foreach (var code in rows.Where(row => Bears(row, tenantId, organizationId)).Select(row => row.Code).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var effective = Effective(rows, tenantId, organizationId, code);
-            if (effective.IsFailure || effective.Value is null)
+            var effective = Effective(rows, tenantId, organizationId, code, logger);
+            if (!effective.HasSucceeded(out var effectiveValue) || effectiveValue is null)
             {
-                return effective.ToNewResult<IReadOnlyList<EffectiveDefinition<T>>>();
+                return effective.PassUp<IReadOnlyList<EffectiveDefinition<T>>>();
             }
 
-            inForce.Add(effective.Value);
+            inForce.Add(effectiveValue);
         }
 
-        return GenericResult<IReadOnlyList<EffectiveDefinition<T>>>.Success(inForce);
+        return Result<IReadOnlyList<EffectiveDefinition<T>>>.Succeeded(inForce);
     }
 
     /// <summary>Says whether a level may hold a definition of a code: not below a lock, and an organization never with a lock of its own.</summary>
@@ -118,15 +111,12 @@ public static class ScopedDefinitions
     /// <param name="organizationId">The organization that would hold it, or null for the platform or a tenant; an organization needs its tenant.</param>
     /// <param name="code">The code.</param>
     /// <param name="locked">Whether the definition would lock the code against the levels below.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when the definition may be held, or a failure coded <c>DocumentDefinitionLocked</c> naming the level and the reason.</returns>
-    public static IGenericResult MayDefine<T>(IReadOnlyList<T> rows, Guid? tenantId, Guid? organizationId, string code, bool locked)
+    [ReturnsResultCodes(40452)]
+    public static Result MayDefine<T>(IReadOnlyList<T> rows, Guid? tenantId, Guid? organizationId, string code, bool locked, ILogger logger)
         where T : IScopedDefinition
     {
-        if (rows is null)
-        {
-            throw new ArgumentNullException(nameof(rows));
-        }
-
         if (string.IsNullOrWhiteSpace(code))
         {
             throw new ArgumentException("The code must be named.", nameof(code));
@@ -140,17 +130,17 @@ public static class ScopedDefinitions
         var level = organizationId is not null ? DefinitionLevels.Organization : tenantId is not null ? DefinitionLevels.Tenant : DefinitionLevels.Platform;
         if (locked && organizationId is not null)
         {
-            return Refused<T>(code, level, "an organization has no level below it, so it cannot lock");
+            return Refused<T>(code, level, "an organization has no level below it, so it cannot lock", logger);
         }
 
         if (tenantId is not null && rows.Any(row => IsPlatform(row) && Same(row.Code, code) && row.Locked))
         {
-            return Refused<T>(code, level, "the Platform level locked it");
+            return Refused<T>(code, level, "the Platform level locked it", logger);
         }
 
         return organizationId is not null && tenantId is { } tenant && rows.Any(row => IsTenant(row, tenant) && Same(row.Code, code) && row.Locked)
-            ? Refused<T>(code, level, "the Tenant level locked it")
-            : GenericResult.Success();
+            ? Refused<T>(code, level, "the Tenant level locked it", logger)
+            : Result.Succeeded();
     }
 
     // The rows of the code at each level that bears on the scope, platform first.
@@ -186,8 +176,8 @@ public static class ScopedDefinitions
     private static string ScopeOf(Guid tenantId, Guid? organizationId) =>
         organizationId is { } organization ? string.Concat("organization '", organization.ToString("D", CultureInfo.InvariantCulture), "'") : string.Concat("tenant '", tenantId.ToString("D", CultureInfo.InvariantCulture), "'");
 
-    private static IGenericResult Refused<T>(string code, string level, string reason) =>
-        GenericResult.Failure(
-            DocumentRecordResultCodes.ByName("DocumentDefinitionLocked"),
-            ResultDetails.Create("Kind", typeof(T).Name, "Code", code, "Level", level).With("Reason", reason));
+    [ReturnsResultCodes(40452)]
+    private static Result Refused<T>(string code, string level, string reason, ILogger logger) =>
+        Failure.From(DocumentRecordResultCodes.ByName("DocumentDefinitionLocked"),
+            logger, ResultDetails.Create("Kind", typeof(T).Name, "Code", code, "Level", level).With("Reason", reason));
 }

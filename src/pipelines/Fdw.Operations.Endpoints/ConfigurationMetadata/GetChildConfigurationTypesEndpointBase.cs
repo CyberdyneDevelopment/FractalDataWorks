@@ -37,10 +37,12 @@ public abstract class GetChildConfigurationTypesEndpointBase : CrudListEndpointB
         "Returns configuration types that are children of a specified parent table.";
 
     /// <summary>Loads child configuration types for the specified parent table.</summary>
-    protected override Task<IGenericResult<List<ConfigurationTypeSummaryDto>>> LoadItems(GetChildTypesRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<ConfigurationTypeSummaryDto>>> LoadItems(GetChildTypesRequest request, CancellationToken ct)
     {
         var items = MapChildTypes(request.Parent);
-        return Task.FromResult(GenericResult<List<ConfigurationTypeSummaryDto>>.Success(items.ToList()));
+        return Task.FromResult(Result<List<ConfigurationTypeSummaryDto>>.Succeeded(items.ToList()));
     }
 
     /// <summary>Maps child configuration types of the specified parent to summary DTOs.</summary>

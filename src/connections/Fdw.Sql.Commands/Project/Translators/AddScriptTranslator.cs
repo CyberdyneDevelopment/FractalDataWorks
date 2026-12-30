@@ -17,22 +17,22 @@ public sealed class AddScriptTranslator : SqlCommandTranslatorBase<AddScriptComm
 {
     public AddScriptTranslator() : base("AddScript", "Adds a script to the workspace in memory.") { }
 
-    public override Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21001)]
+    public override Task<Result<MutationResult>> Translate(
         AddScriptCommand command,
         ISqlWorkspace workspace,
         CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<AddScriptTranslator>.Instance;
-        AddScriptTranslatorLog.Translating(logger, command.FilePath ?? string.Empty);
+        AddScriptTranslatorLog<AddScriptTranslator>.Translating(logger, command.FilePath ?? string.Empty);
 
         if (string.IsNullOrWhiteSpace(command.FilePath))
-            return Task.FromResult<IGenericResult<MutationResult>>(
-                GenericResult<MutationResult>.Failure(AddScriptTranslatorLog.FilePathRequired(logger)));
+            return Task.FromResult<Result<MutationResult>>(
+                Failure.From(AddScriptTranslatorLog<AddScriptTranslator>.FilePathRequired(logger)));
 
         workspace.UpdateScript(command.FilePath, command.Content ?? string.Empty);
-        AddScriptTranslatorLog.ScriptAdded(logger, command.FilePath);
-        return Task.FromResult<IGenericResult<MutationResult>>(
-            GenericResult<MutationResult>.Success(
-                new MutationResult($"Added script '{command.FilePath}'", new List<string> { command.FilePath })));
+        AddScriptTranslatorLog<AddScriptTranslator>.ScriptAdded(logger, command.FilePath);
+        return Task.FromResult<Result<MutationResult>>(
+            Result<MutationResult>.Succeeded(new MutationResult($"Added script '{command.FilePath}'", new List<string> { command.FilePath })));
     }
 }

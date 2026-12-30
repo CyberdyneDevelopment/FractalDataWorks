@@ -18,6 +18,7 @@ using Fdw.Services.Etl.Pipelines.Loads;
 using Microsoft.Data.SqlClient;
 using static Fdw.Data.MsSql.Tests.RealMsSql.RealMsSqlSupport;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.RealMsSql;
 
@@ -85,31 +86,31 @@ internal static class RealMsSqlLoadSupport
     /// Runs a command the way the MsSql connection and its unit of work do (FDW-1152): a command that asks for the bulk route is
     /// copied with SqlBulkCopy, on the transaction when there is one; anything else is translated and run as SQL.
     /// </summary>
-    internal static async Task<IGenericResult<int>> RunOn(
+    internal static async Task<Result<int>> RunOn(
         IDataCommand command, IStorageContainer container, SqlConnection connection, SqlTransaction? transaction, CancellationToken cancellationToken)
     {
         try
         {
             if (command is IDatabaseConnectionCommand routed && routed.ReroutesToBulk(MaxSerialInsert))
             {
-                var plan = MsSqlInsertTranslator.Plan(command, container);
-                return plan.IsSuccess
-                    ? GenericResult<int>.Success(await MsSqlBulkCopy.Write(plan.Value!, connection, transaction, cancellationToken))
-                    : plan.ToNewResult<int>();
+                var plan = MsSqlInsertTranslator.Plan(command, container, NullLogger<MsSqlInsertTranslator>.Instance);
+                return plan.HasSucceeded(out var planValue)
+                    ? Result<int>.Succeeded(await MsSqlBulkCopy.Write(planValue!, new MsSqlBulkCopySettings(1000, 300, TableLock: false), connection, transaction, cancellationToken))
+                    : plan.PassUp<int>();
             }
 
             var translated = await Translate(command, container, cancellationToken);
-            if (!translated.IsSuccess)
-                return translated.ToNewResult<int>();
+            if (!translated.HasSucceeded(out var translatedValue))
+                return translated.PassUp<int>();
 
-            var sql = translated.Value!;
+            var sql = translatedValue!;
             sql.Connection = connection;
             sql.Transaction = transaction;
-            return GenericResult<int>.Success(await sql.ExecuteNonQueryAsync(cancellationToken));
+            return Result<int>.Succeeded(await sql.ExecuteNonQueryAsync(cancellationToken));
         }
         catch (SqlException ex)
         {
-            return GenericResult<int>.Failure(MsSqlDataResultCodes.ByName("UpsertTranslationFailed"), ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(MsSqlDataResultCodes.ByName("UpsertTranslationFailed"), ResultDetails.Create("ErrorMessage", ex.Message));
         }
     }
 
@@ -118,7 +119,7 @@ internal static class RealMsSqlLoadSupport
     {
         var mock = new Mock<ITransactionalDataConnection>();
         mock.Setup(c => c.BeginTransaction(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataConnectionTransaction>.Success(new LoadTransaction(connection, connection.BeginTransaction())));
+            .ReturnsAsync(() => Result<IDataConnectionTransaction>.Succeeded(new LoadTransaction(connection, connection.BeginTransaction())));
         return mock.Object;
     }
 
@@ -128,14 +129,14 @@ internal static class RealMsSqlLoadSupport
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(new GenericMessage("data set not found")));
+            .ReturnsAsync(Failure.From(new GenericMessage("data set not found")));
         foreach (var (name, containerName) in sets)
         {
             var configuration = new Mock<IDataSetImplementationConfiguration>();
             configuration.SetupGet(c => c.Sources).Returns(new List<DataSetSourceConfiguration> { new() { DataStoreName = "Main", PathValue = "dbo", ContainerName = containerName } });
             provider
                 .Setup(p => p.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(configuration.Object));
+                .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(configuration.Object));
         }
 
         return provider.Object;
@@ -147,12 +148,12 @@ internal static class RealMsSqlLoadSupport
         var provider = new Mock<IDataStoreProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Failure(new GenericMessage("container not found")));
+            .ReturnsAsync(Failure.From(new GenericMessage("container not found")));
         foreach (var container in containers)
         {
             provider
                 .Setup(p => p.Get("Main", "dbo", container.Name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataContainer>.Success(container));
+                .ReturnsAsync(Result<IDataContainer>.Succeeded(container));
         }
 
         return provider.Object;
@@ -164,7 +165,7 @@ internal static class RealMsSqlLoadSupport
         var provider = new Mock<IConnectionProvider>();
         provider
             .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(connection));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(connection));
         return provider.Object;
     }
 
@@ -182,8 +183,8 @@ internal static class RealMsSqlLoadSupport
     /// <summary>Answers every connection id with one connection type.</summary>
     internal sealed class SingleTypeResolver(IConnectionType type) : IConnectionTypeResolver
     {
-        public Task<IGenericResult<IConnectionType>> ForConnection(Guid connectionId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IConnectionType>>(GenericResult<IConnectionType>.Success(type));
+        public Task<Result<IConnectionType>> ForConnection(Guid connectionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IConnectionType>>(Result<IConnectionType>.Succeeded(type));
     }
 
     private sealed class LoadTransaction : IDataConnectionTransaction
@@ -200,27 +201,27 @@ internal static class RealMsSqlLoadSupport
 
         public bool IsActive { get; private set; }
 
-        public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
+        public async Task<Result<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
         {
             var ran = await RunOn(command, container, _connection, _transaction, cancellationToken);
-            return ran.IsSuccess ? (IGenericResult<T>)(object)ran : ran.ToNewResult<T>();
+            return ran.HasSucceeded(out _) ? (Result<T>)(object)ran : ran.PassUp<T>();
         }
 
-        public async Task<IGenericResult> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default) =>
-            await Execute<int>(command, container, cancellationToken);
+        public async Task<Result> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default) =>
+            (await Execute<int>(command, container, cancellationToken)).WithoutValue();
 
-        public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+        public Task<Result> Commit(CancellationToken cancellationToken = default)
         {
             _transaction.Commit();
             IsActive = false;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)
+        public Task<Result> Rollback(CancellationToken cancellationToken = default)
         {
             _transaction.Rollback();
             IsActive = false;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
         public ValueTask DisposeAsync()
@@ -265,8 +266,8 @@ internal static class RealMsSqlLoadSupport
                     var skip = paging is null ? 0 : paging.Skip;
                     var take = paging is { Take: { } taken } ? taken : int.MaxValue;
                     var page = _extract.Skip(skip).Take(take).ToList();
-                    return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                        GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(page));
+                    return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+                        Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(page));
                 });
             gateway
                 .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
@@ -279,19 +280,19 @@ internal static class RealMsSqlLoadSupport
                 .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => WriteWatermark(command));
 
             var provider = new Mock<IDataGatewayProvider>();
-            provider.Setup(p => p.ByName("Main")).Returns(gateway.Object);
+            provider.Setup(p => p.ByName(It.IsAny<string>())).Returns(gateway.Object);
             Provider = provider.Object;
         }
 
         internal IDataGatewayProvider Provider { get; }
 
-        private async Task<IGenericResult<int>> RunOwnLoad(IDataCommand command, string dataSet, CancellationToken token)
+        private async Task<Result<int>> RunOwnLoad(IDataCommand command, string dataSet, CancellationToken token)
         {
             await using var connection = await _fixture.Open();
             return await RunOn(command, _byDataSet[dataSet], connection, null, token);
         }
 
-        private async Task<IGenericResult<IEnumerable<EtlPipelineWatermarkRecord>>> ReadWatermark()
+        private async Task<Result<IEnumerable<EtlPipelineWatermarkRecord>>> ReadWatermark()
         {
             var rows = await _fixture.Rows($"SELECT Id, PipelineId, TenantId, LastSuccessfulRun, ExecutionId FROM [{_fixture.Schema}].[{_watermarkTable}]");
             IEnumerable<EtlPipelineWatermarkRecord> records = rows.Select(row => new EtlPipelineWatermarkRecord
@@ -302,10 +303,10 @@ internal static class RealMsSqlLoadSupport
                 LastSuccessfulRun = (DateTimeOffset)row["LastSuccessfulRun"]!,
                 ExecutionId = (Guid)row["ExecutionId"]!,
             }).ToList();
-            return GenericResult<IEnumerable<EtlPipelineWatermarkRecord>>.Success(records);
+            return Result<IEnumerable<EtlPipelineWatermarkRecord>>.Succeeded(records);
         }
 
-        private async Task<IGenericResult<int>> WriteWatermark(IDataCommand command)
+        private async Task<Result<int>> WriteWatermark(IDataCommand command)
         {
             var (record, insert) = command switch
             {
@@ -323,7 +324,7 @@ internal static class RealMsSqlLoadSupport
             sql.Parameters.AddWithValue("@TenantId", record.TenantId);
             sql.Parameters.AddWithValue("@Run", record.LastSuccessfulRun);
             sql.Parameters.AddWithValue("@ExecutionId", record.ExecutionId);
-            return GenericResult<int>.Success(await sql.ExecuteNonQueryAsync());
+            return Result<int>.Succeeded(await sql.ExecuteNonQueryAsync());
         }
     }
 }

@@ -4,12 +4,12 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Connections.Configuration;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -32,19 +32,19 @@ internal sealed class ConnectionNames
     // The policy every connections read route applies: its resource name and ":read".
     private const string ReadPolicy = "connections:read";
 
-    private readonly IDomainRecordProvider<DomainConfiguration> _connections;
+    private readonly IDomainRecordProvider<ConnectionDomainConfiguration> _connections;
     private readonly IAuthorizationService _authorization;
-    private readonly ILogger _logger;
+    private readonly ILogger<ConnectionNames> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionNames"/> class.</summary>
     /// <param name="connections">Reads the connection domain records (the connection provider).</param>
     /// <param name="authorization">Asks whether the caller passes the connections read policy.</param>
     /// <param name="logger">The logger.</param>
-    public ConnectionNames(IDomainRecordProvider<DomainConfiguration> connections, IAuthorizationService authorization, ILogger? logger)
+    public ConnectionNames(IDomainRecordProvider<ConnectionDomainConfiguration> connections, IAuthorizationService authorization, ILogger<ConnectionNames>? logger)
     {
-        _connections = connections ?? throw new ArgumentNullException(nameof(connections));
-        _authorization = authorization ?? throw new ArgumentNullException(nameof(authorization));
-        _logger = logger ?? NullLogger.Instance;
+        _connections = connections;
+        _authorization = authorization;
+        _logger = logger ?? NullLogger<ConnectionNames>.Instance;
     }
 
     /// <summary>Reads the names of the connections a page of data stores names.</summary>
@@ -56,21 +56,19 @@ internal sealed class ConnectionNames
     /// read failed. The policy is asked ONCE, here, for the whole page: a caller who may not read connections
     /// gets a lookup that names none, and no connection is read at all.
     /// </returns>
-    public async Task<IGenericResult<ConnectionNameLookup>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionNameLookup>> Read(
         IReadOnlyCollection<Guid> connectionIds, ClaimsPrincipal caller, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(connectionIds);
-
         var allowed = await _authorization.AuthorizeAsync(caller, null, ReadPolicy).ConfigureAwait(false);
         if (!allowed.Succeeded)
-            return GenericResult<ConnectionNameLookup>.Success(
-                new ConnectionNameLookup(false, new Dictionary<Guid, string>(), _logger));
+            return Result<ConnectionNameLookup>.Succeeded(new ConnectionNameLookup(false, new Dictionary<Guid, string>(), _logger));
 
         var found = await _connections.Get(connectionIds, ct).ConfigureAwait(false);
-        if (!found.IsSuccess)
-            return found.ToNewResult<ConnectionNameLookup>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<ConnectionNameLookup>();
 
-        return GenericResult<ConnectionNameLookup>.Success(
-            new ConnectionNameLookup(true, found.Value!.ToDictionary(connection => connection.Id, connection => connection.Name), _logger));
+        return Result<ConnectionNameLookup>.Succeeded(new ConnectionNameLookup(true, foundValue!.ToDictionary(connection => connection.Id, connection => connection.Name), _logger));
     }
 }

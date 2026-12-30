@@ -13,7 +13,7 @@ namespace Fdw.Data.RowSources.Abstractions;
 /// <remarks>
 /// Why a <see langword="readonly struct"/> (and not a <c>ref struct</c>): a record must be usable as the
 /// generic argument <c>T</c> of <see cref="IRecordSource{T}"/> (the no-DTO source is
-/// <c>IRecordSource&lt;DataRecord&gt;</c>) and must flow through <c>IGenericResult&lt;DataRecord&gt;</c>
+/// <c>IRecordSource&lt;DataRecord&gt;</c>) and must flow through <c>Result&lt;DataRecord&gt;</c>
 /// and <c>IAsyncEnumerable&lt;...&gt;</c>. A <c>ref struct</c> cannot be a type argument, so a true
 /// <c>ReadOnlySpan&lt;object?&gt;</c>-backed record cannot itself be the record type. The chosen design is a
 /// <see langword="readonly struct"/> that <em>wraps</em> the value array (a flyweight schema + one
@@ -39,12 +39,11 @@ public readonly struct DataRecord : IEquatable<DataRecord>
     /// The field values, positionally aligned to <paramref name="schema"/>. Length must equal
     /// <see cref="RecordSchema.FieldCount"/>.
     /// </param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="schema"/> or <paramref name="values"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when the value count does not match the schema field count.</exception>
     public DataRecord(RecordSchema schema, object?[] values)
     {
-        _schema = schema ?? throw new ArgumentNullException(nameof(schema));
-        _values = values ?? throw new ArgumentNullException(nameof(values));
+        _schema = schema;
+        _values = values;
         if (values.Length != schema.FieldCount)
         {
             throw new ArgumentException(

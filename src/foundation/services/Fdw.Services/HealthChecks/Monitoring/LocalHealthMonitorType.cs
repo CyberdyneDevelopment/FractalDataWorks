@@ -50,7 +50,7 @@ public sealed class LocalHealthMonitorType
             builder.Services.TryAddSingleton<ILocalHealthMonitorProvider>(
                 sp => new LocalHealthMonitorProvider(sp.GetRequiredService<ILocalHealthMonitorFactory>()));
 
-            ServiceLogger.FactoryRegistrationDeferred(
+            ServiceLogger<LocalHealthMonitorType>.FactoryRegistrationDeferred(
                 loggerFactory?.CreateLogger<LocalHealthMonitorType>()
                     ?? NullLogger<LocalHealthMonitorType>.Instance,
                 nameof(LocalHealthMonitorType),
@@ -76,14 +76,15 @@ public sealed class LocalHealthMonitorType
                 {
                     var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<LocalHealthMonitorType>()
                         ?? NullLogger<LocalHealthMonitorType>.Instance;
-                    ServiceTypeLog.OptionFactoryRegistrationFailed(
+                    ServiceTypeLog<LocalHealthMonitorType>.OptionFactoryRegistrationFailed(
                         logger, nameof(LocalHealthMonitorType), Name, nameof(ILocalHealthMonitorProvider), factoryResult.CurrentMessage);
+                    throw new UnsuccessfulResultException(factoryResult);
                 }
 
                 return provider;
             });
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // IHealthMonitorConfigurationProvider is Singleton, so root's Initialize call reaches the
@@ -92,9 +93,12 @@ public sealed class LocalHealthMonitorType
         Initialization((host, loggerFactory) =>
         {
             var services = host.Services;
-            services.GetRequiredService<IHealthMonitorConfigurationProvider>()
+            var attached = services.GetRequiredService<IHealthMonitorConfigurationProvider>()
                 .Register(Name, services.GetRequiredService<ILocalHealthMonitorConfigurationProvider>());
-            return GenericResult<IHost>.Success(host);
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
+
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

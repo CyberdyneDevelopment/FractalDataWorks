@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.TokenManagers.Abstractions;
+using Fdw.Services.Buffering;
 
 namespace Fdw.Services.Authentication.Abstractions.Sessions;
 
@@ -23,6 +24,9 @@ namespace Fdw.Services.Authentication.Abstractions.Sessions;
 /// revoked, or belongs to another service, so a caller cannot learn that an id was ever real.
 /// </para>
 /// </remarks>
+[MustStayInline("The session slide: a use of a session moves its idle end in a write guarded on the session still being live, and a write that finds it revoked refuses the request.")]
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISessionStore
 {
     /// <summary>Creates a session asserting what <paramref name="assertion"/> names.</summary>
@@ -35,7 +39,7 @@ public interface ISessionStore
     /// browser carries, <see cref="IssuedToken.TokenType"/> is <see cref="SessionRecord.TokenType"/>,
     /// and <see cref="IssuedToken.ExpiresAt"/> is the absolute end, which use never extends.
     /// </returns>
-    Task<IGenericResult<IssuedToken>> Create(
+    Task<Result<IssuedToken>> Create(
         string serviceName, string flowName, IssuanceRequest assertion, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -49,20 +53,20 @@ public interface ISessionStore
     /// The acting session as an issued token, as <see cref="Create"/> returns one. If the parent cannot be put to sleep the new session is
     /// revoked again and this fails. The new session never outlives the parent.
     /// </returns>
-    Task<IGenericResult<IssuedToken>> Act(Guid parentSessionId, IssuanceRequest assertion, CancellationToken cancellationToken = default);
+    Task<Result<IssuedToken>> Act(Guid parentSessionId, IssuanceRequest assertion, CancellationToken cancellationToken = default);
 
     /// <summary>Resolves a presented session id for one request, and extends its idle expiry.</summary>
     /// <param name="sessionId">The id the browser presented.</param>
     /// <param name="serviceName">The service the id was presented to; a session of another service is refused.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The live session, or a failure that does not say why.</returns>
-    Task<IGenericResult<SessionRecord>> Use(
+    Task<Result<SessionRecord>> Use(
         string sessionId, string serviceName, CancellationToken cancellationToken = default);
 
     /// <summary>Ends a session. Nothing presented afterwards under its id authenticates.</summary>
     /// <param name="id">The session's <see cref="SessionRecord.Id"/>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult> Revoke(Guid id, CancellationToken cancellationToken = default);
+    Task<Result> Revoke(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Puts a live session to sleep: it is refused on every request, exactly as a revoked one is, until it is woken (FDW-2282).
@@ -73,7 +77,7 @@ public interface ISessionStore
     /// A session sleeps while a session started from it by acting with a role is in use. Sleeping a session that is revoked, expired or
     /// already asleep is a failure, not a success.
     /// </remarks>
-    Task<IGenericResult> Sleep(Guid id, CancellationToken cancellationToken = default);
+    Task<Result> Sleep(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Wakes a sleeping session and gives it a new random id, because only the hash of the old id is stored and an id that was
@@ -85,7 +89,7 @@ public interface ISessionStore
     /// The session as an issued token, as <see cref="Create"/> returns one: <see cref="IssuedToken.AccessToken"/> is the new id the
     /// browser carries. Its CSRF token is cleared, so the caller issues a new one.
     /// </returns>
-    Task<IGenericResult<IssuedToken>> Wake(Guid id, CancellationToken cancellationToken = default);
+    Task<Result<IssuedToken>> Wake(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns from acting (FDW-2282): ends every acting session above a step and wakes that step.
@@ -97,13 +101,13 @@ public interface ISessionStore
     /// The woken session as an issued token, as <see cref="Wake"/> returns one. Fails, ending nothing, when the session is not acting or
     /// the step is not an ancestor of it. The sessions above the step are ended top first, then the step is woken.
     /// </returns>
-    Task<IGenericResult<IssuedToken>> Return(Guid actingSessionId, int step, CancellationToken cancellationToken = default);
+    Task<Result<IssuedToken>> Return(Guid actingSessionId, int step, CancellationToken cancellationToken = default);
 
     /// <summary>The chain of sessions a session was started through, from the person's own session to this one.</summary>
     /// <param name="sessionId">The session's <see cref="SessionRecord.Id"/>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The steps in order, step 0 first. A session that is not acting has just step 0.</returns>
-    Task<IGenericResult<IReadOnlyList<ActingStep>>> Chain(Guid sessionId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<ActingStep>>> Chain(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Issues a new CSRF token for a session, replacing any earlier one, and returns it once.
@@ -111,5 +115,5 @@ public interface ISessionStore
     /// <param name="id">The session's <see cref="SessionRecord.Id"/>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The token. Only its hash is stored, so it cannot be read back later.</returns>
-    Task<IGenericResult<string>> IssueCsrfToken(Guid id, CancellationToken cancellationToken = default);
+    Task<Result<string>> IssueCsrfToken(Guid id, CancellationToken cancellationToken = default);
 }

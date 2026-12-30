@@ -69,18 +69,18 @@ public abstract class ListSchemaCapableConnectionsEndpointBase : EndpointWithout
     /// </summary>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        SchemaEndpointLog.ListingSchemaConnections(_logger);
+        SchemaEndpointLog<ListSchemaCapableConnectionsEndpointBase>.ListingSchemaConnections(_logger);
 
         try
         {
             var connections = await GetSchemaCapableConnections(ct).ConfigureAwait(false);
-            SchemaEndpointLog.SchemaConnectionsListed(_logger, connections.Count);
+            SchemaEndpointLog<ListSchemaCapableConnectionsEndpointBase>.SchemaConnectionsListed(_logger, connections.Count);
             await Send.OkAsync(connections, ct).ConfigureAwait(false);
         }
         catch (System.Exception ex)
         {
-            SchemaEndpointLog.SchemaOperationFailed(_logger, ex, "list connections", "all");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.ListSchemaCapableConnectionsFailedToListSchemaCapable(_logger)), HttpContext)).ConfigureAwait(false);
+            SchemaEndpointLog<ListSchemaCapableConnectionsEndpointBase>.SchemaOperationFailed(_logger, ex, "list connections", "all");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<ListSchemaCapableConnectionsEndpointBase>.ListSchemaCapableConnectionsFailedToListSchemaCapable(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 

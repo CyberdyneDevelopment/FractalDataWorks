@@ -38,17 +38,17 @@ public sealed class OrganizationBootstrapTests
 
         public Rig()
         {
-            GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(GenericResult.Success());
+            GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(Result.Succeeded());
             Roles.Setup(r => r.Get(ConfigurationLevels.Children, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Success([.. Stored]));
+                .ReturnsAsync(() => Result<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Succeeded([.. Stored]));
             Roles.Setup(r => r.Save(It.IsAny<OrganizationRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
-            Roles.Setup(r => r.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
+            Roles.Setup(r => r.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             Access.Setup(a => a.Replace(It.IsAny<Guid>(), Tenant, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
-            Access.Setup(a => a.Clear(It.IsAny<Guid>(), Tenant, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
+            Access.Setup(a => a.Clear(It.IsAny<Guid>(), Tenant, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             Access.Setup(a => a.Members(Tenant, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([]));
         }
 
         public OrganizationBootstrap Service() => new(Roles.Object, Access.Object, GrantRule.Object, NullLogger<OrganizationBootstrap>.Instance);
@@ -79,8 +79,8 @@ public sealed class OrganizationBootstrapTests
 
         var result = await rig.Service().CopyRoles(Tenant, Finance, Legal, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Select(role => role.Name).ShouldBe(["Administrator", "Member"], ignoreOrder: true);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Select(role => role.Name).ShouldBe(["Administrator", "Member"], ignoreOrder: true);
         rig.Roles.Verify(r => r.Save(
             It.Is<OrganizationRoleImplementationConfiguration>(c => c.OrganizationId == Legal && c.RoleName == "Administrator" && c.IsBuiltIn
                 && c.Permissions.Select(p => p.PermissionName).SequenceEqual(new[] { "organizations:read", "organizations:write" })),
@@ -97,7 +97,7 @@ public sealed class OrganizationBootstrapTests
         rig.Has(Finance, "Member", true, "organizations:read");
         rig.Has(Finance, "Administrator", true, "organizations:write");
         rig.GrantRule.Setup(g => g.CanDefine(It.Is<IReadOnlyList<string>>(p => p.Contains("organizations:write")), Tenant))
-            .Returns(GenericResult.Failure(Fail("the caller does not hold organizations:write")));
+            .Returns(Failure.From(Fail("the caller does not hold organizations:write")));
 
         var result = await rig.Service().CopyRoles(Tenant, Finance, Legal, TestContext.Current.CancellationToken);
 
@@ -114,6 +114,7 @@ public sealed class OrganizationBootstrapTests
         var result = await rig.Service().CopyRoles(Tenant, Finance, Legal, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].ShouldBeAssignableTo<IClientMessage>().ClientText.ShouldBe("The organization to copy the roles from has none. Add a role to it first");
         rig.NothingSaved();
     }
 
@@ -127,7 +128,7 @@ public sealed class OrganizationBootstrapTests
 
         var result = await rig.Service().CopyRoles(Tenant, Finance, Legal, TestContext.Current.CancellationToken);
 
-        result.Value!.Select(role => role.Name).ShouldBe(["Member"]);
+        result.ShouldHaveSucceeded()!.Select(role => role.Name).ShouldBe(["Member"]);
     }
 
     [Fact]
@@ -140,8 +141,8 @@ public sealed class OrganizationBootstrapTests
 
         var result = await rig.Service().GiveRole(Tenant, Legal, Jo, "administrator", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Role.ShouldBe("Administrator");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Role.ShouldBe("Administrator");
         rig.Access.Verify(a => a.Replace(Jo, Tenant, Legal, "Administrator",
             It.Is<IReadOnlyList<string>>(p => p.SequenceEqual(new[] { "organizations:read", "organizations:write" })), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -166,7 +167,7 @@ public sealed class OrganizationBootstrapTests
     {
         var rig = new Rig();
         rig.Has(Legal, "Administrator", true, "organizations:write");
-        rig.GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(GenericResult.Failure(Fail("the caller does not hold organizations:write")));
+        rig.GrantRule.Setup(g => g.CanDefine(It.IsAny<IReadOnlyList<string>>(), Tenant)).Returns(Failure.From(Fail("the caller does not hold organizations:write")));
 
         var result = await rig.Service().GiveRole(Tenant, Legal, Jo, "Administrator", TestContext.Current.CancellationToken);
 
@@ -182,8 +183,7 @@ public sealed class OrganizationBootstrapTests
         rig.Has(Legal, "Administrator", true, "organizations:write");
         rig.Has(Legal, "Member", true, "organizations:read");
         rig.Access.Setup(a => a.Members(Tenant, Legal, It.IsAny<CancellationToken>())).ReturnsAsync(
-            GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(
-            [
+            Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([
                 new TenantOrgAccessConfiguration { UserId = Jo, TenantId = Tenant, OrgId = Legal, RoleName = "Administrator", PermissionName = "organizations:write" },
             ]));
 

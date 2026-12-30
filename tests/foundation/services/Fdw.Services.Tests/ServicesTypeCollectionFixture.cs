@@ -1,47 +1,28 @@
-using Fdw.Data.Abstractions.Mappers.PocoMappers;
-using Fdw.Services.Configuration;
 using Fdw.Services.Results;
-using Fdw.Services.Tests.Configuration;
 using Xunit;
 
 namespace Fdw.Services.Tests;
 
 /// <summary>
-/// Fixture that ensures ServicesResultCodes TypeCollection is fully initialized
-/// before any tests run. Required because RestrictToCurrentCompilation prevents
-/// auto-registration of TypeOptions in the test assembly.
+/// Fixture that ensures ServicesResultCodes TypeCollection is fully initialized before any tests run.
 /// </summary>
 /// <remarks>
-/// Why: TypeOptionModuleInitializerGenerator only scans referenced assemblies, not the
-/// current (test) assembly. Types defined in the test assembly itself must be registered
-/// manually before any TypeCollection lookup freezes the collection.
+/// The assembly's own test options, commands and mappers are registered by <see cref="TestTypeOptionRegistration"/>, before any code of the assembly runs
+/// (FDW-8208): registered here, they were refused once a scenario of the same assembly had read their collection first.
 /// </remarks>
 public sealed class ServicesTypeCollectionFixture
 {
     public ServicesTypeCollectionFixture()
     {
         _ = ServicesResultCodes.All();
-        ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestConfigurationCommand());
-        ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderGetByIdTests.TestChildCommand());
-        ConfigurationCommands.RegisterMember(new RecursiveCascadeSaveTests.TestOpCommand());
-        ConfigurationCommands.RegisterMember(new RecursiveCascadeSaveTests.TestMapCommand());
-        ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestKvpCommand());
-        ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestContainerCommand());
-        ConfigurationCommands.RegisterMember(new DefaultConfigurationProviderTests.TestContainerFieldCommand());
-
-        PocoMapperCollection.RegisterMember(new TestDualConfigPocoMapper());
-        PocoMapperCollection.RegisterMember(new TestRootConfigurationPocoMapper());
-        PocoMapperCollection.RegisterMember(new TestOpConfigurationPocoMapper());
-        PocoMapperCollection.RegisterMember(new TestMapConfigurationPocoMapper());
-        PocoMapperCollection.RegisterMember(new TestKvpConfigurationPocoMapper());
-        PocoMapperCollection.RegisterMember(new TestContainerConfigurationPocoMapper());
-        PocoMapperCollection.RegisterMember(new TestContainerFieldConfigurationPocoMapper());
-        PocoMapperCollection.RegisterMember(new SettingRowPocoMapper());
-        PocoMapperCollection.RegisterMember(new TreeNodeConfigurationPocoMapper());
     }
 }
 
-[CollectionDefinition(nameof(ServicesTestCollection))]
+/// <summary>
+/// The collection the test classes that read or override the workspace and place declared defaults share. It runs alone, after the parallel
+/// collections (FDW-7930): ServiceTypeDefaults.Override is process-wide, so no class outside it may read a default while one inside overrides it.
+/// </summary>
+[CollectionDefinition(nameof(ServicesTestCollection), DisableParallelization = true)]
 public sealed class ServicesTestCollection : ICollectionFixture<ServicesTypeCollectionFixture>
 {
 }

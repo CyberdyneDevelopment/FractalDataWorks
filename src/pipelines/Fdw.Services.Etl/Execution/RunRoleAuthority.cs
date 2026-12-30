@@ -34,7 +34,7 @@ public sealed class RunRoleAuthority
     /// <param name="grants">Confirms the roles exist.</param>
     public RunRoleAuthority(IRoleGrants grants)
     {
-        _grants = grants ?? throw new System.ArgumentNullException(nameof(grants));
+        _grants = grants;
     }
 
     /// <summary>Decides whether <paramref name="caller"/> may record <paramref name="requested"/> as the roles of a schedule.</summary>
@@ -44,7 +44,9 @@ public sealed class RunRoleAuthority
     /// <param name="logger">The endpoint's logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The roles to record, or a 400-class refusal naming the role and why.</returns>
-    public async Task<IGenericResult<IReadOnlyList<string>>> Authorize(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>>> Authorize(
         IAuthenticationContext caller,
         string pipelineName,
         IEnumerable<string>? requested,
@@ -56,14 +58,19 @@ public sealed class RunRoleAuthority
             return Refuse(logger, pipelineName, chosen, reason);
 
         var granted = await _grants.Get(chosen, cancellationToken).ConfigureAwait(false);
+        if (granted.IsCancelled)
+            return granted.PassUp<IReadOnlyList<string>>();
+
         return granted.IsFailure
-            ? Refuse(logger, pipelineName, chosen, string.Concat(granted.CurrentMessage))
-            : GenericResult<IReadOnlyList<string>>.Success(chosen);
+            ? granted.Chain(EtlResultCodes.ByName("PipelineRunRefused"), logger, RefusalDetails(pipelineName, chosen, string.Concat(granted.CurrentMessage))).PassUp<IReadOnlyList<string>>()
+            : Result<IReadOnlyList<string>>.Succeeded(chosen);
     }
 
-    private static IGenericResult<IReadOnlyList<string>> Refuse(
+    [ReturnsResultCodes(20002)]
+    private static Result<IReadOnlyList<string>> Refuse(
         ILogger logger, string pipelineName, IReadOnlyList<string> roles, string reason) =>
-        GenericResult.Failure(EtlResultCodes.ByName("PipelineRunRefused"), logger,
-            ResultDetails.Create("PipelineName", pipelineName, "RunRoles", roles.Count == 0 ? "no role" : string.Join(", ", roles), "Reason", reason))
-            .ToNewResult<IReadOnlyList<string>>();
+        Failure.From(EtlResultCodes.ByName("PipelineRunRefused"), logger, RefusalDetails(pipelineName, roles, reason));
+
+    private static ResultDetails RefusalDetails(string pipelineName, IReadOnlyList<string> roles, string reason) =>
+        ResultDetails.Create("PipelineName", pipelineName, "RunRoles", roles.Count == 0 ? "no role" : string.Join(", ", roles), "Reason", reason);
 }

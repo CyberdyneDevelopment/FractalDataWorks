@@ -68,21 +68,21 @@ public abstract class GetDataSetMappingsEndpointBase : Endpoint<GetMappingsReque
     /// </summary>
     public override async Task HandleAsync(GetMappingsRequest req, CancellationToken ct)
     {
-        EndpointLog.GettingResource(_logger, "field mappings", req.Name);
+        EndpointLog<GetDataSetMappingsEndpointBase>.GettingResource(_logger, "field mappings", req.Name);
 
         // Get(name) composes Sources and Fields onto the implementation record, so the data set and its
         // children are one read.
         var dataSetResult = await _dataSetProvider.Get(req.Name, ct).ConfigureAwait(false);
-        if (!dataSetResult.IsSuccess)
+        if (!dataSetResult.HasSucceeded(out var dataSetResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(dataSetResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (dataSetResult.Value is not { } dataSet)
+        if (dataSetResultValue is not { } dataSet)
         {
-            EndpointLog.ResourceNotFound(_logger, "DataSet", req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaAnswerLog.GetDataSetMappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLog<GetDataSetMappingsEndpointBase>.ResourceNotFound(_logger, "DataSet", req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaAnswerLog<GetDataSetMappingsEndpointBase>.GetDataSetMappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 

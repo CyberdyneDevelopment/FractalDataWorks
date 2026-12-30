@@ -11,7 +11,9 @@ using Fdw.Collections;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.RowSources.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
+using Fdw.Services.Connections.Http.Abstractions.OptionTypes.CommandVerbs;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Microsoft.Extensions.Logging;
 
@@ -52,6 +54,14 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// the vocabulary of the request it is about to build.
     /// </remarks>
     public virtual bool CanExpressFilter(IFilterExpression filter) => false;
+
+    /// <summary>Whether the request this protocol builds for a delete or an update carries the rows the command is limited to.</summary>
+    /// <remarks>
+    /// False by default, and every protocol here leaves it so: none of them puts a write's filter or its soft-delete options in its request, so a write that
+    /// has either is refused (<see cref="RefuseUnsentWriteRows"/>) and never sent to the whole resource (FDW-10328). A protocol that does put them in,
+    /// by building the address of one row or a filter argument, overrides this. <see cref="CanExpressFilter"/> answers for a query only.
+    /// </remarks>
+    public virtual bool SendsWriteRows => false;
 
     /// <summary>Whether this protocol can express an ordering in the request it builds.</summary>
     /// <param name="ordering">The ordering the command carries.</param>
@@ -104,7 +114,10 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     public virtual int InsertRowsPerRequest => 1;
 
     /// <inheritdoc/>
-    public virtual async Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual async Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -112,43 +125,49 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     {
         try
         {
+            if (RefuseUnlistedCommandType(command, context.LoggerFactory.CreateLogger<HttpProtocolBase>()) is { IsSuccess: false } unlisted)
+                return unlisted.PassUp<HttpRequestMessage>();
+
+            if (RefuseUnsentWriteRows(command, container, context.LoggerFactory.CreateLogger<HttpProtocolBase>()) is { IsSuccess: false } unsent)
+                return unsent.PassUp<HttpRequestMessage>();
+
             // Get request components via virtual methods
             var method = GetHttpMethod(command, container, context);
             var path = GetRequestPath(command, container, context);
-            if (!path.IsSuccess)
+            if (!path.HasSucceeded(out var pathValue))
             {
-                return path.ToNewResult<HttpRequestMessage>();
+                return path.PassUp<HttpRequestMessage>();
             }
 
-            var request = new HttpRequestMessage(method, path.Value!);
+            var request = new HttpRequestMessage(method, pathValue!);
 
             // Build body if needed
             var bodyResult = await BuildRequestBody(command, container, context, cancellationToken).ConfigureAwait(false);
-            if (!bodyResult.IsSuccess)
+            if (!bodyResult.HasSucceeded(out var body))
             {
-                return bodyResult.ToNewResult<HttpRequestMessage>();
+                return bodyResult.PassUp<HttpRequestMessage>();
             }
 
-            if (bodyResult.Value is not null)
+            if (body is not null)
             {
-                request.Content = bodyResult.Value;
+                request.Content = body;
             }
 
             // Configure headers
             ConfigureRequestHeaders(request, command, container, context);
 
-            return GenericResult<HttpRequestMessage>.Success(request);
+            return Result<HttpRequestMessage>.Succeeded(request);
         }
         catch (Exception ex)
         {
-            return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("CommandTranslationFailed"),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            return Failure.From(HttpResultCodes.ByName("CommandTranslationFailed"), context.LoggerFactory.CreateLogger<HttpProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public virtual async Task<IGenericResult<object?>> ProcessResponse(
+    [ReturnsResultCodeRange(20000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    public virtual async Task<Result<object?>> ProcessResponse(
         HttpResponseMessage response,
         IStorageContainer container,
         Type resultType,
@@ -159,9 +178,7 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
         if (!response.IsSuccessStatusCode)
         {
             var errorContent = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("HttpErrorResponse"),
-                ResultDetails.Create()
+            return Failure.From(HttpResultCodes.ByName("HttpErrorResponse"), context.LoggerFactory.CreateLogger<HttpProtocolBase>(), ResultDetails.Create()
                     .With("StatusCode", (int)response.StatusCode)
                     .With("ReasonPhrase", response.ReasonPhrase ?? string.Empty)
                     .With("ErrorContent", errorContent));
@@ -171,12 +188,12 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
 
         if (string.IsNullOrWhiteSpace(content))
         {
-            return GenericResult<object?>.Success(null);
+            return Result<object?>.NoValue();
         }
 
         if (IsRowCollectionType(resultType) && HasRowReaderForFormat(container))
         {
-            return ExtractRowsFromContent(content, container);
+            return ExtractRowsFromContent(content, container, context.LoggerFactory.CreateLogger<HttpProtocolBase>());
         }
 
         // Delegate to virtual method for protocol-specific extraction
@@ -197,16 +214,47 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
         IStorageContainer container,
         HttpProtocolContext context)
     {
-        // Default: GET for queries, POST for mutations
-        return command.CommandType switch
-        {
-            "Query" => HttpMethod.Get,
-            "Insert" => HttpMethod.Post,
-            "Update" => HttpMethod.Put,
-            "Delete" => HttpMethod.Delete,
-            _ => HttpMethod.Post
-        };
+        // The verb of the command type: GET for a query, PUT for an update, DELETE for a delete, POST for the rest. A command type with no
+        // verb was refused by Translate before this is asked (CommandTypeUnsupported); asked directly, it is a defect of the caller.
+        var verb = HttpCommandVerbs.ByName(command.CommandType);
+        return ReferenceEquals(verb, HttpCommandVerbs.NotFound)
+            ? throw new InvalidOperationException($"Protocol '{Name}' has no HTTP verb for the data command type '{command.CommandType}'; Translate refuses it first.")
+            : new HttpMethod(verb.HttpMethodName);
     }
+
+    /// <summary>Refuses a data command type that has no entry in <see cref="HttpCommandVerbs"/>, so no HTTP method can be named for it.</summary>
+    /// <param name="command">The data command being translated.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The coded failure, or a success when the command type has a verb.</returns>
+    [ReturnsResultCodes(64001)]
+    protected Result RefuseUnlistedCommandType(IDataCommand command, ILogger logger)
+        => ReferenceEquals(HttpCommandVerbs.ByName(command.CommandType), HttpCommandVerbs.NotFound)
+            ? Failure.From(HttpResultCodes.ByName("CommandTypeUnsupported"), logger, ResultDetails.Create("Protocol", Name, "CommandType", command.CommandType))
+            : Result.Succeeded();
+
+    /// <summary>
+    /// Refuses a delete or an update that is limited to some rows when this protocol's request does not carry the limit (<see cref="SendsWriteRows"/>):
+    /// sent without it, the request reaches the whole resource (FDW-10328).
+    /// </summary>
+    /// <param name="command">The data command being translated.</param>
+    /// <param name="container">The storage container.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>The coded failure, or a success when the command is a query, has no limit, or the protocol sends it.</returns>
+    /// <remarks>Every protocol calls it before it builds a request; one that overrides <see cref="Translate"/> calls it there.</remarks>
+    [ReturnsResultCodes(21022)]
+    protected Result RefuseUnsentWriteRows(IDataCommand command, IStorageContainer container, ILogger logger)
+        => !SendsWriteRows && WriteLimit(command) is { } limit
+            ? Failure.From(
+                HttpResultCodes.ByName("WriteRowsNotSent"), logger,
+                ResultDetails.Create("Protocol", Name, "Limit", limit, "CommandType", command.CommandType).With("Container", container.Name))
+            : Result.Succeeded();
+
+    // What limits the rows a write reaches: its filter, or the soft-delete options of a delete that flags rows. Null for a query and for a write with neither.
+    private static string? WriteLimit(IDataCommand command) =>
+        command is IQueryCommand ? null
+        : command is IFilterableCommand { Filter.Root: not null } ? "filter"
+        : command is IDeleteScopeCommand { FlagsRows: true } ? "soft delete"
+        : null;
 
     /// <summary>
     /// Gets the request path for the HTTP request.
@@ -219,16 +267,17 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// Why a failure and not the container's name: an Http container is addressed by its path, and a container stored
     /// without one is a configuration defect. Its name is a label, never a resource address (FDW-3580).
     /// </remarks>
-    protected virtual IGenericResult<string> GetRequestPath(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<string> GetRequestPath(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context)
     {
         return container.Path?.PathValue is { Length: > 0 } path
-            ? GenericResult<string>.Success(path)
-            : GenericResult<string>.Failure(
-                HttpResultCodes.ByName("ContainerPathMissing"),
-                ResultDetails.Create().With("ContainerName", container.Name));
+            ? Result<string>.Succeeded(path)
+            : Failure.From(HttpResultCodes.ByName("ContainerPathMissing"), context.LoggerFactory.CreateLogger<HttpProtocolBase>(), ResultDetails.Create().With("ContainerName", container.Name));
     }
 
     /// <summary>
@@ -239,7 +288,10 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// <param name="context">The protocol context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The HTTP content for the request body, or null for no body.</returns>
-    protected virtual Task<IGenericResult<HttpContent?>> BuildRequestBody(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Task<Result<HttpContent?>> BuildRequestBody(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -248,7 +300,7 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
         // Default: no body for GET, JSON body for mutations
         if (string.Equals(command.CommandType, "Query", StringComparison.Ordinal))
         {
-            return Task.FromResult(GenericResult<HttpContent?>.Success(null));
+            return Task.FromResult(Result<HttpContent?>.NoValue());
         }
 
         // For commands with input data, serialize to JSON
@@ -256,10 +308,10 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
         {
             var json = JsonSerializer.Serialize(RequestInput(command, commandWithInput), DefaultJsonOptions);
             var content = new StringContent(json, System.Text.Encoding.UTF8, DefaultContentType);
-            return Task.FromResult(GenericResult<HttpContent?>.Success(content));
+            return Task.FromResult(Result<HttpContent?>.Succeeded(content));
         }
 
-        return Task.FromResult(GenericResult<HttpContent?>.Success(null));
+        return Task.FromResult(Result<HttpContent?>.NoValue());
     }
 
     /// <summary>
@@ -318,7 +370,10 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// <param name="context">The protocol context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The extracted result.</returns>
-    protected virtual Task<IGenericResult<object?>> ExtractResult(
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    protected virtual Task<Result<object?>> ExtractResult(
         string content,
         HttpResponseMessage response,
         Type resultType,
@@ -329,13 +384,11 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
         try
         {
             var result = JsonSerializer.Deserialize(content, resultType, DefaultJsonOptions);
-            return Task.FromResult(GenericResult<object?>.Success(result));
+            return Task.FromResult(result is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(result));
         }
         catch (JsonException ex)
         {
-            return Task.FromResult(GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("ResponseDeserializationFailed"),
-                ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<object?>>(Failure.From(HttpResultCodes.ByName("ResponseDeserializationFailed"), context.LoggerFactory.CreateLogger<HttpProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 
@@ -345,7 +398,7 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
 
     /// <summary>
     /// Returns true when a row source reader is available for the container's format. This base lives in a netstandard2.0
-    /// assembly that cannot reach the net10 <c>RecordSourceTypes</c> collection, so it knows no format; the net10 protocol
+    /// assembly that cannot reach the net11 <c>RecordSourceTypes</c> collection, so it knows no format; the net11 protocol
     /// bases (REST, GraphQL, SOAP) answer through <c>FormatRowReaders</c> for every registered format.
     /// </summary>
     /// <param name="container">The container whose <see cref="IStorageContainer.Format"/> is checked.</param>
@@ -361,8 +414,11 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// A reader positioned before the first row; null when this protocol has no reader for the format; or the failure naming a
     /// format choice the container leaves out (FDW-3823: no choice is defaulted).
     /// </returns>
-    protected virtual IGenericResult<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
-        => GenericResult<IRowSourceReader?>.Success(null);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
+        => Result<IRowSourceReader?>.NoValue();
 
     /// <summary>
     /// Opens a streaming record source over response content, using the same format resolution and
@@ -381,19 +437,22 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// container must not be able to disagree about what the rows are.
     /// </remarks>
     /// <inheritdoc />
-    public IGenericResult<IRecordSource<DataRecord>?> TryOpenRecordSource(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IRecordSource<DataRecord>?> TryOpenRecordSource(
         IStorageContainer container,
         Stream content,
         IReadOnlyList<IDataField> fields,
         ILogger? logger = null)
     {
         var reader = TryCreateRowReader(container, content);
-        if (reader.IsFailure)
+        if (!reader.HasSucceeded(out var readerValue))
         {
-            return reader.ToNewResult<IRecordSource<DataRecord>?>();
+            return reader.PassUp<IRecordSource<DataRecord>?>();
         }
 
-        return GenericResult<IRecordSource<DataRecord>?>.Success(reader.Value is null ? null : new CursorRecordSource(reader.Value, fields, logger));
+        return readerValue is null ? Result<IRecordSource<DataRecord>?>.NoValue() : Result<IRecordSource<DataRecord>?>.Succeeded(new CursorRecordSource(readerValue, fields, logger?.ForOwner<RecordSourceTypeBase>()));
     }
 
     /// <summary>
@@ -403,14 +462,19 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
     /// </summary>
     /// <param name="content">Raw response body.</param>
     /// <param name="container">The storage container whose format and metadata drive the reader.</param>
+    /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>
     /// A success result containing the extracted rows, or a failure with
     /// <c>ResponseRowExtractionFailed</c> if parsing fails or no reader is available for the format, or the
     /// failure naming a format choice the container leaves out.
     /// </returns>
-    protected IGenericResult<object?> ExtractRowsFromContent(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected Result<object?> ExtractRowsFromContent(
         string content,
-        IStorageContainer container)
+        IStorageContainer container,
+        ILogger logger)
     {
         try
         {
@@ -418,17 +482,15 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
             using var stream = new MemoryStream(bytes);
 
             var created = TryCreateRowReader(container, stream);
-            if (created.IsFailure)
+            if (!created.HasSucceeded(out var createdValue))
             {
-                return created.ToNewResult<object?>();
+                return created.PassUp<object?>();
             }
 
-            using var src = created.Value;
+            using var src = createdValue;
             if (src is null)
             {
-                return GenericResult<object?>.Failure(
-                    HttpResultCodes.ByName("ResponseRowExtractionFailed"),
-                    ResultDetails.Create().With("ErrorMessage",
+                return Failure.From(HttpResultCodes.ByName("ResponseRowExtractionFailed"), logger, ResultDetails.Create().With("ErrorMessage",
                         $"No row source reader available for format '{container.Format?.Name}'."));
             }
 
@@ -441,13 +503,18 @@ public abstract class HttpProtocolBase : TypeOptionBase<HttpProtocolBase>, IHttp
                 rows.Add(row);
             }
 
-            return GenericResult<object?>.Success(rows);
+            // Why the reader is asked: a reader that ends on malformed content says so rather than throwing (FDW-4971); the rows read
+            // before it are not an answer.
+            if (src is IReportsReadFailure { ReadFailure: { } failure })
+            {
+                return Failure.From(HttpResultCodes.ByName("ResponseRowExtractionFailed"), logger, ResultDetails.Create().With("ErrorMessage", failure.Message));
+            }
+
+            return Result<object?>.Succeeded(rows);
         }
         catch (Exception ex)
         {
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("ResponseRowExtractionFailed"),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            return Failure.From(HttpResultCodes.ByName("ResponseRowExtractionFailed"), logger, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 

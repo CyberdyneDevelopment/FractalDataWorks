@@ -45,24 +45,14 @@ public static class Program
             var menuTheme = ResolveMenuTheme(
                 builder.Configuration[MenuThemeKey],
                 host.Services.GetRequiredService<ILoggerFactory>().CreateLogger<ManagementApp>());
-            if (menuTheme.IsFailure)
-            {
-                AnsiConsole.MarkupLineInterpolated(
-                    CultureInfo.CurrentCulture,
-                    $"[red]Startup failed:[/] {menuTheme.CurrentMessage}");
-                return 1;
-            }
+            if (!menuTheme.HasSucceeded(out _))
+                return Stopped("Startup failed:", menuTheme.WithoutValue());
 
             // Phase 3: eager initialize every registered domain.
             //
             var initialized = PlatformServices.Initialize(host);
-            if (initialized.IsFailure)
-            {
-                AnsiConsole.MarkupLineInterpolated(
-                    CultureInfo.CurrentCulture,
-                    $"[red]Startup failed during Initialize:[/] {initialized.CurrentMessage}");
-                return 1;
-            }
+            if (!initialized.HasSucceeded(out _))
+                return Stopped("Startup failed during Initialize:", initialized.WithoutValue());
 
             var app = host.Services.GetRequiredService<ManagementApp>();
             return await app.Run().ConfigureAwait(false);
@@ -74,6 +64,12 @@ public static class Program
         }
     }
 
+    private static int Stopped(string what, Result refusal)
+    {
+        AnsiConsole.MarkupLineInterpolated(CultureInfo.CurrentCulture, $"[red]{what}[/] {refusal.CurrentMessage}");
+        return 1;
+    }
+
     /// <summary>The configuration key that names the console's menu theme.</summary>
     private const string MenuThemeKey = ManagementAppHosting.MenuThemeKey;
 
@@ -83,20 +79,21 @@ public static class Program
     /// <param name="themeName">The configured theme name (<see cref="MenuThemeKey"/>).</param>
     /// <param name="logger">The logger the failure is written to.</param>
     /// <returns>The theme, or a failure carrying the logged message when the key is missing or names no theme.</returns>
-    private static IGenericResult<IMenuTheme> ResolveMenuTheme(string? themeName, ILogger logger)
+    [ReturnsResultCodes(20001, 60001)]
+    private static Result<IMenuTheme> ResolveMenuTheme(string? themeName, ILogger<ManagementApp> logger)
     {
         if (string.IsNullOrEmpty(themeName))
         {
-            return GenericResult<IMenuTheme>.Failure(TuiStartupLog.MenuThemeNotConfigured(logger));
+            return Failure.From(TuiStartupLog<ManagementApp>.MenuThemeNotConfigured(logger));
         }
 
         var theme = MenuThemes.ByName(themeName);
         if (ReferenceEquals(theme, MenuThemes.NotFound))
         {
-            return GenericResult<IMenuTheme>.Failure(TuiStartupLog.MenuThemeNotFound(logger, themeName));
+            return Failure.From(TuiStartupLog<ManagementApp>.MenuThemeNotFound(logger, themeName));
         }
 
-        return GenericResult<IMenuTheme>.Success(theme);
+        return Result<IMenuTheme>.Succeeded(theme);
     }
 
     private static void ConfigureApplication(HostApplicationBuilder builder)
@@ -116,11 +113,11 @@ public static class Program
         // an InvalidOperationException because this method returns void and the host cannot continue with a
         // half-registered container; Main's catch turns it into the same operator-facing message.
         var configured = PlatformServices.Configure(builder);
-        if (configured.IsFailure)
-            throw new InvalidOperationException($"Configure phase failed: {configured.CurrentMessage}");
+        if (!configured.HasSucceeded(out _))
+            throw new InvalidOperationException($"Configure phase failed: {configured.CurrentMessage}", new UnsuccessfulResultException(configured.WithoutValue()));
 
         var registered = PlatformServices.Register(builder);
-        if (registered.IsFailure)
-            throw new InvalidOperationException($"Register phase failed: {registered.CurrentMessage}");
+        if (!registered.HasSucceeded(out _))
+            throw new InvalidOperationException($"Register phase failed: {registered.CurrentMessage}", new UnsuccessfulResultException(registered.WithoutValue()));
     }
 }

@@ -25,35 +25,41 @@ namespace Fdw.WebMcp.Mcp;
 /// <remarks>
 /// The call goes to the tool's real route, so authentication, validation, filters and error shapes
 /// are whatever that endpoint already does -- identical to a browser agent's call by construction,
-/// rather than by a second implementation that agrees for now.
+/// rather than by a second implementation that agrees for now. The one check made first is the
+/// description's own: the call's arguments are held to the tool's described request (types, required
+/// members, list items, object members) before any request is sent.
 /// </remarks>
 public sealed class WebMcpToolInvoker
 {
     /// <summary>The name of the <see cref="HttpClient"/> this invoker sends on.</summary>
     public const string ClientName = "Fdw.WebMcp.Mcp";
 
-    private readonly WebMcpMcpCatalogue _catalogue;
+    private readonly WebMcpMcpCatalog _catalog;
     private readonly IHttpClientFactory _clients;
     private readonly WebMcpHostSettingsReader _settings;
+    private readonly WebMcpSelfAddressResolver _selfAddress;
     private readonly IHttpContextAccessor _httpContext;
     private readonly ILogger<WebMcpToolInvoker> _logger;
 
     /// <summary>Initializes the invoker.</summary>
-    /// <param name="catalogue">The tools this host serves.</param>
+    /// <param name="catalog">The tools this host serves.</param>
     /// <param name="clients">Supplies the client tool calls are sent on, to absolute addresses under the host's own.</param>
-    /// <param name="settings">The host's WebMCP settings: its own address, and the client key a tool call carries.</param>
+    /// <param name="settings">The host's WebMCP settings: where its own address comes from, and the client key a tool call carries.</param>
+    /// <param name="selfAddress">Gives the host's own address from the source its row names.</param>
     /// <param name="httpContext">Gives access to the calling agent's own request, to forward its identity.</param>
     /// <param name="logger">The logger.</param>
     public WebMcpToolInvoker(
-        WebMcpMcpCatalogue catalogue,
+        WebMcpMcpCatalog catalog,
         IHttpClientFactory clients,
         WebMcpHostSettingsReader settings,
+        WebMcpSelfAddressResolver selfAddress,
         IHttpContextAccessor httpContext,
         ILogger<WebMcpToolInvoker>? logger = null)
     {
-        _catalogue = catalogue;
+        _catalog = catalog;
         _clients = clients;
         _settings = settings;
+        _selfAddress = selfAddress;
         _httpContext = httpContext;
         _logger = logger ?? NullLogger<WebMcpToolInvoker>.Instance;
     }
@@ -68,33 +74,43 @@ public sealed class WebMcpToolInvoker
         IReadOnlyDictionary<string, JsonElement>? arguments,
         CancellationToken cancellationToken = default)
     {
-        var plan = _catalogue.PlanFor(toolName);
+        var plan = _catalog.PlanFor(toolName);
         if (plan is null)
         {
-            return Failed(McpBridgeLog.ToolNotFound(_logger, toolName));
+            return Failed(McpBridgeLog<WebMcpToolInvoker>.ToolNotFound(_logger, toolName));
         }
 
         var built = WebMcpRequestBuilder.Build(plan, arguments, _logger);
-        if (!built.IsSuccess || built.Value is not { } request)
+        if (!built.HasSucceeded(out var builtValue) || builtValue is not { } request)
         {
-            return Failed(built);
+            return Failed(built.PassUp());
+        }
+
+        // Before anything is sent: a call that does not match the description the agent was given never reaches the endpoint,
+        // and the refusal names the member (FDW-6143).
+        var matched = WebMcpArgumentValidator.Validate(plan, arguments, _logger);
+        if (!matched.IsSuccess)
+        {
+            return Failed(matched);
         }
 
         var settings = await _settings.Read(cancellationToken).ConfigureAwait(false);
-        if (settings.IsFailure)
+        if (!settings.HasSucceeded(out var settingsValue))
         {
-            return Failed(settings);
+            return Failed(settings.PassUp());
         }
 
-        var host = settings.Value!;
-        if (host.SelfBaseAddress is not { } self)
+        var host = settingsValue!;
+        // The source the row names, never the request's Host header: the caller controls that.
+        var resolved = _selfAddress.Resolve(host);
+        if (!resolved.HasSucceeded(out var resolvedValue) || resolvedValue is not { } self)
         {
-            return Failed(McpBridgeLog.SelfBaseAddressMissing(_logger));
+            return Failed(resolved.PassUp());
         }
 
         var client = _clients.CreateClient(ClientName);
         var target = new Uri(self, request.RelativeUrl);
-        McpBridgeLog.DispatchingToolCall(_logger, toolName, request.Method, request.RelativeUrl);
+        McpBridgeLog<WebMcpToolInvoker>.DispatchingToolCall(_logger, toolName, request.Method, request.RelativeUrl);
 
         HttpResponseMessage response;
         try
@@ -105,12 +121,12 @@ public sealed class WebMcpToolInvoker
         {
             // A browser agent's equivalent call is same-origin and would have arrived; this one did
             // not, so the fault is the configured address or this host's reachability, not the caller.
-            return Failed(McpBridgeLog.SelfRouteUnreachable(_logger, toolName, target.ToString(), exception.Message));
+            return Failed(McpBridgeLog<WebMcpToolInvoker>.SelfRouteUnreachable(_logger, toolName, target.ToString(), exception.Message));
         }
 
         using (response)
         {
-            McpBridgeLog.ToolCallCompleted(_logger, toolName, (int)response.StatusCode);
+            McpBridgeLog<WebMcpToolInvoker>.ToolCallCompleted(_logger, toolName, (int)response.StatusCode);
             var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
             if (response.IsSuccessStatusCode)
@@ -178,7 +194,7 @@ public sealed class WebMcpToolInvoker
         // and nothing in the response says what a right one would look like.
         if (plan.RecoveryProperty is { } parameter && plan.Tool.ParentListRoute is { } parentRoute)
         {
-            McpBridgeLog.OfferingRecovery(_logger, plan.Tool.Name, parentRoute);
+            McpBridgeLog<WebMcpToolInvoker>.OfferingRecovery(_logger, plan.Tool.Name, parentRoute);
 
             try
             {
@@ -198,12 +214,12 @@ public sealed class WebMcpToolInvoker
             {
                 // Recovery is best-effort, exactly as it is in the script: the original failure
                 // still returns, and an unreachable listing must not replace it.
-                McpBridgeLog.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
+                McpBridgeLog<WebMcpToolInvoker>.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
             }
             catch (JsonException exception)
             {
                 // A listing that is not JSON cannot be offered as valid values; the failure stands.
-                McpBridgeLog.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
+                McpBridgeLog<WebMcpToolInvoker>.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
             }
         }
 
@@ -215,7 +231,7 @@ public sealed class WebMcpToolInvoker
         => FailedWith(message.Message);
 
     /// <summary>The error an agent is given, from a failed result.</summary>
-    private static CallToolResult Failed(IGenericResult result)
+    private static CallToolResult Failed(Fdw.Results.Result result)
         => FailedWith(string.Join("; ", result.Messages.Select(message => message.Message)));
 
     private static CallToolResult FailedWith(string text)

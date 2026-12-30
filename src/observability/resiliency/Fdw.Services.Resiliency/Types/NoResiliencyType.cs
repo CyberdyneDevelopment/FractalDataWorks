@@ -29,13 +29,14 @@ public sealed class NoResiliencyType : ResiliencyTypeBase
     /// Why: NoResiliency runs the stage exactly once with no wrapping.
     /// If the delegate throws or returns failure, that result is returned directly.
     /// </remarks>
-    public override Task<IGenericResult> Execute(
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result> Execute(
+        Func<CancellationToken, Task<Result>> runStage,
         IGenericConfiguration config,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken)
     {
-        if (runStage == null) throw new ArgumentNullException(nameof(runStage));
         return runStage(cancellationToken);
     }
 }

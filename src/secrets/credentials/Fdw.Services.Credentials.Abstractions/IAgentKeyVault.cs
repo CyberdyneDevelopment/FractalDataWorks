@@ -17,6 +17,8 @@ namespace Fdw.Services.Credentials.Abstractions;
 /// The freshly-minted raw key is passed in solely to be peppered inside the vault (the pepper is
 /// vault-only); it is never stored in the clear, logged, or returned.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAgentKeyVault : IDataVault
 {
     /// <summary>
@@ -29,8 +31,12 @@ public interface IAgentKeyVault : IDataVault
     /// <param name="prefix">The key's visible head, stored so a listing can identify it. Not secret.</param>
     /// <param name="label">A human-readable label to identify the key.</param>
     /// <param name="expiresAt">Optional UTC expiration; <c>null</c> for non-expiring.</param>
+    /// <param name="statesAuthorizationDetails">
+    /// Whether the key was created with RFC 9396 authorization details (FDW-9649). Stored on the key row, so a key that states details whose row
+    /// of details is missing is refused, never read as stating none.
+    /// </param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<Guid>> Create(Guid userId, string userName, string rawKey, string prefix, string label, DateTime? expiresAt, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> Create(Guid userId, string userName, string rawKey, string prefix, string label, DateTime? expiresAt, bool statesAuthorizationDetails, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Validates a presented raw key against the stored peppered hash in constant time, honouring
@@ -43,14 +49,14 @@ public interface IAgentKeyVault : IDataVault
     /// </remarks>
     /// <param name="rawKey">The raw key presented by the caller.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<AgentKeyValidationResult>> Validate(string rawKey, CancellationToken cancellationToken = default);
+    Task<Result<AgentKeyValidationResult>> Validate(string rawKey, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns metadata summaries for a user's active keys — never a hash or raw key.
     /// </summary>
     /// <param name="userId">The user whose keys to list.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<AgentKeySummary>>> List(Guid userId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<AgentKeySummary>>> List(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Soft-deletes (deactivates) a single key by id, verifying ownership.
@@ -58,5 +64,5 @@ public interface IAgentKeyVault : IDataVault
     /// <param name="userId">The owning user.</param>
     /// <param name="keyId">The key to delete.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult> Delete(Guid userId, Guid keyId, CancellationToken cancellationToken = default);
+    Task<Result> Delete(Guid userId, Guid keyId, CancellationToken cancellationToken = default);
 }

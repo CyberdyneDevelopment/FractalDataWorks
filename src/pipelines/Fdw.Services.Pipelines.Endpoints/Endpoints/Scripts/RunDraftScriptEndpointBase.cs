@@ -36,7 +36,7 @@ public abstract class RunDraftScriptEndpointBase : ScriptRunEndpointBase<ScriptD
         var problems = ScriptChecker.Problems(req.Script);
         if (problems.Count > 0)
         {
-            await Answer(ScriptRefusal.Of<ScriptResultPayload>(string.Join("; ", problems.Select(problem => problem.Reason))), ct).ConfigureAwait(false);
+            await Answer(ScriptRefusal.Of<ScriptResultPayload>(string.Join("; ", problems.Select(problem => problem.Reason)), RunLogger), ct).ConfigureAwait(false);
             return;
         }
 

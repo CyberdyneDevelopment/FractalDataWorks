@@ -1,67 +1,69 @@
 using System;
-using System.Collections.Generic;
-using Fdw.Claims.Abstractions;
-using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 
 namespace Fdw.Operations.Execution;
 
 /// <summary>
-/// Which tenants' execution items a caller reaches.
+/// Which tenants' rows a caller reaches: every tenant, every tenant but one, one tenant, or none. <see cref="IExecutionTenantScopes"/> makes it
+/// for a caller; a store that has no row-level security applies it with <see cref="Reaches"/> and <see cref="TenantTerm"/>.
 /// </summary>
-/// <remarks>
-/// <para>
-/// The operational store has no row-level security, so the tracker applies the same answer
-/// <c>security.fn_TenantFilter</c> gives configuration rows: a system context reaches every item; a caller
-/// acting in the global tenant reaches every item; a caller acting in a tenant reaches that tenant's items;
-/// anyone else reaches none.
-/// </para>
-/// <para>
-/// Acting in the global tenant is read from the <c>globalTenant</c> claim, which is issued only on a token
-/// whose tenant is the global one and only to a member of it, the same fact <c>IsPlatformAdmin</c> reads.
-/// </para>
-/// </remarks>
 public sealed class ExecutionTenantScope
 {
-    private ExecutionTenantScope(bool reachesAll, Guid? tenantId)
+    private ExecutionTenantScope(bool reachesAll, Guid? tenantId, Guid? excludedTenantId)
     {
         ReachesAll = reachesAll;
         TenantId = tenantId;
+        ExcludedTenantId = excludedTenantId;
     }
 
-    /// <summary>Gets a value indicating whether the caller reaches every tenant's items.</summary>
+    /// <summary>Gets the scope that reaches every tenant.</summary>
+    public static ExecutionTenantScope Everything { get; } = new(true, null, null);
+
+    /// <summary>Gets the scope that reaches no tenant.</summary>
+    public static ExecutionTenantScope Nothing { get; } = new(false, null, null);
+
+    /// <summary>Gets a value indicating whether the caller reaches every tenant's rows, but <see cref="ExcludedTenantId"/>'s.</summary>
     public bool ReachesAll { get; }
 
     /// <summary>Gets the one tenant the caller reaches, when it reaches exactly one.</summary>
     public Guid? TenantId { get; }
 
-    /// <summary>Gets a value indicating whether the caller reaches no item at all.</summary>
+    /// <summary>Gets the one tenant whose rows a caller that reaches every tenant still does not reach; null when it reaches all of them.</summary>
+    public Guid? ExcludedTenantId { get; }
+
+    /// <summary>Gets a value indicating whether the caller reaches no row at all.</summary>
     public bool ReachesNothing => !ReachesAll && TenantId is null;
 
-    /// <summary>
-    /// Works out the scope for a caller.
-    /// </summary>
-    /// <param name="caller">The current authentication context, or <see langword="null"/> when there is none.</param>
-    /// <returns>The tenants the caller reaches.</returns>
-    public static ExecutionTenantScope For(IAuthenticationContext? caller)
-    {
-        if (caller is null)
-            return new ExecutionTenantScope(false, null);
+    /// <summary>Gets the scope that reaches every tenant but one.</summary>
+    /// <param name="tenantId">The tenant that is not reached.</param>
+    /// <returns>The scope.</returns>
+    public static ExecutionTenantScope EveryBut(Guid tenantId) => new(true, null, tenantId);
 
-        if (caller.IsSystemContext || ActsInGlobal(caller.Claims))
-            return new ExecutionTenantScope(true, null);
-
-        return new ExecutionTenantScope(false, caller.ActiveTenantId);
-    }
+    /// <summary>Gets the scope that reaches one tenant.</summary>
+    /// <param name="tenantId">The tenant; null reaches nothing.</param>
+    /// <returns>The scope.</returns>
+    public static ExecutionTenantScope Only(Guid? tenantId) => new(false, tenantId, null);
 
     /// <summary>
-    /// Whether the caller reaches an item of the given tenant.
+    /// Whether the caller reaches a row of the given tenant.
     /// </summary>
-    /// <param name="tenantId">The tenant the item belongs to.</param>
+    /// <param name="tenantId">The tenant the row belongs to.</param>
     /// <returns><see langword="true"/> when the caller reaches it.</returns>
-    public bool Reaches(Guid tenantId) => ReachesAll || TenantId == tenantId;
+    public bool Reaches(Guid tenantId) => ReachesAll ? tenantId != ExcludedTenantId : TenantId == tenantId;
 
-    private static bool ActsInGlobal(IDictionary<string, object>? claims)
-        => claims is not null
-           && claims.TryGetValue(ClaimDefinitions.globalTenant.Name, out var value)
-           && string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// The term a read of a store whose rows carry <c>TenantId</c> takes so it answers only the rows the caller reaches.
+    /// </summary>
+    /// <returns>The term, or <see langword="null"/> when the caller reaches every tenant. A caller that reaches nothing is asked nothing:
+    /// check <see cref="ReachesNothing"/> before reading.</returns>
+    public FilterCondition? TenantTerm()
+    {
+        if (!ReachesAll)
+            return new FilterCondition { PropertyName = "TenantId", Operator = FilterOperators.ByName("Equal"), Value = TenantId };
+
+        return ExcludedTenantId is { } excluded
+            ? new FilterCondition { PropertyName = "TenantId", Operator = FilterOperators.ByName("NotEqual"), Value = excluded }
+            : null;
+    }
 }

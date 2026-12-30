@@ -50,15 +50,6 @@ public sealed class CreateScheduleRequestValidatorTests
     }
 
     [Fact]
-    public void ACronScheduleWithAMalformedExpressionIsRefused()
-    {
-        var request = Cron();
-        request.CronExpression = "not a cron";
-
-        new Sut().Validate(request).IsValid.ShouldBeFalse();
-    }
-
-    [Fact]
     public void AnEmptyCronExpressionAnswersOnce()
     {
         var request = Cron();

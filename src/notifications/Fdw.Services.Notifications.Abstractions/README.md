@@ -4,7 +4,7 @@ The notification contracts: providers, priorities and delivery status.
 
 Implementations live in the sibling packages; this one holds the interfaces, base types and models they agree on, so a consumer can depend on the contract without taking the implementation.
 
-## Interfaces (14)
+## Interfaces (15)
 
 | Type | Kind | Purpose |
 |---|---|---|
@@ -21,9 +21,10 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `INotificationStatus` | interface | Interface for notification statuses. |
 | `INotificationType` | interface | Non-generic interface for notification service types. Provides a common base for all notification types… |
 | `INotificationType<TService, TConfiguration, TFactory>` | interface | Generic interface for notification service type definitions. Defines the contract for notification… |
+| `INotificationValueOperator` | interface | An operator of the value rule: how it compares the actual value of a field with the comparison value. |
 | `IUserNotificationPreferenceService` | interface | Reads and writes per-user notification preferences (the notification-type / delivery-channel enabled… |
 
-## Base types (8)
+## Base types (11)
 
 | Type | Kind | Purpose |
 |---|---|---|
@@ -35,16 +36,27 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `NotificationPriorityBase` | class | Base class for notification priority levels. |
 | `NotificationStatusBase` | class | Base class for notification statuses. |
 | `NotificationStatuses` | class | TypeCollection for notification statuses. |
+| `NotificationValueOperatorBase` | class | Base class for the operators of the value rule. |
+| `NotificationValueOperators` | class | Collection of the operators of the value rule. |
+| `OrderingValueOperatorBase` | class | Base class for the operators that ask which of two values comes first; compares by type. |
 
-## Models and supporting types (34)
+## Models and supporting types (43)
 
 | Type | Kind | Purpose |
 |---|---|---|
 | `ConsecutiveFailuresCondition` | class | Fires after N consecutive failures. |
 | `ConsoleChannel` | class | Console/log notification channel for development and test environments. Emits notification content via… |
+| `ContainsValueOperator` | class | The actual value holds the comparison value. |
 | `DurationExceededCondition` | class | Fires if execution exceeds expected duration. |
 | `EmailChannel` | class | Email notification channel. Sends notifications via SMTP email. |
+| `EndsWithValueOperator` | class | The actual value ends with the comparison value. |
+| `EqualValueOperator` | class | The actual value is the comparison value. |
 | `ExecutionStatusCondition` | class | Fires on specific execution status (Failed, Succeeded, etc.). |
+| `GreaterThanOrEqualValueOperator` | class | The actual value comes after the comparison value or equals it. |
+| `GreaterThanValueOperator` | class | The actual value comes after the comparison value. |
+| `LessThanOrEqualValueOperator` | class | The actual value comes before the comparison value or equals it. |
+| `LessThanValueOperator` | class | The actual value comes before the comparison value. |
+| `NotEqualValueOperator` | class | The actual value differs from the comparison value. |
 | `NotificationContext` | class | Context for evaluating notification conditions. |
 | `NotificationListSummaryDto` | class | Summary DTO for a notification list, used in list views. |
 | `NotificationPreference` | class | Domain model for a single user notification preference entry (a notification-type / delivery-channel… |
@@ -52,6 +64,7 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `NotificationRequestBuilder` | class | Builder for creating notification requests. |
 | `NotificationResult` | class | Concrete implementation of a notification result. |
 | `NotificationRuleSummaryDto` | class | Summary DTO for a notification rule, used in list views. |
+| `StartsWithValueOperator` | class | The actual value begins with the comparison value. |
 
 ## Installation
 

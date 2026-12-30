@@ -52,24 +52,6 @@ public class BackoffStrategyBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Etl")]
-    public void ConstructorSetsAllProperties()
-    {
-        var strategy = new ConstantBackoffStrategy(
-"Constant",
-            TimeSpan.FromSeconds(1),
-            TimeSpan.FromSeconds(30),
-            multiplier: 1.5,
-            jitterFactor: 0.25);
-        strategy.Name.ShouldBe("Constant");
-        strategy.InitialDelay.ShouldBe(TimeSpan.FromSeconds(1));
-        strategy.MaxDelay.ShouldBe(TimeSpan.FromSeconds(30));
-        strategy.Multiplier.ShouldBe(1.5);
-        strategy.JitterFactor.ShouldBe(0.25);
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
     public void UsesJitterReturnsTrueWhenJitterFactorPositive()
     {
         var strategy = new ConstantBackoffStrategy(

@@ -3,19 +3,19 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Fdw.Operations.Abstractions.Escalation;
-using Fdw.Operations.Configuration;
+using Fdw.Operations.Policies;
 
 namespace Fdw.Operations.Escalation;
 
 /// <summary>
-/// Internal adapter mapping <see cref="EscalationPolicyImplementationConfiguration"/> to <see cref="IEscalationPolicy"/>.
+/// Internal adapter mapping <see cref="AlertPolicyConfiguration"/> to <see cref="IEscalationPolicy"/>.
 /// </summary>
 [ExcludeFromCodeCoverage]
 internal sealed class EscalationPolicyRecord : IEscalationPolicy
 {
-    private readonly IEscalationPolicyImplementationConfiguration _config;
+    private readonly IAlertPolicyConfiguration _config;
 
-    internal EscalationPolicyRecord(IEscalationPolicyImplementationConfiguration config)
+    internal EscalationPolicyRecord(IAlertPolicyConfiguration config)
     {
         _config = config;
     }
@@ -24,6 +24,7 @@ internal sealed class EscalationPolicyRecord : IEscalationPolicy
     public string Name => _config.Name;
     public bool IsEnabled => _config.IsEnabled;
     public Guid? WorkflowId => _config.WorkflowId;
+    public Guid? ScheduleId => _config.ScheduleId;
     public int MaxEscalationLevel => _config.MaxEscalationLevel;
     public int CooldownMinutes => _config.CooldownMinutes;
     public int MaxRetries => _config.MaxRetries;

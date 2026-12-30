@@ -34,8 +34,10 @@ internal static class FlowRowMapper
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>The mapped rows, or the failure naming the component, the input and the field an incoming row lacks or the mapping that refused it.</returns>
-    public static async ValueTask<IGenericResult<FlowBatch>> Apply(
-        IReadOnlyList<FlowFieldMap> maps, FlowBatch batch, string component, string input, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async ValueTask<Result<FlowBatch>> Apply(
+        IReadOnlyList<FlowFieldMap> maps, FlowBatch batch, string component, string input, ILogger<Graphs.Building.FlowBuildContext> logger, CancellationToken cancellationToken = default)
     {
         var good = new List<IDictionary<string, object?>>(batch.Count);
         foreach (var row in batch.Rows)
@@ -45,20 +47,22 @@ internal static class FlowRowMapper
             if (mapped.Row is null)
             {
                 return mapped.MissingField is not null
-                    ? GenericResult<FlowBatch>.Failure(FlowLog.FieldMissing(logger, component, input, mapped.MissingField))
-                    : RefusedBy(FlowLog.MappingRefused(logger, component, input, mapped.Reason!), mapped.Cause);
+                    ? Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldMissing(logger, component, input, mapped.MissingField))
+                    : RefusedBy(FlowLog<Graphs.Building.FlowBuildContext>.MappingRefused(logger, component, input, mapped.Reason!), mapped.Cause);
             }
 
             good.Add(mapped.Row);
         }
 
-        return GenericResult<FlowBatch>.Success(new FlowBatch(good));
+        return Result<FlowBatch>.Succeeded(new FlowBatch(good));
     }
 
     // A mapping a field transformation refused keeps the transformation's failure first (FDW-4197), so the run is classified by what the transformation said; a refusal the
     // mapping makes itself (a missing required value, a type that cannot be converted) has no cause and is the mapping's own event.
-    private static IGenericResult<FlowBatch> RefusedBy(IGenericMessage refusal, IGenericResult? cause) =>
-        cause is null ? GenericResult<FlowBatch>.Failure(refusal) : FlowFailures.Caused<FlowBatch>(refusal, cause);
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(refusal), nameof(cause))]
+    private static Result<FlowBatch> RefusedBy(IGenericMessage refusal, Result cause) =>
+        !cause.IsSuccess ? FlowFailures.Caused<FlowBatch>(refusal, cause) : Failure.From(refusal);
 
     /// <summary>Makes the row an error output sends: a copy of the row with the component and the reason added.</summary>
     /// <param name="row">The row that was refused.</param>
@@ -72,7 +76,7 @@ internal static class FlowRowMapper
             [ErrorReasonField] = reason
         };
 
-    private static async ValueTask<(Dictionary<string, object?>? Row, string? Reason, string? MissingField, IGenericResult? Cause)> MapRow(
+    private static async ValueTask<(Dictionary<string, object?>? Row, string? Reason, string? MissingField, Result Cause)> MapRow(
         IReadOnlyList<FlowFieldMap> maps, IDictionary<string, object?> row, CancellationToken cancellationToken)
     {
         var built = new Dictionary<string, object?>(maps.Count, StringComparer.OrdinalIgnoreCase);
@@ -89,7 +93,7 @@ internal static class FlowRowMapper
             }
             else if (map.Conversion?.DefaultValue is null)
             {
-                return (null, $"the row has no field '{map.Source}'", map.Source, null);
+                return (null, $"the row has no field '{map.Source}'", map.Source, Result.Succeeded());
             }
 
             if (map.Conversion is null)
@@ -107,12 +111,12 @@ internal static class FlowRowMapper
             built[map.Target] = converted.Value;
         }
 
-        return (built, null, null, null);
+        return (built, null, null, Result.Succeeded());
     }
 
     // A null value takes the default; one that is still null is refused when the mapping is required and otherwise stays null; any other value goes
     // through the chain and is converted. Returns the reason the row is refused, or the value.
-    private static async ValueTask<(object? Value, string? Reason, IGenericResult? Cause)> Convert(
+    private static async ValueTask<(object? Value, string? Reason, Result Cause)> Convert(
         FlowFieldMap map, object? value, IDictionary<string, object?> row, CancellationToken cancellationToken)
     {
         var conversion = map.Conversion!;
@@ -120,7 +124,7 @@ internal static class FlowRowMapper
         object? current = value ?? conversion.DefaultValue;
         if (current is null)
         {
-            return conversion.IsRequired ? (null, $"the field '{label}' is required and has no value", null) : (null, null, null);
+            return conversion.IsRequired ? (null, $"the field '{label}' is required and has no value", Result.Succeeded()) : (null, null, Result.Succeeded());
         }
 
         foreach (var step in conversion.Chain.OrderBy(step => step.Ordinal))
@@ -133,7 +137,7 @@ internal static class FlowRowMapper
 
             if (applied.Value is null)
             {
-                return (null, null, null);
+                return (null, null, Result.Succeeded());
             }
 
             current = applied.Value;
@@ -141,20 +145,20 @@ internal static class FlowRowMapper
 
         if (conversion.TargetType is { } targetType && !FieldTypeConversion.TryConvert(current, targetType, out current, out var failure))
         {
-            return (null, $"the field '{label}' could not be converted to {targetType}: {failure}", null);
+            return (null, $"the field '{label}' could not be converted to {targetType}: {failure}", Result.Succeeded());
         }
 
-        return (current, null, null);
+        return (current, null, Result.Succeeded());
     }
 
     // One step of a chain: the named field transformation, with the parameters the Transformation states. A transformation that is not
     // registered, that lacks a required parameter or that fails refuses the row, naming the step.
-    private static async ValueTask<(object? Value, string? Reason, IGenericResult? Cause)> Chain(
+    private static async ValueTask<(object? Value, string? Reason, Result Cause)> Chain(
         IFieldMappingTransformation step, object value, string label, IDictionary<string, object?> row, CancellationToken cancellationToken)
     {
         if (TransformationTypes.ByName(step.TransformType) is not FieldTransformationBase transformer)
         {
-            return (null, $"the transformation '{step.TransformType}' of the field '{label}' is not a registered field transformation", null);
+            return (null, $"the transformation '{step.TransformType}' of the field '{label}' is not a registered field transformation", Result.Succeeded());
         }
 
         var missing = transformer.ExpectedParameters
@@ -163,7 +167,7 @@ internal static class FlowRowMapper
             .ToList();
         if (missing.Count > 0)
         {
-            return (null, $"the transformation '{step.TransformType}' of the field '{label}' is missing the required parameter(s) {string.Join(", ", missing)}", null);
+            return (null, $"the transformation '{step.TransformType}' of the field '{label}' is missing the required parameter(s) {string.Join(", ", missing)}", Result.Succeeded());
         }
 
         var result = await transformer.Transform(
@@ -177,8 +181,8 @@ internal static class FlowRowMapper
                 CancellationToken = cancellationToken,
             },
             cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess
-            ? (result.Value, null, null)
-            : (null, $"the transformation '{step.TransformType}' failed for the field '{label}': {FlowFailures.ReasonOf(result)}", result);
+        return result.HasSucceeded(out var resultValue)
+            ? (resultValue, null, Result.Succeeded())
+            : (null, $"the transformation '{step.TransformType}' failed for the field '{label}': {FlowFailures.ReasonOf(result.WithoutValue())}", result.WithoutValue());
     }
 }

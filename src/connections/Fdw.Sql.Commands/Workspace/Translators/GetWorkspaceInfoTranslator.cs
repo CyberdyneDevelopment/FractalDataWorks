@@ -16,11 +16,12 @@ public sealed class GetWorkspaceInfoTranslator : SqlCommandTranslatorBase<GetWor
 {
     public GetWorkspaceInfoTranslator() : base("GetWorkspaceInfo", "Returns workspace metadata.") { }
 
-    public override Task<IGenericResult<QueryResult<WorkspaceInfo>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<WorkspaceInfo>>> Translate(
         GetWorkspaceInfoCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetWorkspaceInfoTranslator>.Instance;
-        GetWorkspaceInfoTranslatorLog.Translating(logger);
+        GetWorkspaceInfoTranslatorLog<GetWorkspaceInfoTranslator>.Translating(logger);
 
         var info = new WorkspaceInfo
         {
@@ -28,10 +29,9 @@ public sealed class GetWorkspaceInfoTranslator : SqlCommandTranslatorBase<GetWor
             ScriptCount = workspace.ScriptPaths.Count,
             HasBaseline = workspace.BaselineModel is not null,
         };
-        GetWorkspaceInfoTranslatorLog.WorkspaceSummarized(logger, info.ProjectPath, info.ScriptCount, info.HasBaseline);
-        return Task.FromResult<IGenericResult<QueryResult<WorkspaceInfo>>>(
-            GenericResult<QueryResult<WorkspaceInfo>>.Success(
-                new QueryResult<WorkspaceInfo>(
+        GetWorkspaceInfoTranslatorLog<GetWorkspaceInfoTranslator>.WorkspaceSummarized(logger, info.ProjectPath, info.ScriptCount, info.HasBaseline);
+        return Task.FromResult<Result<QueryResult<WorkspaceInfo>>>(
+            Result<QueryResult<WorkspaceInfo>>.Succeeded(new QueryResult<WorkspaceInfo>(
                     $"Workspace at '{System.IO.Path.GetFileName(info.ProjectPath)}' ({info.ScriptCount} scripts)",
                     info)));
     }

@@ -1,6 +1,6 @@
 # ResultCodes
 
-Structured, type-safe error codes that replace string-based `Failure("message")` calls with domain-specific, queryable result codes.
+Structured, type-safe error codes that replace messages made by hand with domain-specific, queryable result codes.
 
 ## Overview
 
@@ -22,11 +22,11 @@ String-based failures are:
 - Hard to localize or customize
 
 ```csharp
-// BAD: String literal - no metadata, not queryable
-return GenericResult.Failure("Connection failed: timeout");
+// BAD: A message made by hand - no metadata, not queryable
+return Failure.From(new GenericMessage("Connection failed: timeout"));
 
 // BAD: Even with MessageLogging, no structured error code
-return GenericResult.Failure(ConnectionLog.Failed(_logger, "timeout"));
+return Failure.From(ConnectionLog<MsSqlConnection>.Failed(_logger, "timeout"));
 ```
 
 ### The Solution
@@ -35,7 +35,7 @@ ResultCodes provide structured error handling:
 
 ```csharp
 // GOOD: Structured result code with full metadata
-return GenericResult.Failure(
+return Failure.From(
     MsSqlResultCodes.ByName("ConnectionTimeout"),
     ResultDetails.Create("server", serverName, "timeout", timeoutMs));
 ```
@@ -257,11 +257,11 @@ setup failure specific to one package lands at `61000+`.
 ### Basic Usage
 
 ```csharp
-public IGenericResult<DataStore> GetDataStore(string name)
+public Result<DataStore> GetDataStore(string name)
 {
     if (string.IsNullOrEmpty(name))
     {
-        return GenericResult<DataStore>.Failure(
+        return Failure.From(
             DataServiceResultCodes.ByName("DataStoreNameRequired"));
     }
 
@@ -272,7 +272,7 @@ public IGenericResult<DataStore> GetDataStore(string name)
 ### With ResultDetails
 
 ```csharp
-public IGenericResult<Connection> Connect(string server, int timeout)
+public Result<Connection> Connect(string server, int timeout)
 {
     try
     {
@@ -280,7 +280,7 @@ public IGenericResult<Connection> Connect(string server, int timeout)
     }
     catch (TimeoutException ex)
     {
-        return GenericResult<Connection>.Failure(
+        return Failure.From(
             MsSqlResultCodes.ByName("ConnectionTimeout"),
             ResultDetails.Create("server", server, "timeout", timeout));
     }
@@ -290,12 +290,12 @@ public IGenericResult<Connection> Connect(string server, int timeout)
 ### Log AND Return Pattern
 
 ```csharp
-public IGenericResult<Order> ProcessOrder(string orderId)
+public Result<Order> ProcessOrder(string orderId)
 {
     if (!IsValid(orderId))
     {
         // Log immediately AND return the result code
-        return GenericResult<Order>.Failure(
+        return Failure.From(
             OrderResultCodes.ByName("InvalidOrderId")
                 .LogAndReturn(_logger, ResultDetails.Create("orderId", orderId)));
     }
@@ -310,7 +310,7 @@ public IGenericResult<Order> ProcessOrder(string orderId)
 var result = await connection.Execute(command);
 if (!result.IsSuccess)
 {
-    var resultCode = result.ResultCode;
+    var resultCode = result.Code;
     if (resultCode?.IsRetryable == true && retryCount < maxRetries)
     {
         await Task.Delay(backoffMs);
@@ -321,7 +321,7 @@ if (!result.IsSuccess)
 
 ## ResultCodes vs MessageLogging
 
-Both patterns integrate with `GenericResult.Failure()` but serve different purposes:
+Both patterns integrate with `Failure.From()` but serve different purposes:
 
 | Aspect | MessageLogging | ResultCodes |
 |--------|---------------|-------------|
@@ -351,10 +351,10 @@ For critical failures, you may want both:
 
 ```csharp
 // Log with full context via MessageLogging
-var message = ConnectionLog.Failed(_logger, ex, serverName, timeout);
+var message = ConnectionLog<MsSqlConnection>.Failed(_logger, ex, serverName, timeout);
 
 // Return with structured code for programmatic handling
-return GenericResult<Connection>.Failure(
+return Failure.From(
     MsSqlResultCodes.ByName("ConnectionFailed"),
     ResultDetails.Create("server", serverName));
 ```

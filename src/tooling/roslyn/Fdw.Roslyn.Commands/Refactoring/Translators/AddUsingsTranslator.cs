@@ -31,28 +31,25 @@ public sealed class AddUsingsTranslator : RoslynCommandTranslatorBase<AddUsingsC
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 91003, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         AddUsingsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AddUsingsTranslatorLog.Adding(Logger, command.FilePath);
+        AddUsingsTranslatorLog<RoslynCommandTranslatorBase>.Adding(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AddUsingsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AddUsingsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -60,9 +57,7 @@ public sealed class AddUsingsTranslator : RoslynCommandTranslatorBase<AddUsingsC
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            AddUsingsTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         // Get existing usings
@@ -141,10 +136,9 @@ public sealed class AddUsingsTranslator : RoslynCommandTranslatorBase<AddUsingsC
             }
         };
 
-        AddUsingsTranslatorLog.Added(Logger, command.FilePath, missingUsings.Count);
+        AddUsingsTranslatorLog<RoslynCommandTranslatorBase>.Added(Logger, command.FilePath, missingUsings.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Added {missingUsings.Count} using directives",
                 newSolution,
                 fileChanges));

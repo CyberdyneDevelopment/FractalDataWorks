@@ -14,20 +14,26 @@ public sealed class StartOrganizationRevisionCommand : DocumentRecordCommandBase
         : base("StartOrganizationRevision")
     {
         OrganizationId = Guid.Empty;
+        TenantId = Guid.Empty;
     }
 
     /// <summary>Initializes a new instance of the <see cref="StartOrganizationRevisionCommand"/> class.</summary>
     /// <param name="organizationId">The organization.</param>
-    public StartOrganizationRevisionCommand(Guid organizationId)
+    /// <param name="tenantId">The organization's tenant.</param>
+    public StartOrganizationRevisionCommand(Guid organizationId, Guid tenantId)
         : base("StartOrganizationRevision")
     {
         OrganizationId = organizationId;
+        TenantId = tenantId;
     }
 
     /// <summary>Gets the organization.</summary>
     public Guid OrganizationId { get; }
 
+    /// <summary>Gets the organization's tenant, which the connection keeps on the row so the database can keep the row to that tenant.</summary>
+    public Guid TenantId { get; }
+
     /// <inheritdoc />
     public override string? FirstProblem() =>
-        First(OrganizationProblem(OrganizationId));
+        First(OrganizationProblem(OrganizationId), TenantProblem(TenantId));
 }

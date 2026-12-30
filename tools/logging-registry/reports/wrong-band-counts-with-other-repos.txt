@@ -1,0 +1,103 @@
+5829 declarations in the repository; 4598 have a call site.
+(a) Warning/Error/Critical below 20000 : 88
+(b) Trace/Debug/Information 20000 up   : 179
+(c) failed result, number below 20000  : 17  (call sites found by text; a floor)
+(d) failed result, no EventId stated    : 0
+methods with no EventId stated (any use): 0
+methods whose EventId is a named constant, read from `const int`: 2
+methods whose level is a LogLevel parameter: 0
+numbers above band 15                  : 0
+log classes sharing a name AND carrying a finding: 3 ['ApiEndpointLog', 'PasswordCredentialLog', 'PermissionBakingLog']
+
+BY DOMAIN        declared    a    b    c    d
+pipelines            909   10   69    0    0
+authentication       412    8   58    0    0
+connections          782   39    6    8    0
+data                 732    6    1    6    0
+credentials           66    0   13    0    0
+endpoints            119    3    7    0    0
+scheduling           118    6    2    2    0
+roslyn               663    4    1    0    0
+workspaces            91    1    4    0    0
+calculations         154    3    2    0    0
+authorization        214    4    0    0    0
+multitenancy          84    1    2    1    0
+services             305    0    3    0    0
+documents             10    0    3    0    0
+configuration         89    0    3    0    0
+mcp                   61    0    2    0    0
+users                196    0    1    0    0
+devsession            35    0    1    0    0
+notifications        209    1    0    0    0
+resiliency            58    0    1    0    0
+hosts                 23    1    0    0    0
+ui                    60    1    0    0    0
+quality               25    0    0    0    0
+shells                18    0    0    0    0
+datasets              64    0    0    0    0
+commands              80    0    0    0    0
+catalog               35    0    0    0    0
+secretmanagers        66    0    0    0    0
+aegis                 21    0    0    0    0
+agents                24    0    0    0    0
+telemetry             23    0    0    0    0
+validation             4    0    0    0    0
+security              11    0    0    0    0
+transformations        5    0    0    0    0
+rowsources            19    0    0    0    0
+schema                38    0    0    0    0
+collections            2    0    0    0    0
+tags                   4    0    0    0    0
+
+BY PACKAGE (only packages with a finding)
+authentication  Fdw.Services.Authentication                            260    0   56    0    0
+authentication  Fdw.Services.ExternalIdentityProviders                  26    6    2    0    0
+authentication  Fdw.Web.Http.Authentication                             12    2    0    0    0
+authorization   Fdw.Services.Authorization                             122    3    0    0    0
+authorization   Fdw.Services.Authorization.Endpoints                    82    1    0    0    0
+calculations    Fdw.Services.Calculations                               93    3    1    0    0
+calculations    Fdw.Calculations.Aggregations                           11    0    1    0    0
+configuration   Fdw.Services.Settings                                   36    0    3    0    0
+connections     Fdw.Data.Sqlite                                         35   17    0    8    0
+connections     Fdw.Services.Connections                               183   20    0    0    0
+connections     Fdw.Services.Connections.Abstractions                   37    1    3    0    0
+connections     Fdw.Services.Connections.MsSql                         129    1    2    0    0
+connections     Fdw.Services.Connections.Endpoints                      38    0    1    0    0
+credentials     Fdw.Services.TokenManagers                              31    0   13    0    0
+data            Fdw.Services.Data                                      511    4    0    1    0
+data            Fdw.Data.Abstractions                                   15    2    0    3    0
+data            Fdw.Data.DataNodes                                      44    0    1    2    0
+devsession      Fdw.DevSession                                          35    0    1    0    0
+documents       Fdw.Documents.Abstractions                               8    0    2    0    0
+documents       Fdw.Documents.Records                                    2    0    1    0    0
+endpoints       Fdw.Web.RestEndpoints                                   95    3    6    0    0
+endpoints       Fdw.Web.Clients                                         11    0    1    0    0
+hosts           Fdw.SignalR                                             23    1    0    0    0
+mcp             Fdw.WebMcp.Mcp                                          14    0    2    0    0
+multitenancy    Fdw.Services.Multitenancy.Abstractions                  15    1    2    1    0
+notifications   Fdw.Services.Notifications.Endpoints                    20    1    0    0    0
+pipelines       Fdw.Services.Etl                                       462    4   60    0    0
+pipelines       Fdw.Services.Pipelines.Endpoints                        75    0    5    0    0
+pipelines       Fdw.Operations                                          98    3    0    0    0
+pipelines       Fdw.Operations.Endpoints                               107    1    1    0    0
+pipelines       Fdw.Services.EtlGateway                                  9    0    2    0    0
+pipelines       Fdw.Services.Etl.Projects                               88    0    1    0    0
+pipelines       Fdw.Services.EtlMappers.Abstractions                    10    1    0    0    0
+pipelines       Fdw.Orchestration.Abstractions                          26    1    0    0    0
+resiliency      Fdw.Services.Resiliency                                 31    0    1    0    0
+roslyn          Fdw.Roslyn.Commands                                    557    4    1    0    0
+scheduling      Fdw.Services.Scheduling                                 57    6    0    2    0
+scheduling      Fdw.Services.Scheduling.Abstractions                    51    0    2    0    0
+services        Fdw.Services                                           183    0    2    0    0
+services        Fdw.Services.Abstractions                              122    0    1    0    0
+ui              Fdw.UI.Rendering.Spectre                                10    1    0    0    0
+users           Fdw.Services.Users.Endpoints                            92    0    1    0    0
+workspaces      Fdw.Tds.Endpoints                                       19    0    4    0    0
+workspaces      Fdw.Services.Workspaces                                 52    1    0    0    0
+
+OUTSIDE THE REPOSITORY (information only; --also trees)
+reference-api                    9    3    0    0    0
+reference-etl                   13    1    0    0    0
+reference-scheduler             18    5    0    0    0
+rst                           1334  251   32    0    0
+techcom                       1035   73   24    2    0

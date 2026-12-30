@@ -19,19 +19,20 @@ public sealed class SqlBatchRequest
     public string Text { get; }
 
     /// <summary>Parses a SQL batch payload.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="payload">The message payload.</param>
     /// <param name="logger">The logger for a malformed message.</param>
     /// <returns>The batch, or the refusal.</returns>
-    public static IGenericResult<SqlBatchRequest> Parse(byte[] payload, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<SqlBatchRequest> Parse<TOwner>(byte[] payload, ILogger<TOwner> logger)
     {
         var reader = new TdsPayloadReader(payload);
         AllHeaders.Skip(reader);
         var remaining = reader.Remaining;
 
         if (reader.Overrun || remaining % 2 != 0)
-            return GenericResult<SqlBatchRequest>.Failure(
-                TdsProtocolLog.Malformed(logger, "SQL batch", "its headers or text do not fit the payload"));
+            return Failure.From(TdsProtocolLog<TOwner>.Malformed(logger, "SQL batch", "its headers or text do not fit the payload"));
 
-        return GenericResult<SqlBatchRequest>.Success(new SqlBatchRequest(reader.ReadUnicode(remaining / 2)));
+        return Result<SqlBatchRequest>.Succeeded(new SqlBatchRequest(reader.ReadUnicode(remaining / 2)));
     }
 }

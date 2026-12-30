@@ -31,7 +31,7 @@ public sealed class DailyLimitResetJob : BackgroundService
         ConnectionLimitCounterStore counters,
         ILoggerFactory? loggerFactory)
     {
-        _counters = counters ?? throw new ArgumentNullException(nameof(counters));
+        _counters = counters;
         _logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DailyLimitResetJob>();
     }
 
@@ -48,7 +48,7 @@ public sealed class DailyLimitResetJob : BackgroundService
             }
             catch (OperationCanceledException ex) when (stoppingToken.IsCancellationRequested)
             {
-                ConnectionLimitLog.ResetJobCancelledDuringShutdown(_logger, ex);
+                ConnectionLimitLog<DailyLimitResetJob>.ResetJobCancelledDuringShutdown(_logger, ex);
                 return;
             }
 
@@ -56,7 +56,7 @@ public sealed class DailyLimitResetJob : BackgroundService
                 return;
 
             int connectionCount = ResetCounters();
-            ConnectionLimitLog.DailyCountersReset(_logger, connectionCount);
+            ConnectionLimitLog<DailyLimitResetJob>.DailyCountersReset(_logger, connectionCount);
         }
     }
 

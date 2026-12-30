@@ -8,9 +8,9 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Fdw.Analyzers;
 
 /// <summary>
-/// Analyzer that detects catch blocks in methods returning IGenericResult where the caught
+/// Analyzer that detects catch blocks in methods returning a result where the caught
 /// exception's information is not propagated in the returned result.
-/// Fdw convention: Catch blocks in methods returning GenericResult must propagate
+/// Fdw convention: Catch blocks in methods returning a result must propagate
 /// exception information through the result, either as a Failure with message or a Success
 /// with message for retry scenarios.
 /// </summary>
@@ -22,9 +22,9 @@ public sealed class ExceptionNotPropagatedAnalyzer : DiagnosticAnalyzer
     /// </summary>
     public const string DiagnosticId = "FDW014";
 
-    private const string Title = "Exception not propagated in GenericResult";
-    private const string MessageFormat = "Exception caught in '{0}' but not propagated in the returned GenericResult";
-    private const string Description = "Fdw convention: Catch blocks in methods returning GenericResult must propagate exception information through the result, either as a Failure with message or a Success with message for retry scenarios.";
+    private const string Title = "Exception not propagated in the result";
+    private const string MessageFormat = "Exception caught in '{0}' but not propagated in the returned result";
+    private const string Description = "Fdw convention: Catch blocks in methods returning a result must propagate exception information through the result, either as a Failure with message or a Success with message for retry scenarios.";
     private const string Category = "Usage";
 
     private static readonly DiagnosticDescriptor Rule = new(
@@ -87,8 +87,8 @@ public sealed class ExceptionNotPropagatedAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Check if the return type is or implements IGenericResult (unwrapping Task<T>/ValueTask<T>)
-        if (!IsGenericResultReturnType(returnType))
+        // Only a member that returns a result, or a Task or ValueTask of one
+        if (!ResultCodeSymbols.For(context.SemanticModel.Compilation).IsUnion(returnType))
             return;
 
         // Check if the catch block has a throw statement (re-throwing is fine)
@@ -150,62 +150,6 @@ public sealed class ExceptionNotPropagatedAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
-    private static bool IsGenericResultReturnType(ITypeSymbol? type)
-    {
-        if (type == null)
-            return false;
-
-        // Unwrap Task<T> or ValueTask<T>
-        var unwrapped = UnwrapTaskType(type);
-
-        return ImplementsIGenericResult(unwrapped);
-    }
-
-    private static ITypeSymbol UnwrapTaskType(ITypeSymbol type)
-    {
-        if (type is INamedTypeSymbol namedType && namedType.IsGenericType)
-        {
-            var typeName = namedType.Name;
-            var namespaceName = namedType.ContainingNamespace?.ToDisplayString();
-
-            if ((string.Equals(typeName, "Task", System.StringComparison.Ordinal) ||
-                 string.Equals(typeName, "ValueTask", System.StringComparison.Ordinal)) &&
-                string.Equals(namespaceName, "System.Threading.Tasks", System.StringComparison.Ordinal) &&
-                namedType.TypeArguments.Length == 1)
-            {
-                return namedType.TypeArguments[0];
-            }
-        }
-
-        return type;
-    }
-
-    private static bool ImplementsIGenericResult(ITypeSymbol type)
-    {
-        // Check the type itself
-        if (IsIGenericResultType(type))
-            return true;
-
-        // Check all interfaces
-        foreach (var iface in type.AllInterfaces)
-        {
-            if (IsIGenericResultType(iface))
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool IsIGenericResultType(ITypeSymbol type)
-    {
-        var typeName = type.Name;
-        if (!string.Equals(typeName, "IGenericResult", System.StringComparison.Ordinal))
-            return false;
-
-        var namespaceName = type.ContainingNamespace?.ToDisplayString();
-        return string.Equals(namespaceName, "Fdw.Results", System.StringComparison.Ordinal);
-    }
-
     private static bool HasThrowStatement(CatchClauseSyntax catchClause)
     {
         foreach (var node in catchClause.Block.DescendantNodes())
@@ -251,6 +195,14 @@ public sealed class ExceptionNotPropagatedAnalyzer : DiagnosticAnalyzer
         if (expression is AwaitExpressionSyntax awaitExpr)
             expression = awaitExpr.Expression;
 
+        // Why a union built from one case is read by that case (FDW-8868): `new Result<T>(Failure.From(...))` is the form where no union
+        // conversion applies, and what it carries is what its argument carries.
+        if (expression is BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [{ Expression: InvocationExpressionSyntax wrapped }] } created &&
+            ResultCodeSymbols.For(context.SemanticModel.Compilation).IsUnion(context.SemanticModel.GetTypeInfo(created, context.CancellationToken).Type))
+        {
+            expression = wrapped;
+        }
+
         // Check if the returned expression is an invocation
         if (expression is InvocationExpressionSyntax invocation)
         {
@@ -265,28 +217,20 @@ public sealed class ExceptionNotPropagatedAnalyzer : DiagnosticAnalyzer
                 return false;
             }
 
-            // Check if it's a direct GenericResult factory call
+            // Check if it's a direct result factory call
             if (IsAcceptableResultInvocation(invocation, context))
                 return true;
 
-            // Accept non-GenericResult helper methods whose return type implements IGenericResult
+            // Accept helper methods that return a result
             // (delegating result creation to a helper method like HandleCancellation/HandleException)
             var symbolInfo = context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken);
             if (symbolInfo.Symbol is IMethodSymbol calledMethod)
             {
-                var containingTypeName = calledMethod.ContainingType?.Name;
-                var containingNamespace = calledMethod.ContainingType?.ContainingNamespace?.ToDisplayString();
+                var symbols = ResultCodeSymbols.For(context.SemanticModel.Compilation);
 
-                var isOnGenericResult =
-                    string.Equals(containingTypeName, "GenericResult", System.StringComparison.Ordinal) &&
-                    string.Equals(containingNamespace, "Fdw.Results", System.StringComparison.Ordinal);
-
-                if (!isOnGenericResult)
-                {
-                    var returnType = UnwrapTaskType(calledMethod.ReturnType);
-                    if (ImplementsIGenericResult(returnType))
-                        return true;
-                }
+                // Why a union's own factories are left out here (FDW-8868): IsAcceptableResultInvocation judged them.
+                if (!(calledMethod.IsStatic && symbols.IsUnion(calledMethod.ContainingType)) && symbols.IsUnion(calledMethod.ReturnType))
+                    return true;
             }
         }
 
@@ -302,40 +246,22 @@ public sealed class ExceptionNotPropagatedAnalyzer : DiagnosticAnalyzer
         if (symbolInfo.Symbol is not IMethodSymbol methodSymbol)
             return false;
 
-        var containingTypeName = methodSymbol.ContainingType?.Name;
-        var containingNamespace = methodSymbol.ContainingType?.ContainingNamespace?.ToDisplayString();
-        var invokedMethodName = methodSymbol.Name;
+        // How the factories are judged (FDW-8868): Failure.From is a failure and carries what it is given; a cancel
+        // is the caller's; Succeeded and NoValue carry the exception only in a message given after the value, if any.
+        var symbols = ResultCodeSymbols.For(context.SemanticModel.Compilation);
+        if (symbols.IsUnionFailureFactory(methodSymbol))
+            return invocation.ArgumentList.Arguments.Count >= 1;
 
-        // Check if it's on GenericResult in Fdw.Results
-        if (!string.Equals(containingTypeName, "GenericResult", System.StringComparison.Ordinal) ||
-            !string.Equals(containingNamespace, "Fdw.Results", System.StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        // Chain(...) is always OK
-        if (string.Equals(invokedMethodName, "Chain", System.StringComparison.Ordinal))
+        if (symbols.IsUnionCancelFactory(methodSymbol))
             return true;
 
-        // Failure(...) with at least one argument is OK
-        if (string.Equals(invokedMethodName, "Failure", System.StringComparison.Ordinal))
+        if (symbols.IsUnionSuccessFactory(methodSymbol))
         {
-            var argCount = invocation.ArgumentList.Arguments.Count;
-            return argCount >= 1;
+            return invocation.ArgumentList.Arguments.Count >=
+                   (methodSymbol.ContainingType is { Arity: 1 } && string.Equals(methodSymbol.Name, "Succeeded", System.StringComparison.Ordinal) ? 2 : 1);
         }
 
-        // Success(...) inspection:
-        // 0 args (bare Success()) → FDW014
-        // 1 arg (just value, Success(value)) → FDW014
-        // 2+ args (value + message(s)) → OK
-        if (string.Equals(invokedMethodName, "Success", System.StringComparison.Ordinal))
-        {
-            var argCount = invocation.ArgumentList.Arguments.Count;
-            return argCount >= 2;
-        }
-
-        // Unknown method on GenericResult — be conservative, don't report
-        return true;
+        return false;
     }
 
     private static bool IsTaskFromResultCall(

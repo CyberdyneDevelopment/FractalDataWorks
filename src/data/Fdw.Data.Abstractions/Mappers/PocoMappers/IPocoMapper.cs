@@ -5,6 +5,7 @@ using System.Data.Common;
 using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
 
@@ -13,6 +14,9 @@ namespace Fdw.Data.Abstractions.Mappers.PocoMappers;
 /// Part of the PocoMappers TypeCollection for compile-time discovery.
 /// Key is the fully-qualified type name.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
 {
     /// <summary>
@@ -25,16 +29,18 @@ public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
     /// </summary>
     /// <param name="reader">The data reader positioned at the row to map.</param>
     /// <param name="container">Container metadata with schema information.</param>
+    /// <param name="logger">The logger the mapping's failure is written to under its own code.</param>
     /// <returns>Result containing the mapped POCO or failure information.</returns>
-    IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container);
+    Result<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger);
 
     /// <summary>
     /// Maps a dictionary to a POCO instance.
     /// Used for calculated field execution.
     /// </summary>
     /// <param name="data">Dictionary of field values.</param>
+    /// <param name="logger">The logger the mapping's failure is written to under its own code.</param>
     /// <returns>Result containing the mapped POCO or failure information.</returns>
-    IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data);
+    Result<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger);
 
     /// <summary>
     /// Gets the names of all mapped properties (columns) for this type.
@@ -59,7 +65,17 @@ public interface IPocoMapper : ITypeOption<string, PocoMapperBase>
     /// <param name="instance">The POCO instance to mutate.</param>
     /// <param name="columnName">The mapped column (property) name to set.</param>
     /// <param name="value">The value to assign.</param>
-    void SetValue(object instance, string columnName, object? value);
+    /// <returns>
+    /// Success when the property was set, and for a column the type does not map; a failure when the column is a mapped init-only property, which can only be set in an
+    /// object initializer, so nothing was set (FDW-8590). The value is never skipped silently.
+    /// </returns>
+    Result SetValue(object instance, string columnName, object? value);
+
+    /// <summary>
+    /// Gets the names of the mapped properties <see cref="SetValue"/> cannot set because they are init-only (FDW-8590), so a start check can refuse a type that a read or a
+    /// save needs to set a property of without trying it.
+    /// </summary>
+    IReadOnlyList<string> InitOnlyPropertyNames { get; }
 
     /// <summary>
     /// Creates an empty strongly-typed <see cref="List{T}"/> for this mapper's type.

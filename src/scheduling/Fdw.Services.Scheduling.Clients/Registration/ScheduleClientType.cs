@@ -27,7 +27,7 @@ public sealed class ScheduleClientType : ApiClientTypeBase<IScheduleClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -37,7 +37,7 @@ public sealed class ScheduleClientType : ApiClientTypeBase<IScheduleClient>
                 var logger = sp.GetService<ILogger<ScheduleHttpClient>>() ?? NullLogger<ScheduleHttpClient>.Instance;
                 return new ScheduleHttpClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

@@ -28,5 +28,7 @@ public abstract class IsolationLevelBase : TypeOptionBase<IsolationLevelBase>, I
     public bool SharesObjectStore { get; }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IsolatedCopy>> Materialize(IWorktreeEngine engine, IsolationRequest request, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IsolatedCopy>> Materialize(IWorktreeEngine engine, IsolationRequest request, CancellationToken cancellationToken = default);
 }

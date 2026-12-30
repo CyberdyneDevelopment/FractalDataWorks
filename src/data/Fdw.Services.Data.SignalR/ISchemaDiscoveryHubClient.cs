@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System.Threading.Tasks;
 
 namespace Fdw.Services.Data.SignalR;
@@ -5,6 +6,7 @@ namespace Fdw.Services.Data.SignalR;
 /// <summary>
 /// Client-side SignalR hub interface for schema discovery progress notifications.
 /// </summary>
+[HubClientContract]
 public interface ISchemaDiscoveryHubClient
 {
     /// <summary>Notifies that schema discovery has started.</summary>

@@ -22,11 +22,11 @@ public abstract class LiftLegalHoldEndpointBase : Endpoint<LiftLegalHoldRequest,
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<LiftLegalHoldEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="LiftLegalHoldEndpointBase"/> class.</summary>
     protected LiftLegalHoldEndpointBase(
-        ILogger logger, ILegalHolds holds, IAdministrativeAudit audit)
+        ILogger<LiftLegalHoldEndpointBase> logger, ILegalHolds holds, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _holds = holds;
@@ -48,28 +48,28 @@ public abstract class LiftLegalHoldEndpointBase : Endpoint<LiftLegalHoldRequest,
     {
         if (User.FindFirst(ClaimDefinitions.sub.Name)?.Value is not { } caller)
         {
-            RetentionEndpointLog.CallerNotIdentified(EndpointLogger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(RetentionEndpointLog.LiftLegalHoldForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            RetentionEndpointLog<LiftLegalHoldEndpointBase>.CallerNotIdentified(EndpointLogger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(RetentionEndpointLog<LiftLegalHoldEndpointBase>.LiftLegalHoldForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var lifted = await _holds.Lift(req.OrganizationId, req.DocumentId, caller, ct).ConfigureAwait(false);
-        if (lifted.IsFailure || lifted.Value is null)
+        if (!lifted.HasSucceeded(out var liftedValue) || liftedValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(lifted, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(lifted.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var itemId = $"{req.OrganizationId}:{req.DocumentId}";
-        var audited = await RetentionAudit.Record(_audit, "LegalHoldLifted", "LegalHold", itemId, req.OrganizationId, req.DocumentId, null, null, ct)
+        var audited = await RetentionAudit.Record(_audit, "LegalHoldLifted", "LegalHold", itemId, req.OrganizationId, req.DocumentId, null, null)
             .ConfigureAwait(false);
-        if (audited.IsFailure)
+        if (!audited.IsSuccess)
         {
-            RetentionEndpointLog.ChangeNotAudited(EndpointLogger, "LegalHoldLifted", itemId, audited.CurrentMessage);
+            RetentionEndpointLog<LiftLegalHoldEndpointBase>.ChangeNotAudited(EndpointLogger, "LegalHoldLifted", itemId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(RetentionMap.Of(lifted.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(RetentionMap.Of(liftedValue), ct).ConfigureAwait(false);
     }
 }

@@ -25,32 +25,35 @@ internal static class AcronymFacts
     internal const int MaxStandsForLength = 200;
 
     /// <summary>Finds why the facts of a term are not a valid acronym, or none when they are.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="term">The term's name, for the refusal.</param>
     /// <param name="standsFor">What it stands for, or null when it is not an acronym.</param>
     /// <param name="isApproved">Whether it is approved, or null when not stated.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The refusal, or null when the facts are valid.</returns>
-    internal static IGenericMessage? Refusal(string term, string? standsFor, bool? isApproved, ILogger logger)
+    [ReturnsResultCodeRange(22730, 22733)]
+    internal static IGenericMessage? Refusal<TOwner>(string term, string? standsFor, bool? isApproved, ILogger<TOwner> logger)
     {
         if (standsFor is null)
         {
-            return isApproved is null ? null : AcronymLog.ApprovalWithoutStandsFor(logger, term);
+            return isApproved is null ? null : AcronymLog<TOwner>.ApprovalWithoutStandsFor(logger, term);
         }
 
         if (string.IsNullOrWhiteSpace(standsFor))
         {
-            return AcronymLog.StandsForEmpty(logger, term);
+            return AcronymLog<TOwner>.StandsForEmpty(logger, term);
         }
 
         if (standsFor.Length > MaxStandsForLength)
         {
-            return AcronymLog.StandsForTooLong(logger, term, standsFor.Length, MaxStandsForLength);
+            return AcronymLog<TOwner>.StandsForTooLong(logger, term, standsFor.Length, MaxStandsForLength);
         }
 
-        return isApproved is null ? AcronymLog.ApprovalNotStated(logger, term) : null;
+        return isApproved is null ? AcronymLog<TOwner>.ApprovalNotStated(logger, term) : null;
     }
 
     /// <summary>Checks the facts and the name of a term about to be saved.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="provider">Reads every term, to find a name that is taken.</param>
     /// <param name="term">The term's name.</param>
     /// <param name="standsFor">What it stands for, or null when it is not an acronym.</param>
@@ -59,27 +62,29 @@ internal static class AcronymFacts
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Success, or the refusal (400 for the facts, 409 for a name that is taken) or the failure of the read.</returns>
-    internal static async Task<IGenericResult> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Check<TOwner>(
         IGlossaryTermConfigurationProvider provider,
         string term,
         string? standsFor,
         bool? isApproved,
         Guid? except,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         if (Refusal(term, standsFor, isApproved, logger) is { } refusal)
         {
-            return GenericResult.Failure(refusal);
+            return Failure.From(refusal);
         }
 
         var terms = await provider.Get(cancellationToken).ConfigureAwait(false);
-        if (terms.IsFailure || terms.Value is null)
+        if (!terms.HasSucceeded(out var termsValue) || termsValue is null)
         {
-            return terms;
+            return terms.PassUp();
         }
 
-        return NameTaken(terms.Value, term, except) ? GenericResult.Failure(AcronymLog.NameTaken(logger, term)) : GenericResult.Success();
+        return NameTaken(termsValue, term, except) ? Failure.From(AcronymLog<TOwner>.NameTaken(logger, term)) : Result.Succeeded();
     }
 
     /// <summary>Finds whether another term already has the name, ignoring case.</summary>

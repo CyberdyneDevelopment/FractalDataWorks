@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.ExternalIdentityProviders.Binding;
 
 /// <summary>Supplies the ExternalIdentity domain configuration.</summary>
+[NotLimitedToTenant("A person can belong to several tenants.")]
 public sealed class ExternalIdentityConfigurationProvider
     : DomainConfigurationProviderBase<IExternalIdentityImplementationConfiguration>,
       IExternalIdentityConfigurationProvider

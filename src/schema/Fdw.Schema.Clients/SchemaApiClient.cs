@@ -39,7 +39,9 @@ public sealed class SchemaApiClient : ApiClientBase, ISchemaProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<SchemaDiscoveryResponse>> DiscoverSchema(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<SchemaDiscoveryResponse>> DiscoverSchema(CancellationToken ct = default)
     {
         var connectionName = GetRequiredConnection();
         return Get<SchemaDiscoveryResponse>(
@@ -47,7 +49,9 @@ public sealed class SchemaApiClient : ApiClientBase, ISchemaProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ImportSchemaResponse>> ImportSchema(ImportSchemaRequestPayload request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ImportSchemaResponse>> ImportSchema(ImportSchemaRequestPayload request, CancellationToken ct = default)
     {
         var connectionName = GetRequiredConnection();
         return Post<ImportSchemaRequestPayload, ImportSchemaResponse>(
@@ -55,7 +59,9 @@ public sealed class SchemaApiClient : ApiClientBase, ISchemaProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<SyncSchemaResponse>> SyncSchema(bool applyChanges = false, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<SyncSchemaResponse>> SyncSchema(bool applyChanges = false, CancellationToken ct = default)
     {
         var connectionName = GetRequiredConnection();
         return Post<SyncSchemaRequest, SyncSchemaResponse>(
@@ -65,22 +71,16 @@ public sealed class SchemaApiClient : ApiClientBase, ISchemaProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<SchemaCapableConnectionPayload>>> GetCapableConnections(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<SchemaCapableConnectionPayload>>> GetCapableConnections(CancellationToken ct = default)
         => GetList<SchemaCapableConnectionPayload>("connections/schema-capable", ct);
 
     /// <inheritdoc />
-    public Task<IGenericResult<DataPreviewResponsePayload>> PreviewData(SchemaPreviewRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<DataPreviewResponsePayload>> PreviewData(SchemaPreviewRequest request, CancellationToken ct = default)
         => Post<SchemaPreviewRequest, DataPreviewResponsePayload>("schema/preview", request, ct);
-
-    /// <inheritdoc />
-    public Task<IGenericResult<ExecuteDdlResponse>> ExecuteDdl(string ddl, CancellationToken ct = default)
-    {
-        var connectionName = GetRequiredConnection();
-        return Post<ExecuteDdlRequestPayload, ExecuteDdlResponse>(
-            $"connections/{Uri.EscapeDataString(connectionName)}/execute-ddl",
-            new ExecuteDdlRequestPayload { ConnectionName = connectionName, Ddl = ddl },
-            ct);
-    }
 
     /// <summary>
     /// Saves (replaces) field mappings for a DataSet source.
@@ -88,7 +88,9 @@ public sealed class SchemaApiClient : ApiClientBase, ISchemaProvider
     /// <param name="request">The save request containing DataSet name, source name, and mappings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the persisted mapping DTOs.</returns>
-    public Task<IGenericResult<List<FieldMappingResponsePayload>>> SaveSourceMappings(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<List<FieldMappingResponsePayload>>> SaveSourceMappings(
         SaveSourceMappingsPayload request,
         CancellationToken ct = default)
         => Patch<SaveSourceMappingsPayload, List<FieldMappingResponsePayload>>(

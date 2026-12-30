@@ -22,10 +22,10 @@ public abstract class SetTenantInheritedSettingEndpointBase : Endpoint<SetTenant
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SetTenantInheritedSettingEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SetTenantInheritedSettingEndpointBase"/> class.</summary>
-    protected SetTenantInheritedSettingEndpointBase(ILogger logger, IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+    protected SetTenantInheritedSettingEndpointBase(ILogger<SetTenantInheritedSettingEndpointBase> logger, IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _settings = settings;
@@ -48,29 +48,36 @@ public abstract class SetTenantInheritedSettingEndpointBase : Endpoint<SetTenant
     {
         if (!InheritedSettingCaller.MayActFor(User, req.TenantId, _systemRoles))
         {
-            InheritedSettingsEndpointLog.OtherTenant(EndpointLogger, req.TenantId);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(InheritedSettingsEndpointLog.SetTenantInheritedSettingForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            InheritedSettingsEndpointLog<SetTenantInheritedSettingEndpointBase>.OtherTenant(EndpointLogger, req.TenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(InheritedSettingsEndpointLog<SetTenantInheritedSettingEndpointBase>.SetTenantInheritedSettingForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var scope = SettingScope.ForTenant(req.TenantId);
         var before = await _settings.Get(scope, req.SettingName, ct).ConfigureAwait(false);
-        var set = await _settings.Set(scope, req.SettingName, req.Value, req.Locked, ct).ConfigureAwait(false);
-        if (set.IsFailure || set.Value is null)
+        // The setting as it stood is what the audit records as before, so a read that fails stops the change before anything is written (FDW-5189).
+        if (!before.HasSucceeded(out var beforeValue))
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(set, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(before.PassUp(), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var set = await _settings.Set(scope, req.SettingName, req.Value, req.Locked, ct).ConfigureAwait(false);
+        if (!set.HasSucceeded(out var setValue) || setValue is null)
+        {
+            await Send.ResultAsync(InheritedSettingProblem.Of(set.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var audited = await InheritedSettingAudit.Record(_audit, "SettingSet", scope.Level, InheritedSettingAudit.ItemOf(scope, req.SettingName), null,
-            before.Value, set.Value, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            beforeValue, setValue).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            InheritedSettingsEndpointLog.ChangeNotAudited(EndpointLogger, "setting", InheritedSettingAudit.ItemOf(scope, req.SettingName), audited.CurrentMessage);
+            InheritedSettingsEndpointLog<SetTenantInheritedSettingEndpointBase>.ChangeNotAudited(EndpointLogger, "setting", InheritedSettingAudit.ItemOf(scope, req.SettingName), audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(InheritedSettingMap.Of(set.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(InheritedSettingMap.Of(setValue), ct).ConfigureAwait(false);
     }
 }

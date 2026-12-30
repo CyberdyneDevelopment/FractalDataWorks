@@ -15,7 +15,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// </summary>
 /// <remarks>
 /// Every status of <c>DataSetStatuses</c> is listed, highest rank first, with the number of data sets that have it, so a status nothing has reads 0 and a status a
-/// developer added appears. The data set domain counts them (<see cref="IDataSetStatuses.Counts"/>): the endpoint only maps the answer.
+/// developer added appears; except the status a kind states (<c>NotApplicable</c>, FDW-5296), which is listed only when a data set has it. The data set domain counts them (<see cref="IDataSetStatuses.Counts"/>): the endpoint only maps the answer.
 /// </remarks>
 public abstract class ListDataSetStatusCountsEndpointBase : CrudListEndpointBase<DataSetStatusCountDto>
 {
@@ -27,7 +27,7 @@ public abstract class ListDataSetStatusCountsEndpointBase : CrudListEndpointBase
     protected ListDataSetStatusCountsEndpointBase(ILogger<ListDataSetStatusCountsEndpointBase> logger, IDataSetStatuses statuses)
         : base(logger)
     {
-        _statuses = statuses ?? throw new ArgumentNullException(nameof(statuses));
+        _statuses = statuses;
     }
 
     /// <summary>Gets the resource name used for route generation.</summary>
@@ -37,11 +37,13 @@ public abstract class ListDataSetStatusCountsEndpointBase : CrudListEndpointBase
     protected override string ReadPolicy => "datasets:read";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<DataSetStatusCountDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<DataSetStatusCountDto>>> LoadItems(CancellationToken ct)
     {
         var counts = await _statuses.Counts(ct).ConfigureAwait(false);
-        return counts.IsFailure || counts.Value is null
-            ? counts.ToNewResult<List<DataSetStatusCountDto>>()
-            : GenericResult<List<DataSetStatusCountDto>>.Success([.. counts.Value.Select(count => new DataSetStatusCountDto { Status = count.Status.Name, Count = count.Count })]);
+        return !counts.HasSucceeded(out var countsValue) || countsValue is null
+            ? counts.PassUp<List<DataSetStatusCountDto>>()
+            : Result<List<DataSetStatusCountDto>>.Succeeded([.. countsValue.Select(count => new DataSetStatusCountDto { Status = count.Status.Name, Count = count.Count })]);
     }
 }

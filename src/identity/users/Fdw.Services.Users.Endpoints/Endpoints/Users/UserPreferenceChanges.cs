@@ -16,18 +16,20 @@ namespace Fdw.Services.Users.Endpoints;
 public static class UserPreferenceChanges
 {
     /// <summary>Checks an update and, when it is acceptable, applies it to the preferences.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="request">What the person stated; a field that is null is left as it is.</param>
     /// <param name="preferences">The stored preferences to change.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal that names the value and says what is accepted.</returns>
-    public static IGenericResult Apply(
-        UpdateUserPreferencesRequest request, IUserPreferencesImplementationConfiguration preferences, ILogger logger)
+    [ReturnsResultCodeRange(21040, 21043)]
+    public static Result Apply<TOwner>(
+        UpdateUserPreferencesRequest request, IUserPreferencesImplementationConfiguration preferences, ILogger<TOwner> logger)
     {
         var colorMode = ColorModeStated(request, logger, out var chosen);
-        if (colorMode.IsFailure) return colorMode;
+        if (!colorMode.IsSuccess) return colorMode;
 
         var zone = TimeZoneStated(request.Timezone, logger);
-        if (zone.IsFailure) return zone;
+        if (!zone.IsSuccess) return zone;
 
         if (request.ThemeName is not null) preferences.ThemeName = request.ThemeName;
         if (chosen is not null)
@@ -38,11 +40,12 @@ public static class UserPreferenceChanges
 
         if (request.Language is not null) preferences.Language = request.Language;
         if (request.Timezone is not null) preferences.Timezone = request.Timezone;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The mode the update chooses: its colorMode, or the one its legacy darkMode flag means. Both stated must agree.
-    private static IGenericResult ColorModeStated(UpdateUserPreferencesRequest request, ILogger logger, out string? chosen)
+    [ReturnsResultCodeRange(21040, 21041)]
+    private static Result ColorModeStated<TOwner>(UpdateUserPreferencesRequest request, ILogger<TOwner> logger, out string? chosen)
     {
         chosen = null;
         if (request.ColorMode is null)
@@ -53,42 +56,34 @@ public static class UserPreferenceChanges
                 false => UserColorModes.Light,
                 null => null,
             };
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (!UserColorModes.All.Contains(request.ColorMode, StringComparer.Ordinal))
         {
-            return GenericResult.Failure(UserEndpointLog.ColorModeNotOffered(logger, request.ColorMode));
+            return Failure.From(UserEndpointLog<TOwner>.ColorModeNotOffered(logger, request.ColorMode));
         }
 
         var isDark = string.Equals(request.ColorMode, UserColorModes.Dark, StringComparison.Ordinal);
         if (request.DarkMode is { } darkMode && darkMode != isDark)
         {
-            return GenericResult.Failure(UserEndpointLog.ColorModeAndDarkModeDisagree(logger, request.ColorMode, darkMode));
+            return Failure.From(UserEndpointLog<TOwner>.ColorModeAndDarkModeDisagree(logger, request.ColorMode, darkMode));
         }
 
         chosen = request.ColorMode;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    // A time zone is good exactly when the server can resolve it, which is what everything that later reads it does.
-    private static IGenericResult TimeZoneStated(string? timeZoneId, ILogger logger)
+    // A time zone is good exactly when the server can resolve it, which is what everything that later reads it does. Asked without a throw
+    // (FDW-5189): a zone the server does not have, or whose data it cannot read, is not one it resolves.
+    [ReturnsResultCodeRange(21042, 21043)]
+    private static Result TimeZoneStated<TOwner>(string? timeZoneId, ILogger<TOwner> logger)
     {
-        if (timeZoneId is null) return GenericResult.Success();
-        if (string.IsNullOrWhiteSpace(timeZoneId)) return GenericResult.Failure(UserEndpointLog.TimeZoneEmpty(logger));
+        if (timeZoneId is null) return Result.Succeeded();
+        if (string.IsNullOrWhiteSpace(timeZoneId)) return Failure.From(UserEndpointLog<TOwner>.TimeZoneEmpty(logger));
 
-        try
-        {
-            TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            return GenericResult.Success();
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return GenericResult.Failure(UserEndpointLog.TimeZoneNotKnown(logger, timeZoneId));
-        }
-        catch (InvalidTimeZoneException)
-        {
-            return GenericResult.Failure(UserEndpointLog.TimeZoneNotKnown(logger, timeZoneId));
-        }
+        return TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out _)
+            ? Result.Succeeded()
+            : Failure.From(UserEndpointLog<TOwner>.TimeZoneNotKnown(logger, timeZoneId));
     }
 }

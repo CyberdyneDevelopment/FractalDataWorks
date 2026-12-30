@@ -44,15 +44,18 @@ public abstract class RowSourceDefinition
     /// <param name="scope">The values, tables and limits of this run.</param>
     /// <param name="compiled">The compiled <see cref="Formulas"/>, in order.</param>
     /// <returns>The driver rows, or a refusal.</returns>
-    public abstract IGenericResult<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled);
 
     /// <summary>Refuses a driver count over the row limit.</summary>
     /// <param name="output">The output asking.</param>
     /// <param name="count">How many rows are about to exist.</param>
     /// <param name="scope">The run, which holds the limit.</param>
     /// <returns>Success, or the refusal.</returns>
-    protected static IGenericResult WithinLimit(string output, int count, SetRunScope scope) =>
+    [ReturnsResultCodes(22021)]
+    protected static Result WithinLimit(string output, int count, SetRunScope scope) =>
         count <= scope.Limits.MaxRows
-            ? GenericResult.Success()
-            : SetFailure.Of("SetRowLimitExceeded", output, $"{count} rows; the limit is {scope.Limits.MaxRows}");
+            ? Result.Succeeded()
+            : SetFailure.Of("SetRowLimitExceeded", scope.Logger, output, $"{count} rows; the limit is {scope.Limits.MaxRows}");
 }

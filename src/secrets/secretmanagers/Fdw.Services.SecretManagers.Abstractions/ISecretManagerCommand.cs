@@ -102,7 +102,7 @@ public interface ISecretManagerCommand : IGenericCommand
     bool IsSecretModifying { get; }
 
     // Note: Validate() method is inherited from IGenericCommand base interface
-    // which returns IGenericResult<ValidationResult>
+    // which returns Result<ValidationResult>
 
     /// <summary>
     /// Creates a copy of this managementCommand with modified parameters.

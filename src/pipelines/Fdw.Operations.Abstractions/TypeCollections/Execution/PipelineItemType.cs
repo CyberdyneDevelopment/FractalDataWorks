@@ -24,7 +24,10 @@ public sealed class PipelineItemType : ExecutionItemTypeBase
             hierarchyLevel: 4,
             canHaveChildren: false,
             canHaveParent: true,
-            canContainSelf: false)
+            canContainSelf: false,
+            subjectKind: ExecutionSubjectKinds.Pipeline,
+            handsWorkOn: false,
+            changePermission: "pipelines:execute")
     {
     }
 }

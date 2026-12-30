@@ -1,11 +1,12 @@
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
 
 import changeset
-from fdwprojects import snapshot
+from fdwprojects import GLOBAL_FILES, snapshot
 
 
 def proj(refs=(), analyzer_refs=(), props="", embeds=()):
@@ -73,10 +74,10 @@ class ChangeSetTests(unittest.TestCase):
         self.repo = Repo(self._tmp.name)
         self.before = self.repo.commit(base_files(), "base")
 
-    def plan(self, files, api_breaks=()):
+    def plan(self, files, api_breaks=(), closure=False):
         self.repo.commit(files, "change")
         baseline = snapshot(self.repo.root, self.before).manifest()
-        return changeset.plan(snapshot(self.repo.root, "HEAD"), baseline, api_breaks)
+        return changeset.plan(snapshot(self.repo.root, "HEAD"), baseline, api_breaks, closure)
 
     def test_no_change_builds_nothing(self):
         self.repo.commit({"README.md": "x\n"})
@@ -91,6 +92,32 @@ class ChangeSetTests(unittest.TestCase):
         self.assertEqual(result["build_set"], ["A"])
         self.assertIn("A.Tests", result["tests"])
 
+    def test_with_the_closure_a_change_adds_everything_above_it(self):
+        result = self.plan({"public/src/A/A.cs": "class A { int x; }\n"}, closure=True)
+        self.assertEqual(result["build_set"], ["A", "B", "C"])
+        self.assertEqual(result["reasons"]["C"], ["A changed, and C is built from it"])
+
+    def test_with_the_closure_a_leaf_change_adds_nothing(self):
+        self.assertEqual(self.plan({"public/src/C/C.cs": "class C { int x; }\n"}, closure=True)["build_set"], ["C"])
+
+    def test_with_the_closure_a_change_in_the_middle_adds_what_is_above_it_and_nothing_below_or_beside(self):
+        result = self.plan({"public/src/B/B.cs": "class B { int x; }\n"}, closure=True)
+        self.assertEqual(result["build_set"], ["B", "C"])
+        self.assertEqual({"A", "D", "E", "Gen.SourceGenerators"} & set(result["build_set"]), set())
+
+    def test_with_the_closure_a_package_whose_dependencies_did_not_change_is_left_alone(self):
+        result = self.plan({"public/src/C/C.cs": "class C { int x; }\n"}, closure=True)
+        self.assertNotIn("A", result["build_set"])
+        self.assertNotIn("B", result["build_set"])
+
+    def test_with_the_closure_the_dependents_of_a_changed_generator_are_still_added_once(self):
+        result = self.plan({"public/src/Gen.SourceGenerators/G.cs": "class G { int x; }\n"}, closure=True)
+        self.assertEqual(result["build_set"], ["D", "E", "Gen.SourceGenerators"])
+
+    def test_with_the_closure_and_no_baseline_everything_builds_as_before(self):
+        result = changeset.plan(snapshot(self.repo.root), None, (), True)
+        self.assertEqual(set(result["build_set"]), {"A", "B", "C", "D", "E", "Gen.SourceGenerators"})
+
     def test_an_api_break_adds_everything_above_it(self):
         result = self.plan({"public/src/A/A.cs": "class A { }\n"}, api_breaks=["A"])
         self.assertEqual(result["build_set"], ["A", "B", "C"])
@@ -98,6 +125,13 @@ class ChangeSetTests(unittest.TestCase):
     def test_a_changed_generator_adds_everything_above_it(self):
         result = self.plan({"public/src/Gen.SourceGenerators/G.cs": "class G { int x; }\n"})
         self.assertEqual(result["build_set"], ["D", "E", "Gen.SourceGenerators"])
+
+    def test_a_changed_generator_that_is_a_package_names_the_packages_it_caused(self):
+        result = self.plan({"public/src/Gen.SourceGenerators/G.cs": "class G { int x; }\n"})
+        self.assertEqual(result["generators"], {"Gen.SourceGenerators": ["D", "E"]})
+
+    def test_a_changed_analyzer_that_cannot_be_a_package_is_not_a_generator_with_a_level(self):
+        self.assertEqual(self.plan({"public/src/Lint/Lint.cs": "class L {}\n"})["generators"], {})
 
     def test_a_changed_style_analyzer_that_cannot_be_a_package_adds_everything(self):
         files = {"public/src/Lint/Lint.cs": "class L {}\n"}
@@ -109,6 +143,24 @@ class ChangeSetTests(unittest.TestCase):
         result = self.plan({"public/Directory.Packages.props": "<Project><ItemGroup /></Project>\n"})
         self.assertEqual(len(result["build_set"]), 6)
         self.assertTrue(all("repo-wide" in r for rs in result["reasons"].values() for r in rs))
+
+    def test_a_change_of_the_target_frameworks_adds_everything(self):
+        # FDW-5473: the frameworks every package is built for are stated in their own file (FDW-5472), so dropping one changes every package.
+        both = "<Project><PropertyGroup><FdwTargetFrameworks>net10.0;net11.0</FdwTargetFrameworks></PropertyGroup></Project>\n"
+        base = self.repo.commit({"public/Fdw.TargetFrameworks.props": both})
+        head = self.repo.commit({"public/Fdw.TargetFrameworks.props": both.replace("net10.0;", "")})
+        result = changeset.plan(snapshot(self.repo.root, head), snapshot(self.repo.root, base).manifest())
+        self.assertEqual(len(result["build_set"]), 6)
+        self.assertEqual({r for rs in result["reasons"].values() for r in rs}, {"repo-wide build file changed: Fdw.TargetFrameworks.props"})
+
+    def test_every_props_file_the_real_build_props_imports_from_its_own_folder_is_repo_wide(self):
+        # A setting moved out of Directory.Build.props into a file beside it still builds every package. An import from inside a project is
+        # that project's own data, which its folder's tree covers. Two folders up is public/, or the root of the mirror.
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, "Directory.Build.props"), encoding="utf-8-sig") as f:
+            imported = re.findall(r'<Import\s+Project="\$\(MSBuildThisFileDirectory\)([^"/\\]+)"', f.read())
+        self.assertIn("Fdw.TargetFrameworks.props", imported)
+        self.assertEqual([name for name in imported if name not in GLOBAL_FILES], [])
 
     def test_a_base_version_bump_alone_changes_nothing(self):
         bumped = BUILD_PROPS.replace("1.4.4", "1.4.5")

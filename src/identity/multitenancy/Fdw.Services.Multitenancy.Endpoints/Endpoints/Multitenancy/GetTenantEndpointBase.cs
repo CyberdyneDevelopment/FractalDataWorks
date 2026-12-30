@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Fdw.Claims.Abstractions;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Tenants;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -22,18 +23,24 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
 {
     /// <summary>Initializes a new instance of the <see cref="GetTenantEndpointBase"/> class.</summary>
         private readonly ITenantProvider _tenantProvider;
+    private readonly ITenantAccess _access;
     private readonly ISystemRoleConfiguration _systemRoleConfiguration;
 
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetTenantEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GetTenantEndpointBase"/> class.</summary>
-    protected GetTenantEndpointBase(ILogger logger, ITenantProvider tenantProvider, ISystemRoleConfiguration systemRoleConfiguration)
+    /// <param name="logger">The logger.</param>
+    /// <param name="tenantProvider">Reads the tenant asked for.</param>
+    /// <param name="access">Answers whether the caller may act in it.</param>
+    /// <param name="systemRoleConfiguration">Says which roles see every tenant.</param>
+    protected GetTenantEndpointBase(ILogger<GetTenantEndpointBase> logger, ITenantProvider tenantProvider, ITenantAccess access, ISystemRoleConfiguration systemRoleConfiguration)
     {
         EndpointLogger = logger;
         _tenantProvider = tenantProvider;
+        _access = access;
         _systemRoleConfiguration = systemRoleConfiguration;
     }
 
@@ -59,47 +66,52 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
     public override async Task HandleAsync(GetTenantRequest req, CancellationToken ct)
     {
         
-        IGenericResult<ITenant> tenantResult;
+        Result<ITenant> tenantResult;
         if (Guid.TryParse(req.Id, out var parsedId))
         {
-            tenantResult = await _tenantProvider.GetTenant(parsedId, ct).ConfigureAwait(false);
+            tenantResult = await _tenantProvider.Get(parsedId, ct).ConfigureAwait(false);
         }
         else
         {
-            tenantResult = await _tenantProvider.GetTenantBySlug(req.Id, ct).ConfigureAwait(false);
-            if (!tenantResult.IsSuccess || tenantResult.Value is null)
+            tenantResult = await _tenantProvider.Get(req.Id, ct).ConfigureAwait(false);
+            if (!tenantResult.HasSucceeded(out var bySlug) || bySlug is null)
             {
                 var lower = req.Id.ToLowerInvariant();
                 if (!string.Equals(lower, req.Id, StringComparison.Ordinal))
                 {
-                    tenantResult = await _tenantProvider.GetTenantBySlug(lower, ct).ConfigureAwait(false);
+                    tenantResult = await _tenantProvider.Get(lower, ct).ConfigureAwait(false);
                 }
             }
         }
 
-        if (tenantResult.IsFailure)
+        if (!tenantResult.HasSucceeded(out var tenant))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenantResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (tenantResult.Value is null)
+        if (tenant is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.GetTenantTenantNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<GetTenantEndpointBase>.GetTenantTenantNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var tenant = tenantResult.Value;
         var isAdmin = _systemRoleConfiguration.IsPlatformAdmin(User);
         var userId = CallerClaims.UserId(User);
 
         if (!isAdmin && !string.IsNullOrEmpty(userId))
         {
-            var hasAccess = await ValidateTenantAccess(tenant.Id, userId, ct).ConfigureAwait(false);
+            var access = await ValidateTenantAccess(tenant.Id, userId, ct).ConfigureAwait(false);
+            if (!access.HasSucceeded(out var hasAccess))
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(access, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
             if (!hasAccess)
             {
                 OnAccessDenied(userId, tenant.Id);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.GetTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<GetTenantEndpointBase>.GetTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
         }
@@ -112,11 +124,14 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
     /// Validates whether the user has access to the tenant.
     /// Override to customize access validation logic.
     /// </summary>
-    protected virtual async Task<bool> ValidateTenantAccess(Guid tenantId, string userId, CancellationToken ct)
-    {
-        var result = await _tenantProvider.ValidateTenantAccess(tenantId, userId, ct).ConfigureAwait(false);
-        return result.IsSuccess && result.Value;
-    }
+    /// <param name="tenantId">The tenant.</param>
+    /// <param name="userId">The user.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>Whether the user has access, or the failure of the check.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<bool>> ValidateTenantAccess(Guid tenantId, string userId, CancellationToken ct)
+        => _access.ValidateTenantAccess(tenantId, userId, ct);
 
     /// <summary>
     /// Maps a tenant entity to a DTO.
@@ -130,6 +145,9 @@ public abstract class GetTenantEndpointBase : Endpoint<GetTenantRequest, TenantD
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             ConnectionName = isAdmin ? tenant.ConnectionName : null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),
             AvailableRoles = tenant.AvailableRoles.ToList()

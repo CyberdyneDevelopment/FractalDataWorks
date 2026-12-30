@@ -26,8 +26,6 @@ internal static class TypeCollectionParameters
         AddConfigurationFields(typeOption, parameters);
         if (typeOption is ILoadOptionShape shape)
             AddLoadOptions(shape, parameters);
-        if (typeOption is ILoadStepKind kind)
-            AddStepKindParameters(kind, parameters);
         if (typeOption is IValueSourceKind source)
             AddValueSourceParameters(source, parameters);
         if (typeOption is IStageMemberShape stage)
@@ -57,15 +55,6 @@ internal static class TypeCollectionParameters
             parameters.Add(Parameter("softDelete", "SoftDelete", false, "Set a deleted flag instead of removing the row"));
     }
 
-    private static void AddStepKindParameters(ILoadStepKind kind, List<TypeCollectionValueParameterDto> parameters)
-    {
-        if (kind.UsesSourceDataSet)
-        {
-            parameters.Add(Parameter("sourceDataSet", "DataSet", true, "Data set the rows are copied from, on the destination's connection"));
-            parameters.Add(Parameter("filterExpression", "Expression", false, "Filter on the source; may reference {{run parameters}}"));
-        }
-    }
-
     // A transform kind lists the members of a pipeline stage body it owns, so the console builds a stage's form from them.
     private static void AddStageMembers(IStageMemberShape stage, List<TypeCollectionValueParameterDto> parameters)
     {
@@ -84,6 +73,9 @@ internal static class TypeCollectionParameters
             listed.BindsToList = listed.Bindable && SettingBindingRules.IsListKind(SettingBindingRules.BoundKind(setting));
             listed.AcceptsParameterText = setting.TakesParameterText;
             listed.SummarisesComponent = setting.SummarisesComponent;
+            listed.DataType = setting.DataType?.Name;
+            listed.ReadsWhenStepRuns = setting.ReadsWhenStepRuns;
+            listed.ShapesGraph = setting.ShapesGraph;
             parameters.Add(listed);
         }
     }
@@ -118,8 +110,6 @@ internal static class TypeCollectionParameters
 
     private static void AddValueSourceParameters(IValueSourceKind source, List<TypeCollectionValueParameterDto> parameters)
     {
-        if (source.RequiresSourceField)
-            parameters.Add(Parameter("sourceField", "Field", true, "Source field that supplies the column"));
         if (source.RequiresConstant)
         {
             parameters.Add(Parameter("valueType", "DataType", true, "Type of the constant"));

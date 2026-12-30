@@ -26,11 +26,11 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("IF NOT EXISTS");
-        result.Value.ShouldContain("CREATE SCHEMA [cfg]");
-        result.Value.ShouldContain("GO");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("IF NOT EXISTS");
+        resultValue.ShouldContain("CREATE SCHEMA [cfg]");
+        resultValue.TrimEnd().ShouldNotEndWith("GO");
     }
 
     [Fact]
@@ -42,11 +42,11 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("IF EXISTS");
-        result.Value.ShouldContain("DROP SCHEMA [etl]");
-        result.Value.ShouldContain("GO");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("IF EXISTS");
+        resultValue.ShouldContain("DROP SCHEMA [etl]");
+        resultValue.TrimEnd().ShouldNotEndWith("GO");
     }
 
     [Fact]
@@ -70,16 +70,16 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CREATE TABLE cfg.Connection");
-        result.Value.ShouldContain("Id");
-        result.Value.ShouldContain("INT");
-        result.Value.ShouldContain("Name");
-        result.Value.ShouldContain("VARCHAR(200)");
-        result.Value.ShouldContain("NOT NULL");
-        result.Value.ShouldContain("CONSTRAINT PK_Connection PRIMARY KEY (Id)");
-        result.Value.ShouldContain("GO");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CREATE TABLE [cfg].[Connection]");
+        resultValue.ShouldContain("Id");
+        resultValue.ShouldContain("INT");
+        resultValue.ShouldContain("Name");
+        resultValue.ShouldContain("VARCHAR(200)");
+        resultValue.ShouldContain("NOT NULL");
+        resultValue.ShouldContain("CONSTRAINT [PK_Connection] PRIMARY KEY ([Id])");
+        resultValue.TrimEnd().ShouldNotEndWith("GO");
     }
 
     [Fact]
@@ -107,9 +107,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("DEFAULT NEWSEQUENTIALID()");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("DEFAULT NEWSEQUENTIALID()");
     }
 
     [Fact]
@@ -131,11 +131,11 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CREATE TABLE TestTable");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CREATE TABLE [TestTable]");
         // The table reference itself should not be schema-qualified
-        result.Value.ShouldNotContain("CREATE TABLE .");
+        resultValue.ShouldNotContain("CREATE TABLE .");
     }
 
     [Fact]
@@ -173,11 +173,11 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CONSTRAINT FK_Child_Parent FOREIGN KEY (ParentId)");
-        result.Value.ShouldContain("REFERENCES cfg.Parent(Id)");
-        result.Value.ShouldContain("ON DELETE CASCADE");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CONSTRAINT [FK_Child_Parent] FOREIGN KEY ([ParentId])");
+        resultValue.ShouldContain("REFERENCES [cfg].[Parent]([Id])");
+        resultValue.ShouldContain("ON DELETE CASCADE");
     }
 
     [Fact]
@@ -200,9 +200,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CONSTRAINT UQ_Users_Email UNIQUE (Email)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CONSTRAINT [UQ_Users_Email] UNIQUE ([Email])");
     }
 
     [Fact]
@@ -214,11 +214,11 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("IF EXISTS");
-        result.Value.ShouldContain("DROP TABLE cfg.Connection");
-        result.Value.ShouldContain("GO");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("IF EXISTS");
+        resultValue.ShouldContain("DROP TABLE [cfg].[Connection]");
+        resultValue.TrimEnd().ShouldNotEndWith("GO");
     }
 
     [Fact]
@@ -244,10 +244,10 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CREATE NONCLUSTERED INDEX IX_Connection_Name ON cfg.Connection (Name)");
-        result.Value.ShouldContain("GO");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CREATE NONCLUSTERED INDEX [IX_Connection_Name] ON [cfg].[Connection] ([Name])");
+        resultValue.TrimEnd().ShouldNotEndWith("GO");
     }
 
     [Fact]
@@ -273,10 +273,10 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("UNIQUE");
-        result.Value.ShouldContain("WHERE IsCurrent = 1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("UNIQUE");
+        resultValue.ShouldContain("WHERE IsCurrent = 1");
     }
 
     [Fact]
@@ -301,9 +301,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("INCLUDE (Name, Description)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("INCLUDE ([Name], [Description])");
     }
 
     [Fact]
@@ -328,9 +328,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("WITH (FILLFACTOR = 80)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("WITH (FILLFACTOR = 80)");
     }
 
     [Fact]
@@ -347,11 +347,11 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("IF EXISTS");
-        result.Value.ShouldContain("DROP INDEX IX_Connection_Name ON cfg.Connection");
-        result.Value.ShouldContain("GO");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("IF EXISTS");
+        resultValue.ShouldContain("DROP INDEX [IX_Connection_Name] ON [cfg].[Connection]");
+        resultValue.TrimEnd().ShouldNotEndWith("GO");
     }
 
     [Fact]
@@ -372,10 +372,10 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateScript(commands);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CREATE SCHEMA [cfg]");
-        result.Value.ShouldContain("CREATE TABLE cfg.Test");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CREATE SCHEMA [cfg]");
+        resultValue.ShouldContain("CREATE TABLE [cfg].[Test]");
     }
 
     [Fact]
@@ -433,9 +433,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("ON UPDATE SET DEFAULT");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("ON UPDATE SET DEFAULT");
     }
 
     [Fact]
@@ -472,9 +472,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("ON DELETE SET NULL");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("ON DELETE SET NULL");
     }
 
     [Fact]
@@ -511,9 +511,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("ON UPDATE CASCADE");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("ON UPDATE CASCADE");
     }
 
     [Fact]
@@ -539,9 +539,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("UNIQUE CLUSTERED INDEX CIX_Test");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("UNIQUE CLUSTERED INDEX [CIX_Test]");
     }
 
     [Fact]
@@ -553,10 +553,10 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("DROP TABLE PlainTable");
-        result.Value.ShouldNotContain("DROP TABLE .PlainTable");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("DROP TABLE [PlainTable]");
+        resultValue.ShouldNotContain("DROP TABLE .PlainTable");
     }
 
     [Fact]
@@ -573,9 +573,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("DROP INDEX IX_Test ON PlainTable");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("DROP INDEX [IX_Test] ON [PlainTable]");
     }
 
     [Fact]
@@ -599,9 +599,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("ON PlainTable (Col1)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("ON [PlainTable] ([Col1])");
     }
 
     [Fact]
@@ -624,10 +624,10 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("NULL");
-        result.Value.ShouldContain("VARCHAR(MAX)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("NULL");
+        resultValue.ShouldContain("VARCHAR(MAX)");
     }
 
     [Fact]
@@ -664,10 +664,10 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldNotContain("ON DELETE");
-        result.Value.ShouldNotContain("ON UPDATE");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldNotContain("ON DELETE");
+        resultValue.ShouldNotContain("ON UPDATE");
     }
 
     [Fact]
@@ -679,9 +679,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateScript(commands);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBe(string.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBe(string.Empty);
     }
 
     [Fact]
@@ -705,9 +705,9 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldNotContain("PRIMARY KEY");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldNotContain("PRIMARY KEY");
     }
 
     [Fact]
@@ -736,8 +736,8 @@ public class MsSqlDdlGeneratorTests
 
         var result = _sut.GenerateSql(cmd);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("DECIMAL(18,4)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("DECIMAL(18,4)");
     }
 }

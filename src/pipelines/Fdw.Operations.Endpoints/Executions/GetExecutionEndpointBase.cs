@@ -21,7 +21,7 @@ public abstract class GetExecutionEndpointBase : Endpoint<ExecutionIdRequest, Ex
     /// <summary>
     /// Initializes a new instance of the <see cref="GetExecutionEndpointBase"/> class.
     /// </summary>
-    protected GetExecutionEndpointBase(ILogger logger, IExecutionTracker tracker)
+    protected GetExecutionEndpointBase(ILogger<GetExecutionEndpointBase> logger, IExecutionTracker tracker)
     {
         EndpointLogger = logger;
         _tracker = tracker;
@@ -35,7 +35,7 @@ public abstract class GetExecutionEndpointBase : Endpoint<ExecutionIdRequest, Ex
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetExecutionEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -61,18 +61,18 @@ public abstract class GetExecutionEndpointBase : Endpoint<ExecutionIdRequest, Ex
 
         var result = await _tracker.GetItem(req.Id, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
             OnExecutionFetchFailed(req.Id, result.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var execution = result.Value;
+        var execution = resultValue;
         if (execution == null)
         {
             OnExecutionNotFound(req.Id);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetExecutionExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetExecutionEndpointBase>.GetExecutionExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -84,26 +84,7 @@ public abstract class GetExecutionEndpointBase : Endpoint<ExecutionIdRequest, Ex
     /// <summary>
     /// Maps an execution item to a detail DTO.
     /// </summary>
-    protected virtual ExecutionDetailDto MapToDetailDto(IExecutionItem item)
-    {
-        return new ExecutionDetailDto
-        {
-            Id = item.Id,
-            ParentId = item.ParentId,
-            RootId = item.RootId,
-            ItemType = item.ItemType.Name,
-            Name = item.Name,
-            State = item.State.Name,
-            CorrelationId = item.CorrelationId,
-            TriggerSource = item.TriggerSource,
-            Parameters = item.Parameters,
-            CreatedAt = item.CreatedAt,
-            StartedAt = item.StartedAt,
-            CompletedAt = item.CompletedAt,
-            ResultCode = item.ResultCode,
-            ResultMessage = item.ResultMessage
-        };
-    }
+    protected virtual ExecutionDetailDto MapToDetailDto(IExecutionItem item) => ExecutionDetailDto.Of(item);
 
     /// <summary>
     /// Called when fetching an execution. Override for custom logging.

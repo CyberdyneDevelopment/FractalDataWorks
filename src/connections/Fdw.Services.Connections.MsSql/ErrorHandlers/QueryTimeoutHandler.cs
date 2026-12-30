@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
@@ -22,12 +24,13 @@ public sealed class QueryTimeoutHandler : SqlErrorHandlerBase
     public QueryTimeoutHandler() : base("QueryTimeout") { }
 
     /// <inheritdoc />
-    public override IReadOnlyList<int> SqlErrorNumbers => [-2, 1222];
+    public override IReadOnlyList<int> SqlErrorNumbers => [-2];
 
     /// <inheritdoc />
     public override bool IsRetryable => true;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(111001)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-        => MsSqlConnectionLogger.SqlQueryTimeout(logger, ex, commandText);
+        => MsSqlConnectionLogger<QueryTimeoutHandler>.SqlQueryTimeout(logger.ForOwner<QueryTimeoutHandler>(), ex, commandText);
 }

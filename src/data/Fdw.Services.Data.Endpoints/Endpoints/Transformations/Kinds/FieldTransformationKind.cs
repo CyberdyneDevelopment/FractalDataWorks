@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Messages;
@@ -24,28 +26,37 @@ public sealed class FieldTransformationKind : TransformationKindBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<ITransformationImplementationConfiguration> Prepare(
-        CreateTransformationRequest request, TransformationKindContext context)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21540, 21542)]
+    [ReturnsResultCodeRange(21562, 21563)]
+    public override Task<Result<ITransformationImplementationConfiguration>> Prepare(
+        CreateTransformationRequest request, TransformationKindContext context, CancellationToken cancellationToken = default)
+        => Task.FromResult(Prepared(request, context));
+
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21540, 21542)]
+    [ReturnsResultCodeRange(21562, 21563)]
+    private Result<ITransformationImplementationConfiguration> Prepared(CreateTransformationRequest request, TransformationKindContext context)
     {
         if (request.Inputs is not null)
         {
-            return Refused(TransformationKindLog.MemberNotForKind(context.Logger, Name, "inputs"));
+            return Refused(TransformationKindLog<TransformationKindContext>.MemberNotForKind(context.Logger, Name, "inputs"));
         }
 
         if (request.Results is not null)
         {
-            return Refused(TransformationKindLog.MemberNotForKind(context.Logger, Name, "results"));
+            return Refused(TransformationKindLog<TransformationKindContext>.MemberNotForKind(context.Logger, Name, "results"));
         }
 
         if (string.IsNullOrWhiteSpace(request.TransformationType))
         {
-            return Refused(TransformationKindLog.MemberRequired(context.Logger, Name, "transformationType"));
+            return Refused(TransformationKindLog<TransformationKindContext>.MemberRequired(context.Logger, Name, "transformationType"));
         }
 
         var valid = TransformationEndpointSupport.Validate(request.TransformationType, request.Parameters, context.Logger);
-        return valid.IsFailure
-            ? valid.ToNewResult<ITransformationImplementationConfiguration>()
-            : GenericResult<ITransformationImplementationConfiguration>.Success(new FieldTransformationConfiguration
+        return !valid.IsSuccess
+            ? valid.PassUp<ITransformationImplementationConfiguration>()
+            : Result<ITransformationImplementationConfiguration>.Succeeded(new FieldTransformationConfiguration
             {
                 Description = request.Description,
                 TransformationType = request.TransformationType,
@@ -55,27 +66,35 @@ public sealed class FieldTransformationKind : TransformationKindBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(21545, 21562, 91010)]
+    [ReturnsResultCodeRange(21540, 21542)]
+    public override Task<Result<ITransformationImplementationConfiguration>> PrepareUpdate(
+        UpdateTransformationRequest request, ITransformationImplementationConfiguration existing, TransformationKindContext context, CancellationToken cancellationToken = default)
+        => Task.FromResult(PreparedUpdate(request, existing, context));
+
     [ApprovedFallback("an update that omits a field keeps the stored value")]
-    public override IGenericResult<ITransformationImplementationConfiguration> PrepareUpdate(
+    [ReturnsResultCodes(21545, 21562, 91010)]
+    [ReturnsResultCodeRange(21540, 21542)]
+    private Result<ITransformationImplementationConfiguration> PreparedUpdate(
         UpdateTransformationRequest request, ITransformationImplementationConfiguration existing, TransformationKindContext context)
     {
         if (request.Inputs is not null || request.Results is not null)
         {
-            return Refused(TransformationKindLog.MemberNotForKind(context.Logger, Name, request.Inputs is not null ? "inputs" : "results"));
+            return Refused(TransformationKindLog<TransformationKindContext>.MemberNotForKind(context.Logger, Name, request.Inputs is not null ? "inputs" : "results"));
         }
 
         if (existing is not IFieldTransformationConfiguration field)
         {
-            return Refused(FieldMappingTransformationEndpointLog.TransformationNotFieldLevel(context.Logger, existing.Name, existing.Implementation));
+            return Refused(FieldMappingTransformationEndpointLog<TransformationKindContext>.TransformationNotFieldLevel(context.Logger, existing.Name, existing.Implementation));
         }
 
         var type = request.TransformationType ?? field.TransformationType;
         var parameters = request.Parameters
             ?? [.. field.Parameters.Select(p => new TransformationParameterPayload { Name = p.Name, Value = p.Value })];
         var valid = TransformationEndpointSupport.Validate(type, parameters, context.Logger);
-        return valid.IsFailure
-            ? valid.ToNewResult<ITransformationImplementationConfiguration>()
-            : GenericResult<ITransformationImplementationConfiguration>.Success(new FieldTransformationConfiguration
+        return !valid.IsSuccess
+            ? valid.PassUp<ITransformationImplementationConfiguration>()
+            : Result<ITransformationImplementationConfiguration>.Succeeded(new FieldTransformationConfiguration
             {
                 // A new instance rather than the stored one: that one may be the provider's cached copy.
                 Id = field.Id,
@@ -98,6 +117,8 @@ public sealed class FieldTransformationKind : TransformationKindBase
         payload.Parameters = TransformationEndpointSupport.ToParameterPayloads(field.Parameters);
     }
 
-    private static IGenericResult<ITransformationImplementationConfiguration> Refused(IGenericMessage message) =>
-        GenericResult<ITransformationImplementationConfiguration>.Failure(message);
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(message))]
+    private static Result<ITransformationImplementationConfiguration> Refused(IGenericMessage message) =>
+        Failure.From(message);
 }

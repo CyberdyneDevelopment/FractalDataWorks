@@ -13,6 +13,7 @@ using Fdw.Data.SchemaImporters.Abstractions;
 using Fdw.Data.SchemaImporters.Abstractions.Configuration;
 using Fdw.Results;
 using Fdw.Services.Connections;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Conventions;
@@ -26,12 +27,13 @@ namespace Fdw.Data.DataStores.Rest;
 /// </summary>
 [TypeOption(typeof(SchemaImporters.Abstractions.SchemaImporters), "OData")]
 [ExcludeFromCodeCoverage] // Excluded: requires HTTP connections
-public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfiguration>, ISchemaImporter<RestConfiguration>
+public sealed class ODataSchemaImporter : SchemaImporterBase<RestConfiguration, DataStoreImplementationConfiguration>
 {
     /// <summary>The name a data store is given when the service describes none of its own.</summary>
     [PlatformDefault]
     private const string DefaultServiceName = "OData Service";
 
+    private readonly IOutboundAddressPolicy? _outboundPolicy;
     private readonly ILogger<ODataSchemaImporter> _logger;
 
     // OData EDMX namespaces
@@ -53,11 +55,23 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
     /// </summary>
     /// <param name="logger">The logger instance.</param>
     public ODataSchemaImporter(ILogger<ODataSchemaImporter>? logger)
+        : this(null, logger)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ODataSchemaImporter"/> class that fetches an address through the outbound address policy.
+    /// </summary>
+    /// <param name="outboundPolicy">The platform administrator's list of addresses the host may call; an importer built without it fetches no address.</param>
+    /// <param name="logger">The logger instance.</param>
+    public ODataSchemaImporter(IOutboundAddressPolicy? outboundPolicy, ILogger<ODataSchemaImporter>? logger)
         : base(
             name: "OData",
             description: "Imports schema from OData $metadata endpoints",
-            dataStoreType: "Rest")
+            dataStoreType: "Rest",
+            logger: logger)
     {
+        _outboundPolicy = outboundPolicy;
         _logger = logger ?? NullLogger<ODataSchemaImporter>.Instance;
     }
 
@@ -69,7 +83,11 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
     /// <param name="options">The schema importer options.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns></returns>
-    public override async Task<IGenericResult<DataStoreImplementationConfiguration>> Import(
+    [ReturnsResultCodes(70003)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 70000)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override async Task<Result<DataStoreImplementationConfiguration>> Import(
         string source,
         SchemaImporterOptions options,
         CancellationToken cancellationToken = default)
@@ -77,27 +95,26 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
         try
         {
             if (string.IsNullOrWhiteSpace(source))
-                return GenericResult<DataStoreImplementationConfiguration>.Failure(
-                    RestDataStoreResultCodes.ByName("ODataServiceUrlRequired"));
+                return Failure.From(RestDataStoreResultCodes.ByName("ODataServiceUrlRequired"), _logger);
 
-            RestImporterLogger.ODataImportStarted(_logger, source);
+            RestImporterLogger<ODataSchemaImporter>.ODataImportStarted(_logger, source);
 
             var (baseUrl, metadataUrl) = NormalizeMetadataUrl(source);
 
             var metadataXmlResult = await FetchMetadata(metadataUrl, cancellationToken).ConfigureAwait(false);
-            if (!metadataXmlResult.IsSuccess)
-                return metadataXmlResult.ToNewResult<DataStoreImplementationConfiguration>();
+            if (!metadataXmlResult.HasSucceeded(out var metadataXml))
+                return metadataXmlResult.PassUp<DataStoreImplementationConfiguration>();
 
-            var parseResult = ParseEdmxDocument(metadataXmlResult.Value!);
-            if (!parseResult.IsSuccess)
-                return parseResult.ToNewResult<DataStoreImplementationConfiguration>();
+            var parseResult = ParseEdmxDocument(metadataXml!);
+            if (!parseResult.HasSucceeded(out var parse))
+                return parseResult.PassUp<DataStoreImplementationConfiguration>();
 
-            var edmx = parseResult.Value!;
-            var namespaceResult = DetectEdmNamespace(edmx);
-            if (!namespaceResult.IsSuccess)
-                return namespaceResult.ToNewResult<DataStoreImplementationConfiguration>();
+            var edmx = parse!;
+            var namespaceResult = DetectEdmNamespace(edmx, _logger);
+            if (!namespaceResult.HasSucceeded(out var namespaceResultValue))
+                return namespaceResult.PassUp<DataStoreImplementationConfiguration>();
 
-            var edmNamespace = namespaceResult.Value!;
+            var edmNamespace = namespaceResultValue!;
             var serviceName = edmx.Descendants(edmNamespace + "EntityContainer")
                 .FirstOrDefault()?.Attribute("Name")?.Value ?? DefaultServiceName;
 
@@ -107,21 +124,23 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
             };
 
             var entitySetsResult = ImportEntitySets(edmx, edmNamespace, baseUrl, dataStore, options);
-            if (!entitySetsResult.IsSuccess)
-                return entitySetsResult.ToNewResult<DataStoreImplementationConfiguration>();
+            if (!entitySetsResult.HasSucceeded(out var entitySets))
+                return entitySetsResult.PassUp<DataStoreImplementationConfiguration>();
 
-            RestImporterLogger.ODataImportCompleted(_logger, serviceName, entitySetsResult.Value);
+            RestImporterLogger<ODataSchemaImporter>.ODataImportCompleted(_logger, serviceName, entitySets);
 
-            return GenericResult<DataStoreImplementationConfiguration>.Success(dataStore);
+            return Result<DataStoreImplementationConfiguration>.Succeeded(dataStore);
         }
         catch (Exception ex)
         {
-            return GenericResult<DataStoreImplementationConfiguration>.Failure(
-                RestImporterLogger.ODataImportFailed(_logger, ex));
+            return Failure.From(RestImporterLogger<ODataSchemaImporter>.ODataImportFailed(_logger, ex));
         }
     }
 
-    private IGenericResult<int> ImportEntitySets(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<int> ImportEntitySets(
         XDocument edmx,
         XNamespace edmNamespace,
         string baseUrl,
@@ -131,23 +150,23 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
         var totalEntitySets = 0;
         foreach (var pathResult in ParseEntitySets(edmx, edmNamespace, baseUrl, options))
         {
-            if (!pathResult.IsSuccess)
+            if (!pathResult.HasSucceeded(out var pathResultValue))
             {
-                return pathResult.ToNewResult<int>();
+                return pathResult.PassUp<int>();
             }
 
-            if (pathResult.Value is { } path)
+            if (pathResultValue is { } path)
             {
                 dataStore.Paths.Add(path);
                 totalEntitySets++;
             }
             else
             {
-                RestImporterLogger.ODataEntitySetSkipped(_logger, pathResult.CurrentMessage ?? string.Empty);
+                RestImporterLogger<ODataSchemaImporter>.ODataEntitySetSkipped(_logger, pathResult.CurrentMessage ?? string.Empty);
             }
         }
 
-        return GenericResult<int>.Success(totalEntitySets);
+        return Result<int>.Succeeded(totalEntitySets);
     }
 
     private static (string BaseUrl, string MetadataUrl) NormalizeMetadataUrl(string source)
@@ -167,16 +186,16 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
         return (baseUrl, metadataUrl);
     }
 
-    private IGenericResult<XDocument> ParseEdmxDocument(string metadataXml)
+    [ReturnsResultCodes(91000)]
+    private Result<XDocument> ParseEdmxDocument(string metadataXml)
     {
         try
         {
-            return GenericResult<XDocument>.Success(XDocument.Parse(metadataXml));
+            return Result<XDocument>.Succeeded(XDocument.Parse(metadataXml));
         }
         catch (Exception ex)
         {
-            return GenericResult<XDocument>.Failure(
-                RestImporterLogger.ODataParsingFailed(_logger, ex));
+            return Failure.From(RestImporterLogger<ODataSchemaImporter>.ODataParsingFailed(_logger, ex));
         }
     }
 
@@ -186,14 +205,16 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
     /// <param name="source">The OData service URL.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns></returns>
-    public override async Task<IGenericResult<bool>> Validate(
+    [ReturnsResultCodeRange(20000, 20001)]
+    [ReturnsResultCodes(21003, 91010)]
+    public override async Task<Result<bool>> Validate(
         string source,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(source))
-                return GenericResult<bool>.Failure(RestDataStoreResultCodes.ByName("ODataServiceUrlRequired"));
+                return Failure.From(RestDataStoreResultCodes.ByName("ODataServiceUrlRequired"), _logger);
 
             // Ensure URL ends with $metadata
             var metadataUrl = source.TrimEnd('/');
@@ -203,17 +224,22 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
             }
 
             // Validate $metadata endpoint is accessible
-            using var httpClient = new HttpClient();
-            httpClient.Timeout = SchemaImporters.Abstractions.SchemaImporters.SourceCheckTimeout;
+            var client = SchemaImporterHttpClient.Create(_outboundPolicy, SchemaImporters.Abstractions.SchemaImporters.SourceCheckTimeout, metadataUrl, _logger);
+            if (!client.HasSucceeded(out var clientValue))
+                return client.PassUp<bool>();
+
+            using var httpClient = clientValue!;
             var response = await httpClient.GetAsync(metadataUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
-            return GenericResult<bool>.Success(response.IsSuccessStatusCode);
+            return Result<bool>.Succeeded(response.IsSuccessStatusCode);
+        }
+        catch (Exception failure) when (RequestNotSentException.RefusalIn(failure) is { } refusal)
+        {
+            return refusal.PassUp<bool>();
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                RestDataStoreResultCodes.ByName("InvalidODataSource"),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            return Failure.From(RestDataStoreResultCodes.ByName("InvalidODataSource"), _logger, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 
@@ -221,13 +247,13 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
 
     #region EntitySet Path Creation
 
-    private List<IGenericResult<DataPathConfiguration>> ParseEntitySets(
+    private List<Result<DataPathConfiguration>> ParseEntitySets(
         XDocument edmx,
         XNamespace edmNamespace,
         string baseUrl,
         SchemaImporterOptions? options)
     {
-        var results = new List<IGenericResult<DataPathConfiguration>>();
+        var results = new List<Result<DataPathConfiguration>>();
 
         // Find all EntitySets
         var entitySets = edmx.Descendants(edmNamespace + "EntitySet").ToList();
@@ -250,26 +276,26 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
             // Apply filters
             if (ShouldExclude(entitySetName, options))
             {
-                RestImporterLogger.ODataEntitySetExcluded(_logger, entitySetName);
+                RestImporterLogger<ODataSchemaImporter>.ODataEntitySetExcluded(_logger, entitySetName);
                 continue;
             }
 
             // Check max containers limit
             if (options?.MaxContainers.HasValue == true && results.Count >= options.MaxContainers.Value)
             {
-                RestImporterLogger.ODataMaxEntitySetsReached(_logger, options.MaxContainers.Value);
+                RestImporterLogger<ODataSchemaImporter>.ODataMaxEntitySetsReached(_logger, options.MaxContainers.Value);
                 break;
             }
 
             // Extract the simple type name (remove namespace prefix)
             var simpleTypeName = entityTypeName.Contains('.', StringComparison.Ordinal)
-                ? entityTypeName.Substring(entityTypeName.LastIndexOf('.') + 1)
+                ? entityTypeName.Substring(entityTypeName.AsSpan().LastIndexOf('.') + 1)
                 : entityTypeName;
 
             // Find EntityType definition
             if (!entityTypes.TryGetValue(simpleTypeName, out var entityType))
             {
-                RestImporterLogger.ODataEntityTypeNotFound(_logger, entitySetName, entityTypeName);
+                RestImporterLogger<ODataSchemaImporter>.ODataEntityTypeNotFound(_logger, entitySetName, entityTypeName);
                 continue;
             }
 
@@ -280,7 +306,8 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
         return results;
     }
 
-    private IGenericResult<DataPathConfiguration> CreateEntitySetPath(
+    [ReturnsResultCodes(90001)]
+    private Result<DataPathConfiguration> CreateEntitySetPath(
         string baseUrl,
         string entitySetName,
         XElement entityType,
@@ -317,15 +344,14 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
             };
             path.Containers.Add(container);
 
-            LogEntitySetParsed(_logger, entitySetName, container.Fields.Count);
+            RestImporterLogger<ODataSchemaImporter>.ODataEntitySetParsed(_logger, entitySetName, container.Fields.Count);
 
-            return GenericResult<DataPathConfiguration>.Success(path);
+            return Result<DataPathConfiguration>.Succeeded(path);
         }
         catch (Exception ex)
         {
-            LogEntitySetError(_logger, entitySetName, ex);
-            return GenericResult<DataPathConfiguration>.Failure(
-                RestDataStoreResultCodes.ByName("ODataEntitySetPathFailed"),
+            RestImporterLogger<ODataSchemaImporter>.ODataEntitySetError(_logger, ex, entitySetName);
+            return Failure.From(RestDataStoreResultCodes.ByName("ODataEntitySetPathFailed"), _logger,
                 ResultDetails.Create()
                     .With("EntitySetName", entitySetName)
                     .With("ErrorMessage", ex.Message));
@@ -383,43 +409,51 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
 
     #region Helper Methods
 
-    private async Task<IGenericResult<string>> FetchMetadata(string metadataUrl, CancellationToken cancellationToken)
+    [ReturnsResultCodes(70000, 21003, 91010)]
+    private async Task<Result<string>> FetchMetadata(string metadataUrl, CancellationToken cancellationToken)
     {
         try
         {
-            using var httpClient = new HttpClient();
-            httpClient.Timeout = SchemaImporters.Abstractions.SchemaImporters.SourceFetchTimeout;
+            var client = SchemaImporterHttpClient.Create(_outboundPolicy, SchemaImporters.Abstractions.SchemaImporters.SourceFetchTimeout, metadataUrl, _logger);
+            if (!client.HasSucceeded(out var clientValue))
+                return client.PassUp<string>();
+
+            using var httpClient = clientValue!;
             var content = await httpClient.GetStringAsync(metadataUrl, cancellationToken).ConfigureAwait(false);
-            LogMetadataFetched(_logger, metadataUrl, content.Length);
-            return GenericResult<string>.Success(content);
+            RestImporterLogger<ODataSchemaImporter>.ODataMetadataFetched(_logger, metadataUrl, content.Length);
+            return Result<string>.Succeeded(content);
+        }
+        catch (Exception failure) when (RequestNotSentException.RefusalIn(failure) is { } refusal)
+        {
+            return refusal.PassUp<string>();
         }
         catch (Exception ex)
         {
-            LogFetchFailed(_logger, metadataUrl, ex);
-            return GenericResult<string>.Failure(
-                RestDataStoreResultCodes.ByName("ODataMetadataFetchFailed"),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            RestImporterLogger<ODataSchemaImporter>.ODataMetadataFetchFailed(_logger, ex, metadataUrl);
+            return Failure.From(RestDataStoreResultCodes.ByName("ODataMetadataFetchFailed"),
+                _logger, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 
-    private static IGenericResult<XNamespace> DetectEdmNamespace(XDocument edmx)
+    [ReturnsResultCodes(20002)]
+    private static Result<XNamespace> DetectEdmNamespace(XDocument edmx, ILogger logger)
     {
         // Try v4 first
         if (edmx.Descendants(EdmNamespaceV4 + "EntityType").Any())
-            return GenericResult<XNamespace>.Success(EdmNamespaceV4);
+            return Result<XNamespace>.Succeeded(EdmNamespaceV4);
 
         // Then v3
         if (edmx.Descendants(EdmNamespaceV3 + "EntityType").Any())
-            return GenericResult<XNamespace>.Success(EdmNamespaceV3);
+            return Result<XNamespace>.Succeeded(EdmNamespaceV3);
 
         // No EntityType in either namespace: there is no schema to import
-        return GenericResult<XNamespace>.Failure(RestDataStoreResultCodes.ByName("ODataNoEntityTypes"));
+        return Failure.From(RestDataStoreResultCodes.ByName("ODataNoEntityTypes"), logger);
     }
 
     private static bool ShouldExclude(string containerName, SchemaImporterOptions? options)
     {
         // Check include schemas (treat as include patterns for OData)
-        if (options?.IncludeSchemas != null && options.IncludeSchemas.Any())
+        if (options?.IncludeSchemas != null && options.IncludeSchemas.Count > 0)
         {
             var matches = options.IncludeSchemas.Any(pattern =>
                 containerName.Contains(pattern, StringComparison.OrdinalIgnoreCase));
@@ -428,7 +462,7 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
         }
 
         // Check exclude schemas (treat as exclude patterns for OData)
-        if (options?.ExcludeSchemas != null && options.ExcludeSchemas.Any())
+        if (options?.ExcludeSchemas != null && options.ExcludeSchemas.Count > 0)
         {
             var matches = options.ExcludeSchemas.Any(pattern =>
                 containerName.Contains(pattern, StringComparison.OrdinalIgnoreCase));
@@ -438,43 +472,6 @@ public sealed partial class ODataSchemaImporter : SchemaImporterBase<RestConfigu
 
         return false;
     }
-
-    #endregion
-
-    #region Logging
-
-    [LoggerMessage(EventId = 300, Level = LogLevel.Information, Message = "Starting OData schema import from: {Source}")]
-    private static partial void LogImportStarted(ILogger logger, string source);
-
-    [LoggerMessage(EventId = 301, Level = LogLevel.Information, Message = "Completed OData schema import for service '{ServiceName}': {EntitySetCount} EntitySets imported")]
-    private static partial void LogImportCompleted(ILogger logger, string serviceName, int entitySetCount);
-
-    [LoggerMessage(EventId = 302, Level = LogLevel.Error, Message = "OData schema import failed")]
-    private static partial void LogImportFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(EventId = 303, Level = LogLevel.Information, Message = "Fetched OData $metadata from {MetadataUrl} ({Size} bytes)")]
-    private static partial void LogMetadataFetched(ILogger logger, string metadataUrl, int size);
-
-    [LoggerMessage(EventId = 304, Level = LogLevel.Error, Message = "Failed to fetch OData $metadata from {MetadataUrl}")]
-    private static partial void LogFetchFailed(ILogger logger, string metadataUrl, Exception exception);
-
-    [LoggerMessage(EventId = 305, Level = LogLevel.Error, Message = "Failed to parse OData $metadata XML")]
-    private static partial void LogParsingFailed(ILogger logger, Exception exception);
-
-    [LoggerMessage(EventId = 306, Level = LogLevel.Debug, Message = "Parsed EntitySet {EntitySetName} with {FieldCount} fields")]
-    private static partial void LogEntitySetParsed(ILogger logger, string entitySetName, int fieldCount);
-
-    [LoggerMessage(EventId = 307, Level = LogLevel.Debug, Message = "Excluded EntitySet {EntitySetName} based on filter patterns")]
-    private static partial void LogEntitySetExcluded(ILogger logger, string entitySetName);
-
-    [LoggerMessage(EventId = 308, Level = LogLevel.Information, Message = "Reached maximum EntitySet limit of {MaxEntitySets}")]
-    private static partial void LogMaxEntitySetsReached(ILogger logger, int maxEntitySets);
-
-    [LoggerMessage(EventId = 309, Level = LogLevel.Warning, Message = "EntityType not found for EntitySet {EntitySetName}: {EntityTypeName}")]
-    private static partial void LogEntityTypeNotFound(ILogger logger, string entitySetName, string entityTypeName);
-
-    [LoggerMessage(EventId = 310, Level = LogLevel.Error, Message = "Error processing EntitySet {EntitySetName}")]
-    private static partial void LogEntitySetError(ILogger logger, string entitySetName, Exception exception);
 
     #endregion
 }

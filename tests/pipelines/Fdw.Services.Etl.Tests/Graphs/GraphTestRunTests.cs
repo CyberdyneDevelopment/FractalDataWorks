@@ -28,9 +28,9 @@ public sealed class GraphTestRunTests
         var events = new List<string>();
         var gateway = new PagedSourceGateway(PagedSourceGateway.Rows(rows), events);
         var built = GraphFlowBuilder.Build(graph, Context(graph, gateway, null, test));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
         var tally = new FlowRunTally(new FlowExecutor());
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         return (tally, events);
     }
@@ -38,14 +38,14 @@ public sealed class GraphTestRunTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ASourceReadsOnlyTheCapAndAsksForNoMoreThanTheCapLeaves()
+    public async Task ASourceReadsOnlyTheCapAndStopsItsReadThere()
     {
         var graph = Graph([DataSetSource("src", batchSize: 2), Sink()], [Link("src", "keep")]);
 
         var (tally, events) = await Run(graph, 100, Test);
 
         tally.Extracted.ShouldBe(5);
-        events.Where(e => e.StartsWith("read@", System.StringComparison.Ordinal)).ShouldBe(["read@0", "read@2", "read@4"]);
+        events.Where(e => e == "open" || e.StartsWith("closed", System.StringComparison.Ordinal)).ShouldBe(["open", "closed after 5"]);
     }
 
     [Fact]
@@ -61,36 +61,19 @@ public sealed class GraphTestRunTests
         events.Where(e => e.StartsWith("load", System.StringComparison.Ordinal) || e == "truncate").ShouldBeEmpty();
     }
 
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Etl")]
-    public async Task ASourceThatCannotPageIsCutToTheCap()
-    {
-        var events = new List<string>();
-        var gateway = new PagedSourceGateway(PagedSourceGateway.Rows(50), events, ignoresPaging: true);
-        var graph = Graph([DataSetSource("src", batchSize: 2), Sink()], [Link("src", "keep")]);
-        var built = GraphFlowBuilder.Build(graph, Context(graph, gateway, null, Test));
-        var tally = new FlowRunTally(new FlowExecutor());
-
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
-
-        ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
-        tally.Extracted.ShouldBe(5);
-    }
-
     private static PipelineComponentConfiguration SqlSource(int maxRows) => new()
     {
         Name = "src", ComponentType = "SqlSource", DataStoreName = "Warehouse", ScriptText = "SELECT Id FROM dbo.T", MaxRows = maxRows, BatchSize = 2,
     };
 
-    private static async Task<(FlowRunTally Tally, Fdw.Results.IGenericResult Ran)> RunScript(int maxRows, int selected, GraphTestRun test)
+    private static async Task<(FlowRunTally Tally, Fdw.Results.Result Ran)> RunScript(int maxRows, int selected, GraphTestRun test)
     {
         var rows = PagedSourceGateway.Rows(selected).Select(row => (IDictionary<string, object?>)row).ToList();
         var graph = Graph([SqlSource(maxRows), Sink()], [Link("src", "keep")]);
         var built = GraphFlowBuilder.Build(graph, Context(graph, new ScriptingGateway(rows), test));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
         var tally = new FlowRunTally(new FlowExecutor());
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
         return (tally, ran);
     }
 
@@ -150,8 +133,8 @@ public sealed class GraphTestRunTests
         var gateway = new PagedSourceGateway(PagedSourceGateway.Rows(6), events);
 
         var built = GraphFlowBuilder.Build(graph, Context(graph, gateway, null, Test));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
     }

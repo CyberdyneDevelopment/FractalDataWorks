@@ -44,11 +44,11 @@ public sealed class SchemaApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/connections/MyConn/schema");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.ConnectionName.ShouldBe("MyConn");
-        result.Value.TotalTableCount.ShouldBe(5);
-        result.Value.TotalViewCount.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.ConnectionName.ShouldBe("MyConn");
+        resultValue.TotalTableCount.ShouldBe(5);
+        resultValue.TotalViewCount.ShouldBe(2);
     }
 
     [Fact]
@@ -88,10 +88,10 @@ public sealed class SchemaApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/connections/schema-capable");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("Conn1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("Conn1");
     }
 
     [Fact]
@@ -124,10 +124,10 @@ public sealed class SchemaApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/schema/preview");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Columns.Count.ShouldBe(1);
-        result.Value.HasMoreRows.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Columns.Count.ShouldBe(1);
+        resultValue.HasMoreRows.ShouldBeTrue();
     }
 
     [Fact]
@@ -152,9 +152,9 @@ public sealed class SchemaApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/connections/MyConn/sync-schema");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.HasChanges.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.HasChanges.ShouldBeTrue();
     }
 
     [Fact]
@@ -181,9 +181,9 @@ public sealed class SchemaApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/connections/MyConn/import-schema");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.TablesImported.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.TablesImported.ShouldBe(3);
     }
 
     [Fact]
@@ -222,25 +222,4 @@ public sealed class SchemaApiClientTests
             () => sut.DiscoverSchema(TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "Api")]
-    public async Task ExecuteDdlSendsCorrectRequest()
-    {
-        var expected = new ExecuteDdlResponse { Success = true, Message = "OK" };
-        var handler = new MockHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = JsonContent.Create(expected)
-        });
-        var sut = CreateClient(handler, "MyConn");
-
-        var result = await sut.ExecuteDdl("CREATE TABLE Test (Id INT)", TestContext.Current.CancellationToken);
-
-        handler.LastRequest.ShouldNotBeNull();
-        handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/connections/MyConn/execute-ddl");
-        handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Success.ShouldBeTrue();
-    }
 }

@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Configuration;
+using Fdw.Data;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -56,19 +58,21 @@ public sealed class LatestByTransformType : TransformTypeBase
     public override IReadOnlyList<StageMember> Members => OwnedMembers;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodes(91015)]
+    public override Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
         CancellationToken cancellationToken = default)
     {
         var name = configuration is PipelineTransformConfiguration { Name: { } named } ? named : Kind;
-        return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-            EtlLog.TransformRequiresBatchExecution(context.Logger, name)));
+        return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<LatestByTransformType>.TransformRequiresBatchExecution(context.Logger.ForOwner<LatestByTransformType>(), name)));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodes(61003)]
+    [ReturnsResultCodeRange(20101, 20103)]
+    public override Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -76,38 +80,37 @@ public sealed class LatestByTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, Kind, configuration.GetType().Name)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<LatestByTransformType>.WrongConfigurationType(context.Logger.ForOwner<LatestByTransformType>(), Kind, configuration.GetType().Name)));
         }
 
         var keyFields = config.GroupByFields.OrderBy(f => f.Ordinal).Select(f => f.FieldName).ToList();
         var problem = FirstProblem(keyFields, config.OrderField, config.KeepRule);
         if (problem is not null)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                TransformLog.TransformParamsInvalid(context.Logger, config.Name, Kind, problem)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(TransformLog<LatestByTransformType>.TransformParamsInvalid(context.Logger.ForOwner<LatestByTransformType>(), config.Name, Kind, problem)));
         }
 
-        return Task.FromResult(Latest(inputs, config, keyFields, context));
+        return Task.FromResult(Latest(inputs, config, keyFields, context, cancellationToken));
     }
 
     /// <inheritdoc />
-    public override IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
+    [ReturnsResultCodes(20101, 61003)]
+    public override Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
     {
         if (target is not PipelineTransformConfiguration config)
         {
-            return GenericResult.Failure(EtlLog.WrongConfigurationType(logger, spec.Name, target.GetType().Name));
+            return Failure.From(EtlLog<LatestByTransformType>.WrongConfigurationType(logger.ForOwner<LatestByTransformType>(), spec.Name, target.GetType().Name));
         }
 
         if (spec is not ITransformOrderingSpec ordering)
         {
-            return GenericResult.Failure(TransformLog.TransformParamsInvalid(logger, spec.Name, Kind, "the request cannot carry an order field and a keep rule"));
+            return Failure.From(TransformLog<LatestByTransformType>.TransformParamsInvalid(logger.ForOwner<LatestByTransformType>(), spec.Name, Kind, "the request cannot carry an order field and a keep rule"));
         }
 
         var problem = FirstProblem(spec.GroupByFields, ordering.OrderField, ordering.KeepRule);
         if (problem is not null)
         {
-            return GenericResult.Failure(TransformLog.TransformParamsInvalid(logger, spec.Name, Kind, problem));
+            return Failure.From(TransformLog<LatestByTransformType>.TransformParamsInvalid(logger.ForOwner<LatestByTransformType>(), spec.Name, Kind, problem));
         }
 
         config.GroupByFields = spec.GroupByFields
@@ -121,8 +124,8 @@ public sealed class LatestByTransformType : TransformTypeBase
         config.OrderField = ordering.OrderField;
         config.KeepRule = ordering.KeepRule;
 
-        EtlLog.TransformSpecMapped(logger, spec.Name, spec.OperationType);
-        return GenericResult.Success();
+        EtlLog<LatestByTransformType>.TransformSpecMapped(logger.ForOwner<LatestByTransformType>(), spec.Name, spec.OperationType);
+        return Result.Succeeded();
     }
 
     private static string? FirstProblem(IReadOnlyList<string> keyFields, string? orderField, string? keepRule)
@@ -158,28 +161,30 @@ public sealed class LatestByTransformType : TransformTypeBase
             : null;
     }
 
-    private static IGenericResult<IEnumerable<IDictionary<string, object?>>> Latest(
+    [ReturnsResultCodeRange(20102, 20103)]
+    private static Result<IEnumerable<IDictionary<string, object?>>> Latest(
         IEnumerable<IDictionary<string, object?>> inputs,
         PipelineTransformConfiguration config,
         List<string> keyFields,
-        ITransformContext context)
+        ITransformContext context,
+        CancellationToken cancellationToken)
     {
         var rule = KeepRules.ByName(config.KeepRule!);
         var order = new OrderValueComparer();
-        var kept = new Dictionary<object?[], (int Position, IDictionary<string, object?> Record, object? OrderValue)>(new KeyValuesComparer());
+        var kept = new Dictionary<object?[], (int Position, IDictionary<string, object?> Record, object? OrderValue)>(new KeyValuesComparer(ignoreCase: true));
         var inCount = 0;
         foreach (var record in inputs)
         {
+            // Why per row (FDW-7428): this stage holds the whole input, so a cancel can land only in this loop.
+            cancellationToken.ThrowIfCancellationRequested();
             if (!RecordKeyReader.TryRead(record, keyFields, out var key, out var missing))
             {
-                return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                    TransformLog.RecordFieldMissing(context.Logger, config.Name, Kind, missing!));
+                return Failure.From(TransformLog<LatestByTransformType>.RecordFieldMissing(context.Logger.ForOwner<LatestByTransformType>(), config.Name, Kind, missing!));
             }
 
             if (!record.TryGetValue(config.OrderField!, out var orderValue))
             {
-                return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                    TransformLog.RecordFieldMissing(context.Logger, config.Name, Kind, config.OrderField!));
+                return Failure.From(TransformLog<LatestByTransformType>.RecordFieldMissing(context.Logger.ForOwner<LatestByTransformType>(), config.Name, Kind, config.OrderField!));
             }
 
             var normalised = KeyValuesComparer.Normalise(key);
@@ -194,12 +199,11 @@ public sealed class LatestByTransformType : TransformTypeBase
 
         if (order.Problem is { } incomparable)
         {
-            return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                TransformLog.ValuesNotComparable(context.Logger, config.Name, Kind, config.OrderField!, incomparable.Left, incomparable.Right));
+            return Failure.From(TransformLog<LatestByTransformType>.ValuesNotComparable(context.Logger.ForOwner<LatestByTransformType>(), config.Name, Kind, config.OrderField!, incomparable.Left, incomparable.Right));
         }
 
         var result = kept.Values.OrderBy(entry => entry.Position).Select(entry => entry.Record).ToList();
-        TransformLog.LatestByApplied(context.Logger, config.Name, inCount, result.Count, string.Join(",", keyFields), config.OrderField!, config.KeepRule!);
-        return GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(result);
+        TransformLog<LatestByTransformType>.LatestByApplied(context.Logger.ForOwner<LatestByTransformType>(), config.Name, inCount, result.Count, string.Join(",", keyFields), config.OrderField!, config.KeepRule!);
+        return Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(result);
     }
 }

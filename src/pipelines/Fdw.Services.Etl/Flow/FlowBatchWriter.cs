@@ -13,49 +13,49 @@ internal sealed class FlowBatchWriter
 {
     private readonly IFlowOutput _output;
     private readonly int _batchSize;
-    private readonly CancellationToken _cancellationToken;
     private List<IDictionary<string, object?>> _rows;
 
     /// <summary>Initializes a new instance of the <see cref="FlowBatchWriter"/> class.</summary>
     /// <param name="output">The output node.</param>
     /// <param name="batchSize">How many rows go in a batch; at least one.</param>
-    /// <param name="cancellationToken">Cancels a write that is waiting on a full link.</param>
-    public FlowBatchWriter(IFlowOutput output, int batchSize, CancellationToken cancellationToken)
+    public FlowBatchWriter(IFlowOutput output, int batchSize)
     {
         _output = output;
         _batchSize = batchSize;
-        _cancellationToken = cancellationToken;
         _rows = new List<IDictionary<string, object?>>(batchSize);
     }
 
     /// <summary>Adds a row; the batch is written when it is full.</summary>
     /// <param name="row">The row.</param>
+    /// <param name="cancellationToken">Cancels a write that is waiting on a full link.</param>
     /// <returns>A task that completes when the row is held or its batch is written.</returns>
-    public async Task Add(IDictionary<string, object?> row)
+    public async Task Add(IDictionary<string, object?> row, CancellationToken cancellationToken = default)
     {
         _rows.Add(row);
         if (_rows.Count >= _batchSize)
         {
-            await Send().ConfigureAwait(false);
+            await Send(cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>Writes the rows still held.</summary>
+    /// <param name="cancellationToken">Cancels a write that is waiting on a full link.</param>
     /// <returns>Success.</returns>
-    public async Task<IGenericResult> Flush()
+    [ReturnsResultCodes]
+    public async Task<Result> Flush(CancellationToken cancellationToken = default)
     {
         if (_rows.Count > 0)
         {
-            await Send().ConfigureAwait(false);
+            await Send(cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task Send()
+    private async Task Send(CancellationToken cancellationToken)
     {
         var batch = new FlowBatch(_rows);
         _rows = new List<IDictionary<string, object?>>(_batchSize);
-        await _output.Write(batch, _cancellationToken).ConfigureAwait(false);
+        await _output.Write(batch, cancellationToken).ConfigureAwait(false);
     }
 }

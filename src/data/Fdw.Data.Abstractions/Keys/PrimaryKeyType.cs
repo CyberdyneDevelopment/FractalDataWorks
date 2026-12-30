@@ -25,7 +25,8 @@ public sealed class PrimaryKeyType : KeyTypeBase
             isPrimaryKey: true,
             hasConstraint: true,
             isReference: false,
-            isSystemGenerated: false)
+            isSystemGenerated: false,
+            allowsDataSetKey: false)
     {
     }
 

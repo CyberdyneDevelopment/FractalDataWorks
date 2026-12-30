@@ -52,11 +52,11 @@ public sealed class PipelineRunRequestJsonTests
 
     private static PipelineExecutionRequest RoundTrip(PipelineExecutionRequest request, DateTimeOffset? heldUntil = null)
     {
-        var text = PipelineRunRequestJson.Write(request, NullLogger.Instance);
-        text.IsSuccess.ShouldBeTrue(text.CurrentMessage);
-        var read = PipelineRunRequestJson.Read(request.ExecutionId, text.Value!, heldUntil, NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        return read.Value!;
+        var text = PipelineRunRequestJson.Write(request, NullLogger<PipelineRunRequestStore>.Instance);
+        text.HasSucceeded(out var textValue).ShouldBeTrue(text.CurrentMessage);
+        var read = PipelineRunRequestJson.Read(request.ExecutionId, textValue!, heldUntil, NullLogger<PipelineRunRequestStore>.Instance);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        return readValue!;
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class PipelineRunRequestJsonTests
             _ => new List<object>(),
         };
 
-        var written = PipelineRunRequestJson.Write(Request(new Dictionary<string, object?> { ["Odd"] = value }), NullLogger.Instance);
+        var written = PipelineRunRequestJson.Write(Request(new Dictionary<string, object?> { ["Odd"] = value }), NullLogger<PipelineRunRequestStore>.Instance);
 
         written.IsFailure.ShouldBeTrue();
         written.CurrentMessage.ShouldNotBeNull().ShouldContain("Odd");
@@ -173,7 +173,7 @@ public sealed class PipelineRunRequestJsonTests
     [InlineData("{\"ExecutionId\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"PipelineId\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"PipelineName\":\"p\",\"TriggerSource\":\"t\",\"RunRoles\":[],\"Values\":[{\"Name\":\"X\",\"Type\":\"System.Nope\",\"IsList\":false,\"Value\":1}]}")]
     public void ARecordThatCannotBeReadIsRefusedAndNeverReadAsAnEmptyRequest(string text)
     {
-        var read = PipelineRunRequestJson.Read(Guid.NewGuid(), text, null, NullLogger.Instance);
+        var read = PipelineRunRequestJson.Read(Guid.NewGuid(), text, null, NullLogger<PipelineRunRequestStore>.Instance);
 
         read.IsFailure.ShouldBeTrue();
     }
@@ -186,10 +186,10 @@ public sealed class PipelineRunRequestJsonTests
         const string before = "{\"ExecutionId\":\"aaaaaaaa-0000-0000-0000-000000000001\",\"PipelineId\":\"bbbbbbbb-0000-0000-0000-000000000002\",\"PipelineName\":\"monthly-sales\","
             + "\"TriggerSource\":\"Schedule\",\"ScheduleName\":\"Nightly\",\"TenantId\":null,\"RunRoles\":[\"DataWriter\"],\"TestRowsPerSource\":null,\"Values\":null,\"TimeoutSeconds\":null}";
 
-        var read = PipelineRunRequestJson.Read(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001"), before, null, NullLogger.Instance);
+        var read = PipelineRunRequestJson.Read(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001"), before, null, NullLogger<PipelineRunRequestStore>.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.ScheduleName.ShouldBe("Nightly");
-        read.Value.ScheduleId.ShouldBeNull();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.ScheduleName.ShouldBe("Nightly");
+        readValue.ScheduleId.ShouldBeNull();
     }
 }

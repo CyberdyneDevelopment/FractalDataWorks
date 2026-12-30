@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -18,5 +19,5 @@ public abstract class PipelineEventKindBase : TypeOptionBase<PipelineEventKindBa
     }
 
     /// <inheritdoc />
-    public abstract Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request);
+    public abstract Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request, CancellationToken cancellationToken = default);
 }

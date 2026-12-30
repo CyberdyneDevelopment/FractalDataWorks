@@ -3,6 +3,8 @@ using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Results;
 using Fdw.Conventions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services;
 
@@ -24,29 +26,43 @@ public abstract class ServiceFactoryBase<TService, TConfiguration>
     where TService : IGenericService
     where TConfiguration : IGenericConfiguration
 {
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="ServiceFactoryBase{TService, TConfiguration}"/> class.</summary>
+    /// <param name="logger">The logger the refusals of this factory are written to.</param>
+    protected ServiceFactoryBase(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
+
     /// <summary>Creates the service from the configuration this factory builds from.</summary>
     /// <param name="configuration">The configuration.</param>
     /// <returns>The service, or a structured failure.</returns>
-    public abstract IGenericResult<TService> Create(TConfiguration configuration);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Result<TService> Create(TConfiguration configuration);
 
     /// <inheritdoc />
-    public IGenericResult<TService> Create(IGenericConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<TService> Create(IGenericConfiguration configuration)
         => configuration is TConfiguration typed
             ? Create(typed)
-            : GenericResult<TService>.Failure(
-                ServicesResultCodes.ByName("InvalidConfigurationType"),
+            : Failure.From(ServicesResultCodes.ByName("InvalidConfigurationType"), _logger,
                 ResultDetails.Create(
                     "Factory", GetType().Name,
                     "ExpectedType", typeof(TConfiguration).Name,
                     "ActualType", configuration?.GetType().Name ?? LogPlaceholders.Null));
 
     // The erased surface the non-generic contract declares. Same one rule, widened return.
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         var created = Create(configuration);
-        return created.IsSuccess && created.Value is not null
-            ? GenericResult<IGenericService>.Success(created.Value)
-            : created.ToNewResult<IGenericService>();
+        return created.HasSucceeded(out var createdValue) && createdValue is not null
+            ? Result<IGenericService>.Succeeded(createdValue)
+            : created.PassUp<IGenericService>();
     }
 
     /// <inheritdoc />
@@ -57,21 +73,24 @@ public abstract class ServiceFactoryBase<TService, TConfiguration>
     /// the caller's requested <typeparamref name="T"/> (<c>ServiceCastFailed</c>). Conflating them
     /// into one message would name the wrong thing as the problem in the second case.
     /// </remarks>
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<T> Create<T>(IGenericConfiguration configuration)
         where T : IGenericService
     {
         var created = Create(configuration);
-        if (created is { IsSuccess: true, Value: T typed })
-            return GenericResult<T>.Success(typed);
+        if (created.HasSucceeded(out var createdValue) && createdValue is T typed)
+            return Result<T>.Succeeded(typed);
 
-        if (created.IsSuccess)
-            return GenericResult<T>.Failure(
-                ServicesResultCodes.ByName("ServiceCastFailed"),
+        // Why a None too (FDW-8212): a factory that built nothing answered a success holding null on 1.x and was refused here; on 2.0 it is a
+        // None, which IsSuccess does not count, and passed up it would hand the caller a service that is not there.
+        if (created.IsSuccess || created.IsNone)
+            return Failure.From(ServicesResultCodes.ByName("ServiceCastFailed"), _logger,
                 ResultDetails.Create(
                     "Factory", GetType().Name,
                     "ExpectedType", typeof(T).Name,
                     "ActualType", typeof(TService).Name));
 
-        return created.ToNewResult<T>();
+        return created.PassUp<T>();
     }
 }

@@ -109,6 +109,16 @@ public sealed class PlPgSqlDialectTests
         Should.Throw<ArgumentException>(() => _sut.BuildPagingClause(paging));
     }
 
+    [Theory]
+    [InlineData(true, "TRUE")]
+    [InlineData(false, "FALSE")]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataGateway")]
+    public void ABooleanIsWrittenAsTrueOrFalse(bool value, string literal)
+    {
+        _sut.BooleanLiteral(value).ShouldBe(literal);
+    }
+
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataGateway")]
@@ -158,5 +168,13 @@ public sealed class PlPgSqlDialectTests
         // PostgreSQL's LIKE is case-sensitive; the filter operators' in-memory Matches ignores case, so the
         // dialect names the operator that does, and Contains means one thing on every connection kind.
         _sut.PatternMatchOperator.ShouldBe("ILIKE");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public void QuoteIdentifierDoublesADoubleQuote()
+    {
+        _sut.QuoteIdentifier("a\"b").ShouldBe("\"a\"\"b\"");
     }
 }

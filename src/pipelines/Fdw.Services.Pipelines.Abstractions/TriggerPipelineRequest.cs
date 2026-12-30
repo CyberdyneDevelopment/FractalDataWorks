@@ -38,6 +38,14 @@ public class TriggerPipelineRequest
     public DateTimeOffset? TriggerKeyFireTime { get; set; }
 
     /// <summary>
+    /// Gets or sets the time the run is due, when the caller states one; null for a run that is not due at a stated time. Nothing in FDW sets it, and FDW's
+    /// trigger endpoint and dispatch handler do not read it. A host's trigger endpoint that opens the run itself passes it as the <c>dueAt</c> of
+    /// <c>IExecutionTracker.CreateItem</c>, and one that starts the run through <c>IPipelineRuns</c> passes it as <c>PipelineStart.DueAt</c>, which the
+    /// Queued run mode holds the run until when it is later than now.
+    /// </summary>
+    public DateTimeOffset? DueAt { get; set; }
+
+    /// <summary>
     /// Gets or sets the schedule name that triggered this execution.
     /// </summary>
     public string? ScheduleName { get; set; }
@@ -47,6 +55,13 @@ public class TriggerPipelineRequest
     /// The scheduler reads the schedule before it triggers, so it has the Id in hand. Null for an execution no schedule started.
     /// </summary>
     public Guid? ScheduleId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the execution item the run is started under (FDW-9505): a schedule's fire states its ScheduleFire item, so the run's parent is the fire
+    /// that started it. Null for a run started by nothing that is recorded. The ETL host records the run as that item's child, in the item's tenant,
+    /// and refuses an item the caller does not reach.
+    /// </summary>
+    public Guid? ParentExecutionId { get; set; }
 
     /// <summary>
     /// Gets or sets the tenant the triggering schedule belongs to, if known

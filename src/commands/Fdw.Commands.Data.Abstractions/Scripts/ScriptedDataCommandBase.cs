@@ -1,3 +1,4 @@
+using Fdw.Results;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,13 +29,13 @@ public abstract class ScriptedDataCommandBase : IScriptedDataCommand
     /// <param name="parameters">The values of the script's named parameters.</param>
     protected ScriptedDataCommandBase(string commandType, string text, IReadOnlyList<ScriptParameter> parameters)
     {
-        Text = text ?? throw new ArgumentNullException(nameof(text));
-        Parameters = parameters ?? throw new ArgumentNullException(nameof(parameters));
+        Text = text;
+        Parameters = parameters;
         CommandId = Guid.NewGuid();
         CreatedAt = DateTime.UtcNow;
         CommandType = commandType;
 
-        ScriptedDataCommandBaseLog.CommandCreated(NullLogger<ScriptedDataCommandBase>.Instance, CommandId, CommandType);
+        ScriptedDataCommandBaseLog<ScriptedDataCommandBase>.CommandCreated(NullLogger<ScriptedDataCommandBase>.Instance, CommandId, CommandType);
     }
 
     /// <inheritdoc />
@@ -56,6 +57,9 @@ public abstract class ScriptedDataCommandBase : IScriptedDataCommand
     public IReadOnlyList<ScriptParameter> Parameters { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public virtual IGenericMessage? FirstProblem()
     {
         if (string.IsNullOrWhiteSpace(Text))
@@ -76,8 +80,9 @@ public abstract class ScriptedDataCommandBase : IScriptedDataCommand
     /// <summary>Answers <paramref name="reason"/> as the command's problem message.</summary>
     /// <param name="reason">What is wrong with the command, in words.</param>
     /// <returns>The message.</returns>
+    [ReturnsResultCodes(61003)]
     protected static IGenericMessage Problem(string reason)
-        => ScriptedDataCommandBaseLog.CommandUnsound(NullLogger.Instance, reason);
+        => ScriptedDataCommandBaseLog<ScriptedDataCommandBase>.CommandUnsound(NullLogger<ScriptedDataCommandBase>.Instance, reason);
 }
 
 /// <summary>A scripted command that answers with a stated type.</summary>

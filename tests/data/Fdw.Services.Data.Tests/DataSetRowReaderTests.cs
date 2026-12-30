@@ -44,7 +44,7 @@ public sealed class DataSetRowReaderTests
         var resolver = new Mock<IDataSetResolver>();
         resolver
             .Setup(r => r.Resolve("AfcPlayers", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ResolvedDataSet?>.Success(resolved));
+            .ReturnsAsync(resolved is null ? Result<ResolvedDataSet?>.NoValue() : Result<ResolvedDataSet?>.Succeeded(resolved));
         return new DataSetRowReader(resolver.Object, NullLogger<DataSetRowReader>.Instance);
     }
 
@@ -64,7 +64,7 @@ public sealed class DataSetRowReaderTests
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataSetTarget, CancellationToken>((command, _, _) => received.Add(command))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         return gateway;
     }
 
@@ -80,8 +80,8 @@ public sealed class DataSetRowReaderTests
 
         var result = await ReaderResolving(DataSet()).Read(gateway.Object, "AfcPlayers", 5, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Count.ShouldBe(2);
         gateway.Verify(
             g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.Is<DataSetTarget>(t => t.DataSet == "AfcPlayers"), It.IsAny<CancellationToken>()),
@@ -95,8 +95,8 @@ public sealed class DataSetRowReaderTests
 
         var result = await ReaderResolving(DataSet()).Read(gateway.Object, "AfcPlayers", 5, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.ShouldHaveSingleItem().Keys.ShouldBe(["Name", "Position"], ignoreOrder: true);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.ShouldHaveSingleItem().Keys.ShouldBe(["Name", "Position"], ignoreOrder: true);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class DataSetRowReaderTests
         var result = await ReaderResolving(DataSet()).Read(gateway.Object, "AfcPlayers", 1, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages[^1].Code.ShouldBe("DATA-21101");
+        result.Messages[^1].Code.ShouldBe("DATA-131000");
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class DataSetRowReaderTests
 
         var result = await ReaderResolving(Quarterbacks()).Read(gateway.Object, "AfcPlayers", 5, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var query = received.ShouldHaveSingleItem().ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>();
         var condition = query.Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>();
         condition.PropertyName.ShouldBe("Position");
@@ -134,21 +134,21 @@ public sealed class DataSetRowReaderTests
         var view = Quarterbacks();
 
         var read = await ReaderResolving(view).Read(GatewayReturning(viaReader, stored).Object, "AfcPlayers", 5, TestContext.Current.CancellationToken);
-        var page = await new DataSetQuery(NullLogger.Instance).Run(
+        var page = await new DataSetQuery(NullLogger<DataSetRowReader>.Instance).Run(
             GatewayReturning(viaQuery, stored).Object,
             view.DataSet,
             new DataQueryRequest { DataSetName = "AfcPlayers", Skip = 0, Take = 5 },
             5,
             5,
-            _ => Task.FromResult(StoredViewFilters.Of(view.ViewFilters, "AfcPlayers", NullLogger.Instance)),
+            _ => Task.FromResult(StoredViewFilters.Of(view.ViewFilters, "AfcPlayers", NullLogger<DataSetRowReaderTests>.Instance)),
             TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
         var readerFilter = viaReader.ShouldHaveSingleItem().ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Filter.ShouldNotBeNull();
         var queryFilter = viaQuery.ShouldHaveSingleItem().ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Filter.ShouldNotBeNull();
         readerFilter.Root.ShouldBe(queryFilter.Root);
-        read.Value!.Select(row => row["Name"]).ShouldBe(page.Value!.Rows.Select(row => row["Name"]));
+        readValue!.Select(row => row["Name"]).ShouldBe(pageValue!.Rows.Select(row => row["Name"]));
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public sealed class DataSetRowReaderTests
         var result = await ReaderResolving(view).Read(gateway.Object, "AfcPlayers", 5, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages[^1].Code.ShouldBe("DATAENDPOINTS-21001");
+        result.Messages[^1].Code.ShouldBe("DATAVIEWQUERY-21001");
         received.ShouldBeEmpty();
     }
 

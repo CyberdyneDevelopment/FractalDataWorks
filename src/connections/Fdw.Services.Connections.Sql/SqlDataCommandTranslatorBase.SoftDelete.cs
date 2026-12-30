@@ -1,3 +1,4 @@
+using Fdw.Results;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,7 +8,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -30,8 +31,12 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
     /// <param name="now">The expression that gives the database's current time, stamped on the deleted-at column.</param>
     /// <param name="filterPredicate">The command's WHERE predicate, or <see langword="null"/> when it has no filter.</param>
     /// <param name="addParameter">Adds a named parameter to the command being built.</param>
+    /// <param name="logger">The logger a refusal of the options is written to.</param>
     /// <returns>The UPDATE statement.</returns>
-    /// <exception cref="InvalidOperationException">The options are inconsistent, name a column the container does not declare, or need a source set this statement cannot stage.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="SoftDeleteProblem"/> refuses the options: the translator answers that check before it builds the statement, so this is a translator that
+    /// skipped it. The exception states the refusal's code.
+    /// </exception>
     protected static string BuildSoftDeleteUpdate(
         string table,
         ISqlDialect dialect,
@@ -39,13 +44,12 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
         IStorageContainer container,
         string now,
         string? filterPredicate,
-        Action<string, object?> addParameter)
+        Action<string, object?> addParameter,
+        ILogger<SqlDataCommandTranslatorBase<TCommand>> logger)
     {
-        var problem = options.FirstProblem() ?? SoftDeleteColumnProblem(options, container);
-        if (problem is null && options.Mode.NeedsSourceSet)
-            problem = SoftDeleteInconsistent($"flagging the keys absent from a source set is not supported by the {dialect.Name} dialect");
-        if (problem is not null)
-            throw new InvalidOperationException($"The soft delete on container {container.Name} is refused: {problem.Message}");
+        if (SoftDeleteProblem(options, container, dialect, logger) is { } problem)
+            throw new InvalidOperationException(
+                $"The soft delete on container {container.Name} reached its statement unchecked; SoftDeleteProblem refuses it with {problem.Code}");
 
         var p = dialect.ParameterPrefix;
         var flag = dialect.QuoteIdentifier(options.DeletedFlagColumn);
@@ -71,6 +75,27 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
         return $"UPDATE {table} SET {string.Join(", ", assignments)} WHERE {string.Join(" AND ", predicates)}";
     }
 
+    /// <summary>
+    /// Says the first thing wrong with soft-delete options on this container and kind, as its coded message, or <see langword="null"/> when they can be
+    /// used (FDW-6952): the options' own problem first, then a column the container does not declare, computes or numbers, then a mode that needs a
+    /// source set, which these statements cannot stage. A translator answers it whole before it builds the statement.
+    /// </summary>
+    /// <param name="options">The soft-delete options the command carries.</param>
+    /// <param name="container">The container the command writes to.</param>
+    /// <param name="dialect">The dialect, whose name the refusal of a source set states.</param>
+    /// <param name="logger">The logger a refusal is written to (FDW-8839).</param>
+    /// <returns>The refusal, or <see langword="null"/>.</returns>
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected static IGenericMessage? SoftDeleteProblem(SoftDeleteOptions options, IStorageContainer container, ISqlDialect dialect, ILogger<SqlDataCommandTranslatorBase<TCommand>> logger)
+    {
+        var problem = options.FirstProblem() ?? SoftDeleteColumnProblem(options, container, logger);
+        if (problem is null && options.Mode.NeedsSourceSet)
+            problem = SoftDeleteOptionsLog<SqlDataCommandTranslatorBase<TCommand>>.AbsentSetNotSupported(logger, dialect.Name);
+        return problem;
+    }
+
     /// <summary>Refuses an Update that carries soft-delete options, which a SQL kind without a statement for it cannot apply to an Update.</summary>
     /// <param name="command">The command being translated.</param>
     /// <param name="container">The container the command writes to.</param>
@@ -81,7 +106,8 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
             throw new InvalidOperationException($"An update of container {container.Name} cannot also soft delete on this connection; send a delete with soft-delete options");
     }
 
-    private static IGenericMessage? SoftDeleteColumnProblem(SoftDeleteOptions options, IStorageContainer container)
+    [ReturnsResultCodeRange(22096, 22098)]
+    private static IGenericMessage? SoftDeleteColumnProblem(SoftDeleteOptions options, IStorageContainer container, ILogger<SqlDataCommandTranslatorBase<TCommand>> logger)
     {
         var declared = container.Schema.Fields;
         var names = new List<string> { options.DeletedFlagColumn };
@@ -91,18 +117,14 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
 
         var unknown = names.FirstOrDefault(n => !declared.Any(f => string.Equals(f.Name, n, StringComparison.OrdinalIgnoreCase)));
         if (unknown is not null)
-            return SoftDeleteInconsistent($"container {container.Name} does not declare column '{unknown}'");
+            return SoftDeleteOptionsLog<SqlDataCommandTranslatorBase<TCommand>>.ColumnNotDeclared(logger, container.Name, unknown);
 
         var computed = names.FirstOrDefault(n => declared.Any(f => f.IsComputed && string.Equals(f.Name, n, StringComparison.OrdinalIgnoreCase)));
         if (computed is not null)
-            return SoftDeleteInconsistent($"column '{computed}' is computed by the database and cannot be a soft-delete column");
+            return SoftDeleteOptionsLog<SqlDataCommandTranslatorBase<TCommand>>.ColumnComputed(logger, computed);
 
         return declared.Any(f => f.IsIdentity && string.Equals(f.Name, options.DeletedFlagColumn, StringComparison.OrdinalIgnoreCase))
-            ? SoftDeleteInconsistent($"column '{options.DeletedFlagColumn}' is an identity column and cannot be the deleted-flag column")
+            ? SoftDeleteOptionsLog<SqlDataCommandTranslatorBase<TCommand>>.FlagColumnIsIdentity(logger, options.DeletedFlagColumn)
             : null;
     }
-
-    // The options' own problems and this container's are the same kind of refusal: the options cannot be used here.
-    private static IGenericMessage SoftDeleteInconsistent(string reason)
-        => CommandOptionsLog.SoftDeleteOptionsInconsistent(NullLogger.Instance, reason);
 }

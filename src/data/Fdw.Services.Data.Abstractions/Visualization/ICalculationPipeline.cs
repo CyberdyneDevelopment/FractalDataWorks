@@ -9,6 +9,8 @@ namespace Fdw.Services.Data.Abstractions.Visualization;
 /// <summary>
 /// Fluent builder for computed columns that executes a chain of calculations against tabular data.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICalculationPipeline
 {
     /// <summary>
@@ -25,7 +27,7 @@ public interface ICalculationPipeline
     /// <param name="rows">The source data rows.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>New rows with computed columns appended.</returns>
-    Task<IGenericResult<IReadOnlyList<IDataRow>>> Execute(
+    Task<Result<IReadOnlyList<IDataRow>>> Execute(
         IReadOnlyList<IDataRow> rows,
         CancellationToken cancellationToken = default);
 }

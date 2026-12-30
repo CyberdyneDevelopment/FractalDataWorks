@@ -11,10 +11,13 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// in through that flow?" without running it (setting a password, for example) reads the answer there,
 /// instead of parsing a step's settings itself.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IPermissionGatedAuthenticationStep : IConfiguredAuthenticationStep
 {
     /// <summary>Reads the permission the step's settings require.</summary>
     /// <param name="configuration">The step row's Configuration column.</param>
     /// <returns>The permission name, or a failure when the settings do not name one.</returns>
-    IGenericResult<string> RequiredPermission(string? configuration);
+    Result<string> RequiredPermission(string? configuration);
 }

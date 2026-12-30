@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Logging;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,10 +49,8 @@ public static class IssuerSchemeSelector
     /// </returns>
     public static string Select(HttpContext context)
     {
-        if (context is null) throw new ArgumentNullException(nameof(context));
-
-        var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(IssuerSchemeSelector))
-            ?? (ILogger)NullLogger.Instance;
+        var logger = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger(typeof(IssuerSchemeSelector)).ForOwner<UnmatchedIssuerHandler>()
+            ?? NullLogger<UnmatchedIssuerHandler>.Instance;
 
         var authorization = BearerTokenReader.ReadHeaderOrQueryFallback(context);
 
@@ -74,7 +73,7 @@ public static class IssuerSchemeSelector
 
         if (issuer is null)
         {
-            AuthenticationValidationLog.NoReadableBearerToken(logger, context.Request.Path.ToString());
+            AuthenticationValidationLog<UnmatchedIssuerHandler>.NoReadableBearerToken(logger, context.Request.Path.ToString());
             return UnmatchedIssuerHandler.SchemeName;
         }
 
@@ -87,12 +86,12 @@ public static class IssuerSchemeSelector
 
         if (match is null)
         {
-            AuthenticationValidationLog.IssuerNotDeclared(
+            AuthenticationValidationLog<UnmatchedIssuerHandler>.IssuerNotDeclared(
                 logger, issuer, string.Join(", ", bindings.Select(b => b.Issuer)), context.Request.Path.ToString());
             return UnmatchedIssuerHandler.SchemeName;
         }
 
-        AuthenticationValidationLog.IssuerRouted(logger, issuer, match.SchemeName, match.ServiceName);
+        AuthenticationValidationLog<UnmatchedIssuerHandler>.IssuerRouted(logger, issuer, match.SchemeName, match.ServiceName);
         return match.SchemeName;
     }
 
@@ -100,7 +99,7 @@ public static class IssuerSchemeSelector
     // through the same bindings every other scheme is routed by. Exactly one declared cookie must be
     // present: none means the request carries no credential, and more than one is refused rather than
     // resolved by picking one -- which service the caller meant is not something to guess.
-    private static string SelectByCookie(HttpContext context, ILogger logger)
+    private static string SelectByCookie(HttpContext context, ILogger<UnmatchedIssuerHandler> logger)
     {
         var path = context.Request.Path.ToString();
         var carried = context.RequestServices.GetRequiredService<AuthenticationSchemeBindings>().All
@@ -109,28 +108,28 @@ public static class IssuerSchemeSelector
 
         if (carried.Count == 0)
         {
-            AuthenticationValidationLog.NoReadableBearerToken(logger, path);
+            AuthenticationValidationLog<UnmatchedIssuerHandler>.NoReadableBearerToken(logger, path);
             return UnmatchedIssuerHandler.SchemeName;
         }
 
         if (carried.Count > 1)
         {
-            AuthenticationValidationLog.SessionCookiesAmbiguous(
+            AuthenticationValidationLog<UnmatchedIssuerHandler>.SessionCookiesAmbiguous(
                 logger, path, string.Join(", ", carried.Select(b => b.CookieName)));
             return UnmatchedIssuerHandler.SchemeName;
         }
 
-        AuthenticationValidationLog.SessionCookieRouted(logger, carried[0].CookieName!, carried[0].SchemeName, path);
+        AuthenticationValidationLog<UnmatchedIssuerHandler>.SessionCookieRouted(logger, carried[0].CookieName!, carried[0].SchemeName, path);
         return carried[0].SchemeName;
     }
 
-    private static string OpaqueCredentialIssuerFor(HttpContext context, ILogger logger)
+    private static string OpaqueCredentialIssuerFor(HttpContext context, ILogger<UnmatchedIssuerHandler> logger)
     {
-        AuthenticationValidationLog.OpaqueCredentialRouted(logger, context.Request.Path.ToString());
+        AuthenticationValidationLog<UnmatchedIssuerHandler>.OpaqueCredentialRouted(logger, context.Request.Path.ToString());
         return ApiKeyAuthenticationType.OpaqueCredentialIssuer;
     }
 
-    private static string? ReadIssuer(string authorizationHeader, string path, ILogger logger)
+    private static string? ReadIssuer(string authorizationHeader, string path, ILogger<UnmatchedIssuerHandler> logger)
     {
         if (string.IsNullOrEmpty(authorizationHeader)
             || !authorizationHeader.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase))
@@ -149,12 +148,12 @@ public static class IssuerSchemeSelector
         }
         catch (FormatException ex)
         {
-            AuthenticationValidationLog.BearerTokenPayloadUnreadable(logger, ex, path);
+            AuthenticationValidationLog<UnmatchedIssuerHandler>.BearerTokenPayloadUnreadable(logger, ex, path);
             return null;
         }
         catch (JsonException ex)
         {
-            AuthenticationValidationLog.BearerTokenPayloadUnreadable(logger, ex, path);
+            AuthenticationValidationLog<UnmatchedIssuerHandler>.BearerTokenPayloadUnreadable(logger, ex, path);
             return null;
         }
     }

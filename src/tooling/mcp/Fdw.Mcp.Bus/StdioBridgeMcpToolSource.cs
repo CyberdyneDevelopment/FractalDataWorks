@@ -62,7 +62,6 @@ public sealed class StdioBridgeMcpToolSource : IMcpToolSource
     /// <inheritdoc />
     public async Task Start(IMcpEventBus bus, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(bus);
         if (_process is not null) return;
 
         var psi = new ProcessStartInfo(_command)
@@ -93,14 +92,14 @@ public sealed class StdioBridgeMcpToolSource : IMcpToolSource
         await _cts.CancelAsync().ConfigureAwait(false);
 
 #pragma warning disable VSTHRD003
-        if (_busPump is not null) { try { await _busPump.ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { } }
-        if (_stdoutPump is not null) { try { await _stdoutPump.ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { } }
+        if (_busPump is not null) { try { await _busPump.WaitAsync(cancellationToken).ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { } }
+        if (_stdoutPump is not null) { try { await _stdoutPump.WaitAsync(cancellationToken).ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { } }
 #pragma warning restore VSTHRD003
 
         if (_process is { HasExited: false })
         {
             try { _process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException ex) { McpBusLog.ProcessKillRaceCondition(_logger, ex); }
+            catch (InvalidOperationException ex) { McpBusLog<StdioBridgeMcpToolSource>.ProcessKillRaceCondition(_logger, ex); }
         }
         _process?.Dispose();
     }
@@ -112,6 +111,9 @@ public sealed class StdioBridgeMcpToolSource : IMcpToolSource
         _cts?.Dispose();
     }
 
+    private async Task PublishRefusal(IMcpEventBus bus, string toolName, McpEvent evt, Result refusal, CancellationToken ct)
+        => await bus.PublishToolError(ServerName, toolName, refusal.CurrentMessage ?? string.Empty, evt.CorrelationId, evt.EventId, ct).ConfigureAwait(false);
+
     private async Task PumpBus(IMcpEventBus bus, IAsyncEnumerable<McpEvent> stream, CancellationToken ct)
     {
         await foreach (var evt in stream.ConfigureAwait(false))
@@ -120,7 +122,7 @@ public sealed class StdioBridgeMcpToolSource : IMcpToolSource
             if (toolName is null) continue;
 
             var rpcId = NextId();
-            var tcs = new TaskCompletionSource<IGenericResult<JsonElement>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tcs = new TaskCompletionSource<Result<JsonElement>>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pending[rpcId] = new PendingCall(toolName, evt, tcs);
 
             try
@@ -139,19 +141,18 @@ public sealed class StdioBridgeMcpToolSource : IMcpToolSource
 
                 // The tool answering with an error is an outcome, not an exception: republish it as a
                 // bus error event and carry on pumping. Only genuine faults reach the catch below.
-                if (!response.IsSuccess)
+                if (!response.HasSucceeded(out var responseValue))
                 {
-                    await bus.PublishToolError(ServerName, toolName, response.FailureReason().Message,
-                        evt.CorrelationId, evt.EventId, ct).ConfigureAwait(false);
+                    await PublishRefusal(bus, toolName, evt, response.WithoutValue(), ct).ConfigureAwait(false);
                     continue;
                 }
 
-                await bus.PublishToolResult(ServerName, toolName, response.Value, evt.View, evt.CorrelationId, evt.EventId, ct).ConfigureAwait(false);
+                await bus.PublishToolResult(ServerName, toolName, responseValue, evt.View, evt.CorrelationId, evt.EventId, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException ex) when (ct.IsCancellationRequested && ex.CancellationToken.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
-                McpBusLog.StdioBridgeFailed(_logger, ServerName, toolName, ex);
+                McpBusLog<StdioBridgeMcpToolSource>.StdioBridgeFailed(_logger, ServerName, toolName, ex);
                 try { await bus.PublishToolError(ServerName, toolName, ex.Message, evt.CorrelationId, evt.EventId, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException ex2) when (ct.IsCancellationRequested && ex2.CancellationToken.IsCancellationRequested) { return; }
             }
@@ -185,19 +186,17 @@ public sealed class StdioBridgeMcpToolSource : IMcpToolSource
                 {
                     // The error object's message is the remote tool's own text; when it sends none, the detail says so with a placeholder.
                     var message = error.TryGetProperty("message", out var m) && m.GetString() is { } text ? text : LogPlaceholders.Null;
-                    pending.Completion.TrySetResult(GenericResult<JsonElement>.Failure(
-                        McpBusResultCodes.ByName("ToolReportedError"), _logger,
-                        ResultDetails.Create("server", ServerName, "tool", pending.ToolName, "error", message)
+                    pending.Completion.TrySetResult(Failure.From(McpBusResultCodes.ByName("ToolReportedError"), _logger, ResultDetails.Create("server", ServerName, "tool", pending.ToolName, "error", message)
                             .With("correlationId", pending.Invoke.CorrelationId)));
                 }
                 else if (doc.RootElement.TryGetProperty("result", out var result))
                 {
-                    pending.Completion.TrySetResult(GenericResult<JsonElement>.Success(result.Clone()));
+                    pending.Completion.TrySetResult(Result<JsonElement>.Succeeded(result.Clone()));
                 }
             }
             catch (JsonException ex)
             {
-                McpBusLog.StdioBridgeNonJsonDiscarded(_logger, ServerName, line, ex);
+                McpBusLog<StdioBridgeMcpToolSource>.StdioBridgeNonJsonDiscarded(_logger, ServerName, line, ex);
             }
         }
     }
@@ -218,5 +217,5 @@ public sealed class StdioBridgeMcpToolSource : IMcpToolSource
         return parts.Length == 4 ? parts[2] : null;
     }
 
-    private sealed record PendingCall(string ToolName, McpEvent Invoke, TaskCompletionSource<IGenericResult<JsonElement>> Completion);
+    private sealed record PendingCall(string ToolName, McpEvent Invoke, TaskCompletionSource<Result<JsonElement>> Completion);
 }

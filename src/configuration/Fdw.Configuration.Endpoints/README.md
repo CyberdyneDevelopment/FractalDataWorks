@@ -24,6 +24,16 @@ Endpoint-layer models are named `Request` / `Response`; the client layer names i
 | `GetConfigurationInstanceRequest` | class | Request for getting a specific configuration instance. |
 | `ListConfigurationInstancesRequest` | class | Request for listing configuration instances. |
 
+## Which containers are read
+
+Both routes read the containers of the platform store that the host marks in its `configurationSchema.json`:
+
+```json
+{ "Name": "Connection", "TypeId": "Table", "HoldsConfigurationInstances": true, "Fields": [], "Keys": [] }
+```
+
+A marked container has a Guid `Id` and a `Name`, and its rows are not parts of another container's configuration. Otherwise the route answers `ENDPOINTS2-61001`. Never mark a container about a person, such as users or sessions.
+
 ## Installation
 
 ```bash

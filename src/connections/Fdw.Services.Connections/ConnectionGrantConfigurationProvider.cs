@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Connections;
 
 /// <summary>Supplies the ConnectionGrant configuration (FDW-1581).</summary>
+[NotLimitedToTenant("The tenant column holds the tenant of the administrator who wrote the grant.")]
 public sealed class ConnectionGrantConfigurationProvider
     : DomainConfigurationProviderBase<IConnectionGrantImplementationConfiguration>,
       IConnectionGrantConfigurationProvider

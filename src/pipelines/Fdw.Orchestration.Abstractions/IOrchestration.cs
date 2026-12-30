@@ -12,6 +12,8 @@ namespace Fdw.Orchestration.Abstractions;
 /// An orchestration coordinates the execution of multiple steps in a defined order
 /// with support for error handling, retry logic, and state management.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrchestration
 {
     /// <summary>
@@ -63,7 +65,7 @@ public interface IOrchestration
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating whether the orchestration is valid.</returns>
-    Task<IGenericResult> Validate(CancellationToken cancellationToken = default);
+    Task<Result> Validate(CancellationToken cancellationToken = default);
 }
 
 /// <summary>

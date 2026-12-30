@@ -34,7 +34,7 @@ public sealed class GraphParametersTests
     {
         var graph = WithParameters(Parameter("Limit", required: true), Parameter("Region", "String", readOnly: true));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<GraphParametersTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public sealed class GraphParametersTests
     [Trait("Category", "DataIntegrity")]
     public void AParameterOfAnUnknownTypeIsReportedWhereItIs()
     {
-        var problem = GraphShapeValidator.Problems(WithParameters(Parameter("Limit", "Nonsense")), NullLogger.Instance).ShouldHaveSingleItem();
+        var problem = GraphShapeValidator.Problems(WithParameters(Parameter("Limit", "Nonsense")), NullLogger<GraphParametersTests>.Instance).ShouldHaveSingleItem();
 
         problem.Path.ShouldBe(["parameters", "Limit"]);
         problem.Reason.ShouldContain("not a data type");
@@ -56,7 +56,7 @@ public sealed class GraphParametersTests
         var graph = WithParameters(Parameter("Limit"));
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "limit", DataType = "Int32" });
 
-        var problem = GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldHaveSingleItem();
+        var problem = GraphShapeValidator.Problems(graph, NullLogger<GraphParametersTests>.Instance).ShouldHaveSingleItem();
 
         problem.Path.ShouldBe(["parameters", "Limit"]);
         problem.Reason.ShouldContain("both a parameter and a variable");
@@ -67,7 +67,7 @@ public sealed class GraphParametersTests
     [Trait("Category", "DataIntegrity")]
     public void TwoParametersWithOneNameAreReported()
     {
-        var problem = GraphShapeValidator.Problems(WithParameters(Parameter("Limit"), Parameter("LIMIT")), NullLogger.Instance).ShouldHaveSingleItem();
+        var problem = GraphShapeValidator.Problems(WithParameters(Parameter("Limit"), Parameter("LIMIT")), NullLogger<GraphParametersTests>.Instance).ShouldHaveSingleItem();
 
         problem.Reason.ShouldContain("more than once");
     }
@@ -77,7 +77,7 @@ public sealed class GraphParametersTests
     [Trait("Category", "DataIntegrity")]
     public void AParameterCannotTakeANameARunReserves()
     {
-        var problem = GraphShapeValidator.Problems(WithParameters(Parameter(PipelineRunParameterValues.LastSuccessfulRun, "DateTimeOffset")), NullLogger.Instance).ShouldHaveSingleItem();
+        var problem = GraphShapeValidator.Problems(WithParameters(Parameter(PipelineRunParameterValues.LastSuccessfulRun, "DateTimeOffset")), NullLogger<GraphParametersTests>.Instance).ShouldHaveSingleItem();
 
         problem.Reason.ShouldContain("reserves");
     }
@@ -92,8 +92,8 @@ public sealed class GraphParametersTests
         var mutable = WithParameters(Parameter("Limit"));
         mutable.Components.Add(SetVariable("change", "Limit", "Int32", "7", ordinal: 1));
 
-        var problem = GraphShapeValidator.Problems(readOnly, NullLogger.Instance).ShouldHaveSingleItem();
-        GraphShapeValidator.Problems(mutable, NullLogger.Instance).ShouldBeEmpty();
+        var problem = GraphShapeValidator.Problems(readOnly, NullLogger<GraphParametersTests>.Instance).ShouldHaveSingleItem();
+        GraphShapeValidator.Problems(mutable, NullLogger<GraphParametersTests>.Instance).ShouldBeEmpty();
 
         problem.Reason.ShouldContain("read-only parameter");
     }
@@ -106,12 +106,12 @@ public sealed class GraphParametersTests
         var graph = WithParameters(Parameter("Limit", required: true), Parameter("Region", "String"));
         var supplied = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["Limit"] = 5 };
 
-        var scope = GraphVariables.Declare(graph, supplied, NullLogger.Instance);
+        var scope = GraphVariables.Declare(graph, supplied, NullLogger<GraphParametersTests>.Instance);
 
-        scope.IsSuccess.ShouldBeTrue(scope.CurrentMessage);
-        scope.Value!.TryGet("Limit", out var limit).ShouldBeTrue();
+        scope.HasSucceeded(out var scopeValue).ShouldBeTrue(scope.CurrentMessage);
+        scopeValue!.TryGet("Limit", out var limit).ShouldBeTrue();
         limit.ShouldBe(5);
-        scope.Value.IsBlank("Region").ShouldBeTrue();
+        scopeValue.IsBlank("Region").ShouldBeTrue();
     }
 
     [Fact]
@@ -121,10 +121,10 @@ public sealed class GraphParametersTests
     {
         var supplied = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["Other"] = 1 };
 
-        var scope = GraphVariables.Declare(WithParameters(Parameter("Limit")), supplied, NullLogger.Instance);
+        var scope = GraphVariables.Declare(WithParameters(Parameter("Limit")), supplied, NullLogger<GraphParametersTests>.Instance);
 
         scope.IsFailure.ShouldBeTrue();
-        scope.CurrentMessage.ShouldContain("Other");
+        scope.CurrentMessage.ShouldNotBeNull().ShouldContain("Other");
     }
 
     [Fact]
@@ -135,12 +135,12 @@ public sealed class GraphParametersTests
         var graph = WithParameters(Parameter("Limit", required: true), Parameter("Region", "String", readOnly: true));
         var declared = ((IDeclaresRunParameters)graph).DeclaredRunParameters;
 
-        var resolved = PipelineRunParameterValues.Resolve(declared, [new("Limit", "42")], NullLogger.Instance);
-        var missing = PipelineRunParameterValues.Resolve(declared, [new("Region", "West")], NullLogger.Instance);
-        var unknown = PipelineRunParameterValues.Resolve(declared, [new("Limit", "1"), new("Nope", "x")], NullLogger.Instance);
+        var resolved = PipelineRunParameterValues.Resolve(declared, [new("Limit", "42")], NullLogger<GraphParametersTests>.Instance);
+        var missing = PipelineRunParameterValues.Resolve(declared, [new("Region", "West")], NullLogger<GraphParametersTests>.Instance);
+        var unknown = PipelineRunParameterValues.Resolve(declared, [new("Limit", "1"), new("Nope", "x")], NullLogger<GraphParametersTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value!["Limit"].ShouldBe(42);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue!["Limit"].ShouldBe(42);
         missing.IsFailure.ShouldBeTrue();
         unknown.IsFailure.ShouldBeTrue();
     }
@@ -152,8 +152,8 @@ public sealed class GraphParametersTests
     {
         var declared = ((IDeclaresRunParameters)WithParameters(Parameter("Limit", required: true))).DeclaredRunParameters;
 
-        PipelineRunParameterValues.VerifyNames(declared, ["Limit"], NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        PipelineRunParameterValues.VerifyNames(declared, ["Other"], NullLogger.Instance).IsFailure.ShouldBeTrue();
-        PipelineRunParameterValues.VerifyNames(declared, [], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        PipelineRunParameterValues.VerifyNames(declared, ["Limit"], NullLogger<GraphParametersTests>.Instance).IsSuccess.ShouldBeTrue();
+        PipelineRunParameterValues.VerifyNames(declared, ["Other"], NullLogger<GraphParametersTests>.Instance).IsFailure.ShouldBeTrue();
+        PipelineRunParameterValues.VerifyNames(declared, [], NullLogger<GraphParametersTests>.Instance).IsFailure.ShouldBeTrue();
     }
 }

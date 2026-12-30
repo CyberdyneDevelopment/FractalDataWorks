@@ -35,6 +35,12 @@ public interface IUserImplementationConfiguration : IImplementationConfiguration
     /// <summary>Gets or sets the Users LockoutEnd.</summary>
     DateTimeOffset? LockoutEnd { get; set; }
 
+    /// <summary>
+    /// Gets or sets the tenant the user serves (FDW-8366), apart from the tenant it acts in: its credentials carry it as an RFC 9396
+    /// <c>tenant</c> authorization detail (FDW-9652), and it scopes no row. Null states no audience.
+    /// </summary>
+    Guid? AudienceTenantId { get; set; }
+
     /// <summary>Gets or sets the Users TenantId.</summary>
     Guid? TenantId { get; set; }
 

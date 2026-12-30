@@ -35,7 +35,7 @@ public sealed class StageComputeSetCheckTests
             [
                 new TableOutputDefinition("Fees", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId"), new FormulaColumn("Amount", Multiply(Field("Notional"), Field("pct")))]),
                 new TableOutputDefinition("Kept", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId")]),
-            ])).IsSuccess.ShouldBeTrue();
+            ]), NullLogger.Instance).IsSuccess.ShouldBeTrue();
         return built;
     }
 
@@ -45,11 +45,11 @@ public sealed class StageComputeSetCheckTests
         var provider = new Mock<ITransformationConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(built));
+            .ReturnsAsync(Result<ITransformationImplementationConfiguration>.Succeeded(built));
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(built));
-        return new StageComputeCheck(provider.Object, NullLogger.Instance);
+            .ReturnsAsync(Result<ITransformationImplementationConfiguration>.Succeeded(built));
+        return new StageComputeCheck(provider.Object, NullLogger<StageChainLookup>.Instance);
     }
 
     private static PipelineCompute Stage() => new()

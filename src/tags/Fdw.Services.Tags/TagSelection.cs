@@ -1,8 +1,11 @@
+using System.Runtime.CompilerServices;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Tags.Results;
@@ -14,8 +17,8 @@ namespace Fdw.Services.Tags;
 /// The things of one kind that carry every tag a list request named, or nothing when the request named none (FDW-3816).
 /// </summary>
 /// <remarks>
-/// A list that is asked <c>?tag=a&amp;tag=b</c> keeps the members that carry both. The selection is the Ids of those members; a list narrows
-/// its own read with <see cref="Page{T}"/>. A request that names tags to a host that does not run the Tags service is refused, never answered
+/// A list that is asked <c>?tag=a&amp;tag=b</c> keeps the members that carry both. The selection is the Ids of those members; a list puts them into
+/// its query with <see cref="Narrow"/> (FDW-8145), or narrows its own read with <see cref="Page{T}"/>. A request that names tags to a host that does not run the Tags service is refused, never answered
 /// as an unfiltered list.
 /// </remarks>
 public sealed class TagSelection
@@ -43,31 +46,57 @@ public sealed class TagSelection
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The selection; a failure when tags were named and the host has no Tags service, or the service refuses.</returns>
-    public static async Task<IGenericResult<TagSelection>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<TagSelection>> Read(
         IReadOnlyList<string> tagNames,
         ITagService? tags,
         string kind,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        if (tagNames.Count == 0) return GenericResult<TagSelection>.Success(None);
+        if (tagNames.Count == 0) return Result<TagSelection>.Succeeded(None);
 
         if (tags is null)
         {
-            return GenericResult<TagSelection>.Failure(
-                TagsResultCodes.ByName("TagFilterUnavailable"), logger, TagDetails.Of("kind", kind, "tags", string.Join(", ", tagNames)));
+            return Failure.From(TagsResultCodes.ByName("TagFilterUnavailable"), logger, TagDetails.Of("kind", kind, "tags", string.Join(", ", tagNames)));
         }
 
         var things = await tags.ThingsOf(kind, tagNames, cancellationToken).ConfigureAwait(false);
-        return things.IsFailure || things.Value is null
-            ? things.ToNewResult<TagSelection>()
-            : GenericResult<TagSelection>.Success(new TagSelection(things.Value.ToHashSet()));
+        return !things.HasSucceeded(out var thingsValue) || thingsValue is null
+            ? things.PassUp<TagSelection>()
+            : Result<TagSelection>.Succeeded(new TagSelection(thingsValue.ToHashSet()));
     }
 
     /// <summary>Says whether a list keeps a member: true for every member when the request named no tag, otherwise only for one that carries them all.</summary>
     /// <param name="id">The member's Id.</param>
     /// <returns>True to keep the member.</returns>
     public bool Keeps(Guid id) => _ids is null || _ids.Contains(id);
+
+    /// <summary>
+    /// Adds the selection to a list's query, so the store filters by the tags in the same query that searches, pages and counts the list (FDW-8145).
+    /// </summary>
+    /// <param name="asked">What the query already asks of the list; null when it asks nothing.</param>
+    /// <param name="idProperty">The record property that holds a member's identity.</param>
+    /// <returns>
+    /// <paramref name="asked"/> as it is when the request stated no tag; otherwise the filter that keeps the members it selects and, when
+    /// <paramref name="asked"/> is stated, that too. No member carrying the tags makes a filter that selects nothing.
+    /// </returns>
+    public IFilterExpression? Narrow(IFilterExpression? asked, string idProperty)
+    {
+        if (_ids is null) return asked;
+
+        var carried = new FilterCondition
+        {
+            PropertyName = idProperty,
+            Operator = FilterOperators.ByName("In"),
+            Value = _ids.Cast<object?>().ToList(),
+        };
+        return new FilterExpression
+        {
+            Root = asked?.Root is { } root ? new FilterGroup { Operator = LogicalOperator.And, Nodes = [root, carried] } : carried,
+        };
+    }
 
     /// <summary>Reads one page of a list, narrowed to the members that carry the tags.</summary>
     /// <typeparam name="T">The listed member.</typeparam>
@@ -80,8 +109,10 @@ public sealed class TagSelection
     /// The list's own page when the request named no tag. Otherwise every member is read in the list's order, the ones without the tags are
     /// left out and the page is cut from the rest, so the page's total is how many members carry the tags.
     /// </returns>
-    public async Task<IGenericResult<ConfigurationPage<T>>> Read<T>(
-        Func<int, int, CancellationToken, Task<IGenericResult<ConfigurationPage<T>>>> readPage,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConfigurationPage<T>>> Read<T>(
+        Func<int, int, CancellationToken, Task<Result<ConfigurationPage<T>>>> readPage,
         Func<T, Guid> idOf,
         int skip,
         int take,
@@ -90,17 +121,17 @@ public sealed class TagSelection
         if (!Applies) return await readPage(skip, take, cancellationToken).ConfigureAwait(false);
 
         var every = await readPage(0, EveryRow, cancellationToken).ConfigureAwait(false);
-        if (every.IsFailure || every.Value is null) return every;
+        if (!every.HasSucceeded(out var everyValue) || everyValue is null) return every;
 
         var members = new List<T>();
-        await foreach (var member in every.Value.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (var member in everyValue.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             members.Add(member);
         }
 
-        return every.Value.Outcome.IsFailure
-            ? every.Value.Outcome.ToNewResult<ConfigurationPage<T>>()
-            : GenericResult<ConfigurationPage<T>>.Success(Page(members, idOf, skip, take));
+        return !everyValue.Outcome.IsSuccess
+            ? everyValue.Outcome.PassUp<ConfigurationPage<T>>()
+            : Result<ConfigurationPage<T>>.Succeeded(Page(members, idOf, skip, take));
     }
 
     /// <summary>Cuts one page from the members that carry the tags.</summary>
@@ -117,10 +148,11 @@ public sealed class TagSelection
         return new ConfigurationPage<T>(skip, take, skip + window.Count < kept.Count, _ => Stream(window), kept.Count);
     }
 
-    private static async IAsyncEnumerable<T> Stream<T>(IReadOnlyList<T> members)
+    private static async IAsyncEnumerable<T> Stream<T>(IReadOnlyList<T> members, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         foreach (var member in members)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             yield return member;
         }
 

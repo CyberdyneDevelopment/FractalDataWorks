@@ -20,9 +20,11 @@ public sealed class IsSrvRoleMemberFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var role = call.Text(0);
-        return role.IsFailure ? role.ToNewResult<object?>() : SqlFunctionCall.Ok(0);
+        return !role.HasSucceeded(out _) ? role.PassUp<object?>() : SqlFunctionCall.Ok(0);
     }
 }

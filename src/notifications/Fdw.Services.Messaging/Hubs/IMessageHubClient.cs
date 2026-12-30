@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Threading.Tasks;
 
@@ -10,6 +11,7 @@ namespace Fdw.Services.Messaging.Hubs;
 /// The message hub broadcasts through this typed-client contract, the same way every other FDW
 /// real-time hub does.
 /// </remarks>
+[HubClientContract]
 public interface IMessageHubClient
 {
     /// <summary>Notifies the recipient that a new message has arrived.</summary>

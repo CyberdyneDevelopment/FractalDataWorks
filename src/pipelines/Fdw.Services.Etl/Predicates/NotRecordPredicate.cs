@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Etl.Predicates;
 
@@ -6,4 +8,7 @@ namespace Fdw.Services.Etl.Predicates;
 internal sealed class NotRecordPredicate(IRecordPredicate inner) : IRecordPredicate
 {
     public bool Evaluate(IDictionary<string, object?> record) => !inner.Evaluate(record);
+
+    [ReturnsResultCodes(21005)]
+    public Result Refusal(IDictionary<string, object?> record, ILogger logger) => inner.Refusal(record, logger);
 }

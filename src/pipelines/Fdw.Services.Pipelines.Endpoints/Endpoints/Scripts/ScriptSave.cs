@@ -11,25 +11,33 @@ namespace Fdw.Services.Pipelines.Endpoints;
 public static class ScriptSave
 {
     /// <summary>Saves the script.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="provider">The stored scripts.</param>
     /// <param name="script">The stored script, already checked.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The script as it was saved, or the failure.</returns>
-    public static Task<IGenericResult<ScriptPayload>> Save(ScriptConfigurationProvider provider, SqlScriptConfiguration script, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<ScriptPayload>> Save<TOwner>(ScriptConfigurationProvider provider, SqlScriptConfiguration script, ILogger<TOwner> logger, CancellationToken ct)
         => Write(provider, script, logger, mayCreate: true, ct);
 
     /// <summary>Updates the script it identifies; a script removed since it was read is not brought back.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="provider">The stored scripts.</param>
     /// <param name="script">The stored script, already checked, carrying the Id of the script it replaces.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The script as it was saved, or the failure.</returns>
-    public static Task<IGenericResult<ScriptPayload>> Update(ScriptConfigurationProvider provider, SqlScriptConfiguration script, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<ScriptPayload>> Update<TOwner>(ScriptConfigurationProvider provider, SqlScriptConfiguration script, ILogger<TOwner> logger, CancellationToken ct)
         => Write(provider, script, logger, mayCreate: false, ct);
 
-    private static async Task<IGenericResult<ScriptPayload>> Write(
-        ScriptConfigurationProvider provider, SqlScriptConfiguration script, ILogger logger, bool mayCreate, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<ScriptPayload>> Write<TOwner>(
+        ScriptConfigurationProvider provider, SqlScriptConfiguration script, ILogger<TOwner> logger, bool mayCreate, CancellationToken ct)
     {
         var saved = mayCreate
             ? await provider
@@ -38,9 +46,9 @@ public static class ScriptSave
             : await provider
                 .Update(script, ScriptPayloadReader.DomainName, ScriptPayloadReader.ImplementationName, script.Name, ct)
                 .ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            return saved.ToNewResult<ScriptPayload>();
+            return saved.PassUp<ScriptPayload>();
         }
 
         return await ScriptRead.Read(provider, script.Name, logger, ct).ConfigureAwait(false);

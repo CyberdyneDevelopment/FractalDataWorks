@@ -8,6 +8,7 @@ using Fdw.Data.Transformations.Configuration;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Transforms;
 using Fdw.Services.Settings;
@@ -32,18 +33,18 @@ public sealed class ComputeRowFailureTests
             "PerUnit",
             [new TableInputDefinition("Trades", [new TableColumnDefinition("TradeId", "Text"), new TableColumnDefinition("Notional", "Number"), new TableColumnDefinition("Qty", "Number")])],
             [],
-            [new TableOutputDefinition("Lines", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId"), new FormulaColumn("Each", Divide(Field("Notional"), Field("Qty")))])])).IsSuccess.ShouldBeTrue();
+            [new TableOutputDefinition("Lines", new EachRowSource("Trades"), [new CopyColumn("TradeId", "TradeId"), new FormulaColumn("Each", Divide(Field("Notional"), Field("Qty")))])]), NullLogger.Instance).IsSuccess.ShouldBeTrue();
         return built;
     }
 
     private static Mock<IEffectiveSettingsProvider> Settings()
     {
-        var settings = new Mock<IEffectiveSettingsProvider>();
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(200);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(5000);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(32);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxSetOutputRows, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(1000);
-        settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.MaxSetLookupRows, It.IsAny<Guid?>(), It.IsAny<string?>())).Returns(1000);
+        var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(200)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(5000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(32)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetOutputRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(1000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxSetLookupRows, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(1000)));
         return settings;
     }
 
@@ -59,14 +60,21 @@ public sealed class ComputeRowFailureTests
         ComputeOutputs = [new PipelineTransformComputeOutputConfiguration { OutputName = "Lines", Route = "Replace" }],
     };
 
-    private static async Task<IGenericResult<BuiltCompilation>> Resolve(PipelineTransformConfiguration stage)
+    private static async Task<Result<BuiltCompilation>> Resolve(PipelineTransformConfiguration stage)
     {
         var built = PerUnit();
         var provider = new Mock<ITransformationConfigurationProvider>();
+        // A run states WithoutFilledMembers now (FDW-10803); answer those overloads with the setups below.
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(name, ct));
+        provider
+            .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, int level, ConfigurationReadOptions options, CancellationToken ct) => provider.Object.Get(id, ct));
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(built));
-        return await BuiltCalculationResolver.Resolve([stage], provider.Object, Settings().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            .ReturnsAsync(Result<ITransformationImplementationConfiguration>.Succeeded(built));
+        return await BuiltCalculationResolver.Resolve([stage], provider.Object, Settings().Object, NullLogger<ComputeRowFailureTests>.Instance, TestContext.Current.CancellationToken);
     }
 
     private static List<IDictionary<string, object?>> Trades() =>
@@ -76,19 +84,39 @@ public sealed class ComputeRowFailureTests
         new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["TradeId"] = "T3", ["Notional"] = 10m, ["Qty"] = 5m },
     ];
 
-    private static async Task<(IGenericResult<IEnumerable<IDictionary<string, object?>>> Result, TransformContext Context)> Run(string action)
+    private static async Task<(Result<IEnumerable<IDictionary<string, object?>>> Result, TransformContext Context)> Run(string action)
     {
         var stage = Stage(action);
         var resolved = await Resolve(stage);
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
         var context = new TransformContext(
             Guid.NewGuid(),
             NullLogger.Instance,
             new Dictionary<string, object?>(),
-            builtCalculations: resolved.Value!.Calculations,
-            builtSets: resolved.Value.Sets);
+            builtCalculations: resolvedValue!.Calculations,
+            builtSets: resolvedValue.Sets);
         var result = await new ComputeTransformType().TransformBatch(Trades(), stage, context, TestContext.Current.CancellationToken);
         return (result, context);
+    }
+
+    [Fact]
+    public async Task ACancelledTokenStopsTheStageBeforeTheSetIsEvaluated()
+    {
+        // FDW-7428: Evaluate is synchronous and takes no token, so the rows are checked as they are copied in and the token once more before and after the call.
+        var stage = Stage("Fail");
+        var resolved = await Resolve(stage);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        var context = new TransformContext(
+            Guid.NewGuid(),
+            NullLogger.Instance,
+            new Dictionary<string, object?>(),
+            builtCalculations: resolvedValue!.Calculations,
+            builtSets: resolvedValue.Sets);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => new ComputeTransformType().TransformBatch(Trades(), stage, context, cancelled.Token));
+        context.Rejections.ShouldBeEmpty();
     }
 
     [Fact]
@@ -105,8 +133,8 @@ public sealed class ComputeRowFailureTests
     {
         var (result, context) = await Run("Skip");
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => row["TradeId"]).ShouldBe(["T1", "T3"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => row["TradeId"]).ShouldBe(["T1", "T3"]);
         context.Errors.Count.ShouldBe(1);
         context.Rejections.ShouldBeEmpty();
     }
@@ -116,8 +144,8 @@ public sealed class ComputeRowFailureTests
     {
         var (result, context) = await Run("Reject");
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => row["TradeId"]).ShouldBe(["T1", "T3"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => row["TradeId"]).ShouldBe(["T1", "T3"]);
         context.Rejections.Count.ShouldBe(1);
         context.Rejections[0].Component.ShouldBe("PerUnit");
         context.Rejections[0].Record["TradeId"].ShouldBe("T2");

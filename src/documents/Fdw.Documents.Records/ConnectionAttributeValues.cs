@@ -17,14 +17,18 @@ internal sealed class ConnectionAttributeValues : IAttributeValues
     /// <param name="runner">Sends the commands for the store's organization.</param>
     public ConnectionAttributeValues(DocumentRecordCommandRunner runner)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner = runner;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IAttributeValue>>> List(Guid organizationId, Guid ownerId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IAttributeValue>>> List(Guid organizationId, Guid ownerId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListAttributeValuesCommand(organizationId, ownerId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<long>> Set(Guid organizationId, IAttributeValue value, long expectedRevision, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<long>> Set(Guid organizationId, IAttributeValue value, long expectedRevision, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new SetAttributeValueCommand(organizationId, value, expectedRevision), cancellationToken);
 }

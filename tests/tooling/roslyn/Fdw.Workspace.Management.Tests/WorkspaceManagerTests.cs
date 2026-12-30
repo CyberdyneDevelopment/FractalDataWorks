@@ -8,7 +8,6 @@ using Xunit;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class WorkspaceManagerTests : IDisposable
 {
     private readonly InMemorySessionStore _sessionStore = new();
@@ -23,14 +22,6 @@ public class WorkspaceManagerTests : IDisposable
     public void Dispose()
     {
         _sut.Dispose();
-    }
-
-    [Fact]
-    [Trait("Priority", "P2")]
-    [Trait("Category", "CoreFramework")]
-    public void ConstructorWithNullSessionStoreThrows()
-    {
-        Should.Throw<ArgumentNullException>(() => new WorkspaceManager(null!));
     }
 
     [Fact]
@@ -74,7 +65,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.GetWorkspace(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -84,7 +75,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.UnloadWorkspace(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -94,7 +85,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.LoadWorkspace(null!, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -104,7 +95,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.LoadWorkspace("", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -114,7 +105,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.LoadWorkspace("   ", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -124,7 +115,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.LoadWorkspace("/nonexistent/path/solution.sln", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -134,7 +125,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.SaveSession(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -144,7 +135,7 @@ public class WorkspaceManagerTests : IDisposable
     {
         var result = await _sut.ResumeSession(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]

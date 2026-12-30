@@ -6,10 +6,10 @@ using Fdw.Results.Abstractions;
 namespace Fdw.Services.Connections.Results;
 
 /// <summary>
-/// A connection whose authentication method uses stored credentials has none for some of them (FDW-1086).
+/// An administrator named where a connection's credentials are kept but left some of them unnamed (FDW-1086).
 /// </summary>
 /// <remarks>
-/// Saving it would leave a connection that cannot open, so the save is refused. HTTP 400.
+/// The save is refused. A save that sends and names no credentials is accepted. HTTP 400.
 /// </remarks>
 [TypeOption(typeof(ConnectionsResultCodes), "CredentialRequired", RestrictToCurrentCompilation = true)]
 [ExcludeFromCodeCoverage]

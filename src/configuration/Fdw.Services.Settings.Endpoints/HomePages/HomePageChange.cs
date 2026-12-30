@@ -15,45 +15,54 @@ namespace Fdw.Services.Settings.Endpoints;
 /// </summary>
 internal static class HomePageChange
 {
-    internal static async Task<IGenericResult<HomePageResponse>> Read(IHomePages pages, HomePageScope scope, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<HomePageResponse>> Read(IHomePages pages, HomePageScope scope, CancellationToken cancellationToken)
     {
         var set = await pages.Get(scope, cancellationToken).ConfigureAwait(false);
-        return set.IsFailure || set.Value is not { } held
-            ? set.ToNewResult<HomePageResponse>()
-            : GenericResult<HomePageResponse>.Success(HomePageJson.Of(held));
+        return !set.HasSucceeded(out var setValue) || setValue is not { } held
+            ? set.PassUp<HomePageResponse>()
+            : Result<HomePageResponse>.Succeeded(HomePageJson.Of(held));
     }
 
-    internal static async Task<IGenericResult<HomePageResponse>> Save(
-        IHomePages pages, IAdministrativeAudit audit, ILogger logger, HomePageScope scope, JsonElement page, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<HomePageResponse>> Save<TOwner>(
+        IHomePages pages, IAdministrativeAudit audit, ILogger<TOwner> logger, HomePageScope scope, JsonElement page, CancellationToken cancellationToken)
     {
         var body = page.GetRawText();
         var saved = await pages.SaveDraft(scope, body, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
-            return saved.ToNewResult<HomePageResponse>();
+        if (!saved.IsSuccess)
+            return saved.PassUp<HomePageResponse>();
 
         var description = string.Create(CultureInfo.InvariantCulture, $"Draft saved, {body.Length} characters");
         return await Recorded(pages, audit, logger, scope, HomePageAudit.DraftSaved, description, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task<IGenericResult<HomePageResponse>> Publish(
-        IHomePages pages, IAdministrativeAudit audit, ILogger logger, HomePageScope scope, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<HomePageResponse>> Publish<TOwner>(
+        IHomePages pages, IAdministrativeAudit audit, ILogger<TOwner> logger, HomePageScope scope, CancellationToken cancellationToken)
     {
         var published = await pages.Publish(scope, cancellationToken).ConfigureAwait(false);
-        if (published.IsFailure)
-            return published.ToNewResult<HomePageResponse>();
+        if (!published.IsSuccess)
+            return published.PassUp<HomePageResponse>();
 
         return await Recorded(pages, audit, logger, scope, HomePageAudit.Published, "Draft published", cancellationToken).ConfigureAwait(false);
     }
 
     // A change that was made but could not be recorded is answered as a failure, never as a success with the record missing.
-    private static async Task<IGenericResult<HomePageResponse>> Recorded(
-        IHomePages pages, IAdministrativeAudit audit, ILogger logger, HomePageScope scope, string changeKind, string description, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<HomePageResponse>> Recorded<TOwner>(
+        IHomePages pages, IAdministrativeAudit audit, ILogger<TOwner> logger, HomePageScope scope, string changeKind, string description, CancellationToken cancellationToken)
     {
-        var audited = await HomePageAudit.Record(audit, changeKind, scope, description, cancellationToken).ConfigureAwait(false);
-        if (audited.IsFailure)
+        var audited = await HomePageAudit.Record(audit, changeKind, scope, description).ConfigureAwait(false);
+        // The page was written, so its record runs to the end (RecordCommitted, FDW-7895): it answers a success or a failure, never a cancel.
+        if (!audited.IsSuccess)
         {
-            return GenericResult<HomePageResponse>.Failure(
-                HomePageEndpointLog.ChangeNotAudited(logger, changeKind, HomePageAudit.ItemOf(scope), audited.CurrentMessage));
+            return audited.Caused(HomePageEndpointLog<TOwner>.ChangeNotAudited(logger, changeKind, HomePageAudit.ItemOf(scope), audited.CurrentMessage))
+                .PassUp<HomePageResponse>();
         }
 
         return await Read(pages, scope, cancellationToken).ConfigureAwait(false);

@@ -25,5 +25,7 @@ public interface IScriptedDataConnection
     /// <param name="command">The scripted command.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>The command's answer, or why it failed.</returns>
-    Task<IGenericResult<T>> Execute<T>(IScriptedDataCommand<T> command, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(IScriptedDataCommand<T> command, CancellationToken cancellationToken = default);
 }

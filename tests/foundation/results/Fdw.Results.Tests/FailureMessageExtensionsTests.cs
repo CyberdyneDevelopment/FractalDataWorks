@@ -4,7 +4,7 @@ using Fdw.Results;
 namespace Fdw.Results.Tests;
 
 /// <summary>
-/// Tests for <see cref="FailureMessageExtensions.FirstFailureMessage"/>: the one reader of which message of a failed result says why it failed (FDW-3302).
+/// Tests for <see cref="FailureMessageExtensions.FirstFailureMessage(Result)"/>: the one reader of which message of a failed result says why it failed (FDW-3302).
 /// </summary>
 public class FailureMessageExtensionsTests
 {
@@ -15,9 +15,10 @@ public class FailureMessageExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void FirstFailureMessageTakesTheFirstFailureCategoryMessageAndNotTheLast()
     {
-        var result = GenericResult.Failure(
+        Result result = Failure.From([
             Coded("MSSQL-81010", "the command ran longer than the command timeout of connection 'Main', 30 seconds"),
-            Coded("MSSQL-81001", "SQL query timeout"));
+            Coded("MSSQL-81001", "SQL query timeout"),
+        ]);
 
         var found = result.FirstFailureMessage().ShouldNotBeNull();
 
@@ -32,10 +33,11 @@ public class FailureMessageExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void FirstFailureMessageSkipsProgressAndSuccessCodes()
     {
-        var result = GenericResult.Failure(
+        Result result = Failure.From([
             Coded("FDW-11036", "starting"),
             Coded("FDW-19999", "still progress"),
-            Coded("FDW-21023", "no input rows"));
+            Coded("FDW-21023", "no input rows"),
+        ]);
 
         var found = result.FirstFailureMessage().ShouldNotBeNull();
 
@@ -47,11 +49,12 @@ public class FailureMessageExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void FirstFailureMessageSkipsMessagesWithNoCodeOrANumberItCannotRead()
     {
-        var result = GenericResult.Failure(
+        Result result = Failure.From([
             new GenericMessage("script refused"),
             Coded("NODASH", "not a code"),
             Coded("FDW-abc", "no number"),
-            Coded("FDW-20000", "the first failure number"));
+            Coded("FDW-20000", "the first failure number"),
+        ]);
 
         var found = result.FirstFailureMessage().ShouldNotBeNull();
 
@@ -63,7 +66,8 @@ public class FailureMessageExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void FirstFailureMessageGivesNothingWhenNoMessageIsInAFailureCategory()
     {
-        var result = GenericResult.Failure(Coded("FDW-11036", "starting"), new GenericMessage("script refused"));
+        // Why Caused: Failure.From refuses a failure built from band-1 numbers alone (FDW-6067), so the progress message rides on a failure that states none.
+        Result result = Failure.From(new GenericMessage("script refused")).Caused(Coded("FDW-11036", "starting"));
 
         result.FirstFailureMessage().ShouldBeNull();
     }

@@ -23,7 +23,7 @@ public sealed class FindNamespaceMismatchesTranslatorTests
             new FindNamespaceMismatchesCommand(), solution, TestContext.Current.CancellationToken);
 
         // Zero matches is a fail-loud, not an empty success.
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -39,8 +39,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         var result = await new FindNamespaceMismatchesTranslator().Translate(
             new FindNamespaceMismatchesCommand { IncludeTypes = true }, solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var report = result.Value.ShouldNotBeNull().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var report = resultValue.ShouldNotBeNull().Data;
         report.TotalMismatches.ShouldBe(1);
         report.Groups[0].MismatchKind.ShouldBe("Path");
         report.Groups[0].Types[0].ExpectedPath.ShouldNotBeNull().Replace('\\', '/')
@@ -61,8 +61,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         var result = await new FindNamespaceMismatchesTranslator().Translate(
             new FindNamespaceMismatchesCommand(), solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var report = result.Value.ShouldNotBeNull().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var report = resultValue.ShouldNotBeNull().Data;
         report.TotalMismatches.ShouldBe(1);
         report.Groups[0].MismatchKind.ShouldBe("Project");
         report.Groups[0].CurrentProject.ShouldBe("Fdw.Services.Connections.MsSql");
@@ -80,8 +80,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         var result = await new FindNamespaceMismatchesTranslator().Translate(
             new FindNamespaceMismatchesCommand(), solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var group = result.Value.ShouldNotBeNull().Data.Groups[0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var group = resultValue.ShouldNotBeNull().Data.Groups[0];
 
         group.ExpectedProjectExists.ShouldBeFalse();
         group.ExpectedProject.ShouldBeNull();
@@ -89,7 +89,7 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         group.Notice.ShouldNotBeNull();
         group.Notice!.ShouldContain("No project is named 'Fdw.Data.MsSql'");
         group.Notice.ShouldContain("MoveNamespace");
-        result.Value.Data.GroupsWithoutTargetProject.ShouldBe(1);
+        resultValue.Data.GroupsWithoutTargetProject.ShouldBe(1);
     }
 
     [Fact]
@@ -104,8 +104,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         var result = await new FindNamespaceMismatchesTranslator().Translate(
             new FindNamespaceMismatchesCommand { IncludeTypes = true }, solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var report = result.Value.ShouldNotBeNull().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var report = resultValue.ShouldNotBeNull().Data;
         report.TypeOptionCount.ShouldBe(1);
         report.Groups[0].Types[0].IsTypeOption.ShouldBeTrue();
     }
@@ -128,8 +128,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         var result = await new FindNamespaceMismatchesTranslator().Translate(
             new FindNamespaceMismatchesCommand(), solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var report = result.Value.ShouldNotBeNull().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var report = resultValue.ShouldNotBeNull().Data;
 
         report.TotalMismatches.ShouldBe(12);
         report.GroupCount.ShouldBe(1);
@@ -148,8 +148,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         var result = await new FindNamespaceMismatchesTranslator().Translate(
             new FindNamespaceMismatchesCommand(), solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var group = result.Value.ShouldNotBeNull().Data.Groups[0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var group = resultValue.ShouldNotBeNull().Data.Groups[0];
 
         group.TypeCount.ShouldBe(1);
         group.Types.ShouldBeEmpty();
@@ -176,8 +176,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var group = result.Value.ShouldNotBeNull().Data.Groups[0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var group = resultValue.ShouldNotBeNull().Data.Groups[0];
 
         group.TypeCount.ShouldBe(10);
         group.Types.Count.ShouldBe(4);
@@ -200,8 +200,8 @@ public sealed class FindNamespaceMismatchesTranslatorTests
         var result = await new FindNamespaceMismatchesTranslator().Translate(
             new FindNamespaceMismatchesCommand { IncludeTypes = true }, solution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var group = result.Value.ShouldNotBeNull().Data.Groups[0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var group = resultValue.ShouldNotBeNull().Data.Groups[0];
 
         group.ExpectedProject.ShouldBeNull();
         group.ExpectedProjectExists.ShouldBeFalse();

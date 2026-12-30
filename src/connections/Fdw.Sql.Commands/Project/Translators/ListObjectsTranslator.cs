@@ -25,13 +25,14 @@ public sealed class ListObjectsTranslator : SqlCommandTranslatorBase<ListObjects
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<IReadOnlyList<SqlObjectInfo>>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<IReadOnlyList<SqlObjectInfo>>>> Translate(
         ListObjectsCommand command,
         ISqlWorkspace workspace,
         CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<ListObjectsTranslator>.Instance;
-        ListObjectsTranslatorLog.Translating(logger, command.ObjectKind ?? string.Empty, command.Schema ?? string.Empty);
+        ListObjectsTranslatorLog<ListObjectsTranslator>.Translating(logger, command.ObjectKind ?? string.Empty, command.Schema ?? string.Empty);
 
         var kindFilter = ResolveKind(command.ObjectKind);
         var schemaFilter = command.Schema;
@@ -65,9 +66,9 @@ public sealed class ListObjectsTranslator : SqlCommandTranslatorBase<ListObjects
                    .ThenBy(o => o.Name, StringComparer.OrdinalIgnoreCase)
                    .ToList());
 
-        ListObjectsTranslatorLog.ObjectsFound(logger, results.Count);
-        return Task.FromResult<IGenericResult<QueryResult<IReadOnlyList<SqlObjectInfo>>>>(
-            GenericResult<QueryResult<IReadOnlyList<SqlObjectInfo>>>.Success(result));
+        ListObjectsTranslatorLog<ListObjectsTranslator>.ObjectsFound(logger, results.Count);
+        return Task.FromResult<Result<QueryResult<IReadOnlyList<SqlObjectInfo>>>>(
+            Result<QueryResult<IReadOnlyList<SqlObjectInfo>>>.Succeeded(result));
     }
 
     private static ModelTypeClass? ResolveKind(string? kind)

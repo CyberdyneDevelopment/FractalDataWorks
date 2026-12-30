@@ -23,13 +23,15 @@ public sealed class DeclareVariableHandler : SqlStatementHandlerBase<DeclareVari
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(DeclareVariableStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Task<Result<SqlStatementOutcome>> Run(DeclareVariableStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         foreach (var declaration in statement.Declarations)
         {
             var declared = Declare(declaration, context);
-            if (declared.IsFailure)
-                return Task.FromResult(declared.ToNewResult<SqlStatementOutcome>());
+            if (!declared.IsSuccess)
+                return Task.FromResult(declared.PassUp<SqlStatementOutcome>());
         }
 
         return Ran();
@@ -39,10 +41,10 @@ public sealed class DeclareVariableHandler : SqlStatementHandlerBase<DeclareVari
     /// <param name="declaration">The declaration as parsed.</param>
     /// <param name="context">The request.</param>
     /// <returns>Success, error 134 for a name already declared, or the conversion's refusal.</returns>
-    public static IGenericResult Declare(DeclareVariableElement declaration, SqlExecutionContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Declare(DeclareVariableElement declaration, SqlExecutionContext context)
     {
-        System.ArgumentNullException.ThrowIfNull(declaration);
-        System.ArgumentNullException.ThrowIfNull(context);
         var name = declaration.VariableName.Value;
         if (context.Variables.IsDeclared(name))
         {
@@ -52,12 +54,12 @@ public sealed class DeclareVariableHandler : SqlStatementHandlerBase<DeclareVari
         }
 
         var type = SqlConversions.Resolve(declaration.DataType, inCast: false, declaration.StartLine, context.Logger);
-        if (type.IsFailure)
-            return type;
+        if (!type.HasSucceeded(out var typeValue))
+            return type.PassUp();
 
-        context.Variables.Declare(name, type.Value!, null);
+        context.Variables.Declare(name, typeValue!, null);
         return declaration.Value is null
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : SqlAssignment.Assign(new VariableReference { Name = name }, declaration.Value, SqlScope.Of(context));
     }
 }

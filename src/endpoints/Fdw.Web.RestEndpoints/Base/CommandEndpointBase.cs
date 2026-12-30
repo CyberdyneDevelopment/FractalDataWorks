@@ -51,7 +51,9 @@ public abstract class CommandEndpointBase<TCommand, TResult> : GenericEndpointBa
     /// <summary>
     /// Enhanced authorization check for commands with role-based access control.
     /// </summary>
-    protected override async Task<IGenericResult> CheckAuthorization(TCommand request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> CheckAuthorization(TCommand request, CancellationToken ct)
     {
         // Base authorization check
         var baseResult = await base.CheckAuthorization(request, ct).ConfigureAwait(false);
@@ -68,7 +70,9 @@ public abstract class CommandEndpointBase<TCommand, TResult> : GenericEndpointBa
     /// <param name="command">The validated command request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The result of the command execution.</returns>
-    protected abstract Task<IGenericResult<TResult>> ExecuteCommand(TCommand command, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TResult>> ExecuteCommand(TCommand command, CancellationToken ct);
 
     /// <summary>
     /// Executes the command with additional error handling for command-specific scenarios.
@@ -81,13 +85,11 @@ public abstract class CommandEndpointBase<TCommand, TResult> : GenericEndpointBa
         }
         catch (InvalidOperationException ex)
         {
-            return GenericResult<TResult>.Failure(
-                EndpointLogger.InvalidOperation(Logger, ex, typeof(TCommand).Name));
+            return (Result<TResult>)Failure.From(EndpointLogger<GenericEndpointBase<TCommand, TResult>>.InvalidOperation(Logger, ex, typeof(TCommand).Name));
         }
         catch (ArgumentException ex)
         {
-            return GenericResult<TResult>.Failure(
-                EndpointLogger.InvalidArgument(Logger, ex, typeof(TCommand).Name));
+            return (Result<TResult>)Failure.From(EndpointLogger<GenericEndpointBase<TCommand, TResult>>.InvalidArgument(Logger, ex, typeof(TCommand).Name));
         }
     }
 
@@ -95,8 +97,10 @@ public abstract class CommandEndpointBase<TCommand, TResult> : GenericEndpointBa
     /// Performs command-specific authorization checks.
     /// Override this to implement business-specific authorization rules.
     /// </summary>
-    protected virtual Task<IGenericResult> CheckCommandAuthorization(TCommand command, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> CheckCommandAuthorization(TCommand command, CancellationToken ct)
+        => Task.FromResult<Result>(Result.Succeeded());
 
     /// <summary>
     /// Gets the roles required to execute this command.
@@ -141,18 +145,24 @@ public abstract class CommandEndpointBase<TCommand> : CommandEndpointBase<TComma
     /// <summary>
     /// Executes a void command that returns success/failure without data.
     /// </summary>
-    protected abstract Task<IGenericResult> ExecuteVoidCommand(TCommand command, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> ExecuteVoidCommand(TCommand command, CancellationToken ct);
 
     /// <summary>
     /// Wraps the void command execution to match the base class signature.
     /// </summary>
-    protected override async Task<IGenericResult<object>> ExecuteCommand(TCommand command, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<object>> ExecuteCommand(TCommand command, CancellationToken ct)
     {
         var result = await ExecuteVoidCommand(command, ct).ConfigureAwait(false);
+        if (result.IsCancelled) return result.PassUp<object>();
+
         return result.IsSuccess
-            ? GenericResult<object>.Success(new { Success = true })
-            : result.Messages.Any()
-                ? result.ToNewResult<object>()
-                : GenericResult<object>.Failure(EndpointLogger.CommandExecutionFailed(Logger, typeof(TCommand).Name));
+            ? Result<object>.Succeeded(new { Success = true })
+            : result.Messages.Count > 0
+                ? result.PassUp<object>()
+                : Failure.From(EndpointLogger<GenericEndpointBase<TCommand, object>>.CommandExecutionFailed(Logger, typeof(TCommand).Name));
     }
 }

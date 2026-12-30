@@ -5,12 +5,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Rows;
 using Fdw.Data.Sqlite.Logging;
 using Fdw.Data.Sqlite.Results;
 using Fdw.Data.Sqlite.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Data.Sqlite;
@@ -35,74 +37,76 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqliteCommand>> Translate(
+    [ReturnsResultCodes(21004, 21007, 21009, 21012, 21019, 20101)]
+    [ReturnsResultCodeRange(21000, 21001)]
+    public override Task<Result<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
-            return Translate(filterableCommand, container, cancellationToken);
+            return Translate(filterableCommand, container, logger.ForOwner<SqliteUpdateTranslator>(), cancellationToken);
 
-        return Task.FromResult(
-            GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType")));
+        return Task.FromResult<Result<SqliteCommand>>(
+            Failure.From(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
     }
 
     /// <summary>
     /// Translates an <see cref="IFilterableCommand"/> with input data to a SQLite UPDATE statement.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static — overload resolution requires instance method")]
-    public Task<IGenericResult<SqliteCommand>> Translate(
+    [ReturnsResultCodes(21004, 21007, 21012, 21019, 20101)]
+    [ReturnsResultCodeRange(21000, 21001)]
+    public Task<Result<SqliteCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
+        ILogger<SqliteUpdateTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull")));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
             if (container.Path is not IDatabasePath dbPath)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath")));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 
             RefuseSoftDeleteOnUpdate(command, container);
 
             var dataObj = GetCommandData(command);
             if (dataObj == null)
-                return Task.FromResult(
-                    GenericResult<SqliteCommand>.Failure(
-                        SqliteDataResultCodes.ByName("MissingInputData"),
-                        ResultDetails.Create("CommandType", "UpdateCommand")));
+                return Task.FromResult<Result<SqliteCommand>>(
+                    Failure.From(SqliteDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", "UpdateCommand")));
 
-            return Task.FromResult(BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container)));
+            // An update writes the fields it states, or a record built to update writes what it carries; one that could set a field its read withheld to
+            // its default is refused, never sent (FDW-8698).
+            var choice = UpdateScope.Of(command, dataObj, container.Schema.Fields, UpdatableFields.Of(container));
+            if (choice.Problem is { } problem)
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(UpdateScopeLog<SqliteUpdateTranslator>.Refused(logger, container.Name, problem)));
+
+            return Task.FromResult(BuildUpdateStatement(container, dbPath, dataObj, command.Filter, ReturnedColumnsOf(command, container), choice.Fields, logger));
         }
         catch (Exception ex)
         {
-            SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "Update", ex.Message);
-            return Task.FromResult(
-                GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("UpdateTranslationFailed"),
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            SqliteConnectionLog<SqliteDataCommandTranslatorBase>.TranslationFailed(TranslatorLogger, ex, "Update", ex.Message);
+            return Task.FromResult<Result<SqliteCommand>>(
+                Failure.From(SqliteDataResultCodes.ByName("UpdateTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
     [ConventionOverride(MaxCyclomaticComplexity = 15)]
-    private static IGenericResult<SqliteCommand> BuildUpdateStatement(
+    [ReturnsResultCodes(21007, 21019)]
+    private static Result<SqliteCommand> BuildUpdateStatement(
         IStorageContainer container,
         IDatabasePath dbPath,
         object data,
         IFilterExpression? filter,
-        IReadOnlyList<string> returned)
+        IReadOnlyList<string> returned,
+        IReadOnlyList<IField> updateFields,
+        ILogger logger)
     {
         var dialect = dbPath.Dialect;
-        var pkFieldName = container.GetPrimaryKeyFieldName();
-
-        var updateFields = container.Schema.Fields
-            .Where(f =>
-                !string.Equals(f.Name, pkFieldName, StringComparison.OrdinalIgnoreCase)
-                && !f.IsIdentity
-                && !f.IsComputed
-                && !f.IsSystemProvided)
-            .ToList();
 
         if (updateFields.Count == 0)
             throw new InvalidOperationException($"Container {container.Name} has no updatable fields");
@@ -129,30 +133,39 @@ public sealed class SqliteUpdateTranslator : SqliteDataCommandTranslatorBase
         }
         else
         {
-            var pkName = container.GetPrimaryKeyFieldName();
-            var pkField = pkName != null ? container.Schema?.Fields?.FirstOrDefault(f => string.Equals(f.Name, pkName, StringComparison.OrdinalIgnoreCase)) : null;
-            if (pkField == null)
+            // The statement states no rows, so the container's primary key does: every column of it, never the first alone, or an UPDATE
+            // writes every row that shares one column's value (FDW-6309). The key columns are the WHERE and so are not in SET.
+            var keyNames = container.PrimaryKeyFieldNames();
+            if (keyNames.Count == 0)
                 throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
 
-            // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
-            if (!RowValues.TryRead(data, pkField.Name, out var pkValue, out _))
-                return GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("MissingPrimaryKeyValue"),
-                    ResultDetails.Create("Container", container.Name, "PrimaryKeyField", pkField.Name));
+            var conditions = new List<string>(keyNames.Count);
+            for (var i = 0; i < keyNames.Count; i++)
+            {
+                var keyName = keyNames[i];
+                var keyField = container.Schema.Fields.FirstOrDefault(f => string.Equals(f.Name, keyName, StringComparison.OrdinalIgnoreCase));
+                if (keyField == null)
+                    throw new InvalidOperationException($"Container {container.Name} has no primary key and no filter provided");
 
-            if (pkValue == null)
-                return GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("NullPrimaryKeyValue"),
-                    ResultDetails.Create("PrimaryKeyField", pkField.Name));
+                // No filter and no key in the record names no rows; an UPDATE without a WHERE writes every row, so it is refused.
+                if (!RowValues.TryRead(data, keyField.Name, out var keyValue, out _))
+                    return Failure.From(SqliteDataResultCodes.ByName("MissingPrimaryKeyValue"), logger, ResultDetails.Create("Container", container.Name, "PrimaryKeyField", keyField.Name));
 
-            AddParameter(command, "where_pk", pkValue);
-            command.CommandText += $" WHERE {dialect.QuoteIdentifier(pkField.Name)} = {prefix}where_pk";
+                if (keyValue == null)
+                    return Failure.From(SqliteDataResultCodes.ByName("NullPrimaryKeyValue"), logger, ResultDetails.Create("PrimaryKeyField", keyField.Name));
+
+                var parameterName = keyNames.Count == 1 ? "where_pk" : $"where_pk{i}";
+                AddParameter(command, parameterName, keyValue);
+                conditions.Add($"{dialect.QuoteIdentifier(keyField.Name)} = {prefix}{parameterName}");
+            }
+
+            command.CommandText += $" WHERE {string.Join(" AND ", conditions)}";
         }
 
         if (returned.Count > 0)
             command.CommandText += $" RETURNING {string.Join(", ", returned.Select(c => dialect.QuoteIdentifier(c)))}";
 
-        return GenericResult<SqliteCommand>.Success(command);
+        return Result<SqliteCommand>.Succeeded(command);
     }
 
     // Only the fields the record has, in the schema's order. The record is read the one way every route reads it (RowValues), so a dictionary record, which is what a

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Documents.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Configuration;
@@ -50,53 +51,49 @@ public sealed class ConnectionAssignments : IConnectionAssignments
         IConnectionGrantConfigurationProvider grants,
         ILogger<ConnectionAssignments>? logger)
     {
-        _scope = scope ?? throw new ArgumentNullException(nameof(scope));
-        _assignments = assignments ?? throw new ArgumentNullException(nameof(assignments));
-        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _scope = scope;
+        _assignments = assignments;
+        _grants = grants;
         _logger = logger ?? NullLogger<ConnectionAssignments>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ConnectionAssignmentView>> Assign(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionAssignmentView>> Assign(
         Guid organizationId, string purpose, Guid grantId, string? baseFolder, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Write, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<ConnectionAssignmentView>();
+            return tenant.PassUp<ConnectionAssignmentView>();
         }
 
-        // A purpose that takes no folder, such as DocumentRecords, is refused a base folder rather than given one it ignores (FDW-3673).
-        if (PurposeLookup.Named(purpose) is { TakesFolder: false } && !string.IsNullOrWhiteSpace(baseFolder))
+        var parsedFolder = BaseFolderOf(purpose, baseFolder);
+        if (!parsedFolder.HasSucceeded(out var parsedFolderValue))
         {
-            return GenericResult<ConnectionAssignmentView>.Failure(ConnectionGrantsLog.FolderNotTaken(_logger, "assignment", purpose, baseFolder));
+            return parsedFolder.PassUp<ConnectionAssignmentView>();
         }
 
-        var parsedFolder = DocumentPath.Parse(baseFolder);
-        if (parsedFolder.IsFailure)
+        var grant = await CheckGrant(organizationId, tenantValue, purpose, grantId, cancellationToken).ConfigureAwait(false);
+        if (!grant.HasSucceeded(out var grantValue) || grantValue is null)
         {
-            return GenericResult<ConnectionAssignmentView>.Failure(ConnectionGrantsLog.FolderInvalid(_logger, "base", baseFolder, parsedFolder.CurrentMessage));
-        }
-
-        var grant = await CheckGrant(organizationId, tenant.Value, purpose, grantId, cancellationToken).ConfigureAwait(false);
-        if (grant.IsFailure || grant.Value is null)
-        {
-            return grant.ToNewResult<ConnectionAssignmentView>();
+            return grant.PassUp<ConnectionAssignmentView>();
         }
 
         var existing = await Find(organizationId, purpose, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return existing.ToNewResult<ConnectionAssignmentView>();
+            return existing.PassUp<ConnectionAssignmentView>();
         }
 
-        var parsedBase = parsedFolder.Value.Value;
+        var parsedBase = parsedFolderValue.Value;
         var storedBase = parsedBase.Length == 0 ? null : parsedBase;
-        var view = new ConnectionAssignmentView(organizationId, purpose, grantId, grant.Value.ConnectionName, grant.Value.FolderPath, storedBase);
-        if (existing.Value is { } same && same.GrantId == grantId && string.Equals(same.BaseFolder, storedBase, StringComparison.Ordinal))
+        var view = new ConnectionAssignmentView(organizationId, purpose, grantId, grantValue.ConnectionName, grantValue.FolderPath, storedBase);
+        if (existingValue is { } same && same.GrantId == grantId && string.Equals(same.BaseFolder, storedBase, StringComparison.Ordinal))
         {
-            ConnectionGrantsLog.AssignmentKept(_logger, grantId, organizationId, purpose);
-            return GenericResult<ConnectionAssignmentView>.Success(view);
+            ConnectionGrantsLog<ConnectionAssignments>.AssignmentKept(_logger, grantId, organizationId, purpose);
+            return Result<ConnectionAssignmentView>.Succeeded(view);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -108,69 +105,124 @@ public sealed class ConnectionAssignments : IConnectionAssignments
             GrantId = grantId,
             BaseFolder = storedBase,
         };
-        var saved = existing.Value is { } current
+        var saved = existingValue is { } current
             ? await _assignments.Supersede(SupersededCopy(current, now), replacement, cancellationToken).ConfigureAwait(false)
             : await _assignments.Save(replacement, AssignmentDomain, AssignmentDomain, replacement.Name, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (saved.IsCancelled)
         {
-            return GenericResult<ConnectionAssignmentView>.Failure(ConnectionGrantsLog.WriteFailed(_logger, $"The assignment '{replacement.Name}'", saved.CurrentMessage));
+            return saved.PassUp<ConnectionAssignmentView>();
         }
 
-        ConnectionGrantsLog.Assigned(_logger, grantId, organizationId, purpose, parsedBase);
-        return GenericResult<ConnectionAssignmentView>.Success(view);
+        if (!saved.IsSuccess)
+        {
+            return saved.Caused(ConnectionGrantsLog<ConnectionAssignments>.WriteFailed(_logger, $"The assignment '{replacement.Name}'", saved.CurrentMessage)).PassUp<ConnectionAssignmentView>();
+        }
+
+        ConnectionGrantsLog<ConnectionAssignments>.Assigned(_logger, grantId, organizationId, purpose, parsedBase);
+        return Result<ConnectionAssignmentView>.Succeeded(view);
+    }
+
+    // The assignment's base folder, parsed. A purpose that takes no folder, such as DocumentRecords, is refused a base folder rather than given one it
+    // ignores (FDW-3673); a folder that does not parse is refused as an invalid base folder, and a cancel of the parse is passed up whole.
+    [ReturnsResultCodes(20451, 22811, 22813)]
+    private Result<DocumentPath> BaseFolderOf(string purpose, string? baseFolder)
+    {
+        if (PurposeLookup.Named(purpose) is { TakesFolder: false } && !string.IsNullOrWhiteSpace(baseFolder))
+        {
+            return Failure.From(ConnectionGrantsLog<ConnectionAssignments>.FolderNotTaken(_logger, "assignment", purpose, baseFolder));
+        }
+
+        var parsed = DocumentPath.Parse(baseFolder, _logger);
+        if (parsed.IsCancelled || parsed.IsSuccess)
+        {
+            return parsed;
+        }
+
+        return Failure.From(ConnectionGrantsLog<ConnectionAssignments>.FolderInvalid(_logger, "base", baseFolder, parsed.CurrentMessage));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ConnectionAssignmentView>> Unassign(Guid organizationId, string purpose, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionAssignmentView>> Unassign(Guid organizationId, string purpose, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Write, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out _))
         {
-            return tenant.ToNewResult<ConnectionAssignmentView>();
+            return tenant.PassUp<ConnectionAssignmentView>();
         }
 
         var existing = await Find(organizationId, purpose, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure || existing.Value is not { } assignment)
+        if (existing.IsCancelled)
         {
-            return existing.IsFailure
-                ? existing.ToNewResult<ConnectionAssignmentView>()
-                : GenericResult<ConnectionAssignmentView>.Failure(ConnectionGrantsLog.AssignmentNotFound(_logger, organizationId, purpose));
+            return existing.PassUp<ConnectionAssignmentView>();
+        }
+
+        if (!existing.HasSucceeded(out var assignment) || assignment is null)
+        {
+            return existing.IsNone
+                ? Failure.From(ConnectionGrantsLog<ConnectionAssignments>.AssignmentNotFound(_logger, organizationId, purpose))
+                : existing.PassUp<ConnectionAssignmentView>();
         }
 
         var removed = await _assignments.Save(
             SupersededCopy(assignment, DateTimeOffset.UtcNow), AssignmentDomain, AssignmentDomain, assignment.Name, cancellationToken).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (removed.IsCancelled)
         {
-            return GenericResult<ConnectionAssignmentView>.Failure(ConnectionGrantsLog.WriteFailed(_logger, "The assignment", removed.CurrentMessage));
+            return removed.PassUp<ConnectionAssignmentView>();
         }
 
-        ConnectionGrantsLog.Unassigned(_logger, purpose, organizationId);
-        return GenericResult<ConnectionAssignmentView>.Success(await ViewOf(assignment, cancellationToken).ConfigureAwait(false));
+        if (!removed.IsSuccess)
+        {
+            return removed.Caused(ConnectionGrantsLog<ConnectionAssignments>.WriteFailed(_logger, "The assignment", removed.CurrentMessage)).PassUp<ConnectionAssignmentView>();
+        }
+
+        ConnectionGrantsLog<ConnectionAssignments>.Unassigned(_logger, purpose, organizationId);
+
+        // The assignment is taken off whatever the read of its grant answers, so a grant that cannot be read is in the success's messages.
+        var view = await ViewOf(assignment, cancellationToken).ConfigureAwait(false);
+        if (view.IsCancelled)
+            return view;
+
+        return view.IsFailure ? Result<ConnectionAssignmentView>.Succeeded(Shown(assignment, grant: null), [.. view.WithoutValue().Messages]) : view;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<ConnectionAssignmentView>>> List(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ConnectionAssignmentView>>> List(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(OrganizationRights.Read, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out _))
         {
-            return tenant.ToNewResult<IReadOnlyList<ConnectionAssignmentView>>();
+            return tenant.PassUp<IReadOnlyList<ConnectionAssignmentView>>();
         }
 
         var all = await _assignments.Get(cancellationToken).ConfigureAwait(false);
-        if (!all.IsSuccess || all.Value is null)
+        // 2.0 (FDW-7030): a failed or cancelled read passes up whole with Caused, keeping its code; only a read with no rows is a new failure.
+        if (!all.HasSucceeded(out var allValue))
         {
-            return GenericResult<IReadOnlyList<ConnectionAssignmentView>>.Failure(
-                ConnectionGrantsLog.ReadFailed(_logger, $"The assignments of organization '{organizationId}'", all.CurrentMessage));
+            return all.Caused(ConnectionGrantsLog<ConnectionAssignments>.ReadFailed(_logger, $"The assignments of organization '{organizationId}'", all.CurrentMessage)).WithoutValue().PassUp<IReadOnlyList<ConnectionAssignmentView>>();
+        }
+
+        if (allValue is null)
+        {
+            return Failure.From(ConnectionGrantsLog<ConnectionAssignments>.ReadFailed(_logger, $"The assignments of organization '{organizationId}'", all.CurrentMessage));
         }
 
         var views = new List<ConnectionAssignmentView>();
-        foreach (var assignment in all.Value.Where(row => row.OrganizationId == organizationId && InForce(row)))
+        foreach (var assignment in allValue.Where(row => row.OrganizationId == organizationId && InForce(row)))
         {
-            views.Add(await ViewOf(assignment, cancellationToken).ConfigureAwait(false));
+            var view = await ViewOf(assignment, cancellationToken).ConfigureAwait(false);
+            if (!view.HasSucceeded(out var viewValue))
+            {
+                return view.PassUp<IReadOnlyList<ConnectionAssignmentView>>();
+            }
+
+            views.Add(viewValue!);
         }
 
-        return GenericResult<IReadOnlyList<ConnectionAssignmentView>>.Success(views);
+        return Result<IReadOnlyList<ConnectionAssignmentView>>.Succeeded(views);
     }
 
     // The name of a new assignment: the instant it was made keeps it apart from the assignments it supersedes, which keep their names.
@@ -194,51 +246,75 @@ public sealed class ConnectionAssignments : IConnectionAssignments
         };
 
     // The checks every assignment makes first: a purpose, a grant that exists, is the organization's tenant's and is for the purpose. The result carries the grant.
-    private async Task<IGenericResult<IConnectionGrantImplementationConfiguration>> CheckGrant(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IConnectionGrantImplementationConfiguration>> CheckGrant(
         Guid organizationId, Guid tenantId, string purpose, Guid grantId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(purpose))
         {
-            return GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.FieldRequired(_logger, "purpose"));
+            return Failure.From(ConnectionGrantsLog<ConnectionAssignments>.FieldRequired(_logger, "purpose"));
         }
 
-        var grant = await _grants.Get(grantId, cancellationToken).ConfigureAwait(false);
-        if (grant.IsFailure || grant.Value is null)
+        // A failed read is passed up with its own code; only a grant that is not there answers GrantIdNotFound (FDW-8952).
+        var read = (await _grants.Get(grantId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(ConnectionGrantsLog<ConnectionAssignments>.GrantIdNotFound(_logger, grantId)));
+        if (!read.HasSucceeded(out var readValue))
         {
-            return GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.GrantIdNotFound(_logger, grantId));
+            return read;
         }
 
-        if (grant.Value.GranteeTenantId != tenantId)
+        var grant = readValue!;
+        if (grant.GranteeTenantId != tenantId)
         {
-            return GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.NotTheTenantsGrant(_logger, grantId, organizationId));
+            return Failure.From(ConnectionGrantsLog<ConnectionAssignments>.NotTheTenantsGrant(_logger, grantId, organizationId));
         }
 
-        return string.Equals(grant.Value.Purpose, purpose, StringComparison.OrdinalIgnoreCase)
-            ? grant
-            : GenericResult<IConnectionGrantImplementationConfiguration>.Failure(ConnectionGrantsLog.PurposeDiffers(_logger, grantId, grant.Value.Purpose, purpose));
+        return string.Equals(grant.Purpose, purpose, StringComparison.OrdinalIgnoreCase)
+            ? read
+            : Failure.From(ConnectionGrantsLog<ConnectionAssignments>.PurposeDiffers(_logger, grantId, grant.Purpose, purpose));
     }
 
     // The assignment in force of an organization for a purpose; Success with a null value when there is none.
-    private async Task<IGenericResult<IConnectionAssignmentImplementationConfiguration?>> Find(Guid organizationId, string purpose, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IConnectionAssignmentImplementationConfiguration?>> Find(Guid organizationId, string purpose, CancellationToken cancellationToken)
     {
         var all = await _assignments.Get(cancellationToken).ConfigureAwait(false);
-        if (!all.IsSuccess || all.Value is null)
+        // 2.0 (FDW-7030): a failed or cancelled read passes up whole with Caused, keeping its code; only a read with no rows is a new failure.
+        if (!all.HasSucceeded(out var allValue))
         {
-            return GenericResult<IConnectionAssignmentImplementationConfiguration?>.Failure(
-                ConnectionGrantsLog.ReadFailed(_logger, $"The assignments of organization '{organizationId}'", all.CurrentMessage));
+            return all.Caused(ConnectionGrantsLog<ConnectionAssignments>.ReadFailed(_logger, $"The assignments of organization '{organizationId}'", all.CurrentMessage)).WithoutValue().PassUp<IConnectionAssignmentImplementationConfiguration?>();
         }
 
-        return GenericResult<IConnectionAssignmentImplementationConfiguration?>.Success(
-            all.Value.FirstOrDefault(row => row.OrganizationId == organizationId && InForce(row)
-                && string.Equals(row.Purpose, purpose, StringComparison.OrdinalIgnoreCase)));
+        if (allValue is null)
+        {
+            return Failure.From(ConnectionGrantsLog<ConnectionAssignments>.ReadFailed(_logger, $"The assignments of organization '{organizationId}'", all.CurrentMessage));
+        }
+
+        return allValue.FirstOrDefault(row => row.OrganizationId == organizationId && InForce(row)
+                && string.Equals(row.Purpose, purpose, StringComparison.OrdinalIgnoreCase)) is { } found
+            ? Result<IConnectionAssignmentImplementationConfiguration?>.Succeeded(found)
+            : Result<IConnectionAssignmentImplementationConfiguration?>.NoValue();
     }
 
-    // The assignment with the connection and folder of its grant; when the grant is gone the connection and folder are not stated.
-    private async Task<ConnectionAssignmentView> ViewOf(IConnectionAssignmentImplementationConfiguration assignment, CancellationToken cancellationToken)
+    // The assignment with the connection and folder of its grant; when the grant is gone the connection and folder are not stated. A grant that could not
+    // be read is not one that is gone, and passes up.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ConnectionAssignmentView>> ViewOf(IConnectionAssignmentImplementationConfiguration assignment, CancellationToken cancellationToken)
     {
         var grant = await _grants.Get(assignment.GrantId, cancellationToken).ConfigureAwait(false);
-        return grant.IsSuccess && grant.Value is { } found
-            ? new ConnectionAssignmentView(assignment.OrganizationId, assignment.Purpose, assignment.GrantId, found.ConnectionName, found.FolderPath, assignment.BaseFolder)
-            : new ConnectionAssignmentView(assignment.OrganizationId, assignment.Purpose, assignment.GrantId, null, null, assignment.BaseFolder);
+        if (grant.IsCancelled)
+            return grant.PassUp<ConnectionAssignmentView>();
+
+        if (grant.IsFailure && !FailureCategory.IsMissing(grant))
+            return grant.PassUp<ConnectionAssignmentView>();
+
+        _ = grant.HasSucceeded(out var found);
+        return Result<ConnectionAssignmentView>.Succeeded(Shown(assignment, found));
     }
+
+    private static ConnectionAssignmentView Shown(IConnectionAssignmentImplementationConfiguration assignment, IConnectionGrantImplementationConfiguration? grant) =>
+        new(assignment.OrganizationId, assignment.Purpose, assignment.GrantId, grant?.ConnectionName, grant?.FolderPath, assignment.BaseFolder);
 }

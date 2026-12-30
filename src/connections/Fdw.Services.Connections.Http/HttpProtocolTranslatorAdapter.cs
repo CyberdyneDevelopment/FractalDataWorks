@@ -6,11 +6,12 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Http;
 
@@ -71,18 +72,32 @@ public sealed class HttpProtocolTranslatorAdapter : IDataCommandTranslator<HttpR
     /// builds a request: every protocol is reached through this adapter, so no HTTP DELETE goes out without a condition by
     /// accident (FDW-3660).
     /// </remarks>
-    public Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand delete
             && string.Equals(command.CommandType, "Delete", StringComparison.Ordinal)
             && DeleteScope.Problem(delete) is { } problem)
         {
-            return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                DeleteScopeLog.Refused(NullLogger<HttpProtocolTranslatorAdapter>.Instance, container.Name, problem)));
+            return Task.FromResult<Result<HttpRequestMessage>>(Failure.From(DeleteScopeLog<HttpProtocolTranslatorAdapter>.Refused(logger.ForOwner<HttpProtocolTranslatorAdapter>(), container.Name, problem)));
         }
+
+        // A protocol sends the whole record, so an update that states only some fields is refused, never sent as if it stated none (FDW-8698).
+        if (string.Equals(command.CommandType, "Update", StringComparison.Ordinal) && UpdateScope.WholeRecordProblem(command) is { } wholeRecord)
+        {
+            return Task.FromResult<Result<HttpRequestMessage>>(Failure.From(UpdateScopeLog<HttpProtocolTranslatorAdapter>.Refused(logger.ForOwner<HttpProtocolTranslatorAdapter>(), container.Name, wholeRecord)));
+        }
+
+        // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which no HTTP protocol has: refused, never sent as a plain read.
+        var claim = QueryClaims.Refused(command, container.Name, "HTTP", logger.ForOwner<HttpProtocolTranslatorAdapter>());
+        if (claim.IsFailure || claim.IsCancelled)
+            return Task.FromResult(claim.PassUp<HttpRequestMessage>());
 
         return _protocol.Translate(command, container, _context, cancellationToken);
     }

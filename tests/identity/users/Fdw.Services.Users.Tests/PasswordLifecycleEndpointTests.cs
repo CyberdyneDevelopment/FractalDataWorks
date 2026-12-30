@@ -15,6 +15,8 @@ using Fdw.Services.Users.Clients.Models;
 using Fdw.Services.Users.Configuration;
 using Fdw.Services.Users.Endpoints;
 using Fdw.Services.Users.Tests.TestSupport;
+using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -40,7 +42,7 @@ public class PasswordLifecycleEndpointTests
     {
         var credentials = new Mock<IUserCredentialService>(MockBehavior.Strict);
         var endpoint = Factory.Create<SetPasswordLogin>(
-            Context(admits: GenericResult<bool>.Success(false)), Store().Provider, credentials.Object);
+            Context(admits: Result<bool>.Succeeded(false)), Store().Provider, credentials.Object);
 
         await endpoint.HandleAsync(new SetPasswordLoginRequest { IdOrName = VendorId.ToString(), InitialPassword = "Initial#Pass1" }, CancellationToken.None);
 
@@ -53,13 +55,13 @@ public class PasswordLifecycleEndpointTests
     {
         var credentials = new Mock<IUserCredentialService>();
         credentials.Setup(c => c.HasCredential(VendorId, "Password", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(false));
+            .ReturnsAsync(Result<bool>.Succeeded(false));
         credentials.Setup(c => c.Store(VendorId, "Password", "Initial#Pass1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         credentials.Setup(c => c.ForcePasswordChange(VendorId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<SetPasswordLogin>(
-            Context(admits: GenericResult<bool>.Success(true)), Store().Provider, credentials.Object);
+            Context(admits: Result<bool>.Succeeded(true)), Store().Provider, credentials.Object);
 
         await endpoint.HandleAsync(new SetPasswordLoginRequest { IdOrName = VendorId.ToString(), InitialPassword = "Initial#Pass1" }, CancellationToken.None);
 
@@ -67,12 +69,48 @@ public class PasswordLifecycleEndpointTests
         credentials.Verify(c => c.Store(VendorId, "Password", "Initial#Pass1", It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    // FDW-4851: the endpoint answered its own Validation code for every failed store, so an outage answered 400. The inner
+    // failure's code now decides the status, and the endpoint's code stands only when the inner failure carries none.
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task SetPasswordLoginAnswersTheStoreFailuresOwnStatus()
+    {
+        var credentials = new Mock<IUserCredentialService>();
+        credentials.Setup(c => c.HasCredential(VendorId, "Password", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<bool>.Succeeded(false));
+        credentials.Setup(c => c.Store(VendorId, "Password", "Initial#Pass1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "vault unreachable", "TEST-71000", "Test")));
+        var endpoint = Factory.Create<SetPasswordLogin>(
+            Context(admits: Result<bool>.Succeeded(true)), Store().Provider, credentials.Object);
+
+        await endpoint.HandleAsync(new SetPasswordLoginRequest { IdOrName = VendorId.ToString(), InitialPassword = "Initial#Pass1" }, CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(502);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task SetPasswordLoginAnswersServerErrorWhenTheStoreFailureCarriesNoCode()
+    {
+        var credentials = new Mock<IUserCredentialService>();
+        credentials.Setup(c => c.HasCredential(VendorId, "Password", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<bool>.Succeeded(false));
+        credentials.Setup(c => c.Store(VendorId, "Password", "Initial#Pass1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage("store failed")));
+        var endpoint = Factory.Create<SetPasswordLogin>(
+            Context(admits: Result<bool>.Succeeded(true)), Store().Provider, credentials.Object);
+
+        await endpoint.HandleAsync(new SetPasswordLoginRequest { IdOrName = VendorId.ToString(), InitialPassword = "Initial#Pass1" }, CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(500);
+    }
+
     [Fact]
     public async Task SetPasswordLoginIssuesNothingWhenAdmissionCannotBeDecided()
     {
         var credentials = new Mock<IUserCredentialService>(MockBehavior.Strict);
         var endpoint = Factory.Create<SetPasswordLogin>(
-            Context(admits: GenericResult<bool>.Failure(new GenericMessage("flows unreadable"))), Store().Provider, credentials.Object);
+            Context(admits: Failure.From(new GenericMessage("flows unreadable"))), Store().Provider, credentials.Object);
 
         await endpoint.HandleAsync(new SetPasswordLoginRequest { IdOrName = VendorId.ToString(), InitialPassword = "Initial#Pass1" }, CancellationToken.None);
 
@@ -87,7 +125,7 @@ public class PasswordLifecycleEndpointTests
     {
         var credentials = new Mock<IUserCredentialService>(MockBehavior.Strict);
         var endpoint = Factory.Create<ResetPassword>(
-            Context(admits: GenericResult<bool>.Success(false)), Store().Provider, credentials.Object);
+            Context(admits: Result<bool>.Succeeded(false)), Store().Provider, credentials.Object);
 
         await endpoint.HandleAsync(new ResetPasswordRequest { IdOrName = VendorId.ToString(), NewPassword = "Reset#Pass123" }, CancellationToken.None);
 
@@ -102,9 +140,9 @@ public class PasswordLifecycleEndpointTests
     {
         var credentials = new Mock<IUserCredentialService>();
         credentials.Setup(c => c.HasCredential(VendorId, "Password", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<bool>.Succeeded(true));
         credentials.Setup(c => c.Remove(VendorId, "Password", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<RemovePasswordLogin>(Context(admits: null), Store().Provider, credentials.Object);
 
         await endpoint.HandleAsync(new UserScopedRequest { IdOrName = VendorId.ToString() }, CancellationToken.None);
@@ -118,7 +156,7 @@ public class PasswordLifecycleEndpointTests
     {
         var credentials = new Mock<IUserCredentialService>();
         credentials.Setup(c => c.HasCredential(VendorId, "Password", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(false));
+            .ReturnsAsync(Result<bool>.Succeeded(false));
         var endpoint = Factory.Create<RemovePasswordLogin>(Context(admits: null), Store().Provider, credentials.Object);
 
         await endpoint.HandleAsync(new UserScopedRequest { IdOrName = VendorId.ToString() }, CancellationToken.None);
@@ -253,16 +291,15 @@ public class PasswordLifecycleEndpointTests
                 [new Claim(Fdw.Claims.Abstractions.ClaimDefinitions.tenantId.Name, Guid.NewGuid().ToString())], "test"));
             var grants = new Mock<Fdw.Services.Authorization.Abstractions.IRoleGrants>();
             grants.Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IReadOnlyList<string> roles, CancellationToken _) => GenericResult<IReadOnlyCollection<string>>.Success(
-                    [.. roles.Select(r => r == "PasswordSignIn" ? "signin:password" : "datasets:read")]));
+                .ReturnsAsync((IReadOnlyList<string> roles, CancellationToken _) => Result<IReadOnlyCollection<string>>.Succeeded([.. roles.Select(r => r == "PasswordSignIn" ? "signin:password" : "datasets:read")]));
             var admission = new Mock<ISignInMethodAdmission>();
             admission.Setup(a => a.MayUse(It.IsAny<IReadOnlyCollection<string>>(), "pwd", It.IsAny<CancellationToken>()))
                 .Callback((IReadOnlyCollection<string> held, string _, CancellationToken _) => onAsked?.Invoke(held))
-                .ReturnsAsync(GenericResult<bool>.Success(admits));
+                .ReturnsAsync(Result<bool>.Succeeded(admits));
             // The grant rule has its own tests; these are about whether the roles admit a password, so it allows.
             var grantRule = new Mock<Fdw.Services.Authorization.Abstractions.IGrantRule>();
             grantRule.Setup(r => r.CanGive(It.IsAny<IReadOnlyList<string>>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             ctx.AddTestServices(s =>
             {
                 s.AddSingleton(grants.Object);
@@ -276,14 +313,15 @@ public class PasswordLifecycleEndpointTests
 
     // Nothing is written on the refused path; only the user provider reads, to find out whether the name is taken.
     private sealed class CreateUser(UserConfigurationProvider users, IUserCredentialService credentials) : CreateUserEndpointBase<CreateUserRequest>(
-        NullLogger.Instance,
+        NullLogger<CreateUserEndpointBase<CreateUserRequest>>.Instance,
         users,
         new UserTenantConfigurationProvider(NullLogger<UserTenantConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "tenant", "UserTenants"),
         new Fdw.Services.Authorization.UserRoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.UserRoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "UserRole"),
-        new Fdw.Services.Authorization.RoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.RoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "Role"),
+        new Fdw.Services.Authorization.RoleConfigurationProvider(NullLogger<Fdw.Services.Authorization.RoleConfigurationProvider>.Instance, NoStore(), "PlatformConfiguration", "authz", "Role",
+            Mock.Of<Fdw.Services.Authorization.IUserRoleConfigurationProvider>(), Mock.Of<Fdw.Services.Authorization.IRolePermissionConfigurationProvider>(),
+            new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object,
+            new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object),
         credentials,
-        Mock.Of<Fdw.Services.Authentication.Abstractions.Methods.IPersonalAccessTokenService>(),
-        Mock.Of<Fdw.Services.Authentication.Abstractions.Methods.IAgentKeyService>(),
         Mock.Of<Fdw.Services.ExternalIdentityProviders.Binding.IExternalIdentityConfigurationProvider>())
     {
         protected override void ConfigureEndpoint()
@@ -303,7 +341,7 @@ public class PasswordLifecycleEndpointTests
             CreatedAt = DateTimeOffset.UtcNow,
         });
 
-    private static Action<DefaultHttpContext> Context(IGenericResult<bool>? admits, bool platformAdmin = true)
+    private static Action<DefaultHttpContext> Context(Result<bool>? admits, bool platformAdmin = true)
         => ctx =>
         {
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
@@ -311,23 +349,30 @@ public class PasswordLifecycleEndpointTests
             roles.Setup(r => r.IsPlatformAdmin(It.IsAny<ClaimsPrincipal>())).Returns(platformAdmin);
             roles.SetupGet(r => r.AdminRoleName).Returns("Admin");
             var admission = new Mock<ISignInMethodAdmission>(MockBehavior.Strict);
-            if (admits is not null)
-                admission.Setup(a => a.MayUse(VendorId, "pwd", It.IsAny<CancellationToken>())).ReturnsAsync(admits);
+            if (admits is { } admitted)
+                admission.Setup(a => a.MayUse(VendorId, "pwd", It.IsAny<CancellationToken>())).ReturnsAsync(admitted);
+            var revocations = new Mock<ITokenRevocationStore>();
+            revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Result.Succeeded());
+            var audit = new Mock<IAdministrativeAudit>();
+            audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             ctx.AddTestServices(s =>
             {
+                s.AddSingleton(revocations.Object);
+                s.AddSingleton(audit.Object);
                 s.AddSingleton(roles.Object);
                 s.AddSingleton(admission.Object);
             });
         };
 
     private sealed class SetPasswordLogin(UserConfigurationProvider users, IUserCredentialService credentials)
-        : SetPasswordLoginEndpointBase(NullLogger.Instance, users, credentials);
+        : SetPasswordLoginEndpointBase(NullLogger<SetPasswordLoginEndpointBase>.Instance, users, credentials);
 
     private sealed class ResetPassword(UserConfigurationProvider users, IUserCredentialService credentials)
-        : ResetPasswordEndpointBase(users, credentials, NullLogger.Instance);
+        : ResetPasswordEndpointBase(users, credentials, NullLogger<ResetPasswordEndpointBase>.Instance);
 
     private sealed class RemovePasswordLogin(UserConfigurationProvider users, IUserCredentialService credentials)
-        : RemovePasswordLoginEndpointBase(NullLogger.Instance, users, credentials);
+        : RemovePasswordLoginEndpointBase(NullLogger<RemovePasswordLoginEndpointBase>.Instance, users, credentials);
 
     private sealed class CreateUserValidator : Endpoints.Validators.CreateUserRequestValidator<CreateUserRequest>;
 }

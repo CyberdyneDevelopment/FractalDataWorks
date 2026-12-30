@@ -15,7 +15,7 @@ public abstract class PauseExecutionEndpointBase : ExecutionRunStateEndpointBase
     /// <summary>
     /// Initializes a new instance of the <see cref="PauseExecutionEndpointBase"/> class.
     /// </summary>
-    protected PauseExecutionEndpointBase(ILogger logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
+    protected PauseExecutionEndpointBase(ILogger<PauseExecutionEndpointBase> logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
         : base(logger, tracker, runControl, userNames)
     {
     }
@@ -24,11 +24,9 @@ public abstract class PauseExecutionEndpointBase : ExecutionRunStateEndpointBase
     public override void Configure()
     {
         Post("/executions/{Id}/pause");
+        // No policy on the route: the right to change a run is the run's type's, so the handler checks it once it has read the run (FDW-9940).
 #if DEVELOP
         AllowAnonymous();
-#else
-        // Why execute, not read: stopping or resuming a run changes it; a read permission never may.
-        Policies("pipelines:execute");
 #endif
         Summary(s =>
         {
@@ -44,7 +42,9 @@ public abstract class PauseExecutionEndpointBase : ExecutionRunStateEndpointBase
     protected override string Verb => "pause";
 
     /// <inheritdoc/>
-    protected override IGenericResult Act(Guid executionId) => RunControl.Pause(executionId);
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    protected override Result Act(Guid executionId) => RunControl.Pause(executionId);
 
     /// <inheritdoc/>
     protected override void Undo(Guid executionId) => RunControl.Resume(executionId);

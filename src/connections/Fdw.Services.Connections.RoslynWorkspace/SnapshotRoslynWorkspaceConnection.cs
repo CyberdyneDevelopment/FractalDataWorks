@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.RoslynWorkspace.Abstractions;
@@ -56,7 +57,7 @@ public sealed class SnapshotRoslynWorkspaceConnection
         _client = client;
         SolutionPath = configuration.SolutionPath;
         Mode = mode;
-        RoslynWorkspaceConnectionLog.Created(_logger, connectionName, mode.Name, configuration.SolutionPath);
+        RoslynWorkspaceConnectionLog<SnapshotRoslynWorkspaceConnection>.Created(_logger, connectionName, mode.Name, configuration.SolutionPath);
     }
 
     /// <inheritdoc />
@@ -64,35 +65,36 @@ public sealed class SnapshotRoslynWorkspaceConnection
         => _nullTranslator;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodes(21000)]
+    protected override Task<Result<T>> Execute<T>(
         IRoslynWorkspaceCommand command,
         IStorageContainer container,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult(
-            GenericResult<T>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+        return Task.FromResult<Result<T>>(
+            Failure.From(RoslynWorkspaceConnectionLog<SnapshotRoslynWorkspaceConnection>.FactoryValidationFailed(
                     _logger, Name,
                     "DataGateway commands are not supported by RoslynWorkspaceConnection in 1.1.1; use IRoslynWorkspaceClient")));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> Execute(
+    [ReturnsResultCodes(21000)]
+    protected override Task<Result> Execute(
         IRoslynWorkspaceCommand command,
         IStorageContainer container,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult<IGenericResult>(
-            GenericResult.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+        return Task.FromResult<Result>(
+            Failure.From(RoslynWorkspaceConnectionLog<SnapshotRoslynWorkspaceConnection>.FactoryValidationFailed(
                     _logger, Name,
                     "DataGateway commands are not supported by RoslynWorkspaceConnection in 1.1.1; use IRoslynWorkspaceClient")));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult> TestConnection(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public override Task<Result> TestConnection(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 
     private sealed class NullRoslynTranslator : IDataCommandTranslator<IRoslynWorkspaceCommand>
@@ -102,15 +104,16 @@ public sealed class SnapshotRoslynWorkspaceConnection
         public string Category => "RoslynWorkspace";
         public string DomainName => "RoslynWorkspace";
 
-        public Task<IGenericResult<IRoslynWorkspaceCommand>> Translate(
+        [ReturnsResultCodes(21000)]
+        public Task<Result<IRoslynWorkspaceCommand>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(
-                GenericResult<IRoslynWorkspaceCommand>.Failure(
-                    RoslynWorkspaceConnectionLog.FactoryValidationFailed(
-                        NullLogger<SnapshotRoslynWorkspaceConnection>.Instance,
+            return Task.FromResult<Result<IRoslynWorkspaceCommand>>(
+                Failure.From(RoslynWorkspaceConnectionLog<NullRoslynTranslator>.FactoryValidationFailed(
+                        logger.ForOwner<NullRoslynTranslator>(),
                         "RoslynWorkspace",
                         "DataGateway commands are not supported in 1.1.1 — use IRoslynWorkspaceClient")));
         }

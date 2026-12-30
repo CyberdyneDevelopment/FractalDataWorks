@@ -31,7 +31,10 @@ public abstract class DestinationFlowComponentBuilderBase : FlowComponentBuilder
     protected abstract LoadUnit? UnitFor(PipelineComponentConfiguration component, ILoadStepKind kind, PipelineLoadStepConfiguration row);
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.LoadKind is not { } loadKindName || component.TruncateFirst is not { } truncateFirst)
         {
@@ -41,13 +44,12 @@ public abstract class DestinationFlowComponentBuilderBase : FlowComponentBuilder
         var kind = LoadStepKinds.ByName(loadKindName);
         if (ReferenceEquals(kind, LoadStepKinds.NotFound))
         {
-            return GenericResult<IFlowComponent>.Failure(
-                GraphLog.ChoiceUnknown(context.Logger, component.Name, "loadKind", loadKindName, nameof(LoadStepKinds)));
+            return Failure.From(GraphLog<FlowBuildContext>.ChoiceUnknown(context.Logger, component.Name, "loadKind", loadKindName, nameof(LoadStepKinds)));
         }
 
-        if (!kind.UsesRows || kind.UsesSourceDataSet)
+        if (!kind.UsesRows)
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.ComponentInvalid(
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(
                 context.Logger, component.Name, component.ComponentType,
                 $"the load kind '{loadKindName}' does not load the rows a component receives"));
         }
@@ -55,7 +57,7 @@ public abstract class DestinationFlowComponentBuilderBase : FlowComponentBuilder
         var kindProblems = TargetKindRules.WriteProblems(component);
         if (kindProblems.Count > 0)
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.ComponentInvalid(
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(
                 context.Logger, component.Name, component.ComponentType, string.Join("; ", kindProblems.Select(problem => problem.Message))));
         }
 
@@ -63,28 +65,66 @@ public abstract class DestinationFlowComponentBuilderBase : FlowComponentBuilder
         if (DestinationOptions.ColumnListsBound(component))
         {
             var lists = DestinationOptions.ColumnLists(component, kind, context.Logger);
-            if (lists.IsFailure)
+            if (!lists.IsSuccess)
             {
-                return lists.ToNewResult<IFlowComponent>();
+                return lists.PassUp<IFlowComponent>();
             }
         }
 
-        var unit = UnitFor(component, kind, DestinationOptions.Row(component, kind))?.WithAddressing(addressing);
-        if (unit is null)
+        var unit = UnitOf(component, kind, context, addressing);
+        if (!unit.HasSucceeded(out var unitValue) || unitValue is null)
         {
-            return MissingSettings.Of(component, context);
-        }
-
-        LoadUnit? truncate = null;
-        if (truncateFirst)
-        {
-            var truncateKind = LoadStepKinds.ByName("Truncate");
-            truncate = UnitFor(component, truncateKind, DestinationOptions.ColumnsRow(component, truncateKind))?.WithAddressing(addressing);
+            return unit.PassUp<IFlowComponent>();
         }
 
         var destination = new FlowLoadDestination(
-            component.Name, context.LoadExecutor, context.PipelineName, unit, truncate, context.Parameters, context.StartedAt, context.Logger, context.Test?.SkipWrites == true);
+            component.Name, context.LoadExecutor, context.PipelineName, unitValue, TruncateFor(component, truncateFirst, addressing), context.StartedAt,
+            context.CommitReportInterval, context.Logger, context.Test?.SkipWrites == true);
         context.Add(destination);
-        return GenericResult<IFlowComponent>.Success(destination);
+        return Result<IFlowComponent>.Succeeded(destination);
+    }
+
+    // The load each batch goes through: the unit of the component's target, at its file when it states one, staging its keys when it must (FDW-4956), and
+    // reporting as many unmatched keys as the run's sample size when it finds rows by key (FDW-4988).
+    [ReturnsResultCodes(20956, 91010)]
+    private Result<LoadUnit> UnitOf(PipelineComponentConfiguration component, ILoadStepKind kind, FlowBuildContext context, LoadAddressing? addressing)
+    {
+        var unit = UnitFor(component, kind, DestinationOptions.Row(component, kind))?.WithAddressing(addressing);
+        if (unit is null)
+        {
+            return MissingSettings.Of(component, context).PassUp<LoadUnit>();
+        }
+
+        var reporting = PipelineLoadValidator.MatchesByKey(unit.Row, kind) ? unit.WithUnmatchedKeySample(context.UnmatchedKeySample) : unit;
+        return Staged(component, context, reporting, addressing);
+    }
+
+    // The truncate that empties the target once before the first batch, when the component replaces it; null when it does not.
+    private LoadUnit? TruncateFor(PipelineComponentConfiguration component, bool truncateFirst, LoadAddressing? addressing)
+    {
+        if (!truncateFirst)
+        {
+            return null;
+        }
+
+        var truncateKind = LoadStepKinds.ByName("Truncate");
+        return UnitFor(component, truncateKind, DestinationOptions.ColumnsRow(component, truncateKind))?.WithAddressing(addressing);
+    }
+
+    // An absent-key soft delete into a database stages its keys under the run's execution id and the component's name (FDW-4956): component names are
+    // unique in a graph, a loop's rounds run one after another and each clears its stage first, and every other run has its own execution id. A file
+    // destination holds its rows instead, as before, and any other load is returned as it is.
+    [ReturnsResultCodes(20956)]
+    private static Result<LoadUnit> Staged(PipelineComponentConfiguration component, FlowBuildContext context, LoadUnit unit, LoadAddressing? addressing)
+    {
+        if (addressing is not null || !DestinationOptions.StagesKeys(component))
+        {
+            return Result<LoadUnit>.Succeeded(unit);
+        }
+
+        return context.ExecutionId == Guid.Empty
+            ? Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(
+                context.Logger, component.Name, component.ComponentType, "an absent-from-source soft delete stages its keys under the run's execution id, and this run has none"))
+            : Result<LoadUnit>.Succeeded(unit.WithStageKey(string.Concat(context.ExecutionId.ToString("N", System.Globalization.CultureInfo.InvariantCulture), "/", component.Name)));
     }
 }

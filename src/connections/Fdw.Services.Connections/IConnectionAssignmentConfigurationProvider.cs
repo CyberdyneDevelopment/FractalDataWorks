@@ -17,7 +17,9 @@ public interface IConnectionAssignmentConfigurationProvider
     /// <param name="replacement">The new assignment, under a name of its own.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success once both are saved, or the failure of the write that did not land.</returns>
-    Task<IGenericResult> Supersede(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Supersede(
         ConnectionAssignmentImplementationConfiguration superseded,
         ConnectionAssignmentImplementationConfiguration replacement,
         CancellationToken cancellationToken = default);

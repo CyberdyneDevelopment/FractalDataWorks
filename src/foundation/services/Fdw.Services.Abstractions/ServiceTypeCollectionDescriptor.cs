@@ -20,6 +20,6 @@ namespace Fdw.ServiceTypes;
 public sealed record ServiceTypeCollectionDescriptor(
     string ServiceCategory,
     Type CollectionType,
-    Func<IHostApplicationBuilder, ILoggerFactory?, bool, bool, IGenericResult<IHostApplicationBuilder>> Configure,
-    Func<IHostApplicationBuilder, ILoggerFactory?, bool, bool, IGenericResult<IHostApplicationBuilder>> Register,
-    Func<IHost, ILoggerFactory?, bool, bool, IGenericResult<IHost>> Initialize) : IServiceTypeCollection;
+    Func<IHostApplicationBuilder, ILoggerFactory?, bool, bool, Result<IHostApplicationBuilder>> Configure,
+    Func<IHostApplicationBuilder, ILoggerFactory?, bool, bool, Result<IHostApplicationBuilder>> Register,
+    Func<IHost, ILoggerFactory?, bool, bool, Result<IHost>> Initialize) : IServiceTypeCollection;

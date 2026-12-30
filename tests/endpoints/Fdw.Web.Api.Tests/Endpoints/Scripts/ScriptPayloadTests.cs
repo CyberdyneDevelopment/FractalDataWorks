@@ -9,6 +9,7 @@ using Fdw.Services.EtlGateway;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Fdw.Services.Pipelines.Endpoints;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Scripts;
 
@@ -39,14 +40,14 @@ public sealed class ScriptPayloadTests
                 calls.Add((store, command));
                 IReadOnlyList<IDictionary<string, object?>> result =
                     [.. Enumerable.Range(0, rows).Select(i => (IDictionary<string, object?>)new Dictionary<string, object?> { ["Id"] = i })];
-                return Task.FromResult<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>>(
-                    GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(result));
+                return Task.FromResult<Result<IReadOnlyList<IDictionary<string, object?>>>>(
+                    Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(result));
             });
         mock.Setup(g => g.Execute<int>(It.IsAny<IScriptedDataCommand<int>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns((IScriptedDataCommand<int> command, string store, CancellationToken token) =>
             {
                 calls.Add((store, command));
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(affected));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(affected));
             });
         return (mock.Object, calls);
     }
@@ -79,12 +80,12 @@ public sealed class ScriptPayloadTests
     [Trait("Category", "DataIntegrity")]
     public void WhatASaveReadsIsWhatAReadWrites()
     {
-        var read = ScriptPayloadReader.Read(Sample(), System.Guid.CreateVersion7());
+        var read = ScriptPayloadReader.Read(Sample(), System.Guid.CreateVersion7(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Domain.ShouldBe("Script");
-        read.Value.Implementation.ShouldBe("Sql");
-        var written = ScriptPayloadWriter.Write(read.Value);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Domain.ShouldBe("Script");
+        readValue.Implementation.ShouldBe("Sql");
+        var written = ScriptPayloadWriter.Write(readValue);
         written.Name.ShouldBe("SeasonGames");
         written.Connection.ShouldBe("Warehouse");
         written.Kind.ShouldBe("Query");
@@ -98,7 +99,7 @@ public sealed class ScriptPayloadTests
     [Trait("Category", "DataIntegrity")]
     public void ADraftThatIsNotSoundIsRefusedWhole()
     {
-        var read = ScriptPayloadReader.Read(new ScriptPayload { Name = "X" }, System.Guid.CreateVersion7());
+        var read = ScriptPayloadReader.Read(new ScriptPayload { Name = "X" }, System.Guid.CreateVersion7(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("data store");
@@ -113,10 +114,10 @@ public sealed class ScriptPayloadTests
 
         var ran = await new ScriptService(gateway).Run(Sample(), new ScriptRunPayload { Values = { ["Season"] = "2024" }, MaxRows = 10 }, TestContext.Current.CancellationToken);
 
-        ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
-        ran.Value!.Rows!.Count.ShouldBe(3);
-        ran.Value.HasMore.ShouldBe(false);
-        ran.Value.Columns.ShouldNotBeNull().Select(column => (column.Name, column.Type)).ShouldBe([("Id", "Int32")]);
+        ran.HasSucceeded(out var ranValue).ShouldBeTrue(ran.CurrentMessage);
+        ranValue!.Rows!.Count.ShouldBe(3);
+        ranValue.HasMore.ShouldBe(false);
+        ranValue.Columns.ShouldNotBeNull().Select(column => (column.Name, column.Type)).ShouldBe([("Id", "Int32")]);
         var (store, command) = calls.ShouldHaveSingleItem();
         store.ShouldBe("Warehouse");
         var read = command.ShouldBeOfType<ScriptReadCommand>();
@@ -133,8 +134,8 @@ public sealed class ScriptPayloadTests
 
         var ran = await new ScriptService(gateway).Run(Sample(), new ScriptRunPayload { Values = { ["Season"] = "2024" }, MaxRows = 3 }, TestContext.Current.CancellationToken);
 
-        ran.Value!.Rows!.Count.ShouldBe(3);
-        ran.Value.HasMore.ShouldBe(true);
+        ran.ShouldHaveSucceeded()!.Rows!.Count.ShouldBe(3);
+        ran.ShouldHaveSucceeded().HasMore.ShouldBe(true);
     }
 
     [Fact]
@@ -161,7 +162,7 @@ public sealed class ScriptPayloadTests
         var ran = await new ScriptService(gateway).Run(script, new ScriptRunPayload(), TestContext.Current.CancellationToken);
         var withMostRows = await new ScriptService(gateway).Run(script, new ScriptRunPayload { MaxRows = 5 }, TestContext.Current.CancellationToken);
 
-        ran.Value!.RowsAffected.ShouldBe(7);
+        ran.ShouldHaveSucceeded()!.RowsAffected.ShouldBe(7);
         calls.ShouldHaveSingleItem().Command.ShouldBeOfType<ScriptRunCommand>();
         withMostRows.IsFailure.ShouldBeTrue();
     }
@@ -193,7 +194,7 @@ public sealed class ScriptPayloadTests
         var ran = await new ScriptService(gateway).Run(
             Sample(), new ScriptRunPayload { Values = new Dictionary<string, string?> { ["season"] = "2024" }, MaxRows = 5 }, TestContext.Current.CancellationToken);
 
-        ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
+        ran.HasSucceeded(out _).ShouldBeTrue(ran.CurrentMessage);
         calls.ShouldHaveSingleItem().Command.ShouldBeOfType<ScriptReadCommand>().Parameters.ShouldBe([new ScriptParameter("Season", 2024)]);
     }
 

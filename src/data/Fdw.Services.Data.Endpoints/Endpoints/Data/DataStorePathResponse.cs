@@ -6,7 +6,7 @@ namespace Fdw.Services.Data.Endpoints;
 /// <summary>
 /// DTO representing a data path (schema) within a data store.
 /// </summary>
-public class DataStorePathResponse
+public class DataStorePathResponse : IDataStoreItemOwnerAnswer
 {
     /// <summary>Gets or sets the path identifier.</summary>
     public Guid Id { get; set; }
@@ -38,4 +38,19 @@ public class DataStorePathResponse
 
     /// <summary>Gets or sets the containers within this path.</summary>
     public IList<DataStoreContainerResponse> Containers { get; set; } = [];
+
+    /// <inheritdoc />
+    public DataStoreItemOwnerResponse? Owner { get; set; }
+
+    /// <inheritdoc />
+    public bool MaySetOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool MayReleaseOwner { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeByOverride { get; set; }
+
+    /// <inheritdoc />
+    public bool OwnerChangeRecorded { get; set; }
 }

@@ -9,8 +9,9 @@ namespace Fdw.SignalR;
 /// MessageLogging class for SignalR broadcast operations.
 /// EventId range: 9100-9199
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SIGNALR2")]
-public static partial class SignalRLog
+public static partial class SignalRLog<T>
 {
     // ========================================================================
     // Broadcast Operations (EventId 9100-9119)
@@ -24,7 +25,7 @@ public static partial class SignalRLog
         Level = LogLevel.Debug,
         Message = "Broadcaster {broadcasterName} starting broadcast of {eventName} to {groupCount} groups")]
     public static partial IGenericMessage BroadcastStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string broadcasterName,
         string eventName,
         int groupCount);
@@ -37,7 +38,7 @@ public static partial class SignalRLog
         Level = LogLevel.Debug,
         Message = "Broadcaster {broadcasterName} completed broadcast of {eventName} to {groupCount} groups")]
     public static partial IGenericMessage BroadcastCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string broadcasterName,
         string eventName,
         int groupCount);
@@ -50,7 +51,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Broadcaster {broadcasterName} failed to broadcast {eventName}: {errorMessage}")]
     public static partial IGenericMessage BroadcastFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string broadcasterName,
         string eventName,
         string errorMessage);
@@ -63,7 +64,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Broadcaster {broadcasterName} failed to broadcast {eventName}")]
     public static partial IGenericMessage BroadcastFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string broadcasterName,
         string eventName);
@@ -76,7 +77,7 @@ public static partial class SignalRLog
         Level = LogLevel.Debug,
         Message = "Broadcaster {broadcasterName} starting broadcast of {eventName} to all clients")]
     public static partial IGenericMessage BroadcastToAllStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string broadcasterName,
         string eventName);
 
@@ -88,7 +89,7 @@ public static partial class SignalRLog
         Level = LogLevel.Debug,
         Message = "Broadcaster {broadcasterName} completed broadcast of {eventName} to all clients")]
     public static partial IGenericMessage BroadcastToAllCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string broadcasterName,
         string eventName);
 
@@ -104,7 +105,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Client {connectionId} connected to hub {hubName}")]
     public static partial IGenericMessage ClientConnected(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string hubName);
 
@@ -116,7 +117,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Client {connectionId} disconnected from hub {hubName}")]
     public static partial IGenericMessage ClientDisconnected(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string hubName);
 
@@ -128,7 +129,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Client {connectionId} disconnected from hub {hubName} with error: {errorMessage}")]
     public static partial IGenericMessage ClientDisconnectedWithError(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string hubName,
         string errorMessage);
@@ -145,7 +146,7 @@ public static partial class SignalRLog
         Level = LogLevel.Debug,
         Message = "Client {connectionId} joined group {groupName}")]
     public static partial IGenericMessage ClientJoinedGroup(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string groupName);
 
@@ -157,7 +158,7 @@ public static partial class SignalRLog
         Level = LogLevel.Debug,
         Message = "Client {connectionId} left group {groupName}")]
     public static partial IGenericMessage ClientLeftGroup(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string groupName);
 
@@ -173,7 +174,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Registered broadcaster {broadcasterType} for hub {hubType}")]
     public static partial IGenericMessage BroadcasterRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string broadcasterType,
         string hubType);
 
@@ -189,7 +190,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Registering services for {hubCount} real-time hub(s)")]
     public static partial IGenericMessage RealTimeHubsRegistering(
-        ILogger logger,
+        ILogger<T> logger,
         int hubCount);
 
     /// <summary>
@@ -200,7 +201,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Registered services for real-time hub {hubName} ({hubType}) at {route}")]
     public static partial IGenericMessage RealTimeHubServicesRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string hubName,
         string hubType,
         string route);
@@ -213,7 +214,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Registered services for {hubCount} real-time hub(s)")]
     public static partial IGenericMessage RealTimeHubsRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         int hubCount);
 
     /// <summary>
@@ -224,7 +225,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Mapping {hubCount} real-time hub endpoint(s)")]
     public static partial IGenericMessage RealTimeHubsMapping(
-        ILogger logger,
+        ILogger<T> logger,
         int hubCount);
 
     /// <summary>
@@ -236,7 +237,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Real-time hub endpoints were already mapped; skipping a second Map() call")]
     public static partial IGenericMessage RealTimeHubsAlreadyMapped(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logs when a single real-time hub endpoint is mapped.
@@ -246,7 +247,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Mapped real-time hub {hubName} ({hubType}) at {route}")]
     public static partial IGenericMessage RealTimeHubMapped(
-        ILogger logger,
+        ILogger<T> logger,
         string hubName,
         string hubType,
         string route);
@@ -259,7 +260,7 @@ public static partial class SignalRLog
         Level = LogLevel.Information,
         Message = "Mapped {hubCount} real-time hub endpoint(s)")]
     public static partial IGenericMessage RealTimeHubsMapped(
-        ILogger logger,
+        ILogger<T> logger,
         int hubCount);
 
     // ========================================================================
@@ -274,7 +275,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Connection {connectionId} on hub {hubName} sent an empty subscription scope; ignored")]
     public static partial IGenericMessage SubscriptionRejectedEmptyScope(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string hubName);
 
@@ -286,7 +287,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Connection {connectionId} on hub {hubName} not authorized to subscribe to {scopeKey}; ignored")]
     public static partial IGenericMessage SubscriptionRejectedNotAuthorized(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string hubName,
         string scopeKey);
@@ -300,7 +301,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Connection {connectionId} on hub {hubName} has no authenticated identity; skipping scoped auto-join")]
     public static partial IGenericMessage HubIdentityMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string hubName);
 
@@ -313,7 +314,7 @@ public static partial class SignalRLog
         Level = LogLevel.Warning,
         Message = "Connection {connectionId} on hub {hubName} has no orgId claim; skipping org firehose auto-join")]
     public static partial IGenericMessage HubOrgClaimMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string connectionId,
         string hubName);
 }

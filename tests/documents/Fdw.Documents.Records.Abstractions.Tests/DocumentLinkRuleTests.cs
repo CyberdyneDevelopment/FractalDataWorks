@@ -2,6 +2,7 @@ using Fdw.Documents.Records.Abstractions.Definitions;
 using Fdw.Documents.Records.Abstractions.Links;
 using Fdw.Documents.Records.Abstractions.Results;
 using Fdw.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Documents.Records.Abstractions.Tests;
 
@@ -33,20 +34,20 @@ public sealed class DocumentLinkRuleTests
     {
         public int ExistsAsked { get; private set; }
 
-        public Task<IGenericResult<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IReadOnlyList<string>>.Success([LinkTargetKinds.Document, LinkTargetKinds.Record, "Site"]));
+        public Task<Result<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IReadOnlyList<string>>.Succeeded([LinkTargetKinds.Document, LinkTargetKinds.Record, "Site"]));
 
-        public Task<IGenericResult<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
+        public Task<Result<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
         {
             ExistsAsked++;
-            return Task.FromResult(GenericResult<bool>.Success(organizationId == Finance && present.Contains(targetId)));
+            return Task.FromResult(Result<bool>.Succeeded(organizationId == Finance && present.Contains(targetId)));
         }
     }
 
     private static readonly IReadOnlyList<ILinkKindDefinition> Kinds = [new LinkKind("Replaces"), new LinkKind("Supersedes", Rayburn)];
 
-    private static Task<IGenericResult> Check(Link link, Targets targets) =>
-        DocumentLinkRule.Check(link, Rayburn, Kinds, targets, TestContext.Current.CancellationToken);
+    private static Task<Result> Check(Link link, Targets targets) =>
+        DocumentLinkRule.Check(link, Rayburn, Kinds, targets, NullLogger.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -117,7 +118,7 @@ public sealed class DocumentLinkRuleTests
         IReadOnlyList<ILinkKindDefinition> kinds = [new LinkKind("Replaces", Locked: true), new LinkKind("Replaces", Rayburn, Finance)];
 
         var result = await DocumentLinkRule.Check(
-            new Link(Guid.CreateVersion7(), "Replaces", "Site", Site), Rayburn, kinds, new Targets(Site), TestContext.Current.CancellationToken);
+            new Link(Guid.CreateVersion7(), "Replaces", "Site", Site), Rayburn, kinds, new Targets(Site), NullLogger.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
     }

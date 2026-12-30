@@ -38,7 +38,8 @@ public class CalculationConfigurationProviderTests
         var domain = new CalculationConfigurationProvider(
             NullLogger<CalculationConfigurationProvider>.Instance,
             GatewayProviderFor(gateway),
-            "PlatformConfiguration", "calc", "CalculationEntity", new Fdw.Services.Configuration.UnavailablePlacement());
+            "PlatformConfiguration", "calc", "CalculationEntity", new Fdw.Services.Configuration.UnavailablePlacement(),
+            TestSupport.DescriptionDoubles.Writer(), TestSupport.DescriptionDoubles.Reader(), TestSupport.DescriptionDoubles.Queries());
 
         // Registered exactly as DefaultCalculationServiceType registers it.
         domain.Register("Windowed", new WindowedCalculationConfigurationProvider(
@@ -48,8 +49,8 @@ public class CalculationConfigurationProviderTests
 
         var result = await domain.Get(EntityId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var windowed = result.Value.ShouldBeOfType<WindowedCalculationConfiguration>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var windowed = resultValue.ShouldBeOfType<WindowedCalculationConfiguration>();
         windowed.TargetField.ShouldBe("WeightLbs");
         windowed.Inputs.Count.ShouldBe(2);
         windowed.Steps.Count.ShouldBe(1);
@@ -161,52 +162,62 @@ public class CalculationConfigurationProviderTests
 
         public IReadOnlyList<IDataStore> DataStores => _stores;
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        /// <inheritdoc/>
+        public Guid? SystemContextTenant => null;
+
+        /// <inheritdoc/>
+        public Guid? ActiveTenant => null;
+
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             if (typeof(T) == typeof(IEnumerable<CalculationEntityDomainConfiguration>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)_rows.AsEnumerable()));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)_rows.AsEnumerable()));
             if (typeof(T) == typeof(IEnumerable<WindowedCalculationConfiguration>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)_windowed.AsEnumerable()));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)_windowed.AsEnumerable()));
             if (typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>))
             {
                 var held = Rows.GetValueOrDefault(target.Container) ?? [];
                 var selected = held.Where(row => Selected(command, row)).Select(row => new Dictionary<string, object?>(row, StringComparer.Ordinal)).ToList();
-                return Task.FromResult(GenericResult<T>.Success((T)(object)selected));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)selected));
             }
 
-            return Task.FromResult(GenericResult<T>.Success((T)(object)Array.Empty<object>().AsEnumerable()));
+            return Task.FromResult(Result<T>.Succeeded((T)(object)Array.Empty<object>().AsEnumerable()));
         }
 
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
         {
             if (rowType == typeof(WindowedCalculationInputConfiguration))
-                return Task.FromResult(GenericResult<IEnumerable<object>>.Success(_inputs.Cast<object>()));
+                return Task.FromResult(Result<IEnumerable<object>>.Succeeded(_inputs.Cast<object>()));
             if (rowType == typeof(WindowedCalculationStepConfiguration))
-                return Task.FromResult(GenericResult<IEnumerable<object>>.Success(_steps.Cast<object>()));
+                return Task.FromResult(Result<IEnumerable<object>>.Succeeded(_steps.Cast<object>()));
             if (rowType == typeof(WindowedCalculationStepFieldConfiguration))
-                return Task.FromResult(GenericResult<IEnumerable<object>>.Success(_fields.Cast<object>()));
+                return Task.FromResult(Result<IEnumerable<object>>.Succeeded(_fields.Cast<object>()));
             if (rowType == typeof(WindowedCalculationStepOperandConfiguration))
-                return Task.FromResult(GenericResult<IEnumerable<object>>.Success(_operands.Cast<object>()));
-            return Task.FromResult(GenericResult<IEnumerable<object>>.Success(Enumerable.Empty<object>()));
+                return Task.FromResult(Result<IEnumerable<object>>.Succeeded(_operands.Cast<object>()));
+            return Task.FromResult(Result<IEnumerable<object>>.Succeeded(Enumerable.Empty<object>()));
         }
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result>(Result.Succeeded());
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("DataSet routing not used in this test")));
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("DataSet routing not used in this test")));
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IDataGatewayTransaction>.Failure(new GenericMessage("Transactions not used in this test")));
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("Vectorized commands not used in this test")));
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+            => throw new System.NotImplementedException();
+
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<IDataGatewayTransaction>>(Failure.From(new GenericMessage("Transactions not used in this test")));
+
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("Vectorized commands not used in this test")));
 
         private static IDataStore BuildTree()
         {
@@ -259,7 +270,7 @@ public class CalculationConfigurationProviderTests
                         .Select(k => new ReferencingKeyBinding(k, child))),
                 ];
                 Mock.Get(owner).Setup(x => x.ReferencingKeys).Returns(
-                    GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
+                    Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing));
             }
 
             var path = new Mock<IDataNodePath>();
@@ -268,7 +279,7 @@ public class CalculationConfigurationProviderTests
             path.Setup(p => p.Container(It.IsAny<string>())).Returns((string n) =>
             {
                 var c = containers.FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.Ordinal));
-                return c is null ? GenericResult<IDataContainer>.Failure(new GenericMessage("nf")) : GenericResult<IDataContainer>.Success(c);
+                return c is null ? Failure.From(new GenericMessage("nf")) : Result<IDataContainer>.Succeeded(c);
             });
             foreach (var c in containers)
                 Mock.Get(c).Setup(x => x.Parent).Returns(path.Object);
@@ -278,8 +289,8 @@ public class CalculationConfigurationProviderTests
             store.Setup(s => s.Paths).Returns(new List<IDataNodePath> { path.Object });
             store.Setup(s => s.Path(It.IsAny<string>())).Returns((string n) =>
                 string.Equals(n, "calc", StringComparison.Ordinal)
-                    ? GenericResult<IDataNodePath>.Success(path.Object)
-                    : GenericResult<IDataNodePath>.Failure(new GenericMessage("nf")));
+                    ? Result<IDataNodePath>.Succeeded(path.Object)
+                    : Failure.From(new GenericMessage("nf")));
             return store.Object;
         }
 
@@ -290,7 +301,7 @@ public class CalculationConfigurationProviderTests
             c.Setup(x => x.Keys).Returns(keys ?? new List<IContainerKey>());
             c.Setup(x => x.Nodes).Returns(new List<IDataNode>());
             c.Setup(x => x.ReferencingKeys).Returns(
-                GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(new List<ReferencingKeyBinding>()));
+                Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(new List<ReferencingKeyBinding>()));
             return c.Object;
         }
 
@@ -332,10 +343,10 @@ public class CalculationConfigurationProviderTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
     }
 
@@ -350,9 +361,9 @@ public class CalculationConfigurationProviderTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 }

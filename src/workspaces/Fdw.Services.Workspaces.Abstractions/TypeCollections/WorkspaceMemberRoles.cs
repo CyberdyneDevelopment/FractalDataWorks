@@ -4,13 +4,10 @@ using Fdw.Collections.Attributes;
 
 namespace Fdw.Services.Workspaces.Abstractions;
 
-/// <summary>The roles a person can hold in a workspace.</summary>
+/// <summary>The roles every workspace has: Owner and Steward, which hold every right.</summary>
 /// <remarks>
-/// A closed set, like the lifecycle collections and unlike WorkspaceResourceKinds: a role describes
-/// what the workspaces domain lets someone do, so a role contributed by another package would be a
-/// name with no behaviour behind it. Enforced by the CHECK constraint on
-/// workspace.WorkspaceMember.MemberRole; this collection is what the write path validates against, so
-/// a bad value is refused by name rather than as a constraint violation.
+/// They are code so that a workspace always has someone who can put it right. Every other role is a row of the workspace (<c>workspace.WorkspaceRole</c>), copied from the
+/// template it was made from, and a workspace may not state a role with one of these names. A name that is neither grants nothing.
 /// </remarks>
 [ExcludeFromCodeCoverage]
 [TypeCollection(typeof(WorkspaceMemberRoleBase), typeof(IWorkspaceMemberRole), typeof(WorkspaceMemberRoles))]

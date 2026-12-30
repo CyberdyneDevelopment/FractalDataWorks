@@ -17,7 +17,7 @@ public sealed class IntervalStartTimeInvalidCode : SchedulingResultCodeBase
     public IntervalStartTimeInvalidCode()
         : base(21002, "IntervalStartTimeInvalid",
             ResultSeverities.ByName("Error"),
-            "Start time must be a valid DateTime if provided for Interval triggers",
+            "Start time must be a valid DateTime if provided for Interval triggers, and one without a time zone offset requires the trigger's time zone",
             isRetryable: false)
     {
     }

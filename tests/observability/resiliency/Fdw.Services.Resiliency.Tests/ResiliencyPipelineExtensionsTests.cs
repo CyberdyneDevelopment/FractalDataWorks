@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -14,7 +15,6 @@ namespace Fdw.Services.Resiliency.Tests;
 /// <summary>
 /// Unit tests for ResiliencyPipelineExtensions.
 /// </summary>
-[Collection(nameof(ResiliencyTestCollection))]
 public sealed class ResiliencyPipelineExtensionsTests
 {
     private readonly Mock<ILogger> _loggerMock;
@@ -40,7 +40,7 @@ public sealed class ResiliencyPipelineExtensionsTests
         var policy = ResiliencyPolicies.ByName("Database");
 
         // Act
-        var pipeline = policy.Create("TestOperation");
+        var pipeline = policy.Create<ResiliencyPipelineExtensionsTests>("TestOperation");
 
         // Assert
         pipeline.ShouldNotBeNull();
@@ -55,7 +55,7 @@ public sealed class ResiliencyPipelineExtensionsTests
         var policy = ResiliencyPolicies.ByName("Database");
 
         // Act
-        var pipeline = policy.Create("TestOperation", _loggerMock.Object);
+        var pipeline = policy.Create("TestOperation", _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>());
 
         // Assert
         pipeline.ShouldNotBeNull();
@@ -70,22 +70,10 @@ public sealed class ResiliencyPipelineExtensionsTests
         var policy = ResiliencyPolicies.ByName("Database");
 
         // Act
-        var pipeline = policy.Create("TestOperation", _loggerMock.Object);
+        var pipeline = policy.Create("TestOperation", _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>());
 
         // Assert
         pipeline.ShouldNotBeNull();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void CreatePipelineThrowsForNullPolicy()
-    {
-        // Arrange
-        IResiliencyPolicy? policy = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => policy!.Create("TestOperation"));
     }
 
     [Fact]
@@ -97,7 +85,7 @@ public sealed class ResiliencyPipelineExtensionsTests
         var policy = ResiliencyPolicies.ByName("HttpClient");
 
         // Act
-        var pipeline = policy.CreatePipeline<string>("TestOperation");
+        var pipeline = policy.CreatePipeline<string, ResiliencyPipelineExtensionsTests>("TestOperation");
 
         // Assert
         pipeline.ShouldNotBeNull();
@@ -112,22 +100,10 @@ public sealed class ResiliencyPipelineExtensionsTests
         var policy = ResiliencyPolicies.ByName("HttpClient");
 
         // Act
-        var pipeline = policy.CreatePipeline<int>("TestOperation", _loggerMock.Object);
+        var pipeline = policy.CreatePipeline<int, ResiliencyPipelineExtensionsTests>("TestOperation", _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>());
 
         // Assert
         pipeline.ShouldNotBeNull();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void CreateGenericPipelineThrowsForNullPolicy()
-    {
-        // Arrange
-        IResiliencyPolicy? policy = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => policy!.CreatePipeline<string>("TestOperation"));
     }
 
     [Fact]
@@ -139,15 +115,15 @@ public sealed class ResiliencyPipelineExtensionsTests
         var policy = ResiliencyPolicies.ByName("Simple");
 
         // Act
-        var result = await policy.Execute<string>(
+        var result = await policy.Execute<string, ResiliencyPipelineExtensionsTests>(
             _ => Task.FromResult("success"),
             "TestOperation",
-            _loggerMock.Object,
+            _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>(),
             cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("success");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("success");
     }
 
     [Fact]
@@ -167,64 +143,12 @@ public sealed class ResiliencyPipelineExtensionsTests
                 return Task.CompletedTask;
             },
             "TestOperation",
-            _loggerMock.Object,
+            _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>(),
             cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
         executed.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public async Task ExecuteThrowsForNullPolicy()
-    {
-        // Arrange
-        IResiliencyPolicy? policy = null;
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await policy!.Execute<string>(_ => Task.FromResult("test"), "TestOperation"));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public async Task ExecuteThrowsForNullOperation()
-    {
-        // Arrange
-        var policy = ResiliencyPolicies.ByName("Simple");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await policy.Execute<string>(null!, "TestOperation"));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public async Task ExecuteWithoutResultThrowsForNullPolicy()
-    {
-        // Arrange
-        IResiliencyPolicy? policy = null;
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await policy!.Execute(_ => Task.CompletedTask, "TestOperation"));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public async Task ExecuteWithoutResultThrowsForNullOperation()
-    {
-        // Arrange
-        var policy = ResiliencyPolicies.ByName("Simple");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await policy.Execute((Func<CancellationToken, Task>)null!, "TestOperation"));
     }
 
     [Fact]
@@ -237,14 +161,14 @@ public sealed class ResiliencyPipelineExtensionsTests
         var attemptCount = 0;
 
         // Act
-        var result = await policy.Execute<string>(
+        var result = await policy.Execute<string, ResiliencyPipelineExtensionsTests>(
             _ =>
             {
                 attemptCount++;
                 throw new InvalidOperationException("Test failure");
             },
             "TestOperation",
-            _loggerMock.Object,
+            _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>(),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -264,10 +188,10 @@ public sealed class ResiliencyPipelineExtensionsTests
         var customOperationName = "CustomTestOperation";
 
         // Act
-        var result = await policy.Execute<string>(
+        var result = await policy.Execute<string, ResiliencyPipelineExtensionsTests>(
             _ => Task.FromResult("success"),
             customOperationName,
-            _loggerMock.Object,
+            _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>(),
             TestContext.Current.CancellationToken);
 
         // Assert
@@ -285,7 +209,7 @@ public sealed class ResiliencyPipelineExtensionsTests
         await cts.CancelAsync();
 
         // Act
-        var result = await policy.Execute<string>(
+        var result = await policy.Execute<string, ResiliencyPipelineExtensionsTests>(
             async ct =>
             {
                 ct.ThrowIfCancellationRequested();
@@ -293,7 +217,7 @@ public sealed class ResiliencyPipelineExtensionsTests
                 return "test";
             },
             "TestOperation",
-            _loggerMock.Object,
+            _loggerMock.Object.ForOwner<ResiliencyPipelineExtensionsTests>(),
             cancellationToken: cts.Token);
 
         // Assert - when cancellation is requested before execution, it returns failure
@@ -310,8 +234,8 @@ public sealed class ResiliencyPipelineExtensionsTests
         var httpPolicy = ResiliencyPolicies.ByName("HttpClient");
 
         // Act
-        var databasePipeline = databasePolicy.Create("TestOperation");
-        var httpPipeline = httpPolicy.Create("TestOperation");
+        var databasePipeline = databasePolicy.Create<ResiliencyPipelineExtensionsTests>("TestOperation");
+        var httpPipeline = httpPolicy.Create<ResiliencyPipelineExtensionsTests>("TestOperation");
 
         // Assert
         databasePipeline.ShouldNotBeNull();

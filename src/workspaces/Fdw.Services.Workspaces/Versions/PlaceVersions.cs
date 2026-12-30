@@ -21,12 +21,10 @@ namespace Fdw.Services.Workspaces;
 /// </summary>
 public static class PlaceVersions
 {
-    /// <summary>The most versions of one definition that are read; a definition has at most one per place.</summary>
-    public const int MaxVersions = 1000;
-
     /// <summary>Lists the versions of one definition at the places the caller may read.</summary>
     /// <typeparam name="TRow">The domain row of a version.</typeparam>
     /// <typeparam name="TPayload">What a version says.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="source">Where the versions are read from.</param>
     /// <param name="ancestry">Says which places are at or above a place.</param>
     /// <param name="authority">Says whether the caller holds a right at a place.</param>
@@ -37,13 +35,16 @@ public static class PlaceVersions
     /// <param name="payloadOf">Reads what a version row says.</param>
     /// <param name="origin">The place the caller reads at.</param>
     /// <param name="readRight">The right that lets the caller read a version at a place.</param>
+    /// <param name="maxVersions">The most versions one read holds, as the place option's registration resolved it (<see cref="PlaceVersionLimits"/>, FDW-7104).</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// The versions, nearest the caller first; a place the caller may not read, and a place that holds no version, are absent. Or the failure when the
     /// place is not in the caller's tenant or a read failed.
     /// </returns>
-    public static async Task<IGenericResult<IReadOnlyList<PlaceVersion<TPayload>>>> Entries<TRow, TPayload>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<PlaceVersion<TPayload>>>> Entries<TRow, TPayload, TOwner>(
         VersionSource<TRow> source,
         IPlaceAncestry ancestry,
         IScopeAuthority authority,
@@ -54,20 +55,21 @@ public static class PlaceVersions
         Func<TRow, TPayload> payloadOf,
         CallerPlace origin,
         string readRight,
-        ILogger logger,
+        int maxVersions,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
         where TRow : class, IDomainConfiguration
     {
         var steps = await CallerPlaces.Above(ancestry, origin, logger, cancellationToken).ConfigureAwait(false);
-        if (steps.IsFailure || steps.Value is not { } places)
+        if (!steps.HasSucceeded(out var stepsValue) || stepsValue is not { } places)
         {
-            return steps.ToNewResult<IReadOnlyList<PlaceVersion<TPayload>>>();
+            return steps.PassUp<IReadOnlyList<PlaceVersion<TPayload>>>();
         }
 
-        var held = await Held(source, new FilterExpression { Root = Node(source.BaseIdProperty, "Equal", baseId) }, MaxVersions, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is not { } rows)
+        var held = await Held(source, new FilterExpression { Root = Node(source.BaseIdProperty, "Equal", baseId) }, maxVersions, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is not { } rows)
         {
-            return held.ToNewResult<IReadOnlyList<PlaceVersion<TPayload>>>();
+            return held.PassUp<IReadOnlyList<PlaceVersion<TPayload>>>();
         }
 
         var entries = new List<PlaceVersion<TPayload>>();
@@ -95,15 +97,15 @@ public static class PlaceVersions
             }
 
             var label = await LabelOf(names, definitionName, step, isBase, cancellationToken).ConfigureAwait(false);
-            if (label.IsFailure || label.Value is not { } shown)
+            if (!label.HasSucceeded(out var labelValue) || labelValue is not { } shown)
             {
-                return label.ToNewResult<IReadOnlyList<PlaceVersion<TPayload>>>();
+                return label.PassUp<IReadOnlyList<PlaceVersion<TPayload>>>();
             }
 
             entries.Add(new PlaceVersion<TPayload>(step.Kind, step.Id, step.Depth, payload, shown, isBase, entries.Count == 0));
         }
 
-        return GenericResult<IReadOnlyList<PlaceVersion<TPayload>>>.Success(entries);
+        return Result<IReadOnlyList<PlaceVersion<TPayload>>>.Succeeded(entries);
     }
 
     /// <summary>
@@ -111,6 +113,7 @@ public static class PlaceVersions
     /// the page are read in one query, narrowed to those definitions and to the places the caller may read, so the cost of a page does not grow with it.
     /// </summary>
     /// <typeparam name="TRow">The domain row of a version.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="source">Where the versions are read from.</param>
     /// <param name="ancestry">Says which places are at or above a place.</param>
     /// <param name="authority">Says whether the caller holds a right at a place.</param>
@@ -120,27 +123,29 @@ public static class PlaceVersions
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The count of each definition, or the failure when the place is not in the caller's tenant or a read failed.</returns>
-    public static async Task<IGenericResult<IReadOnlyDictionary<Guid, int>>> Counts<TRow>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyDictionary<Guid, int>>> Counts<TRow, TOwner>(
         VersionSource<TRow> source,
         IPlaceAncestry ancestry,
         IScopeAuthority authority,
         IReadOnlyList<Guid> baseIds,
         CallerPlace origin,
         string readRight,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
         where TRow : class, IDomainConfiguration
     {
         var counts = baseIds.ToDictionary(id => id, _ => 1);
         if (baseIds.Count == 0)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, int>>.Success(counts);
+            return Result<IReadOnlyDictionary<Guid, int>>.Succeeded(counts);
         }
 
         var steps = await CallerPlaces.Above(ancestry, origin, logger, cancellationToken).ConfigureAwait(false);
-        if (steps.IsFailure || steps.Value is not { } places)
+        if (!steps.HasSucceeded(out var stepsValue) || stepsValue is not { } places)
         {
-            return steps.ToNewResult<IReadOnlyDictionary<Guid, int>>();
+            return steps.PassUp<IReadOnlyDictionary<Guid, int>>();
         }
 
         // The tenant's version is the definition itself, which every count already holds; a version is held at an organization or a workspace.
@@ -156,7 +161,7 @@ public static class PlaceVersions
 
         if (readable.Count == 0)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, int>>.Success(counts);
+            return Result<IReadOnlyDictionary<Guid, int>>.Succeeded(counts);
         }
 
         var filter = new FilterExpression
@@ -172,9 +177,9 @@ public static class PlaceVersions
             },
         };
         var held = await Held(source, filter, baseIds.Count * readable.Count, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is not { } rows)
+        if (!held.HasSucceeded(out var heldValue) || heldValue is not { } rows)
         {
-            return held.ToNewResult<IReadOnlyDictionary<Guid, int>>();
+            return held.PassUp<IReadOnlyDictionary<Guid, int>>();
         }
 
         foreach (var row in rows.Where(row => readable.Contains((source.ScopeKind(row), source.ScopeId(row)))))
@@ -182,22 +187,24 @@ public static class PlaceVersions
             counts[source.BaseId(row)] += 1;
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, int>>.Success(counts);
+        return Result<IReadOnlyDictionary<Guid, int>>.Succeeded(counts);
     }
 
     // What to show for a version: the definition's name, and for an organization's or a workspace's version the place's name after it in parentheses.
-    private static async Task<IGenericResult<string>> LabelOf(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<string>> LabelOf(
         IPlaceNames names, string definitionName, PlaceStep step, bool isBase, CancellationToken cancellationToken)
     {
         if (isBase)
         {
-            return GenericResult<string>.Success(definitionName);
+            return Result<string>.Succeeded(definitionName);
         }
 
         var scopeName = await names.Get(step.Kind, step.Id, cancellationToken).ConfigureAwait(false);
-        return scopeName.IsFailure || scopeName.Value is not { } named
+        return !scopeName.HasSucceeded(out var scopeNameValue) || scopeNameValue is not { } named
             ? scopeName
-            : GenericResult<string>.Success($"{definitionName} ({named})");
+            : Result<string>.Succeeded($"{definitionName} ({named})");
     }
 
     /// <summary>Reads the version rows a filter keeps, at most take of them.</summary>
@@ -207,14 +214,16 @@ public static class PlaceVersions
     /// <param name="take">The most rows to read.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows, or the failure of the read.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<TRow>>> Held<TRow>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<TRow>>> Held<TRow>(
         VersionSource<TRow> source, IFilterExpression filter, int take, CancellationToken cancellationToken = default)
         where TRow : class, IDomainConfiguration
     {
-        var page = await source.Provider.Get(new DomainQuery(filter, null, 0, take, false), cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
+        var page = await source.Provider.Get(new DomainQuery(filter, null, 0, take, false, null), cancellationToken).ConfigureAwait(false);
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
         {
-            return page.ToNewResult<IReadOnlyList<TRow>>();
+            return page.PassUp<IReadOnlyList<TRow>>();
         }
 
         var rows = new List<TRow>();
@@ -223,9 +232,9 @@ public static class PlaceVersions
             rows.Add(row);
         }
 
-        return read.Outcome.IsFailure
-            ? read.Outcome.ToNewResult<IReadOnlyList<TRow>>()
-            : GenericResult<IReadOnlyList<TRow>>.Success(rows);
+        return !read.Outcome.IsSuccess
+            ? read.Outcome.PassUp<IReadOnlyList<TRow>>()
+            : Result<IReadOnlyList<TRow>>.Succeeded(rows);
     }
 
     private static FilterCondition Node(string property, string operatorName, object value) =>

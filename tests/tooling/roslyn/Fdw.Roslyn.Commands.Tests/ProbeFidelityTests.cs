@@ -66,8 +66,8 @@ public sealed class ProbeFidelityTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var report = result.Value.ShouldNotBeNull().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var report = resultValue.ShouldNotBeNull().Data;
 
         report.TotalMismatches.ShouldBe(1);
         report.Groups.SelectMany(g => g.Types)
@@ -222,8 +222,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var consumer = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "Consumer.cs");

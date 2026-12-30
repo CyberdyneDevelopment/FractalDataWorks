@@ -174,4 +174,15 @@ public sealed class ExecutionItem
     /// OpsDb has no row-level security, so this column is what scopes every read and control of the item.
     /// </remarks>
     public Guid TenantId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Id of the configuration the item executes: the pipeline for a run, the schedule for a fire (FDW-9505).
+    /// </summary>
+    /// <remarks>Null for an item whose type takes no subject; the tracker refuses a create whose subject does not match its type.</remarks>
+    public Guid? SubjectId { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the item was due to start: the scheduled fire time of a fire (FDW-9505).
+    /// </summary>
+    public DateTimeOffset? DueAt { get; set; }
 }

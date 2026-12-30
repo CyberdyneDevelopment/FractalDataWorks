@@ -9,6 +9,8 @@ namespace Fdw.Services.Authentication.Abstractions.Methods;
 /// <summary>
 /// Manages the lifecycle of Personal Access Tokens (PATs) for long-lived programmatic authentication.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPersonalAccessTokenService
 {
     /// <summary>
@@ -18,11 +20,16 @@ public interface IPersonalAccessTokenService
     /// <param name="userId">The ID of the user who owns the token.</param>
     /// <param name="label">A user-assigned label to identify the token.</param>
     /// <param name="expiresAt">Optional UTC expiration date. Pass <c>null</c> for a non-expiring token.</param>
+    /// <param name="statesAuthorizationDetails">
+    /// Whether the key was created with RFC 9396 authorization details (FDW-9649). Stored on the key row, so a key that states details whose row
+    /// of details is missing is refused, never read as stating none.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<PersonalAccessTokenCreatedResult>> CreateToken(
+    Task<Result<PersonalAccessTokenCreatedResult>> CreateToken(
         Guid userId,
         string label,
         DateTime? expiresAt,
+        bool statesAuthorizationDetails,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -31,7 +38,18 @@ public interface IPersonalAccessTokenService
     /// </summary>
     /// <param name="rawToken">The raw PAT value from the Authorization header.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<PersonalAccessTokenValidationResult>> ValidateToken(
+    Task<Result<PersonalAccessTokenValidationResult>> ValidateToken(
+        string rawToken,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a raw token is in this service's personal access token format (FDW-8372): the form its tokens are generated with. Every
+    /// token it ever minted has it, whatever its prefix and environment settings were then, so a change of either refuses no token.
+    /// </summary>
+    /// <param name="rawToken">The token as presented.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>True when the token is a personal access token of this service; a failure when its format cannot be read.</returns>
+    Task<Result<bool>> IsPersonalAccessToken(
         string rawToken,
         CancellationToken cancellationToken = default);
 
@@ -40,7 +58,7 @@ public interface IPersonalAccessTokenService
     /// </summary>
     /// <param name="userId">The ID of the user whose tokens to list.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<PersonalAccessTokenSummary>>> ListTokens(
+    Task<Result<IReadOnlyList<PersonalAccessTokenSummary>>> ListTokens(
         Guid userId,
         CancellationToken cancellationToken = default);
 
@@ -50,7 +68,7 @@ public interface IPersonalAccessTokenService
     /// <param name="userId">The ID of the user who owns the token.</param>
     /// <param name="tokenId">The ID of the token to revoke.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult> RevokeToken(
+    Task<Result> RevokeToken(
         Guid userId,
         Guid tokenId,
         CancellationToken cancellationToken = default);
@@ -60,7 +78,7 @@ public interface IPersonalAccessTokenService
     /// </summary>
     /// <param name="userId">The ID of the user whose tokens to revoke.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult> RevokeAllTokens(
+    Task<Result> RevokeAllTokens(
         Guid userId,
         CancellationToken cancellationToken = default);
 }

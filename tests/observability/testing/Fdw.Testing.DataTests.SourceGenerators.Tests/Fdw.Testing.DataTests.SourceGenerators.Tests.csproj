@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Override coverage to only include the target project -->
+    <Include>[Fdw.Testing.DataTests.SourceGenerators]*</Include>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Gherkin" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\observability\testing\Fdw.Testing.DataTests.SourceGenerators\Fdw.Testing.DataTests.SourceGenerators.csproj" />
+    <ProjectReference Include="..\..\..\..\src\data\Fdw.Data.Abstractions\Fdw.Data.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Data.Transformations;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Results;
@@ -17,174 +19,177 @@ namespace Fdw.Services.Etl.Transforms;
 /// </summary>
 internal static class BuiltSetResolver
 {
-    internal static IGenericResult Resolve(
-        string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, BuiltCalculationResolution resolution)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Resolve(
+        string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, BuiltCalculationResolution resolution, CancellationToken cancellationToken)
     {
         var checkedStage = Check(stageName, stage, built, resolution.Logger);
-        if (checkedStage.IsFailure)
+        if (!checkedStage.IsSuccess)
         {
             return checkedStage;
         }
 
-        var limits = BuiltCalculationResolver.ReadLimits(stageName, resolution);
-        if (limits.IsFailure)
+        var limits = await BuiltCalculationResolver.ReadLimits(stageName, resolution, cancellationToken).ConfigureAwait(false);
+        if (!limits.HasSucceeded(out var limitsValue))
         {
-            return limits;
+            return limits.PassUp();
         }
 
-        var setLimits = BuiltCalculationResolver.ReadSetLimits(stageName, resolution);
-        if (setLimits.IsFailure)
+        var setLimits = await BuiltCalculationResolver.ReadSetLimits(stageName, resolution, cancellationToken).ConfigureAwait(false);
+        if (!setLimits.HasSucceeded(out var setLimitsValue))
         {
-            return setLimits;
+            return setLimits.PassUp();
         }
 
-        var definition = BuiltTransformationSetReader.ToDefinition(built, limits.Value!);
-        var compiled = definition.IsFailure
-            ? definition.ToNewResult<ICompiledCalculationSet>()
-            : new CalculationSetCompiler().Compile(definition.Value!, limits.Value!, setLimits.Value!);
-        if (compiled.IsFailure)
+        var definition = BuiltTransformationSetReader.ToDefinition(built, limitsValue!, resolution.Logger);
+        var compiled = !definition.HasSucceeded(out var definitionValue)
+            ? definition.PassUp<ICompiledCalculationSet>()
+            : new CalculationSetCompiler().Compile(definitionValue!, limitsValue!, setLimitsValue!);
+        if (!compiled.HasSucceeded(out var compiledValue))
         {
-            ComputeLog.CalculationRefused(resolution.Logger, stageName, built.Name);
-            return compiled;
+            ComputeLog<BuiltCalculationResolution>.CalculationRefused(resolution.Logger, stageName, built.Name);
+            return compiled.PassUp();
         }
 
-        resolution.CompiledSets[stage.Id] = compiled.Value!;
-        ComputeSetLog.SetCompiled(resolution.Logger, stageName, built.Name, built.TableOutputs.Count);
-        return GenericResult.Success();
+        resolution.CompiledSets[stage.Id] = compiledValue!;
+        ComputeSetLog<BuiltCalculationResolution>.SetCompiled(resolution.Logger, stageName, built.Name, built.TableOutputs.Count);
+        return Result.Succeeded();
     }
 
     // The stage's members for reading one record at a time do not apply to a transformation that writes tables.
-    internal static IGenericResult CheckRecordMode(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger logger)
+    [ReturnsResultCodes(20627)]
+    internal static Result CheckRecordMode(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger<BuiltCalculationResolution> logger)
     {
         var stated = stage.ComputeTables.Count > 0 ? "table bindings" : stage.ComputeOutputs.Count > 0 ? "output routes" : stage.ComputeScalars.Count > 0 ? "single values" : stage.ComputeOnRowFailure is not null ? "onRowFailure" : null;
         return stated is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(ComputeSetLog.SetMemberInRecordMode(logger, stageName, stated, built.Name));
+            ? Result.Succeeded()
+            : Failure.From(ComputeSetLog<BuiltCalculationResolution>.SetMemberInRecordMode(logger, stageName, stated, built.Name));
     }
 
-    private static IGenericResult Check(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger logger)
+    [ReturnsResultCodes(20633)]
+    [ReturnsResultCodeRange(20620, 20626)]
+    [ReturnsResultCodeRange(20636, 20640)]
+    private static Result Check(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger<BuiltCalculationResolution> logger)
     {
         if (built.Outputs.Count > 0)
         {
-            return GenericResult.Failure(ComputeSetLog.MixedOutputs(logger, built.Name));
+            return Failure.From(ComputeSetLog<BuiltCalculationResolution>.MixedOutputs(logger, built.Name));
         }
 
         if (stage.ComputeInputs.Count > 0)
         {
-            return GenericResult.Failure(ComputeSetLog.RecordMemberInSetMode(logger, stageName, "field inputs", built.Name));
+            return Failure.From(ComputeSetLog<BuiltCalculationResolution>.RecordMemberInSetMode(logger, stageName, "field inputs", built.Name));
         }
 
         var action = RowFailure(stageName, stage, logger);
-        if (action.IsFailure)
+        if (!action.IsSuccess)
         {
             return action;
         }
 
         var problem = Scalars(stageName, stage, built, logger);
-        if (problem.IsFailure)
+        if (!problem.IsSuccess)
         {
             return problem;
         }
 
         var tables = Tables(stageName, stage, built, logger);
-        return tables.IsFailure ? tables : Outputs(stageName, stage, built, logger);
+        return !tables.IsSuccess ? tables : Outputs(stageName, stage, built, logger);
     }
 
     // A failing row is the author's decision: the stage states it and the run never picks one.
-    private static IGenericResult RowFailure(string stageName, PipelineTransformConfiguration stage, ILogger logger)
+    [ReturnsResultCodeRange(20639, 20640)]
+    private static Result RowFailure(string stageName, PipelineTransformConfiguration stage, ILogger<BuiltCalculationResolution> logger)
     {
         if (string.IsNullOrWhiteSpace(stage.ComputeOnRowFailure))
         {
-            return GenericResult.Failure(ComputeSetLog.RowFailureNotStated(logger, stageName));
+            return Failure.From(ComputeSetLog<BuiltCalculationResolution>.RowFailureNotStated(logger, stageName));
         }
 
         return RowFailureActions.IsKnown(stage.ComputeOnRowFailure)
-            ? GenericResult.Success()
-            : GenericResult.Failure(ComputeSetLog.RowFailureUnknown(logger, stageName, stage.ComputeOnRowFailure));
+            ? Result.Succeeded()
+            : Failure.From(ComputeSetLog<BuiltCalculationResolution>.RowFailureUnknown(logger, stageName, stage.ComputeOnRowFailure));
     }
 
-    private static IGenericResult Scalars(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger logger)
+    [ReturnsResultCodeRange(20636, 20637)]
+    private static Result Scalars(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger<BuiltCalculationResolution> logger)
     {
         var missing = built.Inputs.FirstOrDefault(declared => !stage.ComputeScalars.Any(given => string.Equals(given.InputName, declared.Name, StringComparison.Ordinal)));
         if (missing is not null)
         {
-            return GenericResult.Failure(ComputeSetLog.ScalarNotGiven(logger, stageName, missing.Name, built.Name));
+            return Failure.From(ComputeSetLog<BuiltCalculationResolution>.ScalarNotGiven(logger, stageName, missing.Name, built.Name));
         }
 
         var unknown = stage.ComputeScalars.FirstOrDefault(given => !built.Inputs.Any(declared => string.Equals(declared.Name, given.InputName, StringComparison.Ordinal)));
         return unknown is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(ComputeSetLog.ScalarNotDeclared(logger, stageName, unknown.InputName, built.Name));
+            ? Result.Succeeded()
+            : Failure.From(ComputeSetLog<BuiltCalculationResolution>.ScalarNotDeclared(logger, stageName, unknown.InputName, built.Name));
     }
 
-    private static IGenericResult Tables(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger logger)
+    [ReturnsResultCodes(20633)]
+    [ReturnsResultCodeRange(20620, 20621)]
+    private static Result Tables(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger<BuiltCalculationResolution> logger)
     {
         var missing = built.TableInputs.FirstOrDefault(declared => !stage.ComputeTables.Any(bound => string.Equals(bound.TableName, declared.Name, StringComparison.Ordinal)));
         if (missing is not null)
         {
-            return GenericResult.Failure(ComputeSetLog.TableNotBound(logger, stageName, missing.Name, built.Name));
+            return Failure.From(ComputeSetLog<BuiltCalculationResolution>.TableNotBound(logger, stageName, missing.Name, built.Name));
         }
 
         var unknown = stage.ComputeTables.FirstOrDefault(bound => !built.TableInputs.Any(declared => string.Equals(declared.Name, bound.TableName, StringComparison.Ordinal)));
-        return unknown is null ? Sources(stageName, stage, logger) : GenericResult.Failure(ComputeSetLog.TableNotDeclared(logger, stageName, unknown.TableName, built.Name));
+        return unknown is null ? Sources(stageName, stage, logger) : Failure.From(ComputeSetLog<BuiltCalculationResolution>.TableNotDeclared(logger, stageName, unknown.TableName, built.Name));
     }
 
     // A table's rows come from the stage, a named data set or a named output: the last two have to say which.
-    private static IGenericResult Sources(string stageName, PipelineTransformConfiguration stage, ILogger logger)
+    [ReturnsResultCodes(20633)]
+    private static Result Sources(string stageName, PipelineTransformConfiguration stage, ILogger<BuiltCalculationResolution> logger)
     {
         foreach (var bound in stage.ComputeTables)
         {
             var named = !string.IsNullOrWhiteSpace(bound.FromName);
-            var reason = bound.FromKind switch
-            {
-                "Stage" => named ? "the stage's own rows have no name" : null,
-                "DataSet" or "Output" => named ? null : "a data set or output source states its name",
-                _ => $"'{bound.FromKind}' is not Stage, DataSet or Output",
-            };
+            var reason = ComputeTableSources.ProblemOf(bound.FromKind, named);
             if (reason is not null)
             {
-                return GenericResult.Failure(ComputeSetLog.TableSourceInvalid(logger, stageName, bound.TableName, reason));
+                return Failure.From(ComputeSetLog<BuiltCalculationResolution>.TableSourceInvalid(logger, stageName, bound.TableName, reason));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IGenericResult Outputs(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger logger)
+    [ReturnsResultCodeRange(20622, 20625)]
+    private static Result Outputs(string stageName, PipelineTransformConfiguration stage, BuiltTransformationConfiguration built, ILogger<BuiltCalculationResolution> logger)
     {
         var missing = built.TableOutputs.FirstOrDefault(declared => !stage.ComputeOutputs.Any(routed => string.Equals(routed.OutputName, declared.Name, StringComparison.Ordinal)));
         if (missing is not null)
         {
-            return GenericResult.Failure(ComputeSetLog.OutputNotRouted(logger, stageName, missing.Name, built.Name));
+            return Failure.From(ComputeSetLog<BuiltCalculationResolution>.OutputNotRouted(logger, stageName, missing.Name, built.Name));
         }
 
         var unknown = stage.ComputeOutputs.FirstOrDefault(routed => !built.TableOutputs.Any(declared => string.Equals(declared.Name, routed.OutputName, StringComparison.Ordinal)));
         if (unknown is not null)
         {
-            return GenericResult.Failure(ComputeSetLog.OutputNotDeclared(logger, stageName, unknown.OutputName, built.Name));
+            return Failure.From(ComputeSetLog<BuiltCalculationResolution>.OutputNotDeclared(logger, stageName, unknown.OutputName, built.Name));
         }
 
         return Routes(stageName, stage, logger);
     }
 
-    private static IGenericResult Routes(string stageName, PipelineTransformConfiguration stage, ILogger logger)
+    [ReturnsResultCodeRange(20624, 20625)]
+    private static Result Routes(string stageName, PipelineTransformConfiguration stage, ILogger<BuiltCalculationResolution> logger)
     {
         foreach (var routed in stage.ComputeOutputs)
         {
             var named = !string.IsNullOrWhiteSpace(routed.RouteName);
-            var reason = routed.Route switch
-            {
-                "Replace" => named ? "a Replace route has no name" : null,
-                "Named" => named ? null : "a Named route states the name it keeps the rows under",
-                _ => $"'{routed.Route}' is not Replace or Named",
-            };
+            var reason = ComputeOutputRoutes.ProblemOf(routed.Route, named);
             if (reason is not null)
             {
-                return GenericResult.Failure(ComputeSetLog.RouteInvalid(logger, stageName, routed.OutputName, reason));
+                return Failure.From(ComputeSetLog<BuiltCalculationResolution>.RouteInvalid(logger, stageName, routed.OutputName, reason));
             }
         }
 
         var replacing = stage.ComputeOutputs.Count(routed => string.Equals(routed.Route, "Replace", StringComparison.Ordinal));
-        return replacing <= 1 ? GenericResult.Success() : GenericResult.Failure(ComputeSetLog.ManyReplaceRoutes(logger, stageName, replacing));
+        return replacing <= 1 ? Result.Succeeded() : Failure.From(ComputeSetLog<BuiltCalculationResolution>.ManyReplaceRoutes(logger, stageName, replacing));
     }
 }

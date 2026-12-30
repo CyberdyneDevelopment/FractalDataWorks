@@ -32,28 +32,25 @@ public sealed class GetTypeHierarchyTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<TypeHierarchyData>>> Translate(
+    [ReturnsResultCodes(21021, 31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<TypeHierarchyData>>> Translate(
         GetTypeHierarchyCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetTypeHierarchyTranslatorLog.Retrieving(Logger, command.FilePath, command.Line, command.Column, command.IncludeInterfaces);
+        GetTypeHierarchyTranslatorLog<RoslynCommandTranslatorBase>.Retrieving(Logger, command.FilePath, command.Line, command.Column, command.IncludeInterfaces);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetTypeHierarchyTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetTypeHierarchyTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +59,7 @@ public sealed class GetTypeHierarchyTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GetTypeHierarchyTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -73,9 +68,7 @@ public sealed class GetTypeHierarchyTranslator
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            GetTypeHierarchyTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<QueryResult<TypeHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         var baseTypes = new List<TypeHierarchyEntry>();
@@ -113,9 +106,9 @@ public sealed class GetTypeHierarchyTranslator
             $"Retrieved hierarchy for '{typeSymbol.Name}': {baseTypes.Count} base types, {interfaces.Count} interfaces",
             data);
 
-        GetTypeHierarchyTranslatorLog.Retrieved(Logger, typeSymbol.ToDisplayString(), baseTypes.Count, interfaces.Count);
+        GetTypeHierarchyTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, typeSymbol.ToDisplayString(), baseTypes.Count, interfaces.Count);
 
-        return GenericResult<QueryResult<TypeHierarchyData>>.Success(result);
+        return Result<QueryResult<TypeHierarchyData>>.Succeeded(result);
     }
 
     private static TypeHierarchyEntry CreateTypeInfo(INamedTypeSymbol type, string relationship, int depth)

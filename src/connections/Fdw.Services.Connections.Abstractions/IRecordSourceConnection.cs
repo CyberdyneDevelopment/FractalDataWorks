@@ -37,6 +37,9 @@ public interface IRecordSourceConnection
     /// <returns>
     /// On success, an <see cref="IRecordSource{T}"/> the caller must dispose; on failure, a non-success result.
     /// </returns>
-    Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(50000, 119999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default);
 }

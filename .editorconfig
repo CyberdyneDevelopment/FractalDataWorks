@@ -129,14 +129,14 @@ dotnet_diagnostic.FDW005.severity = warning  # File name must match type name (F
 dotnet_diagnostic.FDW006.severity = warning  # Method too long (replaces MA0051)
 dotnet_diagnostic.FDW007.severity = warning  # Method too complex
 dotnet_diagnostic.FDW008.severity = warning  # Method name contains underscore
-dotnet_diagnostic.FDW012.severity = suggestion  # Unchecked GenericResult return value (pre-existing violations)
+dotnet_diagnostic.FDW012.severity = suggestion  # Unchecked result return value (pre-existing violations)
 dotnet_diagnostic.FDW013.severity = suggestion  # Unhandled failure path (pre-existing violations)
-dotnet_diagnostic.FDW014.severity = warning  # Exception not propagated in GenericResult
-dotnet_diagnostic.FDW015.severity = warning  # Broken result chain - use ToNewResult() or Chain()
-dotnet_diagnostic.FDW016.severity = warning  # IGenericResult<T>.Value accessed without success check
+dotnet_diagnostic.FDW014.severity = warning  # Exception not propagated in the result
+dotnet_diagnostic.FDW015.severity = warning  # Broken result chain - use PassUp, WithoutValue, Caused or Chain
 dotnet_diagnostic.FDW017.severity = warning  # Enum declaration should be replaced with TypeCollection
 dotnet_diagnostic.FDW022.severity = warning  # Exception swallowed - caught exception neither observed nor rethrown
 dotnet_diagnostic.FDW023.severity = suggestion  # Broad System.Exception catch with no specific catch clauses (survey)
+dotnet_diagnostic.TC014.severity = suggestion  # [TypeOption] RestrictToCurrentCompilation = true whose collection is in another assembly (survey). The options a lookup depends on were fixed in FDW-6309; the rest (SqlCommands, DataCommands, AuthenticationMethods and others) are listed on that item and are raised to warning once each is decided
 dotnet_diagnostic.CA2000.severity = none  # Dispose before losing scope - fires on ResultDetails.Create,
 # which returns IDisposable but is used as a value at ~98 sites. Whether ResultDetails should be
 # IDisposable at all is a decision about the type, not 98 local using-statements.
@@ -227,7 +227,13 @@ dotnet_diagnostic.FDW060.severity = error
 dotnet_diagnostic.FDW061.severity = error
 # FDW062: no BuildServiceProvider, no edit of another component's registration, no AddXxx extension (DI ownership rule).
 dotnet_diagnostic.FDW062.severity = error
-# The cross-cutting types endpoints may take until Mike rules on them (FDW-4618, "Needs a ruling from Mike").
+# FDW077: a service type, service type collection or endpoint collection that builds a domain configuration provider declares it with AttachesAtStart<T>() (FDW-8314).
+dotnet_diagnostic.FDW077.severity = error
+# FDW087: a log method takes ILogger<T> of its Log class's own type parameter (FDW-9710).
+dotnet_diagnostic.FDW087.severity = error
+# FDW088: the owner of a Log class is the class that logs, never object, dynamic or an interface (FDW-9710).
+dotnet_diagnostic.FDW088.severity = error
+# The cross-cutting types endpoints may take until each one is ruled on (FDW-4618).
 # Full type names, comma-separated. Remove one to refuse it; mark a type [EndpointCrossCutting] to allow it instead.
 fdw_endpoint_cross_cutting_types = Fdw.Operations.Abstractions.Audit.IAdministrativeAudit, Fdw.Services.Workspaces.IWorkspaceAccessPolicy, Fdw.Services.Authentication.Abstractions.Security.ISystemRoleConfiguration, Fdw.Services.Authorization.Abstractions.IScopeAuthority, Fdw.Services.Multitenancy.Abstractions.ITenantContext, Fdw.Services.Multitenancy.Abstractions.IFeatureEnablement, Fdw.Services.Authentication.Abstractions.Security.IFrameworkAuthorizationService, Microsoft.AspNetCore.Authorization.IAuthorizationService
 
@@ -355,3 +361,331 @@ dotnet_diagnostic.FDW062.severity = none
 dotnet_diagnostic.FDW060.severity = none
 dotnet_diagnostic.FDW061.severity = none
 dotnet_diagnostic.FDW062.severity = none
+
+# ===============================================
+# DECLARED RESULT CODES (FDW-5476; FDW064 to FDW067)
+# ===============================================
+# A method that returns a result declares the result codes it can return, and an analyzer checks that a failure a method receives is
+# dealt with. Every one of these rules ships disabled. The first switch, the declarations, is on for every domain (FDW-10278). The second,
+# enforcement, is on for the domains whose sections at the end switch it on (FDW-5479): Release treats warnings as errors, so nothing may fire in
+# a domain that has not. The two switches:
+#   1. declarations: FDW066 (every method that returns a result declares its codes), FDW065 (what it returns, and what an override
+#      or implementation declares, stays inside the list) and FDW067 (a single-code ResultTypes option handles a canonical code only).
+#   2. enforcement: FDW064 (a received failure is returned, passed up through PassUp, WithoutValue, Caused, Chain or WithDetails, handed to
+#      ResultTypes, handed whole to something that takes a result, or ended with LogAndEnd, and every failure code a callee declares has a ResultTypes option). Switch it on only when the declarations of the
+#      domain, and of the packages it calls, are on: a call to a method that declares nothing is not checked.
+# FDW068 (FDW-5881: a [ReturnsCodesOfArgument] names only parameters that are a result or a delegate returning a result) is not one of
+# them: it checks the attribute's own statement, nothing else, and it ships enabled as an error.
+# FDW069 and FDW070 (FDW-6062, a cancelled result is not a failure) ship disabled too. FDW069 reports a result factory use that Fdw.Results
+# refuses (a failure of a number below 20000, a success of the cancelled code 10010, a cancel of any other code); since the flip (FDW-6067) it is an
+# error in every section below where FDW070 is, and Fdw.Results refuses the same uses at run time with a named failure. FDW070 reports a check that lets a cancel through (a success branch whose
+# other path only a failure check handles, a FailureReason() read behind !IsSuccess, a dispatch by FailureResultCode()); FDW-6067 runs it over the whole solution before IsFailure changes,
+# and a domain switches it on once its readers are reviewed.
+# FDW072 (FDW-7042) ships disabled too. It reports a result passed up behind x.IsFailure (an if or a conditional whose other path goes on
+# without it, or a selector r => r.IsFailure whose pick is passed up), which a cancel skips once it is not a failure (FDW-6067); its code fix
+# writes !x.IsSuccess. FDW-7042's sweep (FDW-7056) ran the fix over the solution, so FDW072 is an error in every section below where FDW070 is.
+# FDW074 (FDW-7824) ships disabled too. It reports a new Failure built in a branch a cancel of a checked result can reach (`if (!x.IsSuccess) return
+# Failure(...)`), which turns the cancel into a failure; its code fix puts the cancel pass-up guard first. A domain switches it on with
+# `dotnet_diagnostic.FDW074.severity = error` in its section once its sites are fixed. Since the flip (FDW-6067) it is an error in every section
+# below where FDW070 is.
+# FDW075 (FDW-7885) ships disabled too, FDW074's mirror. It reports a Success built where a cancel of a checked result can arrive, or an exit a cancel
+# skips that lets it down the success path; its code fix puts the cancel pass-up guard first. The r322 sites are fixed (FDW-7831), so it is an error
+# in every section below where FDW074 is.
+# FDW076 (FDW-7915) ships disabled too. It reports [AnswersNoCancel] on a member that hands a token it received on or returns a result it cannot
+# vouch for (not a Success or Failure, a stated member's result, or a call run on CancellationToken.None with no result handed in), since
+# FDW074 and FDW075 trust the statement. Its whole-solution list (r336) was clean, so it is an error wherever FDW075 is.
+[*.cs]
+dotnet_diagnostic.FDW064.severity = none
+dotnet_diagnostic.FDW065.severity = error
+dotnet_diagnostic.FDW066.severity = error
+dotnet_diagnostic.FDW067.severity = error
+dotnet_diagnostic.FDW069.severity = none
+dotnet_diagnostic.FDW070.severity = none
+dotnet_diagnostic.FDW072.severity = none
+dotnet_diagnostic.FDW074.severity = none
+dotnet_diagnostic.FDW075.severity = none
+dotnet_diagnostic.FDW076.severity = none
+# FDW089 and FDW090 (FDW-6253): errors. public/tests/.editorconfig turns FDW089 off for the tests until FDW-11181.
+dotnet_diagnostic.FDW089.severity = error
+dotnet_diagnostic.FDW090.severity = error
+
+# FDW-6064: connections and data have reviewed their readers for a cancel (the 474 hits of diagnostic round r106 are fixed), so FDW070 is an
+# error there: a new check that lets a cancel through stops the build.
+[src/connections/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/data/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+# FDW-6688: foundation/services, security and validation, endpoints, configuration, tags and catalog have reviewed their readers for a cancel (the 470 hits of
+# diagnostic round r114 are fixed), so FDW070 is an error there too.
+[src/foundation/services/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/foundation/security/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/foundation/validation/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/endpoints/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/configuration/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/tags/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/catalog/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+# FDW-6689: the remaining domains have reviewed their readers for a cancel (the r114 hits are fixed), so FDW070 is an error there too.
+[src/calculations/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/datasets/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/commands/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/schema/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/observability/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/transformations/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/tooling/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/secrets/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/notifications/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/ai/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/documents/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+# FDW-6687: identity (authentication, authorization, multitenancy, users) has reviewed its readers for a cancel (the 549 hits of diagnostic round r114
+# are fixed), so FDW070 is an error there too.
+[src/identity/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+# FDW-6686: workspaces has reviewed its readers for a cancel (the 721 hits of diagnostic round r114 are fixed), so FDW070 is an error there.
+[src/workspaces/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+# FDW-6065: pipelines and scheduling return a caller's cancel as Cancelled, so FDW070 is an error there too; a new check that lets a cancel
+# through stops the build.
+[src/pipelines/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+[src/scheduling/**.cs]
+dotnet_diagnostic.FDW070.severity = error
+dotnet_diagnostic.FDW072.severity = error
+dotnet_diagnostic.FDW069.severity = error
+dotnet_diagnostic.FDW074.severity = error
+dotnet_diagnostic.FDW075.severity = error
+dotnet_diagnostic.FDW076.severity = error
+
+# A received failure is dealt with (FDW064). A domain switches it on when no place is left in it.
+[src/foundation/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/tags/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/datasets/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/configuration/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/calculations/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/schema/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/secrets/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/commands/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/rowsources/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/identity/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/pipelines/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/scheduling/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/tooling/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/observability/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/notifications/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/ai/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/ui/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/apps/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/connections/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/data/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/workspaces/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/endpoints/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/catalog/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/documents/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/hosts/**.cs]
+dotnet_diagnostic.FDW064.severity = error
+
+[src/transformations/**.cs]
+dotnet_diagnostic.FDW064.severity = error

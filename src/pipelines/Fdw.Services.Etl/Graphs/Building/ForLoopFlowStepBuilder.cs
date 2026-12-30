@@ -17,13 +17,14 @@ public sealed class ForLoopFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.VariableName is not { } variable || component.StartValue is not { } start || component.EndValue is not { } end || component.StepValue is not { } by)
         {
             return Missing(component, context);
         }
 
-        return GenericResult<IFlowStep>.Success(new FlowForLoop(component.Name, variable, start, end, by, body));
+        return Result<IFlowStep>.Succeeded(new FlowForLoop(component.Name, variable, start, end, by, body));
     }
 }

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
@@ -17,8 +18,9 @@ namespace Fdw.Services.Authentication.Endpoints;
 /// <typeparam name="TRequest">The route's request.</typeparam>
 /// <remarks>
 /// Flows are the host's configuration rather than a tenant's, so changing one needs
-/// <c>settings/server:write</c>. The change is made by <see cref="IAuthenticationFlowAdministration"/>,
-/// which enforces it on this host at once.
+/// <c>settings/server:write</c> and the platform administrator (<see cref="ISystemRoleConfiguration.IsPlatformAdmin"/>): the permission is held
+/// by the Admin role of every tenant, and a flow is in force for every tenant of the host. The change is made by
+/// <see cref="IAuthenticationFlowAdministration"/>, which enforces it on this host at once.
 /// </remarks>
 public abstract class AuthenticationFlowChangeEndpointBase<TRequest> : Endpoint<TRequest, AuthenticationFlowResponse>
     where TRequest : AuthenticationFlowRouteRequest, new()
@@ -26,14 +28,14 @@ public abstract class AuthenticationFlowChangeEndpointBase<TRequest> : Endpoint<
     /// <summary>Initializes a new instance of the <see cref="AuthenticationFlowChangeEndpointBase{TRequest}"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="administration">Makes the change.</param>
-    protected AuthenticationFlowChangeEndpointBase(ILogger logger, IAuthenticationFlowAdministration administration)
+    protected AuthenticationFlowChangeEndpointBase(ILogger<AuthenticationFlowChangeEndpointBase<TRequest>> logger, IAuthenticationFlowAdministration administration)
     {
         EndpointLogger = logger;
         Administration = administration;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<AuthenticationFlowChangeEndpointBase<TRequest>> EndpointLogger { get; }
 
     /// <summary>Gets the service that makes the change.</summary>
     protected IAuthenticationFlowAdministration Administration { get; }
@@ -61,21 +63,26 @@ public abstract class AuthenticationFlowChangeEndpointBase<TRequest> : Endpoint<
     /// <param name="change">The change, given who is making it.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <remarks>
-    /// The administrator is the token's subject, with the methods its sign-in proved (<c>amr</c>). The
-    /// service needs both to refuse a change that would lock this administrator out. A token naming no
+    /// A caller who is not the platform administrator is refused with 403 before anything is read or written: a flow is in force for the whole
+    /// host, so a tenant's administrator may not change it. The administrator is the token's subject, with the methods its sign-in proved
+    /// (<c>amr</c>). The service needs both to refuse a change that would lock this administrator out. A token naming no
     /// user is refused with 403: nobody would be answerable for the change.
     /// </remarks>
     protected async Task SendChange(
         string flowName,
-        Func<AuthenticationFlowAdministrator, Task<IGenericResult<AuthenticationFlowState>>> change,
+        Func<AuthenticationFlowAdministrator, Task<Result<AuthenticationFlowState>>> change,
         CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(change);
+        if (!Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User))
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<TRequest>>.AuthenticationFlowChangePlatformAdministratorRequired(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
         if (!EndpointUserResolver.TryResolveUserId(User, out var userId))
         {
-            AuthenticationEndpointLog.FlowChangeCallerUnknown(EndpointLogger, flowName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.AuthenticationFlowChangeForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<TRequest>>.FlowChangeCallerUnknown(EndpointLogger, flowName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<TRequest>>.AuthenticationFlowChangeForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -85,15 +92,21 @@ public abstract class AuthenticationFlowChangeEndpointBase<TRequest> : Endpoint<
             AuthenticationMethods = [.. User.FindAll("amr").Select(c => c.Value)],
         }).ConfigureAwait(false);
 
-        if (result.IsSuccess && result.Value is not null)
+        if (result.IsCancelled)
         {
-            await Send.OkAsync(AuthenticationFlowResponse.From(result.Value), ct).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (AuthenticationFlowFailure.IsNotFound(result))
+        if (result.HasSucceeded(out var resultValue) && resultValue is not null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.AuthenticationFlowChangeNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.OkAsync(AuthenticationFlowResponse.From(resultValue), ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (AuthenticationFlowFailure.IsNotFound(result.WithoutValue()))
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<TRequest>>.AuthenticationFlowChangeNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 

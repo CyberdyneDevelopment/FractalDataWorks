@@ -42,34 +42,38 @@ public sealed class UserTenantResolver : ITenantResolver
         IAuthenticationContextAccessor authContextAccessor,
         ILogger<UserTenantResolver>? logger = null)
     {
-        _memberships = memberships ?? throw new ArgumentNullException(nameof(memberships));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
+        _memberships = memberships;
+        _authContextAccessor = authContextAccessor;
         _logger = logger ?? NullLogger<UserTenantResolver>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> TenantFor(Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> TenantFor(Guid userId, CancellationToken cancellationToken = default)
     {
         var landing = await LandingFor(userId, cancellationToken).ConfigureAwait(false);
-        return landing.IsFailure
-            ? landing.ToNewResult<Guid>()
-            : GenericResult<Guid>.Success(landing.Value!.TenantId);
+        return !landing.HasSucceeded(out var landingValue)
+            ? landing.PassUp<Guid>()
+            : Result<Guid>.Succeeded(landingValue!.TenantId);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Landing>> LandingFor(Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Landing>> LandingFor(Guid userId, CancellationToken cancellationToken = default)
     {
         // This platform authentication lookup precedes the request authentication context.
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         // The person's own memberships are read by the person's id, so the cost of a sign-in does not grow with the number of users (FDW-2714).
         var memberships = await _memberships.Get(userId, cancellationToken).ConfigureAwait(false);
-        if (memberships.IsFailure)
-            return memberships.ToNewResult<Landing>();
+        if (!memberships.HasSucceeded(out var membershipsValue))
+            return memberships.PassUp<Landing>();
 
         // A filtered unique index allows one current default per user, so this is zero or one.
-        return memberships.Value!.Where(m => m.IsDefault).ToList() is [var membership] && membership.TenantId != Guid.Empty
-            ? GenericResult<Landing>.Success(new Landing(membership.TenantId, membership.DefaultOrganizationId))
-            : GenericResult<Landing>.Failure(BindingLog.TenantUnknown(_logger, userId));
+        return membershipsValue!.Where(m => m.IsDefault).ToList() is [var membership] && membership.TenantId != Guid.Empty
+            ? Result<Landing>.Succeeded(new Landing(membership.TenantId, membership.DefaultOrganizationId))
+            : Failure.From(BindingLog<UserTenantResolver>.TenantUnknown(_logger, userId));
     }
 }

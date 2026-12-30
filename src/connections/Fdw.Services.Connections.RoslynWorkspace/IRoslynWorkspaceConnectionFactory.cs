@@ -26,7 +26,10 @@ public interface IRoslynWorkspaceConnectionFactory : IConnectionFactory<IGeneric
     /// implementation and nothing to the domain. Opening it is the provider's job, which is what
     /// keeps every Create on this factory synchronous.
     /// </remarks>
-    IGenericResult<IGenericConnection> Create(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IGenericConnection> Create(
         RoslynWorkspaceConnectionConfiguration configuration,
         IRoslynWorkspace? workspace);
 

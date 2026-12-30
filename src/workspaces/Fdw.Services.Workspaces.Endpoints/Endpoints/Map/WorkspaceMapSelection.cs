@@ -26,22 +26,27 @@ namespace Fdw.Services.Workspaces.Endpoints;
 internal sealed class WorkspaceMapSelection : MapSelection
 {
     private readonly IWorkspaceImplementationConfiguration _workspace;
-    private readonly ILogger _logger;
+    private readonly ILogger<MapScopeSelector> _logger;
     private readonly bool _mayEdit;
+    private readonly bool _showsDataSets;
+    private readonly IReadOnlyList<WorkspaceResourceConfiguration> _shown;
     private readonly Dictionary<Guid, WorkspaceResourceConfiguration> _attachments = [];
 
     /// <summary>Initializes a selection of one workspace.</summary>
     /// <param name="workspace">The workspace, with its resources and relationships loaded.</param>
+    /// <param name="access">What the caller may do with the workspace's items; an item of a type the caller is not shown is left off the map.</param>
     /// <param name="logger">Records what could not be resolved.</param>
     /// <param name="mayEdit">Whether the caller may write to the workspace, as the access policy decided.</param>
-    public WorkspaceMapSelection(IWorkspaceImplementationConfiguration workspace, ILogger logger, bool mayEdit)
+    public WorkspaceMapSelection(IWorkspaceImplementationConfiguration workspace, WorkspaceItemAccess access, ILogger<MapScopeSelector> logger, bool mayEdit)
     {
         _workspace = workspace;
         _logger = logger;
         _mayEdit = mayEdit;
+        _shown = [.. workspace.Resources.Where(resource => access.On(resource.ResourceType).MayView)];
+        _showsDataSets = access.On(MapKinds.DataSet).MayView;
 
         // The same object can be attached twice under different relationships; it is still one node, placed by the first.
-        foreach (var resource in workspace.Resources)
+        foreach (var resource in _shown)
             _attachments.TryAdd(resource.ResourceId, resource);
     }
 
@@ -67,7 +72,7 @@ internal sealed class WorkspaceMapSelection : MapSelection
             var pipeline = MapSources.Resolve(read, MapKinds.Pipeline, Reference(id), NamedBy(), state, _logger);
             if (pipeline is null)
             {
-                if (state.Outcome.IsFailure) yield break;
+                if (!state.Outcome.IsSuccess) yield break;
                 continue;
             }
 
@@ -82,17 +87,17 @@ internal sealed class WorkspaceMapSelection : MapSelection
         await foreach (var dataSet in ReadDataSets(sources, state, Attached(MapKinds.DataSet), ct).WithCancellation(ct).ConfigureAwait(false))
             yield return dataSet;
 
-        if (state.Outcome.IsFailure) yield break;
+        if (!state.Outcome.IsSuccess) yield break;
 
         // A variation the workspace owns is a data set it owns (FDW-3638), drawn with the data set it varies so the edge between them has both ends.
         var owned = await DataSetVariationQueries.OwnedBy(sources.Variations, _workspace.Id, ct).ConfigureAwait(false);
-        if (owned.IsFailure)
+        if (!owned.HasSucceeded(out var ownedValue))
         {
-            state.Fail(owned);
+            state.Fail(owned.PassUp());
             yield break;
         }
 
-        await foreach (var dataSet in ReadDataSets(sources, state, owned.Value!.SelectMany(v => new[] { v.Id, v.BaseDataSetId }), ct).WithCancellation(ct).ConfigureAwait(false))
+        await foreach (var dataSet in ReadDataSets(sources, state, ownedValue!.SelectMany(v => new[] { v.Id, v.BaseDataSetId }), ct).WithCancellation(ct).ConfigureAwait(false))
             yield return dataSet;
     }
 
@@ -106,7 +111,7 @@ internal sealed class WorkspaceMapSelection : MapSelection
             var dataSet = MapSources.Resolve(read, MapKinds.DataSet, Reference(id), NamedBy(), state, _logger);
             if (dataSet is null)
             {
-                if (state.Outcome.IsFailure) yield break;
+                if (!state.Outcome.IsSuccess) yield break;
                 continue;
             }
 
@@ -124,7 +129,7 @@ internal sealed class WorkspaceMapSelection : MapSelection
             var dataStore = MapSources.Resolve(read, MapKinds.DataStore, Reference(id), NamedBy(), state, _logger);
             if (dataStore is null)
             {
-                if (state.Outcome.IsFailure) yield break;
+                if (!state.Outcome.IsSuccess) yield break;
                 continue;
             }
 
@@ -133,13 +138,15 @@ internal sealed class WorkspaceMapSelection : MapSelection
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
         MapSources sources, CancellationToken ct)
     {
         var owned = await DataSetVariationQueries.OwnedBy(sources.Variations, _workspace.Id, ct).ConfigureAwait(false);
-        return owned.IsFailure
-            ? owned.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
-            : GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Success(MapVariationCounts.Of(owned.Value!));
+        return !owned.HasSucceeded(out var ownedValue)
+            ? owned.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
+            : Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Succeeded(MapVariationCounts.Of(ownedValue!));
     }
 
     /// <inheritdoc />
@@ -160,10 +167,10 @@ internal sealed class WorkspaceMapSelection : MapSelection
             .Select(MapNodes.Attached);
 
     /// <inheritdoc />
-    public override IEnumerable<MapEdgeDto> Declared() => _workspace.Relationships.Select(MapEdges.Declared);
+    public override IEnumerable<MapEdgeDto> Declared() => _showsDataSets ? _workspace.Relationships.Select(MapEdges.Declared) : [];
 
     private IEnumerable<Guid> Attached(string kind)
-        => _workspace.Resources
+        => _shown
             .Where(resource => string.Equals(resource.ResourceType, kind, StringComparison.Ordinal))
             .Select(resource => resource.ResourceId)
             .Distinct();

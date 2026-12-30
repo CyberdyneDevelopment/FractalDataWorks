@@ -13,6 +13,8 @@ using DataSetSourceConfiguration = Fdw.Data.DataSets.Abstractions.DataSetSourceC
 using IDataSetImplementationConfiguration = Fdw.Data.DataSets.Abstractions.IDataSetImplementationConfiguration;
 using IDataSetBuilder = Fdw.Data.DataSets.Abstractions.IDataSetBuilder;
 using DataSetImplementationConfigurationExtensions = Fdw.Data.DataSets.Abstractions.DataSetImplementationConfigurationExtensions;
+using IJoinedDataSetConfiguration = Fdw.Data.DataSets.Abstractions.IJoinedDataSetConfiguration;
+using SourceCombinationRules = Fdw.Data.DataSets.Abstractions.SourceCombinationRules;
 
 namespace Fdw.Services.Data;
 
@@ -37,33 +39,38 @@ public sealed class DataSetBuilder : IDataSetBuilder
     private IDataSetImplementationConfiguration? _config;
 
     /// <inheritdoc />
-    public IGenericResult Configure(IDataSetImplementationConfiguration dataSetConfig)
+    [ReturnsResultCodes]
+    public Result Configure(IDataSetImplementationConfiguration dataSetConfig)
     {
-        ArgumentNullException.ThrowIfNull(dataSetConfig);
         _config = dataSetConfig;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDataSet>> Build(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(21002, 21010, 61965, 91010)]
+    [ReturnsResultCodeRange(20033, 20036)]
+    public Task<Result<IDataSet>> Build(CancellationToken cancellationToken = default)
         => Task.FromResult(BuildInternal());
 
-    private IGenericResult<IDataSet> BuildInternal()
+    [ReturnsResultCodes(21002, 21010, 61965, 91010)]
+    [ReturnsResultCodeRange(20033, 20036)]
+    private Result<IDataSet> BuildInternal()
     {
         if (_config is null)
-            return GenericResult<IDataSet>.Failure(DataSetBuilderLog.NotConfigured(_logger));
+            return Failure.From(DataSetBuilderLog<DataSetBuilder>.NotConfigured(_logger));
 
         var config = _config;
-        DataSetBuilderLog.TraceCreate(_logger, config.Name);
+        DataSetBuilderLog<DataSetBuilder>.TraceCreate(_logger, config.Name);
 
         if (string.IsNullOrWhiteSpace(config.Name))
         {
-            return GenericResult<IDataSet>.Failure(
-                DataSetBuilderLog.ConfigurationNameRequired(_logger));
+            return Failure.From(DataSetBuilderLog<DataSetBuilder>.ConfigurationNameRequired(_logger));
         }
 
-        // Resolve the composition strategy from the TypeCollection.
+        // The composition the data set states (FDW-6946); refused when it states none for several sources or one its joins contradict.
         var composition = ResolveComposition(config);
+        if (!composition.HasSucceeded(out var compositionValue))
+            return composition.PassUp<IDataSet>();
 
         IReadOnlyList<DataSetSourceConfiguration> sourceConfigs =
             config.Sources is IReadOnlyList<DataSetSourceConfiguration> ro ? ro
@@ -96,8 +103,7 @@ public sealed class DataSetBuilder : IDataSetBuilder
                 }
                 catch (ArgumentException ex)
                 {
-                    return GenericResult<IDataSet>.Failure(
-                        DataSetBuilderLog.JoinBuildFailed(_logger, config.Name, ex.Message));
+                    return Failure.From(DataSetBuilderLog<DataSetBuilder>.JoinBuildFailed(_logger, config.Name, ex.Message));
                 }
             }
             joins = joinList.AsReadOnly();
@@ -118,28 +124,34 @@ public sealed class DataSetBuilder : IDataSetBuilder
         var dataSet = new DataSet(
             config.Name,
             config.Description,
-            composition,
+            compositionValue!,
             sources,
             joins,
             fields,
             keys);
 
-        DataSetBuilderLog.Created(_logger, config.Name, sources.Count, fields.Count);
-        return GenericResult<IDataSet>.Success(dataSet);
+        DataSetBuilderLog<DataSetBuilder>.Created(_logger, config.Name, sources.Count, fields.Count);
+        return Result<IDataSet>.Succeeded(dataSet);
     }
 
     /// <summary>
-    /// Determines the composition strategy from the configuration.
+    /// The composition a data set states (FDW-6946): a Compound or Federated data set with several sources states Join or Union, checked by
+    /// <see cref="SourceCombinationRules"/>; a data set of one source, or of a kind that reads one, is Singular. Nothing is worked out from
+    /// whether the data set has joins.
     /// </summary>
-    private static IDataSetCompositionType ResolveComposition(IDataSetImplementationConfiguration config)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(20033, 20036)]
+    private Result<IDataSetCompositionType> ResolveComposition(IDataSetImplementationConfiguration config)
     {
-        var sourceCount = config.Sources.Count;
-        if (sourceCount <= 1 || DataSetImplementationConfigurationExtensions.JoinsOrNone(config).Count == 0)
-        {
-            if (sourceCount > 1)
-                return DataSetCompositionTypes.ByName("Union");
-            return DataSetCompositionTypes.ByName("Singular");
-        }
-        return DataSetCompositionTypes.ByName("Join");
+        if (config is not IJoinedDataSetConfiguration joined)
+            return Result<IDataSetCompositionType>.Succeeded(DataSetCompositionTypes.ByName("Singular"));
+
+        var checkedCombination = SourceCombinationRules.Validate(joined, _logger);
+        if (!checkedCombination.IsSuccess)
+            return checkedCombination.PassUp<IDataSetCompositionType>();
+
+        return Result<IDataSetCompositionType>.Succeeded(string.IsNullOrWhiteSpace(joined.SourceCombination)
+            ? DataSetCompositionTypes.ByName("Singular")
+            : SourceCombinationRules.Stated(joined));
     }
 }

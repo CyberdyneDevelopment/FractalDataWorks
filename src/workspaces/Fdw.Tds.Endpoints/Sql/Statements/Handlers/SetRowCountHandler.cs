@@ -22,13 +22,15 @@ public sealed class SetRowCountHandler : SqlStatementHandlerBase<SetRowCountStat
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(SetRowCountStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Task<Result<SqlStatementOutcome>> Run(SetRowCountStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var rows = SqlExpressions.Whole(statement.NumberRows, SqlScope.Of(context));
-        if (rows.IsFailure)
-            return Task.FromResult(rows.ToNewResult<SqlStatementOutcome>());
+        if (!rows.HasSucceeded(out var rowsValue))
+            return Task.FromResult(rows.PassUp<SqlStatementOutcome>());
 
-        context.Session.RowCountLimit = rows.Value < 0 ? 0 : rows.Value;
+        context.Session.RowCountLimit = rowsValue < 0 ? 0 : rowsValue;
         return Ran();
     }
 }

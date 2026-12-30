@@ -6,8 +6,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Fdw.Analyzers;
 
 /// <summary>
-/// Whether a read of a result is guarded by a check that the result succeeded or failed: FDW016 asks it for
-/// <c>result.Value</c>, which needs a success, and FDW057 for <c>result.FailureReason()</c>, which needs a failure.
+/// Whether a read of a result is guarded by a check that the result succeeded or failed: FDW057 asks it for
+/// <c>result.FailureReason()</c>, which a success does not have.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,7 +17,8 @@ namespace Fdw.Analyzers;
 /// when true only if both sides prove it, and when false if either side does; AND is the reverse; <c>!</c> swaps them.
 /// </para>
 /// <para>
-/// The checks are syntactic and match the receiver by its text, as FDW016 always has (FDW-3580).
+/// The checks are syntactic and match the receiver by its text, as they always have (FDW-3580). The one exception that needs the
+/// model is the result a Process method of a result type is handed, which is a failure by how it is reached.
 /// </para>
 /// </remarks>
 internal static class ResultGuards
@@ -31,6 +32,14 @@ internal static class ResultGuards
         HasPriorEarlyExit(access, receiver, success) ||
         IsInsideShortCircuit(access, receiver, success) ||
         IsInsideTernary(access, receiver, success);
+
+    /// <summary>
+    /// As <see cref="IsGuarded(SyntaxNode, string, bool)"/>, and a failure is also known where <paramref name="access"/> reads the
+    /// result a Process method was handed: a dispatch through ResultTypes reaches an option's Process only with a failure
+    /// (FDW-5476), so inside it the first parameter is a failure without any check.
+    /// </summary>
+    public static bool IsGuarded(SyntaxNode access, string receiver, bool success, SemanticModel model) =>
+        IsGuarded(access, receiver, success) || (!success && IsReceivedByProcess(access, receiver, model));
 
     /// <summary>A normalized key for an expression, for matching a read to its check.</summary>
     public static string Key(ExpressionSyntax expression) =>
@@ -47,7 +56,7 @@ internal static class ResultGuards
             ProvesWhenTrue(binary.Left, receiver, success) || ProvesWhenTrue(binary.Right, receiver, success),
         BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalOrExpression) =>
             ProvesWhenTrue(binary.Left, receiver, success) && ProvesWhenTrue(binary.Right, receiver, success),
-        _ => Atom(condition, receiver) == success,
+        _ => Atom(condition, receiver, outcome: true) == success,
     };
 
     /// <summary>Whether <paramref name="condition"/> being false proves the result's IsSuccess is <paramref name="success"/>.</summary>
@@ -59,34 +68,52 @@ internal static class ResultGuards
             ProvesWhenFalse(binary.Left, receiver, success) || ProvesWhenFalse(binary.Right, receiver, success),
         BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LogicalAndExpression) =>
             ProvesWhenFalse(binary.Left, receiver, success) && ProvesWhenFalse(binary.Right, receiver, success),
-        _ => Atom(condition, receiver) == !success,
+        _ => Atom(condition, receiver, outcome: false) == success,
     };
 
     /// <summary>
-    /// What a single check says when true: <see langword="true"/> for a success check (IsSuccess,
-    /// is { IsSuccess: true }, is { IsFailure: false }), <see langword="false"/> for a failure check (IsFailure, Error,
-    /// is { IsSuccess: false }, is { IsFailure: true }), <see langword="null"/> when it is not a check of the receiver.
+    /// What a single check of the receiver proves about its IsSuccess when the check is <paramref name="outcome"/>: <see langword="true"/> for
+    /// a success, <see langword="false"/> for a failure, <see langword="null"/> when it proves neither or is not a check of the receiver.
     /// </summary>
-    private static bool? Atom(ExpressionSyntax condition, string receiver)
+    /// <remarks>
+    /// Why the two directions differ (FDW-7824): a success check (IsSuccess, is { IsSuccess: ... }) proves a success when it
+    /// holds and a failure when it does not, as this two-state reading always has. A failure check (IsFailure, Error,
+    /// is { IsFailure: ... }) proves a failure when it holds, and when it does not it proves only "not a failure": a cancel is not a failure, so
+    /// it is no proof of a success. Read as one, `if (x.IsFailure) return; x.Value` let a cancel be read as a success.
+    /// </remarks>
+    private static bool? Atom(ExpressionSyntax condition, string receiver, bool outcome)
     {
         if (condition is MemberAccessExpressionSyntax member &&
             string.Equals(Key(member.Expression), receiver, StringComparison.Ordinal))
         {
-            return member.Name.Identifier.Text switch
-            {
-                "IsSuccess" => true,
-                "IsFailure" or "Error" => false,
-                _ => null,
-            };
+            return Check(member.Name.Identifier.Text, outcome);
+        }
+
+        // Why a union's HasSucceeded reads as IsSuccess (FDW-8212): it is true for a success and
+        // false for a failure, a cancel or a None its value type cannot hold null for, none of which throws for FailureReason().
+        if (condition is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "HasSucceeded" } succeeded } &&
+            string.Equals(Key(succeeded.Expression), receiver, StringComparison.Ordinal))
+        {
+            return Check("IsSuccess", outcome);
         }
 
         return condition is IsPatternExpressionSyntax pattern &&
                string.Equals(Key(pattern.Expression), receiver, StringComparison.Ordinal)
-            ? PatternAtom(pattern.Pattern)
+            ? PatternAtom(pattern.Pattern, outcome)
             : null;
     }
 
-    private static bool? PatternAtom(PatternSyntax pattern)
+    // What `property == value` proves about IsSuccess: a success check its value; a failure check a failure when it holds, nothing when not.
+    private static bool? Check(string property, bool value) => property switch
+    {
+        "IsSuccess" => value,
+        "IsFailure" or "Error" => value ? false : null,
+        _ => null,
+    };
+
+    // The first true/false constant of IsSuccess or IsFailure decides, as before; a pattern that does not hold means that property is the other
+    // constant.
+    private static bool? PatternAtom(PatternSyntax pattern, bool outcome)
     {
         if (pattern is not RecursivePatternSyntax { PropertyPatternClause: { } clause })
             return null;
@@ -101,16 +128,34 @@ internal static class ResultGuards
             if (!isTrue && !isFalse)
                 continue;
 
-            switch (sub.NameColon.Name.Identifier.Text)
-            {
-                case "IsSuccess":
-                    return isTrue;
-                case "IsFailure":
-                    return isFalse;
-            }
+            var name = sub.NameColon.Name.Identifier.Text;
+            if (name is "IsSuccess" or "IsFailure")
+                return Check(name, outcome ? isTrue : !isTrue);
         }
 
         return null;
+    }
+
+    // Why the method itself: a lambda or local function inside Process runs on its own terms, and what it reads is not known to be
+    // the failure the method was handed.
+    private static bool IsReceivedByProcess(SyntaxNode access, string receiver, SemanticModel model)
+    {
+        foreach (var ancestor in access.Ancestors())
+        {
+            if (ancestor is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+            {
+                return false;
+            }
+
+            if (ancestor is MethodDeclarationSyntax declaration)
+            {
+                return model.GetDeclaredSymbol(declaration) is { Parameters.Length: > 0 } method &&
+                       ResultCodeSymbols.For(model.Compilation).IsProcess(method) &&
+                       string.Equals(method.Parameters[0].Name, receiver, StringComparison.Ordinal);
+            }
+        }
+
+        return false;
     }
 
     private static bool IsInsideIf(SyntaxNode access, string receiver, bool success)
@@ -190,7 +235,7 @@ internal static class ResultGuards
     }
 
     // Why yield break counts: in an iterator it ends the sequence as return ends a method. yield return does not exit.
-    private static bool EndsInExit(StatementSyntax statement)
+    public static bool EndsInExit(StatementSyntax statement)
     {
         var last = statement is BlockSyntax { Statements.Count: > 0 } block
             ? block.Statements[block.Statements.Count - 1]

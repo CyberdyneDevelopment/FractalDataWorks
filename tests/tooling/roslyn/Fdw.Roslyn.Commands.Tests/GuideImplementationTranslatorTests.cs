@@ -14,7 +14,7 @@ namespace Fdw.Roslyn.Commands.Tests;
 /// </summary>
 public sealed class GuideImplementationTranslatorTests
 {
-    private static Task<Fdw.Results.IGenericResult<QueryResult<ImplementationGuideData>>> Run(
+    private static Task<Fdw.Results.Result<QueryResult<ImplementationGuideData>>> Run(
         GuideImplementationCommand command,
         string[]? references = null) =>
         new GuideImplementationTranslator().Translate(
@@ -31,8 +31,8 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Gadget" });
 
-        result.IsSuccess.ShouldBeTrue();
-        var guide = result.Value!.Data.Guides.ShouldHaveSingleItem();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var guide = resultValue!.Data.Guides.ShouldHaveSingleItem();
         guide.Id.ShouldBe("widget");
         guide.AppliesVia.ShouldContain("Acme.Contracts.IWidget");
         guide.Provenance.Commit.ShouldBe("abc123");
@@ -51,7 +51,7 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Gadget" });
 
-        var guide = result.Value!.Data.Guides.Single();
+        var guide = result.ShouldHaveSucceeded()!.Data.Guides.Single();
         guide.UnimplementedMembers.ShouldHaveSingleItem().ShouldContain("Run");
     }
 
@@ -64,7 +64,7 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Complete" });
 
-        result.Value!.Data.Guides.Single().UnimplementedMembers.ShouldBeEmpty();
+        result.ShouldHaveSucceeded()!.Data.Guides.Single().UnimplementedMembers.ShouldBeEmpty();
     }
 
     [Fact]
@@ -76,8 +76,8 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, ProjectName = "Acme.Impl" });
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Data.Guides.ShouldHaveSingleItem().UnimplementedMembers.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Data.Guides.ShouldHaveSingleItem().UnimplementedMembers.ShouldBeEmpty();
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Gadget" });
 
-        var exemplar = result.Value!.Data.Guides.Single().Exemplars.ShouldHaveSingleItem();
-        exemplar.Resolution.ShouldBe(GuideExemplarResolution.Resolved);
+        var exemplar = result.ShouldHaveSucceeded()!.Data.Guides.Single().Exemplars.ShouldHaveSingleItem();
+        exemplar.Resolution.ShouldBe(GuideExemplarResolutions.Resolved);
         exemplar.Line.ShouldNotBeNull();
         exemplar.Summary.ShouldBe("The widget to copy.");
     }
@@ -105,8 +105,8 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Gadget" });
 
-        var exemplar = result.Value!.Data.Guides.Single().Exemplars.Single();
-        exemplar.Resolution.ShouldBe(GuideExemplarResolution.FileNotInSolution);
+        var exemplar = result.ShouldHaveSucceeded()!.Data.Guides.Single().Exemplars.Single();
+        exemplar.Resolution.ShouldBe(GuideExemplarResolutions.FileNotInSolution);
         exemplar.FilePath.ShouldBeNull();
         exemplar.StampedCite.ShouldBe("other/src/Thing.cs:3");
     }
@@ -120,7 +120,7 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, ProjectName = "Acme.Unrelated" });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("NoImplementationGuide");
     }
 
@@ -131,7 +131,7 @@ public sealed class GuideImplementationTranslatorTests
     {
         var result = await Run(new GuideImplementationCommand { TypeName = "Gadget" });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("GuidesPathRequired");
     }
 
@@ -142,7 +142,7 @@ public sealed class GuideImplementationTranslatorTests
     {
         var result = await Run(new GuideImplementationCommand { GuidesPath = GuideTestWorld.GuidesFolder() });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("EitherTypeNameOrProjectNameRequired");
     }
 
@@ -156,7 +156,7 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = empty, TypeName = "Gadget" });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("GuideDocumentNotFound");
     }
 
@@ -172,7 +172,7 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Gadget" });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("GuideDocumentInvalid");
     }
 
@@ -191,7 +191,7 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Gadget" });
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Theory]
@@ -206,7 +206,7 @@ public sealed class GuideImplementationTranslatorTests
 
         var result = await Run(new GuideImplementationCommand { GuidesPath = folder, TypeName = "Gadget" });
 
-        result.IsSuccess.ShouldBeFalse($"an unknown key at the {level} level of the guide must not be ignored");
+        result.HasSucceeded(out _).ShouldBeFalse($"an unknown key at the {level} level of the guide must not be ignored");
         result.Code.ShouldNotBeNull().Name.ShouldBe("GuideDocumentInvalid");
     }
 
@@ -221,7 +221,7 @@ public sealed class GuideImplementationTranslatorTests
             TypeName = "NoSuchType"
         });
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("TypeNotFound");
     }
 }

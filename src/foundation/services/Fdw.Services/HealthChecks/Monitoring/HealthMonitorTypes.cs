@@ -80,6 +80,9 @@ public partial class HealthMonitorTypes : ServiceTypeCollectionBase<
 
     static HealthMonitorTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<HealthMonitorConfigurationProvider>();
+
         var providerService = typeof(IHealthMonitorProvider).ToString();
 
         Registration((builder, loggerFactory) =>
@@ -105,20 +108,23 @@ public partial class HealthMonitorTypes : ServiceTypeCollectionBase<
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<HealthMonitorTypes>()
                     ?? NullLogger<HealthMonitorTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(HealthMonitorTypes), provider.GetType().Name);
+                ServiceTypeLog<HealthMonitorTypes>.DomainProviderConstructing(stLogger, nameof(HealthMonitorTypes), provider.GetType().Name);
                 try
                 {
                     if (sp.GetService<IHealthMonitorConfigurationProvider>() is { } cfgProvider)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(HealthMonitorTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(HealthMonitorTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            ServiceTypeLog<HealthMonitorTypes>.DomainConfigurationSourceRejected(stLogger, nameof(HealthMonitorTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<HealthMonitorTypes>.DomainConfigurationSourceAttached(stLogger, nameof(HealthMonitorTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<HealthMonitorTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(HealthMonitorTypes),
                             provider.GetType().Name,
@@ -127,7 +133,7 @@ public partial class HealthMonitorTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(HealthMonitorTypes));
+                    ServiceTypeLog<HealthMonitorTypes>.FactoryRegistrationException(stLogger, ex, nameof(HealthMonitorTypes));
                     throw;
                 }
 
@@ -141,22 +147,22 @@ public partial class HealthMonitorTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(HealthMonitorTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(HealthMonitorTypes), providerService);
+            ServiceTypeLog<HealthMonitorTypes>.DomainOptionsCollected(log, nameof(HealthMonitorTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<HealthMonitorTypes>.DomainProviderDeclared(log, nameof(HealthMonitorTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(HealthMonitorTypes), providerService);
+                ServiceTypeLog<HealthMonitorTypes>.DomainRegisteredWithNoOptions(log, nameof(HealthMonitorTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(HealthMonitorTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<HealthMonitorTypes>.DomainRegistered(log, nameof(HealthMonitorTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

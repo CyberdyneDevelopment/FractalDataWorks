@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The package's props and targets, imported as NuGet imports them into a consumer -->
+  <Import Project="..\..\..\..\src\observability\testing\Fdw.Testing.DataTests.Xunit\buildTransitive\Fdw.Testing.DataTests.Xunit.props" />
+  <Import Project="..\..\..\..\src\observability\testing\Fdw.Testing.DataTests.Xunit\buildTransitive\Fdw.Testing.DataTests.Xunit.targets" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Override coverage to only include the target project -->
+    <Include>[Fdw.Testing.DataTests.Xunit]*</Include>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <AdditionalFiles Include="Features\**\*.feature" />
+    <AdditionalFiles Include="Schema\configurationSchema.json" />
+    <None Include="Unlisted\**\*.feature" />
+  </ItemGroup>
+
+  <!-- A package consumer gets what the generator loads from the package's analyzers folder; a project reference states it here -->
+  <Target Name="AddDataTestGeneratorDependencies" BeforeTargets="CoreCompile" DependsOnTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Analyzer Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'Gherkin.dll' Or '%(Filename)%(Extension)' == 'Cucumber.Messages.dll'" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\observability\testing\Fdw.Testing.DataTests.Xunit\Fdw.Testing.DataTests.Xunit.csproj" />
+    <ProjectReference Include="..\..\..\..\src\observability\testing\Fdw.Testing.Results\Fdw.Testing.Results.csproj" />
+    <ProjectReference Include="..\..\..\..\src\observability\testing\Fdw.Testing.DataTests.SourceGenerators\Fdw.Testing.DataTests.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

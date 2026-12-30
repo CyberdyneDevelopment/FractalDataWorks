@@ -33,8 +33,8 @@ public sealed class BulkReplaceExpansionTests
     {
         var expansion = UpsertOf(5).Expand(Container, maxSerialInsert: 3);
 
-        expansion.IsSuccess.ShouldBeTrue(expansion.CurrentMessage);
-        var steps = expansion.Value!;
+        expansion.HasSucceeded(out var expansionValue).ShouldBeTrue(expansion.CurrentMessage);
+        var steps = expansionValue!;
         steps.Count.ShouldBe(3);
         KeysIn(steps[0]).ShouldBe([1, 2, 3]);
         KeysIn(steps[1]).ShouldBe([4, 5]);
@@ -49,7 +49,7 @@ public sealed class BulkReplaceExpansionTests
     [Fact]
     public void AGroupOfOneKeyIsTheConditionItself()
     {
-        var steps = UpsertOf(4).Expand(Container, maxSerialInsert: 3).Value!;
+        var steps = UpsertOf(4).Expand(Container, maxSerialInsert: 3).ShouldHaveSucceeded()!;
 
         steps[1].Command.ShouldBeOfType<DeleteCommand>().Filter!.Root.ShouldBeOfType<FilterCondition>().Value.ShouldBe(4);
     }
@@ -57,7 +57,7 @@ public sealed class BulkReplaceExpansionTests
     [Fact]
     public void TheGroupsHoldNoMoreParametersThanTheNumberWhenTheKeyHasTwoColumns()
     {
-        var steps = UpsertOf(5, "Id", "Name").Expand(Container, maxSerialInsert: 4).Value!;
+        var steps = UpsertOf(5, "Id", "Name").Expand(Container, maxSerialInsert: 4).ShouldHaveSucceeded()!;
 
         steps.Count.ShouldBe(4);
         var first = steps[0].Command.ShouldBeOfType<DeleteCommand>().Filter!.Root.ShouldBeOfType<FilterGroup>();
@@ -69,7 +69,7 @@ public sealed class BulkReplaceExpansionTests
     [Fact]
     public void AnUpsertOfTheNumberOfRowsOrFewerReplacesEachRowOnItsOwn()
     {
-        var steps = UpsertOf(3).Expand(Container, maxSerialInsert: 3).Value!;
+        var steps = UpsertOf(3).Expand(Container, maxSerialInsert: 3).ShouldHaveSucceeded()!;
 
         steps.Count.ShouldBe(6);
         steps.Where((_, index) => index % 2 == 0).ShouldAllBe(step => step.Command is DeleteCommand);
@@ -79,7 +79,7 @@ public sealed class BulkReplaceExpansionTests
     [Fact]
     public void AnUpsertForAConnectionThatStatesNoNumberReplacesEachRowOnItsOwn()
     {
-        UpsertOf(50).Expand(Container).Value!.Count.ShouldBe(100);
+        UpsertOf(50).Expand(Container).ShouldHaveSucceeded()!.Count.ShouldBe(100);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class BulkReplaceExpansionTests
         var command = new BulkUpsertCommand<Dictionary<string, object?>>(
             Enumerable.Range(1, 5).Select(i => Row(i)).ToList(), new UpsertOptions(["Id"], ["Name"], ["Id", "Name"]));
 
-        var steps = command.Expand(Container, maxSerialInsert: 3).Value!;
+        var steps = command.Expand(Container, maxSerialInsert: 3).ShouldHaveSucceeded()!;
 
         steps.Count.ShouldBe(1);
         steps[0].Command.ShouldBeOfType<UpsertCommand<Dictionary<string, object?>>>().Data.Count().ShouldBe(5);
@@ -124,6 +124,6 @@ public sealed class BulkReplaceExpansionTests
         var command = new BulkUpsertCommand<Dictionary<string, object?>>(
             Enumerable.Range(1, 3).Select(i => Row(i)).ToList(), new UpsertOptions(["Id"], ["Name"], ["Id", "Name"]));
 
-        command.Expand(Container, maxSerialInsert: 3).Value!.Count.ShouldBe(3);
+        command.Expand(Container, maxSerialInsert: 3).ShouldHaveSucceeded()!.Count.ShouldBe(3);
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Operations.Endpoints;
 using Fdw.Results;
@@ -42,10 +43,10 @@ public class PipelineLineageLoaderTests
             times);
 
     private static Mock<IPipelineConfigurationProvider> ProviderReturning(
-        IGenericResult<IReadOnlyList<IPipelineImplementationConfiguration>> result)
+        Result<IReadOnlyList<IPipelineImplementationConfiguration>> result)
     {
         var provider = new Mock<IPipelineConfigurationProvider>();
-        provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(result);
+        provider.Setup(p => p.Get(It.IsAny<int>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(result);
         return provider;
     }
 
@@ -53,16 +54,15 @@ public class PipelineLineageLoaderTests
     public async Task AnImplementationCarryingNoEtlLinkageRendersNodeOnly()
     {
         var provider = ProviderReturning(
-            GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success(
-                [new NonEtlPipelineConfiguration { Id = Guid.NewGuid(), Name = "Broken", Implementation = "SomeOtherKind" }]));
+            Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded([new NonEtlPipelineConfiguration { Id = Guid.NewGuid(), Name = "Broken", Implementation = "SomeOtherKind" }]));
 
-        var records = await PipelineLineageLoader.Load(
-            provider.Object, _logger.Object, TestContext.Current.CancellationToken);
+        var records = (await PipelineLineageLoader.Read(
+            provider.Object, _logger.Object.ForOwner<GetDataSetLineageEndpointBase>(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
 
         records.Count.ShouldBe(1);
         records[0].Name.ShouldBe("Broken");
         records[0].Uses.ShouldBeEmpty();
-        VerifyLogged(LogLevel.Debug, 31002, Times.Once());
+        VerifyLogged(LogLevel.Debug, 11592, Times.Once());
     }
 
     private static GraphPipelineConfiguration Whole(Guid id) => new()
@@ -83,12 +83,12 @@ public class PipelineLineageLoaderTests
         var id = Guid.NewGuid();
         var listed = new GraphPipelineConfiguration { Id = id, Name = "Load", Implementation = "Graph" };
         var provider = ProviderReturning(
-            GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success([listed]));
+            Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded([listed]));
         provider
-            .Setup(p => p.Get(id, ConfigurationLevels.WholeAggregate, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(Whole(id)));
+            .Setup(p => p.Get(id, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(Whole(id)));
 
-        var records = await PipelineLineageLoader.Load(provider.Object, _logger.Object, TestContext.Current.CancellationToken);
+        var records = (await PipelineLineageLoader.Read(provider.Object, _logger.Object.ForOwner<GetDataSetLineageEndpointBase>(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
 
         records.Count.ShouldBe(1);
         records[0].DataSetsRead.ShouldBe(["Orders"]);
@@ -101,12 +101,12 @@ public class PipelineLineageLoaderTests
         var id = Guid.NewGuid();
         var listed = new GraphPipelineConfiguration { Id = id, Name = "Load", Implementation = "Graph" };
         var provider = ProviderReturning(
-            GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success([listed]));
+            Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded([listed]));
         provider
-            .Setup(p => p.Get(id, ConfigurationLevels.WholeAggregate, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("steps failed")));
+            .Setup(p => p.Get(id, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage("steps failed")));
 
-        var read = await PipelineLineageLoader.Read(provider.Object, _logger.Object, TestContext.Current.CancellationToken);
+        var read = await PipelineLineageLoader.Read(provider.Object, _logger.Object.ForOwner<PipelineLineageLoaderTests>(), TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
     }
@@ -115,24 +115,37 @@ public class PipelineLineageLoaderTests
     public async Task NoConfiguredPipelinesReturnsEmptyListWithoutThrow()
     {
         var provider = ProviderReturning(
-            GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success([]));
+            Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded([]));
 
-        var records = await PipelineLineageLoader.Load(
-            provider.Object, _logger.Object, TestContext.Current.CancellationToken);
+        var records = (await PipelineLineageLoader.Read(
+            provider.Object, _logger.Object.ForOwner<GetDataSetLineageEndpointBase>(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
 
         records.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task AFailedReadReturnsEmptyRecordsAndLogsWithoutThrow()
+    public async Task AFailedReadIsPassedUpAndIsNoEmptyList()
     {
         var provider = ProviderReturning(
-            GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Failure(new GenericMessage("list failed")));
+            Failure.From(new GenericMessage("list failed")));
 
-        var records = await PipelineLineageLoader.Load(
-            provider.Object, _logger.Object, TestContext.Current.CancellationToken);
+        var read = await PipelineLineageLoader.Read(
+            provider.Object, _logger.Object.ForOwner<GetDataSetLineageEndpointBase>(), TestContext.Current.CancellationToken);
 
-        records.ShouldBeEmpty();
-        VerifyLogged(LogLevel.Error, 31003, Times.Once());
+        read.IsFailure.ShouldBeTrue();
+        read.CurrentMessage.ShouldBe("list failed");
+    }
+
+    // FDW-7829: a cancel is not a failed read. It passes up as the cancel and is never answered as "no pipelines".
+    [Fact]
+    public async Task ACancelledReadIsPassedUpAsTheCancel()
+    {
+        var provider = ProviderReturning(
+            Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IReadOnlyList<IPipelineImplementationConfiguration>>());
+
+        var read = await PipelineLineageLoader.Read(
+            provider.Object, _logger.Object.ForOwner<GetDataSetLineageEndpointBase>(), TestContext.Current.CancellationToken);
+
+        read.IsCancelled.ShouldBeTrue();
     }
 }

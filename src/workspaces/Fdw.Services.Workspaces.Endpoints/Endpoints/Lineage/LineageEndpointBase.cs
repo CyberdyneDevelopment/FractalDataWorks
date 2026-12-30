@@ -2,9 +2,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -19,28 +22,33 @@ public abstract class LineageEndpointBase<TRequest, TResponse> : Endpoint<TReque
     where TRequest : notnull
     where TResponse : notnull
 {
+    private readonly MapSources _sources;
+    private readonly MapScopeSelector _scopes;
+    private readonly IFrameworkAuthorizationService _authorization;
+    private LineageReader? _reader;
+
     private protected LineageEndpointBase(
-        ILogger logger,
+        ILogger<LineageEndpointBase<TRequest, TResponse>> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,
         IWorkspaceAccessPolicy access,
         IFrameworkAuthorizationService authorization)
     {
-        LineageLogger = logger ?? NullLogger.Instance;
-        Reader = new LineageReader(
-            new MapSources(dataSets, dataStores, pipelines, variations, categories),
-            new MapScopeSelector(workspaces, access, LineageLogger),
-            authorization,
-            LineageLogger);
+        LineageLogger = logger ?? NullLogger<LineageEndpointBase<TRequest, TResponse>>.Instance;
+        _sources = new MapSources(dataSets, dataStores, pipelines, pipelines, variations, categories);
+        _scopes = new MapScopeSelector(workspaces, access, LineageLogger.ForOwner<MapScopeSelector>());
+        _authorization = authorization;
     }
 
-    private protected ILogger LineageLogger { get; }
+    private protected ILogger<LineageEndpointBase<TRequest, TResponse>> LineageLogger { get; }
 
-    private protected LineageReader Reader { get; }
+    // Made on first use, inside the request: the gateway that keeps the members is resolved from it.
+    private protected LineageReader Reader
+        => _reader ??= new LineageReader(_sources.KeptBy(Resolve<IConfigurationGatewayProvider>()), _scopes, _authorization, LineageLogger.ForOwner<LineageReader>());
 
     private protected void ConfigureLineage(string route, string summary, string description)
     {
@@ -58,14 +66,14 @@ public abstract class LineageEndpointBase<TRequest, TResponse> : Endpoint<TReque
         Description(x => x.WithTags("lineage"));
     }
 
-    private protected async Task Reply(IGenericResult<TResponse> result, CancellationToken ct)
+    private protected async Task Reply(Result<TResponse> result, CancellationToken ct)
     {
-        if (result.IsFailure)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            await Send.ResultAsync(MapProblemDetails.From(result, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MapProblemDetails.From(result.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+        await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
     }
 }

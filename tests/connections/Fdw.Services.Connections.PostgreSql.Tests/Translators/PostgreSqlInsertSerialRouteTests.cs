@@ -7,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.PostgreSql.Tests.Translators;
 
@@ -36,7 +37,7 @@ public sealed class PostgreSqlInsertSerialRouteTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("brewery");
@@ -65,14 +66,14 @@ public sealed class PostgreSqlInsertSerialRouteTests
             new Dictionary<string, object?> { ["BREWERY_ID"] = "b-2", ["name"] = null }
         };
 
-        var result = await _sut.Translate(CreateCommand(rows).Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(CreateCommand(rows).Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters.Count.ShouldBe(4);
-        result.Value.Parameters[0].Value.ShouldBe("b-1");
-        result.Value.Parameters[1].Value.ShouldBe("One");
-        result.Value.Parameters[2].Value.ShouldBe("b-2");
-        result.Value.Parameters[3].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters.Count.ShouldBe(4);
+        resultValue.Parameters[0].Value.ShouldBe("b-1");
+        resultValue.Parameters[1].Value.ShouldBe("One");
+        resultValue.Parameters[2].Value.ShouldBe("b-2");
+        resultValue.Parameters[3].Value.ShouldBe(DBNull.Value);
     }
 
     [Fact]

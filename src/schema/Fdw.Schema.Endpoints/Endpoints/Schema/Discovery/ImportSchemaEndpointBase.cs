@@ -76,7 +76,7 @@ public abstract class ImportSchemaEndpointBase : Endpoint<ImportSchemaRequest, I
     public override async Task HandleAsync(ImportSchemaRequest req, CancellationToken ct)
     {
         var dataStoreName = req.DataStoreName ?? req.ConventionalDataStoreName;
-        SchemaEndpointLog.ImportingSchema(_logger, req.ConnectionName, dataStoreName);
+        SchemaEndpointLog<ImportSchemaEndpointBase>.ImportingSchema(_logger, req.ConnectionName, dataStoreName);
 
         try
         {
@@ -84,20 +84,20 @@ public abstract class ImportSchemaEndpointBase : Endpoint<ImportSchemaRequest, I
 
             var result = await ImportSchema(req, ct).ConfigureAwait(false);
 
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out var resultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (result.Value == null)
+            if (resultValue == null)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.ImportSchemaReturnedNothing(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<ImportSchemaEndpointBase>.ImportSchemaReturnedNothing(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var importResponse = result.Value;
-            SchemaEndpointLog.SchemaImported(
+            var importResponse = resultValue;
+            SchemaEndpointLog<ImportSchemaEndpointBase>.SchemaImported(
                 _logger,
                 req.ConnectionName,
                 importResponse.TablesImported + importResponse.ViewsImported,
@@ -108,8 +108,8 @@ public abstract class ImportSchemaEndpointBase : Endpoint<ImportSchemaRequest, I
         }
         catch (Exception ex)
         {
-            SchemaEndpointLog.SchemaOperationFailed(_logger, ex, "import", req.ConnectionName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.ImportSchemaFaulted(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
+            SchemaEndpointLog<ImportSchemaEndpointBase>.SchemaOperationFailed(_logger, ex, "import", req.ConnectionName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<ImportSchemaEndpointBase>.ImportSchemaFaulted(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -121,7 +121,9 @@ public abstract class ImportSchemaEndpointBase : Endpoint<ImportSchemaRequest, I
     /// <param name="request">The import request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the import response, or failure information.</returns>
-    protected abstract Task<IGenericResult<ImportSchemaResponse>> ImportSchema(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<ImportSchemaResponse>> ImportSchema(
         ImportSchemaRequest request,
         CancellationToken ct);
 

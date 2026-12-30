@@ -15,18 +15,20 @@ namespace Fdw.Calculations.Endpoints.CalculationEntities;
 /// </summary>
 internal static class CalculationVersionList
 {
-    internal static async Task<IGenericResult<CalculationVersionsResponse>> Run(
-        CalculationVersionServices services, IPlaceNames names, Guid calculationId, CallerPlace origin, string readRight, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<CalculationVersionsResponse>> Run<TOwner>(
+        CalculationVersionServices services, IPlaceNames names, Guid calculationId, CallerPlace origin, string readRight, int maxVersions, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var calculation = await services.Calculations.Get(calculationId, cancellationToken).ConfigureAwait(false);
-        if (calculation.IsFailure)
+        if (!calculation.HasSucceeded(out var calculationValue))
         {
-            return calculation.ToNewResult<CalculationVersionsResponse>();
+            return calculation.PassUp<CalculationVersionsResponse>();
         }
 
-        if (calculation.Value is not { } baseCalculation)
+        if (calculationValue is not { } baseCalculation)
         {
-            return GenericResult<CalculationVersionsResponse>.Failure(CalculationVersionLog.CalculationNotFound(logger, calculationId.ToString("D")));
+            return Failure.From(CalculationVersionLog<TOwner>.CalculationNotFound(logger, calculationId.ToString("D")));
         }
 
         var versions = await PlaceVersions.Entries(
@@ -40,18 +42,18 @@ internal static class CalculationVersionList
             row => row.Description,
             origin,
             readRight,
+            maxVersions,
             logger,
             cancellationToken).ConfigureAwait(false);
-        if (versions.IsFailure || versions.Value is not { } found)
+        if (!versions.HasSucceeded(out var versionsValue) || versionsValue is not { } found)
         {
-            return versions.ToNewResult<CalculationVersionsResponse>();
+            return versions.PassUp<CalculationVersionsResponse>();
         }
 
         var entries = found
             .Select(version => new CalculationVersionResponse(version.PlaceKind, version.PlaceId, version.Depth, version.Payload, version.Label, version.IsBase, version.Applies))
             .ToList();
-        CalculationVersionLog.Listed(logger, baseCalculation.Name, entries.Count, $"{origin.Kind} '{origin.Id:D}'");
-        return GenericResult<CalculationVersionsResponse>.Success(
-            new CalculationVersionsResponse(baseCalculation.Id, baseCalculation.Name, origin.Kind, origin.Id, entries));
+        CalculationVersionLog<TOwner>.Listed(logger, baseCalculation.Name, entries.Count, $"{origin.Kind} '{origin.Id:D}'");
+        return Result<CalculationVersionsResponse>.Succeeded(new CalculationVersionsResponse(baseCalculation.Id, baseCalculation.Name, origin.Kind, origin.Id, entries));
     }
 }

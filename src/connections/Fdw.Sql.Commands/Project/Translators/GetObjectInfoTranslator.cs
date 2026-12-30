@@ -20,17 +20,18 @@ public sealed class GetObjectInfoTranslator : SqlCommandTranslatorBase<GetObject
 {
     public GetObjectInfoTranslator() : base("GetObjectInfo", "Returns metadata for one object.") { }
 
-    public override Task<IGenericResult<QueryResult<SqlObjectDetail>>> Translate(
+    [ReturnsResultCodes(21000, 31000)]
+    public override Task<Result<QueryResult<SqlObjectDetail>>> Translate(
         GetObjectInfoCommand command,
         ISqlWorkspace workspace,
         CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetObjectInfoTranslator>.Instance;
-        GetObjectInfoTranslatorLog.Translating(logger, command.ObjectName ?? string.Empty, command.Schema ?? string.Empty);
+        GetObjectInfoTranslatorLog<GetObjectInfoTranslator>.Translating(logger, command.ObjectName ?? string.Empty, command.Schema ?? string.Empty);
 
         if (string.IsNullOrWhiteSpace(command.ObjectName))
-            return Task.FromResult<IGenericResult<QueryResult<SqlObjectDetail>>>(
-                GenericResult<QueryResult<SqlObjectDetail>>.Failure(GetObjectInfoTranslatorLog.ObjectNameRequired(logger)));
+            return Task.FromResult<Result<QueryResult<SqlObjectDetail>>>(
+                Failure.From(GetObjectInfoTranslatorLog<GetObjectInfoTranslator>.ObjectNameRequired(logger)));
 
         var match = workspace.Model.GetObjects(DacQueryScopes.Default)
             .FirstOrDefault(o =>
@@ -45,9 +46,8 @@ public sealed class GetObjectInfoTranslator : SqlCommandTranslatorBase<GetObject
             });
 
         if (match is null)
-            return Task.FromResult<IGenericResult<QueryResult<SqlObjectDetail>>>(
-                GenericResult<QueryResult<SqlObjectDetail>>.Failure(
-                    GetObjectInfoTranslatorLog.ObjectNotFound(logger, command.ObjectName)));
+            return Task.FromResult<Result<QueryResult<SqlObjectDetail>>>(
+                Failure.From(GetObjectInfoTranslatorLog<GetObjectInfoTranslator>.ObjectNotFound(logger, command.ObjectName)));
 
         var scriptText = TryGetScript(match, logger);
 
@@ -57,13 +57,12 @@ public sealed class GetObjectInfoTranslator : SqlCommandTranslatorBase<GetObject
             Kind: match.ObjectType.Name,
             Definition: scriptText);
 
-        GetObjectInfoTranslatorLog.ObjectFound(logger, detail.FullName, detail.Kind);
-        return Task.FromResult<IGenericResult<QueryResult<SqlObjectDetail>>>(
-            GenericResult<QueryResult<SqlObjectDetail>>.Success(
-                new QueryResult<SqlObjectDetail>($"Object '{detail.FullName}' ({detail.Kind})", detail)));
+        GetObjectInfoTranslatorLog<GetObjectInfoTranslator>.ObjectFound(logger, detail.FullName, detail.Kind);
+        return Task.FromResult<Result<QueryResult<SqlObjectDetail>>>(
+            Result<QueryResult<SqlObjectDetail>>.Succeeded(new QueryResult<SqlObjectDetail>($"Object '{detail.FullName}' ({detail.Kind})", detail)));
     }
 
-    private static string? TryGetScript(TSqlObject obj, ILogger logger)
+    private static string? TryGetScript(TSqlObject obj, ILogger<GetObjectInfoTranslator> logger)
     {
         try
         {
@@ -72,7 +71,7 @@ public sealed class GetObjectInfoTranslator : SqlCommandTranslatorBase<GetObject
         catch (Exception ex)
         {
             _ = ex.Message;
-            GetObjectInfoTranslatorLog.ScriptUnavailable(logger, obj.Name.ToString(), obj.ObjectType.Name);
+            GetObjectInfoTranslatorLog<GetObjectInfoTranslator>.ScriptUnavailable(logger, obj.Name.ToString(), obj.ObjectType.Name);
             return null;
         }
     }

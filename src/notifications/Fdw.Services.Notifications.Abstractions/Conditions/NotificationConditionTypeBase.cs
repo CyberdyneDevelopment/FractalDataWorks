@@ -1,5 +1,6 @@
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Notifications.Abstractions;
 
@@ -28,5 +29,8 @@ public abstract class NotificationConditionTypeBase : TypeOptionBase<Notificatio
     public string Color { get; }
 
     /// <inheritdoc />
-    public abstract IGenericResult<bool> Evaluate(NotificationContext context);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<bool> Evaluate(NotificationContext context, ILogger logger);
 }

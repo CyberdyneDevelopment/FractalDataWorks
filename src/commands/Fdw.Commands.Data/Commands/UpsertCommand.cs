@@ -43,38 +43,40 @@ public sealed class UpsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, IUp
         : base("Upsert", data)
     {
         Options = options;
-        UpsertCommandLog.CommandCreated(NullLogger<UpsertCommand<T>>.Instance, typeof(T).Name);
+        UpsertCommandLog<UpsertCommand<T>>.CommandCreated(NullLogger<UpsertCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>Gets the key, compare and write columns and the optional versioning and insert-only behaviour.</summary>
     public UpsertOptions Options { get; }
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
+    [ReturnsResultCodes(20000, 21000, 91010)]
+    public Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
         => ExpandRows(container, [.. Data], null);
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container, int maxSerialInsert)
+    [ReturnsResultCodes(20000, 21000, 91010)]
+    public Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container, int maxSerialInsert)
         => ExpandRows(container, [.. Data], maxSerialInsert);
 
     // Up to maxSerialInsert rows (or when the connection states none) each row is replaced on its own, a delete by key and an
     // insert. Above it the rows are replaced together: the deletes by key in groups, then one insert of every row, which the
     // connection takes the bulk way because the rows outnumber maxSerialInsert.
-    private IGenericResult<IReadOnlyList<ExpandedCommand>> ExpandRows(IStorageContainer container, List<T> rows, int? maxSerialInsert)
+    [ReturnsResultCodes(20000, 21000, 91010)]
+    private Result<IReadOnlyList<ExpandedCommand>> ExpandRows(IStorageContainer container, List<T> rows, int? maxSerialInsert)
     {
         var refusal = Refusal(container);
         if (refusal is not null)
-            return GenericResult<IReadOnlyList<ExpandedCommand>>.Failure(
-                CommandExpansionLog.NotComposable(NullLogger<UpsertCommand<T>>.Instance, CommandType, refusal));
+            return Failure.From(CommandExpansionLog<UpsertCommand<T>>.NotComposable(NullLogger<UpsertCommand<T>>.Instance, CommandType, refusal));
 
         var steps = new List<ExpandedCommand>();
         if (maxSerialInsert is { } max && rows.Count > max)
         {
             var filters = KeyFilters.ForRows(CommandType, Options.KeyColumns, rows, max);
-            if (filters.IsFailure)
-                return filters.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+            if (!filters.HasSucceeded(out var filtersValue))
+                return filters.PassUp<IReadOnlyList<ExpandedCommand>>();
 
-            steps.AddRange(filters.Value!.Select(filter => new ExpandedCommand(new DeleteCommand { Filter = filter }, CountsAsAffected: false)));
+            steps.AddRange(filtersValue!.Select(filter => new ExpandedCommand(new DeleteCommand { Filter = filter }, CountsAsAffected: false)));
             steps.Add(new ExpandedCommand(new InsertCommand<T>((IEnumerable<T>)rows)));
         }
         else
@@ -82,16 +84,16 @@ public sealed class UpsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, IUp
             foreach (var row in rows)
             {
                 var filter = KeyFilters.ForRow(CommandType, Options.KeyColumns, row);
-                if (filter.IsFailure)
-                    return filter.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+                if (!filter.HasSucceeded(out var filterValue))
+                    return filter.PassUp<IReadOnlyList<ExpandedCommand>>();
 
-                steps.Add(new ExpandedCommand(new DeleteCommand { Filter = filter.Value }, CountsAsAffected: false));
+                steps.Add(new ExpandedCommand(new DeleteCommand { Filter = filterValue }, CountsAsAffected: false));
                 steps.Add(new ExpandedCommand(new InsertCommand<T>(row)));
             }
         }
 
-        CommandExpansionLog.Expanded(NullLogger<UpsertCommand<T>>.Instance, CommandType, steps.Count);
-        return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(steps);
+        CommandExpansionLog<UpsertCommand<T>>.Expanded(NullLogger<UpsertCommand<T>>.Instance, CommandType, steps.Count);
+        return Result<IReadOnlyList<ExpandedCommand>>.Succeeded(steps);
     }
 
     // What a delete and an insert cannot do for these options and this container, or nothing when they can stand in.

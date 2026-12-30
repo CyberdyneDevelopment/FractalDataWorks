@@ -23,26 +23,28 @@ internal static class ContainerFields
     /// <returns>The fields, or a structured failure.</returns>
     /// <remarks>
     /// A field is a key field when a key of the container's own lists it. A foreign key lists fields
-    /// too, but it names another container's key: its fields refer to a key, they are not one.
+    /// too, but it cites another container's key by id: its fields refer to a key, they are not one.
     /// </remarks>
-    internal static async Task<IGenericResult<List<DataStoreFieldResponse>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<DataStoreFieldResponse>>> Get(
         IDataStoreConfigurationProvider provider, string dataStoreName, Guid containerId, CancellationToken ct)
     {
         var fields = await provider.Get<DataContainerConfiguration, DataContainerFieldConfiguration>(
             dataStoreName, containerId, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (fields.IsFailure) return fields.ToNewResult<List<DataStoreFieldResponse>>();
+        if (!fields.HasSucceeded(out var fieldsValue)) return fields.PassUp<List<DataStoreFieldResponse>>();
 
         var keys = await provider.Get<DataContainerConfiguration, DataContainerKeyConfiguration>(
             dataStoreName, containerId, ConfigurationLevels.Children, ct).ConfigureAwait(false);
-        if (keys.IsFailure) return keys.ToNewResult<List<DataStoreFieldResponse>>();
+        if (!keys.HasSucceeded(out var keysValue)) return keys.PassUp<List<DataStoreFieldResponse>>();
 
-        var keyFieldIds = keys.Value!
-            .Where(k => k.ReferencedContainerName is null)
+        var keyFieldIds = keysValue!
+            .Where(k => k.ReferencedKeyId is null)
             .SelectMany(k => k.KeyFields)
             .Select(kf => kf.DataContainerFieldId)
             .ToHashSet();
 
-        return GenericResult<List<DataStoreFieldResponse>>.Success(fields.Value!
+        return Result<List<DataStoreFieldResponse>>.Succeeded(fieldsValue!
             .OrderBy(f => f.Ordinal)
             .Select(f => new DataStoreFieldResponse
             {

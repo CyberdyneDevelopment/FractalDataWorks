@@ -20,7 +20,7 @@ namespace Fdw.Orchestration.TypeCollections.ErrorHandlingModes;
 /// the main process to continue. Typical destinations include dead letter queues,
 /// error tables, or designated storage locations.
 /// </remarks>
-[TypeOption(typeof(ErrorHandlingModesCollection), "RedirectToDeadLetter", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(ErrorHandlingModesCollection), "RedirectToDeadLetter")]
 public sealed class RedirectToDeadLetterMode : ErrorHandlingModeBase
 {
     /// <summary>
@@ -36,13 +36,14 @@ public sealed class RedirectToDeadLetterMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        ErrorHandlingLogger.RedirectedToDeadLetter(
-            NullLogger.Instance, context.StepId, error.Message);
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        ErrorHandlingLogger<RedirectToDeadLetterMode>.RedirectedToDeadLetter(
+            NullLogger<RedirectToDeadLetterMode>.Instance, context.StepId, error.Message);
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 }

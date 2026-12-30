@@ -33,6 +33,10 @@ public sealed class SyntheticSecretManagerType
     /// <summary>The discriminator this option registers under.</summary>
     public const string OptionName = "Synthetic";
 
+    /// <inheritdoc/>
+    /// <remarks>It reads environment variables and nothing else, so its declaration is all it needs.</remarks>
+    public override bool BuildableFromDeclarationAlone => true;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SyntheticSecretManagerType"/> class.
     /// </summary>
@@ -55,7 +59,7 @@ public sealed class SyntheticSecretManagerType
         {
             builder.Services.AddSingleton<ISyntheticSecretManagerFactory, SyntheticSecretManagerFactory>();
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         Initialization((host, loggerFactory) =>
@@ -65,7 +69,7 @@ public sealed class SyntheticSecretManagerType
                 .GetRequiredService<ISecretManagerProvider>()
                 .Register(Name, () => new SyntheticSecretManagerProvider(services.GetRequiredService<ISyntheticSecretManagerFactory>()));
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

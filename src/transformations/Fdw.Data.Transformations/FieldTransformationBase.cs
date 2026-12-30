@@ -73,7 +73,10 @@ public abstract class FieldTransformationBase : TransformationTypeBase
     /// </param>
     /// <param name="cancellationToken">Token to observe for cancellation.</param>
     /// <returns>The transformed value wrapped in a result.</returns>
-    public abstract Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default);

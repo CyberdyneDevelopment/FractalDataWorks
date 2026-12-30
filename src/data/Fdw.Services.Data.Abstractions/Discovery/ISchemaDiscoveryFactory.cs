@@ -9,11 +9,13 @@ namespace Fdw.Services.Data.Abstractions.Discovery;
 /// service-type collections at startup so any registered connection type that ships
 /// a typed discoverer becomes routable here.
 /// </summary>
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface ISchemaDiscoveryFactory
 {
     /// <summary>
     /// Returns the schema discoverer that handles the supplied connection's type.
     /// Failure when no discoverer is registered for the connection's runtime type.
     /// </summary>
-    IGenericResult<ISchemaDiscoverer> DiscovererFor(IGenericConnection connection);
+    Result<ISchemaDiscoverer> DiscovererFor(IGenericConnection connection);
 }

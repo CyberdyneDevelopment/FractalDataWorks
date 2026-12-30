@@ -3,16 +3,20 @@ using System.Collections.Generic;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Web.Endpoints.Contracts;
 using Fdw.Services.Data.Clients.Models;
+using Fdw.Services.Workspaces;
 
 namespace Fdw.Services.Data.Endpoints;
 
 /// <summary>
 /// Detailed DTO for a data set, including fields, keys, and sources.
 /// </summary>
-public class DataSetDetailResponse : ResourceDetail
+public class DataSetDetailResponse : ResourceDetail, IPromotedFromAnswer
 {
     /// <summary>Gets or sets what the name is: <c>DataSet</c>, or the kind of variation (<c>DataView</c> for a saved view).</summary>
     public string Kind { get; set; } = ResolvedDataSet.DataSetKind;
+
+    /// <inheritdoc />
+    public WorkspacePromotedFrom? PromotedFrom { get; set; }
 
     /// <summary>Gets or sets the name of the thing it varies directly (the parent view, else the data set); null for a data set.</summary>
     public string? ParentName { get; set; }
@@ -52,6 +56,12 @@ public class DataSetDetailResponse : ResourceDetail
     /// </summary>
     public string? FederationStrategy { get; set; }
 
+    /// <summary>Gets or sets how the data set's sources combine, "Join" or "Union" (FDW-6946); null when it has one source or is not a Compound or Federated data set.</summary>
+    public string? SourceCombination { get; set; }
+
+    /// <summary>Gets or sets a Federated data set's own federation option values (FDW-6901); empty for another kind or none stated.</summary>
+    public IList<DataSetFederationOptionPayload> FederationOptions { get; set; } = [];
+
     /// <summary>Gets or sets what kind of variation this data set is: "Scoped" (a workspace owns it) or "DataView" (a user does); null for a data set that is not a variation.</summary>
     public string? VariationKind { get; set; }
 
@@ -69,6 +79,12 @@ public class DataSetDetailResponse : ResourceDetail
     /// </summary>
     public Guid? OwnerUserId { get; set; }
 
+    /// <summary>
+    /// Gets or sets who owns the data set as a kind and an id (FDW-8784): User, Workspace or Organization. Null when it has no owner. <see cref="OwnerUserId"/> and <see cref="OwnerWorkspaceId"/> stay as they are
+    /// and answer the same owner when its kind is User or Workspace.
+    /// </summary>
+    public DataSetOwnerPayload? Owner { get; set; }
+
     /// <summary>Gets or sets a variation's stored filter tree, in the body shape of the data route's filter; null when it has none or is not a variation.</summary>
     public string? VariationFilters { get; set; }
 
@@ -80,6 +96,9 @@ public class DataSetDetailResponse : ResourceDetail
 
     /// <summary>Gets or sets the collection of field definitions.</summary>
     public IList<DataSetFieldPayload> Fields { get; set; } = [];
+
+    /// <summary>Gets or sets every key of the data set with its type, in key order.</summary>
+    public IList<DataSetKeyFieldPayload> KeyFields { get; set; } = [];
 
     /// <summary>Gets or sets the surrogate key field names.</summary>
     public IList<string> SurrogateKeyFields { get; set; } = [];

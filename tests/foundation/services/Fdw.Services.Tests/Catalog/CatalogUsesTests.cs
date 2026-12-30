@@ -1,3 +1,4 @@
+using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,8 +43,9 @@ public class CatalogUsesTests
     {
         var provider = new Mock<IPipelineConfigurationProvider>();
         IReadOnlyList<IPipelineImplementationConfiguration> all = graphs;
-        provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success(all));
+        // Why the lean overload: PipelineEdges reads the pipelines WithoutFilledMembers (FDW-7323); the strict-by-default null of an unmatched setup was the r252 NullReferenceException.
+        provider.Setup(p => p.Get(It.IsAny<int>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded(all));
         return provider;
     }
 
@@ -59,7 +61,7 @@ public class CatalogUsesTests
         var provider = new Mock<ICalculationConfigurationProvider>();
         IReadOnlyList<ICalculationEntityImplementationConfiguration> all = [calculation.Object];
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICalculationEntityImplementationConfiguration>>.Success(all));
+            .ReturnsAsync(Result<IReadOnlyList<ICalculationEntityImplementationConfiguration>>.Succeeded(all));
         return provider;
     }
 
@@ -71,7 +73,7 @@ public class CatalogUsesTests
         var provider = new Mock<IGlossaryTermConfigurationProvider>();
         IReadOnlyList<IGlossaryTermImplementationConfiguration> all = [term.Object];
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IGlossaryTermImplementationConfiguration>>.Success(all));
+            .ReturnsAsync(Result<IReadOnlyList<IGlossaryTermImplementationConfiguration>>.Succeeded(all));
         return provider;
     }
 
@@ -84,7 +86,7 @@ public class CatalogUsesTests
         var provider = new Mock<IDataSetConfigurationProvider>();
         IReadOnlyList<IDataSetImplementationConfiguration> all = [set.Object];
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success(all));
+            .ReturnsAsync(Result<IReadOnlyList<IDataSetImplementationConfiguration>>.Succeeded(all));
         return provider;
     }
 
@@ -99,7 +101,7 @@ public class CatalogUsesTests
             return transformation.Object;
         }).ToList();
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ITransformationImplementationConfiguration>>.Success(all));
+            .ReturnsAsync(Result<IReadOnlyList<ITransformationImplementationConfiguration>>.Succeeded(all));
         return provider;
     }
 
@@ -115,7 +117,7 @@ public class CatalogUsesTests
             (calculations ?? Calculations("Unrelated", null, null)).Object,
             (transformations ?? Transformations()).Object,
             (terms ?? Terms("Unrelated", "Elsewhere", null)).Object,
-            NullLogger.Instance);
+            NullLogger<GetCatalogUsesEndpointBase>.Instance);
 
     private static string[] Described(CatalogUsesResponse response) =>
         [.. response.Items.Select(item => $"{item.Relation} {item.EntityType} {item.Name} [{string.Join("/", item.Parents)}]")];
@@ -131,8 +133,8 @@ public class CatalogUsesTests
 
         var found = await uses.Run(CatalogKinds.DataSet, "breweries", [], CatalogUsesDirections.UsedBy, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        Described(found.Value!).ShouldBe(
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        Described(foundValue!).ShouldBe(
         [
             "derivedFrom DataSet BreweryRollup []",
             "reads Calculation Density []",
@@ -140,7 +142,7 @@ public class CatalogUsesTests
             "reads Pipeline Load []",
             "describes GlossaryTerm Brewery []",
         ]);
-        found.Value!.Total.ShouldBe(5);
+        foundValue!.Total.ShouldBe(5);
     }
 
     [Fact]
@@ -150,7 +152,7 @@ public class CatalogUsesTests
 
         var found = await uses.Run(CatalogKinds.Pipeline, "Load", [], CatalogUsesDirections.Uses, TestContext.Current.CancellationToken);
 
-        Described(found.Value!).ShouldBe(["reads DataSet Breweries []", "writes DataSet Report []"]);
+        Described(found.ShouldHaveSucceeded()!).ShouldBe(["reads DataSet Breweries []", "writes DataSet Report []"]);
     }
 
     [Fact]
@@ -160,7 +162,7 @@ public class CatalogUsesTests
 
         var found = await uses.Run(CatalogKinds.Calculation, "Density", [], CatalogUsesDirections.Uses, TestContext.Current.CancellationToken);
 
-        Described(found.Value!).ShouldBe(["reads DataSet Breweries []", "writes DataSet BreweryStats []"]);
+        Described(found.ShouldHaveSucceeded()!).ShouldBe(["reads DataSet Breweries []", "writes DataSet BreweryStats []"]);
     }
 
     [Fact]
@@ -170,7 +172,7 @@ public class CatalogUsesTests
 
         var found = await uses.Run(CatalogKinds.GlossaryTerm, "Brewery type", [], CatalogUsesDirections.Uses, TestContext.Current.CancellationToken);
 
-        Described(found.Value!).ShouldBe(["describes DataSetField BreweryType [Breweries]"]);
+        Described(found.ShouldHaveSucceeded()!).ShouldBe(["describes DataSetField BreweryType [Breweries]"]);
     }
 
     [Fact]
@@ -183,9 +185,9 @@ public class CatalogUsesTests
         var wrong = await uses.Run(CatalogKinds.Container, "orders.csv", ["Landing", "outbound"], CatalogUsesDirections.UsedBy, TestContext.Current.CancellationToken);
         var any = await uses.Run(CatalogKinds.Container, "orders.csv", [], CatalogUsesDirections.UsedBy, TestContext.Current.CancellationToken);
 
-        Described(right.Value!).ShouldBe(["reads Pipeline Ingest []"]);
-        wrong.Value!.Items.ShouldBeEmpty();
-        any.Value!.Total.ShouldBe(1);
+        Described(right.ShouldHaveSucceeded()!).ShouldBe(["reads Pipeline Ingest []"]);
+        wrong.ShouldHaveSucceeded()!.Items.ShouldBeEmpty();
+        any.ShouldHaveSucceeded()!.Total.ShouldBe(1);
     }
 
     [Fact]
@@ -193,9 +195,9 @@ public class CatalogUsesTests
     {
         var found = await Uses().Run(CatalogKinds.DataSet, "Orphan", [], CatalogUsesDirections.UsedBy, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value!.Items.ShouldBeEmpty();
-        found.Value.Total.ShouldBe(0);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue!.Items.ShouldBeEmpty();
+        foundValue.Total.ShouldBe(0);
     }
 
     [Fact]
@@ -213,8 +215,8 @@ public class CatalogUsesTests
     public async Task AReadThatFailsFailsTheQuestionRatherThanAnsweringWithoutIt()
     {
         var pipelines = new Mock<IPipelineConfigurationProvider>();
-        pipelines.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Failure(new GenericMessage("the store did not answer")));
+        pipelines.Setup(p => p.Get(It.IsAny<int>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage("the store did not answer")));
 
         var found = await Uses(pipelines: pipelines).Run(CatalogKinds.DataSet, "Breweries", [], CatalogUsesDirections.UsedBy, TestContext.Current.CancellationToken);
 
@@ -242,7 +244,7 @@ public class CatalogUsesTests
         var forward = await uses.Run(CatalogKinds.Pipeline, "Rollup", [], CatalogUsesDirections.Uses, TestContext.Current.CancellationToken);
         var backward = await uses.Run(CatalogKinds.Transformation, "Margin", [], CatalogUsesDirections.UsedBy, TestContext.Current.CancellationToken);
 
-        Described(forward.Value!).ShouldBe(["uses Transformation Margin []"]);
-        Described(backward.Value!).ShouldBe(["uses Pipeline Rollup []"]);
+        Described(forward.ShouldHaveSucceeded()!).ShouldBe(["uses Transformation Margin []"]);
+        Described(backward.ShouldHaveSucceeded()!).ShouldBe(["uses Pipeline Rollup []"]);
     }
 }

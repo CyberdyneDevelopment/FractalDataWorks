@@ -28,6 +28,10 @@ public sealed class DelimitedRowSourceType : RecordSourceTypeBase
     }
 
     /// <inheritdoc />
+    /// <remarks>Reads lines through a StreamReader as the stream is read. (FDW-4967)</remarks>
+    public override bool ParsesIncrementally => true;
+
+    /// <inheritdoc />
     public override bool SupportsSync => true;
 
     /// <inheritdoc />
@@ -47,7 +51,10 @@ public sealed class DelimitedRowSourceType : RecordSourceTypeBase
         => new DelimitedStreamRowSource(content, options as DelimitedRowSourceOptions ?? throw new ArgumentException("The Delimited format reads with DelimitedRowSourceOptions.", nameof(options)));
 
     /// <inheritdoc />
-    public override IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowSourceOptions> CreateOptions(IStorageContainer container)
     {
         var choices = Choices(container);
         return choices.Result<RowSourceOptions>(new DelimitedRowSourceOptions
@@ -57,7 +64,7 @@ public sealed class DelimitedRowSourceType : RecordSourceTypeBase
             Separator = choices.Text("Separator"),
             ContainsQuotedFields = choices.Flag("ContainsQuotedFields"),
             Trim = choices.Flag("Trim"),
-            Columns = ContainerRowMetadata.FieldNames(container),
+            Columns = choices.Columns(ContainerRowMetadata.FieldNames(container), "field"),
             BufferSize = BufferSize,
         });
     }

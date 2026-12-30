@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Transformations.Configuration;
@@ -45,17 +46,17 @@ public sealed class BuiltTransformationSetStorageTests
     private static BuiltTransformationConfiguration Stored()
     {
         var built = new BuiltTransformationConfiguration { Name = "Everything" };
-        BuiltTransformationSetWriter.Apply(built, Everything()).IsSuccess.ShouldBeTrue();
+        BuiltTransformationSetWriter.Apply(built, Everything(), NullLogger.Instance).IsSuccess.ShouldBeTrue();
         return built;
     }
 
     [Fact]
     public void ASetWrittenAsRowsIsReadBackAsTheSameSet()
     {
-        var read = BuiltTransformationSetReader.ToDefinition(Stored(), Limits);
+        var read = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var set = read.Value!;
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var set = readValue!;
         set.TableInputs.Select(table => table.Name).ShouldBe(new[] { "Trades", "Rates" });
         set.TableInputs[1].Columns.Select(column => $"{column.Name}:{column.ValueType}").ShouldBe(new[] { "Region:Text", "Rate:Number" });
         set.Derived.Select(value => $"{value.Kind}:{value.Name}:{value.Table}:{value.Column}").ShouldBe(new[] { "Sum:totalNotional:Trades:Notional", "Lookup:rate:Rates:Rate" });
@@ -67,7 +68,7 @@ public sealed class BuiltTransformationSetStorageTests
     [Fact]
     public void EveryRowSourceKeepsWhatItNeeds()
     {
-        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits).Value!;
+        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         set.Outputs[0].Rows.TableName.ShouldBe("Trades");
         set.Outputs[0].Rows.Condition!.Op.ShouldBe("GreaterOrEqual");
@@ -80,7 +81,7 @@ public sealed class BuiltTransformationSetStorageTests
     [Fact]
     public void EveryColumnKindKeepsItsValueAndItsType()
     {
-        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits).Value!;
+        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var settled = set.Outputs[0].Columns;
         settled.Select(column => column.Kind).ShouldBe(new[] { "Copy", "Literal", "Formula" });
@@ -100,9 +101,9 @@ public sealed class BuiltTransformationSetStorageTests
             "Plain",
             [new TableInputDefinition("T", [new TableColumnDefinition("A", "Number")])],
             [],
-            [new TableOutputDefinition("O", new EachRowSource("T"), [new CopyColumn("A", "A")])]));
+            [new TableOutputDefinition("O", new EachRowSource("T"), [new CopyColumn("A", "A")])]), NullLogger.Instance);
 
-        var set = BuiltTransformationSetReader.ToDefinition(built, Limits).Value!;
+        var set = BuiltTransformationSetReader.ToDefinition(built, Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         set.Outputs[0].Rows.Condition.ShouldBeNull();
         built.TableOutputNodes.ShouldBeEmpty();
@@ -120,9 +121,9 @@ public sealed class BuiltTransformationSetStorageTests
         var badLiteral = Stored();
         badLiteral.TableOutputColumns.First(column => column.Name == "Rank").LiteralText = "one";
 
-        BuiltTransformationSetReader.ToDefinition(unknownKind, Limits).Code!.Name.ShouldBe("SetDefinitionInvalid");
-        BuiltTransformationSetReader.ToDefinition(noKey, Limits).Code!.Name.ShouldBe("SetDefinitionInvalid");
-        BuiltTransformationSetReader.ToDefinition(noFormula, Limits).Code!.Name.ShouldBe("StoredFormulaInvalid");
-        BuiltTransformationSetReader.ToDefinition(badLiteral, Limits).Code!.Name.ShouldBe("SetDefinitionInvalid");
+        BuiltTransformationSetReader.ToDefinition(unknownKind, Limits, NullLogger.Instance).Code!.Name.ShouldBe("SetDefinitionInvalid");
+        BuiltTransformationSetReader.ToDefinition(noKey, Limits, NullLogger.Instance).Code!.Name.ShouldBe("SetDefinitionInvalid");
+        BuiltTransformationSetReader.ToDefinition(noFormula, Limits, NullLogger.Instance).Code!.Name.ShouldBe("StoredFormulaInvalid");
+        BuiltTransformationSetReader.ToDefinition(badLiteral, Limits, NullLogger.Instance).Code!.Name.ShouldBe("SetDefinitionInvalid");
     }
 }

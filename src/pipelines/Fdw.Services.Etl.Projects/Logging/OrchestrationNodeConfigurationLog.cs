@@ -10,11 +10,12 @@ namespace Fdw.Services.Etl.Projects.Logging;
 /// EventId range: 6532–6565 (reuses same range as the v1 ProjectConfigurationLog — same domain).
 /// </summary>
 /// <remarks>
-/// This class replaces <see cref="ProjectConfigurationLog"/> for all new orchestration node operations.
+/// This class replaces <see cref="ProjectConfigurationLog{T}"/> for all new orchestration node operations.
 /// ProjectConfigurationLog is preserved as an [Obsolete] alias during the transition release.
 /// </remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("PROJECTS")]
-public static partial class OrchestrationNodeConfigurationLog
+public static partial class OrchestrationNodeConfigurationLog<T>
 {
     /// <summary>Validation failed before persisting a node configuration.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -28,7 +29,7 @@ public static partial class OrchestrationNodeConfigurationLog
         Message = "Validation failed for '{configurationType}' '{name}': {errors}",
         ClientMessage = "{errors}")]
     public static partial IGenericMessage ValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name,
         string errors);
@@ -44,9 +45,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 41000,
         Level = LogLevel.Warning,
-        Message = "Policy elevation violation for '{configurationType}' '{name}': field '{field}' — child value '{childValue}' is less strict than parent effective '{parentValue}'")]
+        Message = "Policy elevation violation for '{configurationType}' '{name}': field '{field}' — child value '{childValue}' is less strict than parent effective '{parentValue}'", ClientMessage = "Policy elevation violation for '{configurationType}' '{name}': field '{field}' — child value '{childValue}' is less strict than parent effective '{parentValue}'")]
     public static partial IGenericMessage PolicyElevationViolation(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name,
         string field,
@@ -60,9 +61,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 31000,
         Level = LogLevel.Warning,
-        Message = "OrchestrationNode '{nodeName}' not found")]
+        Message = "OrchestrationNode '{nodeName}' not found", ClientMessage = "OrchestrationNode '{nodeName}' not found")]
     public static partial IGenericMessage NodeNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string nodeName);
 
     /// <summary>A node was not found by logical id.</summary>
@@ -72,9 +73,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 31001,
         Level = LogLevel.Warning,
-        Message = "OrchestrationNode with id '{nodeId}' not found")]
+        Message = "OrchestrationNode with id '{nodeId}' not found", ClientMessage = "OrchestrationNode with id '{nodeId}' not found")]
     public static partial IGenericMessage NodeNotFoundById(
-        ILogger logger,
+        ILogger<T> logger,
         Guid nodeId);
 
     /// <summary>A cycle was detected in the pipeline prerequisite graph for a node.</summary>
@@ -85,9 +86,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 41001,
         Level = LogLevel.Error,
-        Message = "Prerequisite cycle detected in node '{nodeName}': pipeline '{pipelineId}' is part of a cycle")]
+        Message = "Prerequisite cycle detected in node '{nodeName}': pipeline '{pipelineId}' is part of a cycle", ClientMessage = "Prerequisite cycle detected in node '{nodeName}': pipeline '{pipelineId}' is part of a cycle")]
     public static partial IGenericMessage PrerequisiteCycleDetected(
-        ILogger logger,
+        ILogger<T> logger,
         string nodeName,
         Guid pipelineId);
 
@@ -99,9 +100,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 31002,
         Level = LogLevel.Error,
-        Message = "Pipeline membership reference '{pipelineId}' in node '{nodeName}' does not resolve to an existing pipeline")]
+        Message = "Pipeline membership reference '{pipelineId}' in node '{nodeName}' does not resolve to an existing pipeline", ClientMessage = "Pipeline membership reference '{pipelineId}' in node '{nodeName}' does not resolve to an existing pipeline")]
     public static partial IGenericMessage PipelineMembershipMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string nodeName,
         Guid pipelineId);
 
@@ -114,9 +115,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 71000,
         Level = LogLevel.Error,
-        Message = "Failed to save orchestration node '{nodeName}': {error}")]
+        Message = "Failed to save orchestration node '{nodeName}': {error}", ClientMessage = "Failed to save orchestration node '{nodeName}'")]
     public static partial IGenericMessage NodeSaveFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string nodeName,
         string error);
@@ -127,11 +128,11 @@ public static partial class OrchestrationNodeConfigurationLog
     /// <param name="name">The name of the configuration whose cross-tenant reference was rejected.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(
-        EventId = 51000,
+        EventId = 101000,
         Level = LogLevel.Warning,
-        Message = "Cross-tenant reference rejected for '{configurationType}' '{name}': AllowCrossTenant is false")]
+        Message = "Cross-tenant reference rejected for '{configurationType}' '{name}': AllowCrossTenant is false", ClientMessage = "Cross-tenant reference rejected for '{configurationType}' '{name}': AllowCrossTenant is false")]
     public static partial IGenericMessage CrossTenantNotAllowed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name);
 
@@ -144,9 +145,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 71001,
         Level = LogLevel.Error,
-        Message = "Failed to delete orchestration node with Id '{nodeId}': {error}")]
+        Message = "Failed to delete orchestration node with Id '{nodeId}': {error}", ClientMessage = "Failed to delete orchestration node with Id '{nodeId}'")]
     public static partial IGenericMessage NodeDeleteFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         Guid nodeId,
         string error);
@@ -160,7 +161,7 @@ public static partial class OrchestrationNodeConfigurationLog
         Level = LogLevel.Information,
         Message = "OrchestrationNode provider loaded {count} node(s)")]
     public static partial IGenericMessage NodesLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>Node save succeeded.</summary>
@@ -173,7 +174,7 @@ public static partial class OrchestrationNodeConfigurationLog
         Level = LogLevel.Information,
         Message = "OrchestrationNode '{nodeName}' saved successfully with Id '{nodeId}'")]
     public static partial IGenericMessage NodeSaved(
-        ILogger logger,
+        ILogger<T> logger,
         string nodeName,
         Guid nodeId);
 
@@ -186,9 +187,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 41002,
         Level = LogLevel.Warning,
-        Message = "Policy elevation validation failed for '{configurationType}' '{name}': {violations}")]
+        Message = "Policy elevation validation failed for '{configurationType}' '{name}': {violations}", ClientMessage = "Policy elevation validation failed for '{configurationType}' '{name}'")]
     public static partial IGenericMessage PolicyElevationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name,
         string violations);
@@ -201,9 +202,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 31003,
         Level = LogLevel.Error,
-        Message = "NodeTypeId '{nodeTypeId}' on node '{nodeName}' does not resolve to any registered OrchestrationNodeType")]
+        Message = "NodeTypeId '{nodeTypeId}' on node '{nodeName}' does not resolve to any registered OrchestrationNodeType", ClientMessage = "NodeTypeId '{nodeTypeId}' on node '{nodeName}' does not resolve to any registered OrchestrationNodeType")]
     public static partial IGenericMessage NodeTypeNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         int nodeTypeId,
         string nodeName);
 
@@ -215,9 +216,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 41003,
         Level = LogLevel.Error,
-        Message = "Node type '{childTypeName}' is not allowed as a child of parent type '{parentTypeName}'")]
+        Message = "Node type '{childTypeName}' is not allowed as a child of parent type '{parentTypeName}'", ClientMessage = "Node type '{childTypeName}' is not allowed as a child of parent type '{parentTypeName}'")]
     public static partial IGenericMessage ChildTypeNotAllowed(
-        ILogger logger,
+        ILogger<T> logger,
         string childTypeName,
         string parentTypeName);
 
@@ -228,9 +229,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 41004,
         Level = LogLevel.Error,
-        Message = "Cycle detected: node '{nodeId}' is a transitive ancestor of itself")]
+        Message = "Cycle detected: node '{nodeId}' is a transitive ancestor of itself", ClientMessage = "Cycle detected: node '{nodeId}' is a transitive ancestor of itself")]
     public static partial IGenericMessage NodeHierarchyCycleDetected(
-        ILogger logger,
+        ILogger<T> logger,
         Guid nodeId);
 
     /// <summary>A non-root node was saved without a ParentId.</summary>
@@ -241,9 +242,9 @@ public static partial class OrchestrationNodeConfigurationLog
     [MessageLogging(
         EventId = 21001,
         Level = LogLevel.Error,
-        Message = "Node '{nodeName}' with type '{nodeTypeName}' (CanBeRoot=false) must have a non-null ParentId")]
+        Message = "Node '{nodeName}' with type '{nodeTypeName}' (CanBeRoot=false) must have a non-null ParentId", ClientMessage = "Node '{nodeName}' with type '{nodeTypeName}' (CanBeRoot=false) must have a non-null ParentId")]
     public static partial IGenericMessage NonRootNodeMissingParent(
-        ILogger logger,
+        ILogger<T> logger,
         string nodeName,
         string nodeTypeName);
 }

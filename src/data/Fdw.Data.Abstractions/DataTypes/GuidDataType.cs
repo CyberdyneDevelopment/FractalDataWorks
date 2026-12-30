@@ -26,4 +26,7 @@ public sealed class GuidDataType : DataTypeBase
 
     /// <inheritdoc />
     public override object? Parse(string text) => DataValueReader.Identifier(text);
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

@@ -64,8 +64,17 @@ namespace Fdw.MessageLogging.Generators
             // formats the caller's text from the same arguments and returns a ClientMessage carrying both: a web host's status
             // mapper answers a refusal with the caller's text, and the log keeps its own line. Every other method returns a
             // GenericMessage, as it always has.
+            //
+            // The message's number is its EventId: the result code IS the number of the message (FDW-5688). A method
+            // that states its EventId passes it as the last argument of either; one whose EventId is the hash of its name states no
+            // number, so it calls the overload without it and its message reports none.
             private void GenMessageReturn(LoggerMethod lm, string nestedIndentation, string severityMapping, string messageCode)
             {
+                string resultCodeArgument = lm.EventIdSupplied
+                    ? $@",
+                {nestedIndentation}    {lm.EventId.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+                    : string.Empty;
+
                 if (lm.ClientMessage is not { } clientTemplate)
                 {
                     _builder.Append($@"
@@ -73,7 +82,7 @@ namespace Fdw.MessageLogging.Generators
                 {nestedIndentation}    {severityMapping},
                 {nestedIndentation}    __messageText,
                 {nestedIndentation}    {messageCode},
-                {nestedIndentation}    null);
+                {nestedIndentation}    null{resultCodeArgument});
         {nestedIndentation}}}");
                     return;
                 }
@@ -90,7 +99,7 @@ namespace Fdw.MessageLogging.Generators
                 {nestedIndentation}    __messageText,
                 {nestedIndentation}    {messageCode},
                 {nestedIndentation}    null,
-                {nestedIndentation}    __clientText);
+                {nestedIndentation}    __clientText{resultCodeArgument});
         {nestedIndentation}}}");
             }
 
@@ -587,36 +596,28 @@ namespace {lc.Namespace}
 
                 static string GetMessageSeverity(LoggerMethod lm)
                 {
-                    // Check for custom MessageSeverity from attribute
-                    if (!lm.AutoMapSeverity && lm.Severity != null)
-                    {
-                        return lm.Severity.Value switch
+                    // The parser refuses (FDW081) a method whose severity is neither stated nor read from its level, so neither
+                    // an absent level nor an unknown number is mapped to a severity nobody chose.
+                    int severity = !lm.AutoMapSeverity && lm.Severity != null
+                        ? lm.Severity.Value
+                        : lm.Level switch
                         {
-                            0 => "global::Fdw.Messages.MessageSeverity.Debug",
-                            1 => "global::Fdw.Messages.MessageSeverity.Information",
-                            2 => "global::Fdw.Messages.MessageSeverity.Warning",
-                            3 => "global::Fdw.Messages.MessageSeverity.Error",
-                            4 => "global::Fdw.Messages.MessageSeverity.Critical",
-                            _ => "global::Fdw.Messages.MessageSeverity.Information",
+                            0 or 1 => 0,   // Trace, Debug -> Debug
+                            2 => 1,        // Information
+                            3 => 2,        // Warning
+                            4 => 3,        // Error
+                            5 => 4,        // Critical
+                            _ => throw new global::System.InvalidOperationException($"Method '{lm.Name}' reached the emitter with no severity and no level from 0 to 5."),
                         };
-                    }
 
-                    // Fall back to LogLevel-based mapping
-                    if (lm.Level == null)
+                    return severity switch
                     {
-                        return "global::Fdw.Messages.MessageSeverity.Information";
-                    }
-
-                    return lm.Level switch
-                    {
-                        0 => "global::Fdw.Messages.MessageSeverity.Debug",     // Trace -> Debug
-                        1 => "global::Fdw.Messages.MessageSeverity.Debug",     // Debug -> Debug
-                        2 => "global::Fdw.Messages.MessageSeverity.Information", // Information
-                        3 => "global::Fdw.Messages.MessageSeverity.Warning",   // Warning
-                        4 => "global::Fdw.Messages.MessageSeverity.Error",     // Error
-                        5 => "global::Fdw.Messages.MessageSeverity.Critical",  // Critical
-                        6 => "global::Fdw.Messages.MessageSeverity.Information", // None -> Information
-                        _ => "global::Fdw.Messages.MessageSeverity.Information",
+                        0 => "global::Fdw.Messages.MessageSeverity.Debug",
+                        1 => "global::Fdw.Messages.MessageSeverity.Information",
+                        2 => "global::Fdw.Messages.MessageSeverity.Warning",
+                        3 => "global::Fdw.Messages.MessageSeverity.Error",
+                        4 => "global::Fdw.Messages.MessageSeverity.Critical",
+                        _ => throw new global::System.InvalidOperationException($"Method '{lm.Name}' reached the emitter with severity {severity}, which is not a message severity."),
                     };
                 }
             }

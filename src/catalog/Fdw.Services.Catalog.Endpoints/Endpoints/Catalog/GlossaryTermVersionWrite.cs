@@ -20,90 +20,93 @@ internal static class GlossaryTermVersionWrite
     private const int MaxFormula = 1000;
     private const int MaxName = 256;
 
-    internal static async Task<IGenericResult<SavedGlossaryTermVersionResponse>> Save(
-        GlossaryTermVersionServices services, SaveGlossaryTermVersionRequest request, Guid callerTenantId, string writeRight, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<SavedGlossaryTermVersionResponse>> Save<TOwner>(
+        GlossaryTermVersionServices services, SaveGlossaryTermVersionRequest request, Guid callerTenantId, string writeRight, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var term = await services.Terms.Get(request.Id, cancellationToken).ConfigureAwait(false);
-        if (term.IsFailure)
+        if (!term.HasSucceeded(out var termValue))
         {
-            return term.ToNewResult<SavedGlossaryTermVersionResponse>();
+            return term.PassUp<SavedGlossaryTermVersionResponse>();
         }
 
-        if (term.Value is not { } baseTerm)
+        if (termValue is not { } baseTerm)
         {
-            return GenericResult<SavedGlossaryTermVersionResponse>.Failure(GlossaryTermVersionLog.TermNotFound(logger, request.Id.ToString("D")));
+            return Failure.From(GlossaryTermVersionLog<TOwner>.TermNotFound(logger, request.Id.ToString("D")));
         }
 
         var invalid = Check(request, baseTerm.Name, logger);
         if (invalid is not null)
         {
-            return GenericResult<SavedGlossaryTermVersionResponse>.Failure(invalid);
+            return Failure.From(invalid);
         }
 
         var allowed = await CallerPlaces.CanWrite(
             services.Ancestry, services.Authority, request.PlaceKind, request.PlaceId, callerTenantId, writeRight, logger, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
-            return allowed.ToNewResult<SavedGlossaryTermVersionResponse>();
+            return allowed.PassUp<SavedGlossaryTermVersionResponse>();
         }
 
         var name = NameOf(baseTerm.Name, request);
         var existing = await services.Versions.Get(name, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return existing.ToNewResult<SavedGlossaryTermVersionResponse>();
+            return existing.PassUp<SavedGlossaryTermVersionResponse>();
         }
 
-        var version = Filled(existing.Value, name, baseTerm, request);
+        var version = Filled(existingValue, name, baseTerm, request);
 
         var saved = await services.Versions.Save(version, "GlossaryTermVersion", "GlossaryTermVersion", name, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            return saved.ToNewResult<SavedGlossaryTermVersionResponse>();
+            return saved.PassUp<SavedGlossaryTermVersionResponse>();
         }
 
-        GlossaryTermVersionLog.Saved(logger, baseTerm.Name, PlaceText(request));
-        return GenericResult<SavedGlossaryTermVersionResponse>.Success(
-            new SavedGlossaryTermVersionResponse(request.PlaceKind, request.PlaceId, request.Definition, request.Formula, request.Owner, request.Steward));
+        GlossaryTermVersionLog<TOwner>.Saved(logger, baseTerm.Name, PlaceText(request));
+        return Result<SavedGlossaryTermVersionResponse>.Succeeded(new SavedGlossaryTermVersionResponse(request.PlaceKind, request.PlaceId, request.Definition, request.Formula, request.Owner, request.Steward));
     }
 
-    internal static async Task<IGenericResult> Delete(
-        GlossaryTermVersionServices services, GlossaryTermVersionPlaceRequest request, Guid callerTenantId, string writeRight, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Delete<TOwner>(
+        GlossaryTermVersionServices services, GlossaryTermVersionPlaceRequest request, Guid callerTenantId, string writeRight, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var term = await services.Terms.Get(request.Id, cancellationToken).ConfigureAwait(false);
-        if (term.IsFailure)
+        if (!term.HasSucceeded(out var termValue))
         {
-            return term;
+            return term.PassUp();
         }
 
-        if (term.Value is not { } baseTerm)
+        if (termValue is not { } baseTerm)
         {
-            return GenericResult.Failure(GlossaryTermVersionLog.TermNotFound(logger, request.Id.ToString("D")));
+            return Failure.From(GlossaryTermVersionLog<TOwner>.TermNotFound(logger, request.Id.ToString("D")));
         }
 
         var allowed = await CallerPlaces.CanWrite(
             services.Ancestry, services.Authority, request.PlaceKind, request.PlaceId, callerTenantId, writeRight, logger, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
             return allowed;
         }
 
         var name = NameOf(baseTerm.Name, request);
         var existing = await services.Versions.Get(name, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return existing;
+            return existing.PassUp();
         }
 
-        if (existing.Value is null)
+        if (existingValue is null)
         {
-            return GenericResult.Failure(GlossaryTermVersionLog.VersionNotFound(logger, baseTerm.Name, PlaceText(request)));
+            return Failure.From(GlossaryTermVersionLog<TOwner>.VersionNotFound(logger, baseTerm.Name, PlaceText(request)));
         }
 
         var deleted = await services.Versions.Delete(name, cancellationToken).ConfigureAwait(false);
         if (deleted.IsSuccess)
         {
-            GlossaryTermVersionLog.Deleted(logger, baseTerm.Name, PlaceText(request));
+            GlossaryTermVersionLog<TOwner>.Deleted(logger, baseTerm.Name, PlaceText(request));
         }
 
         return deleted;
@@ -147,30 +150,36 @@ internal static class GlossaryTermVersionWrite
     private static string PlaceText(GlossaryTermVersionPlaceRequest place)
         => string.Create(CultureInfo.InvariantCulture, $"{place.PlaceKind} '{place.PlaceId:D}'");
 
-    private static IGenericMessage? Check(SaveGlossaryTermVersionRequest request, string term, ILogger logger)
+    [ReturnsResultCodeRange(22742, 22747)]
+    private static IGenericMessage? Check<TOwner>(SaveGlossaryTermVersionRequest request, string term, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(request.Definition))
         {
-            return GlossaryTermVersionLog.VersionInvalid(logger, term, "the definition is empty");
+            return GlossaryTermVersionLog<TOwner>.DefinitionEmpty(logger, term);
         }
 
         if (request.Definition.Length > MaxDefinition)
         {
-            return GlossaryTermVersionLog.VersionInvalid(logger, term, $"the definition is {request.Definition.Length} characters; at most {MaxDefinition} are kept");
+            return GlossaryTermVersionLog<TOwner>.DefinitionTooLong(logger, term, request.Definition.Length, MaxDefinition);
         }
 
-        if (string.IsNullOrWhiteSpace(request.Owner) || request.Owner.Length > MaxName)
+        if (string.IsNullOrWhiteSpace(request.Owner))
         {
-            return GlossaryTermVersionLog.VersionInvalid(logger, term, $"the owner is empty or longer than {MaxName} characters");
+            return GlossaryTermVersionLog<TOwner>.OwnerEmpty(logger, term);
+        }
+
+        if (request.Owner.Length > MaxName)
+        {
+            return GlossaryTermVersionLog<TOwner>.OwnerTooLong(logger, term, request.Owner.Length, MaxName);
         }
 
         if (request.Formula is { Length: > MaxFormula })
         {
-            return GlossaryTermVersionLog.VersionInvalid(logger, term, $"the formula is longer than {MaxFormula} characters");
+            return GlossaryTermVersionLog<TOwner>.FormulaTooLong(logger, term, request.Formula.Length, MaxFormula);
         }
 
         return request.Steward is { Length: > MaxName }
-            ? GlossaryTermVersionLog.VersionInvalid(logger, term, $"the steward is longer than {MaxName} characters")
+            ? GlossaryTermVersionLog<TOwner>.StewardTooLong(logger, term, request.Steward.Length, MaxName)
             : null;
     }
 }

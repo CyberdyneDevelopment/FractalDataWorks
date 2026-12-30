@@ -25,20 +25,18 @@ namespace Fdw.Services.Etl.Graphs.Building;
 public static class DestinationGuidColumns
 {
     /// <summary>Lists the destinations whose Guid-minting value sources fill a column that is not a Guid field.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The graph.</param>
     /// <param name="dataSetFields">Reads the fields of a data set by name.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>A problem for each such column, placed on the destination's <c>valueSources</c> setting.</returns>
-    public static async Task<IReadOnlyList<GraphProblem>> Problems(
+    public static async Task<IReadOnlyList<GraphProblem>> Problems<TOwner>(
         GraphPipelineConfiguration graph,
-        Func<string, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphField>>>> dataSetFields,
-        ILogger logger,
+        Func<string, CancellationToken, Task<Result<IReadOnlyList<GraphField>>>> dataSetFields,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(dataSetFields);
-        ArgumentNullException.ThrowIfNull(logger);
         var problems = new List<GraphProblem>();
         foreach (var component in graph.Components.Where(component => component.LoadKind is not null && !string.IsNullOrWhiteSpace(component.DataSetName)))
         {
@@ -50,20 +48,21 @@ public static class DestinationGuidColumns
 
             var owner = string.Concat("graph destination '", component.Name, "'");
             var read = await dataSetFields(component.DataSetName!, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is null)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                PipelineLoadLog.ValueSourceColumnsNotChecked(logger, owner, component.DataSetName!);
+                // The run checks the columns of a data set that cannot be read here.
+                read.PassUp().LogAndEnd(reason => PipelineLoadLog<TOwner>.ValueSourceColumnsNotChecked(logger, owner, component.DataSetName!, reason.Message));
                 continue;
             }
 
             foreach (var source in guidSources)
             {
-                var reason = NotGuidReason(read.Value, source.ColumnName, component.DataSetName!);
+                var reason = NotGuidReason(readValue, source.ColumnName, component.DataSetName!);
                 if (reason is not null)
                 {
                     problems.Add(new GraphProblem(
                         ["components", component.Name, "settings", "valueSources"],
-                        GenericResult.Failure(PipelineLoadLog.ValueSourceColumnNotGuid(logger, owner, source.SourceKind, source.ColumnName, reason)).CurrentMessage!));
+                        Failure.From(PipelineLoadLog<TOwner>.ValueSourceColumnNotGuid(logger, owner, source.SourceKind, source.ColumnName, reason)).CurrentMessage!));
                 }
             }
         }

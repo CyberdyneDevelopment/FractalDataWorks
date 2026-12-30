@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Collections;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Microsoft.Extensions.Hosting;
@@ -32,7 +33,7 @@ namespace Fdw.Web.RestEndpoints.EndpointTypeOptions;
 /// to a collection it does not own: replacing a packaged endpoint is a <c>SkipRegistration</c> on
 /// the original plus a member declared in the host's own assembly.
 /// </remarks>
-public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBase, IEndpointTypeOption>, IEndpointTypeCollection
+public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBase, IEndpointTypeOption>, IEndpointTypeCollection, IAttachesAtStart
     where TBase : EndpointTypeOptionBase, IEndpointTypeOption
 {
     private const string LogCategory = "Fdw.Web.RestEndpoints.EndpointRegistration";
@@ -48,6 +49,24 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     /// </remarks>
     public abstract IEnumerable<IEndpointTypeOption> Members { get; }
 
+    private readonly List<Type> _attachedAtStart = new();
+
+    /// <summary>Gets the domain configuration providers this collection builds, which its Initialize builds and checks at start (FDW-8314).</summary>
+    public IReadOnlyList<Type> AttachedAtStart => _attachedAtStart;
+
+    /// <summary>
+    /// Declares a domain configuration provider this collection builds in its own phase bodies, set from its constructor. Initialize builds it
+    /// from the host, after the members' requirements and after its own and its members' Initialize, and fails with its first refusal when it cannot attach an
+    /// implementation or cannot be built (FDW-8314). Analyzer FDW077 asks for the declaration wherever a collection builds a domain provider.
+    /// </summary>
+    /// <typeparam name="TDomainProvider">The service the provider is registered as.</typeparam>
+    /// <remarks>A provider registered only on a condition is declared inside the Registration body, where it is registered, so it is asked for only when it was built.</remarks>
+    protected void AttachesAtStart<TDomainProvider>()
+        where TDomainProvider : class
+    {
+        _attachedAtStart.Add(typeof(TDomainProvider));
+    }
+
     // ── The three registration methods, at collection level ─────────────────────────────────────
     // The same shape as the option's, for the same reason one level up: something a whole resource
     // needs — a shared validator, a typed client every one of its endpoints resolves — belongs
@@ -58,13 +77,13 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     // the cycle itself.
 
     /// <summary>Gets the body run during Configure.</summary>
-    protected Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>>? ConfigurationMethod { get; private set; }
+    protected Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>>? ConfigurationMethod { get; private set; }
 
     /// <summary>Gets the body run during Register.</summary>
-    protected Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>>? RegistrationMethod { get; private set; }
+    protected Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>>? RegistrationMethod { get; private set; }
 
     /// <summary>Gets the body run during Initialize.</summary>
-    protected Func<IHost, ILoggerFactory?, IGenericResult<IHost>>? InitializationMethod { get; private set; }
+    protected Func<IHost, ILoggerFactory?, Result<IHost>>? InitializationMethod { get; private set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether this whole resource should be passed over.
@@ -135,15 +154,15 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
 
     /// <summary>Sets the body run during Configure.</summary>
     /// <param name="method">The body.</param>
-    public void Configuration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
-        => ConfigurationMethod = method ?? throw new ArgumentNullException(nameof(method));
+    public void Configuration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
+        => ConfigurationMethod = method;
 
     /// <summary>Runs <paramref name="method"/> after whatever is already chained.</summary>
     /// <remarks>Prefer this to <see cref="Configuration"/>, which assigns and so discards anything
     /// another contributor already chained. The member cycle is not at risk either way - it lives
     /// in the invoker, and this body runs alongside it rather than instead of it.</remarks>
     /// <param name="method">The body to run after.</param>
-    public void AppendConfiguration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void AppendConfiguration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -160,13 +179,13 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         ConfigurationMethod = (builder) =>
         {
             var result = existing(builder);
-            return result.IsFailure ? result : method(builder);
+            return !result.HasSucceeded(out _) ? result : method(builder);
         };
     }
 
     /// <summary>Runs <paramref name="method"/> before whatever is already chained.</summary>
     /// <param name="method">The body to run first.</param>
-    public void PrependConfiguration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void PrependConfiguration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -183,21 +202,21 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         ConfigurationMethod = (builder) =>
         {
             var result = method(builder);
-            return result.IsFailure ? result : existing(builder);
+            return !result.HasSucceeded(out _) ? result : existing(builder);
         };
     }
 
     /// <summary>Sets the body run during Register.</summary>
     /// <param name="method">The body.</param>
-    public void Registration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
-        => RegistrationMethod = method ?? throw new ArgumentNullException(nameof(method));
+    public void Registration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method)
+        => RegistrationMethod = method;
 
     /// <summary>Runs <paramref name="method"/> after whatever is already chained.</summary>
     /// <remarks>Prefer this to <see cref="Registration"/>, which assigns and so discards anything
     /// another contributor already chained. The member cycle is not at risk either way - it lives
     /// in the invoker, and this body runs alongside it rather than instead of it.</remarks>
     /// <param name="method">The body to run after.</param>
-    public void AppendRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
+    public void AppendRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -214,13 +233,13 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         RegistrationMethod = (builder, loggerFactory) =>
         {
             var result = existing(builder, loggerFactory);
-            return result.IsFailure ? result : method(builder, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : method(builder, loggerFactory);
         };
     }
 
     /// <summary>Runs <paramref name="method"/> before whatever is already chained.</summary>
     /// <param name="method">The body to run first.</param>
-    public void PrependRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
+    public void PrependRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -237,21 +256,21 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         RegistrationMethod = (builder, loggerFactory) =>
         {
             var result = method(builder, loggerFactory);
-            return result.IsFailure ? result : existing(builder, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : existing(builder, loggerFactory);
         };
     }
 
     /// <summary>Sets the body run during Initialize.</summary>
     /// <param name="method">The body.</param>
-    public void Initialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method)
-        => InitializationMethod = method ?? throw new ArgumentNullException(nameof(method));
+    public void Initialization(Func<IHost, ILoggerFactory?, Result<IHost>> method)
+        => InitializationMethod = method;
 
     /// <summary>Runs <paramref name="method"/> after whatever is already chained.</summary>
     /// <remarks>Prefer this to <see cref="Initialization"/>, which assigns and so discards anything
     /// another contributor already chained. The member cycle is not at risk either way - it lives
     /// in the invoker, and this body runs alongside it rather than instead of it.</remarks>
     /// <param name="method">The body to run after.</param>
-    public void AppendInitialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method)
+    public void AppendInitialization(Func<IHost, ILoggerFactory?, Result<IHost>> method)
     {
         if (method is null)
         {
@@ -268,13 +287,13 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         InitializationMethod = (host, loggerFactory) =>
         {
             var result = existing(host, loggerFactory);
-            return result.IsFailure ? result : method(host, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : method(host, loggerFactory);
         };
     }
 
     /// <summary>Runs <paramref name="method"/> before whatever is already chained.</summary>
     /// <param name="method">The body to run first.</param>
-    public void PrependInitialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method)
+    public void PrependInitialization(Func<IHost, ILoggerFactory?, Result<IHost>> method)
     {
         if (method is null)
         {
@@ -291,7 +310,7 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         InitializationMethod = (host, loggerFactory) =>
         {
             var result = method(host, loggerFactory);
-            return result.IsFailure ? result : existing(host, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : existing(host, loggerFactory);
         };
     }
 
@@ -303,25 +322,30 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     /// <returns>The builder, or the first failure encountered.</returns>
-    public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
-        if (!force && (Configured || SkipConfiguration))
+        if (!force && ((Configured && !ServiceTypePhaseForce.IsForced) || SkipConfiguration))
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         if (defer)
         {
             _configure = PhaseStates.Deferred;
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
+
+        // The forced state is carried beside the members' calls for the length of this phase (FDW-9201): a member that has run runs again when the collection's phase was forced.
+        using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
 
         _configure = PhaseStates.Ran;
 
         if (ConfigurationMethod is not null)
         {
             var own = ConfigurationMethod(builder);
-            if (own.IsFailure)
+            if (!own.HasSucceeded(out _))
             {
                 return own;
             }
@@ -330,13 +354,13 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         foreach (var member in Selected(Members))
         {
             var result = member.Configure(builder);
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out _))
             {
                 return result;
             }
         }
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -353,26 +377,31 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     /// </remarks>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public IGenericResult<IHostApplicationBuilder> Register(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Register(
         IHostApplicationBuilder builder,
         ILoggerFactory? loggerFactory = null,
         bool force = false,
         bool defer = false)
     {
-        var logger = loggerFactory?.CreateLogger(LogCategory) ?? NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger(LogCategory).ForOwner<EndpointTypeCollectionBase<TBase>>() ?? NullLogger<EndpointTypeCollectionBase<TBase>>.Instance;
 
-        if (!force && (Registered || SkipRegistration))
+        if (!force && ((Registered && !ServiceTypePhaseForce.IsForced) || SkipRegistration))
         {
-            EndpointRegistrationLog.GroupSkipped(logger, Name);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            EndpointRegistrationLog<EndpointTypeCollectionBase<TBase>>.GroupSkipped(logger, Name);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         if (defer)
         {
             _register = PhaseStates.Deferred;
-            EndpointRegistrationLog.GroupDeferred(logger, Name, "Register");
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            EndpointRegistrationLog<EndpointTypeCollectionBase<TBase>>.GroupDeferred(logger, Name, "Register");
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
+
+        // The forced state is carried beside the members' calls for the length of this phase (FDW-9201): a member that has run runs again when the collection's phase was forced.
+        using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
 
         _register = PhaseStates.Ran;
 
@@ -381,7 +410,7 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         {
             var beforeGroup = builder.Services.Count;
             var own = RegistrationMethod(builder, loggerFactory);
-            if (own.IsFailure)
+            if (!own.HasSucceeded(out _))
             {
                 return own;
             }
@@ -395,18 +424,18 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         {
             if (member.SkipRegistration)
             {
-                EndpointRegistrationLog.EndpointSkipped(logger, Name, member.Name);
+                EndpointRegistrationLog<EndpointTypeCollectionBase<TBase>>.EndpointSkipped(logger, Name, member.Name);
                 continue;
             }
 
             var beforeMember = builder.Services.Count;
             var result = member.Register(builder, loggerFactory);
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out _))
             {
                 return result;
             }
 
-            EndpointRegistrationLog.EndpointRegistered(
+            EndpointRegistrationLog<EndpointTypeCollectionBase<TBase>>.EndpointRegistered(
                 logger,
                 Name,
                 member.Name,
@@ -415,8 +444,8 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
             endpointCount++;
         }
 
-        EndpointRegistrationLog.GroupRegistered(logger, Name, groupServiceCount, endpointCount);
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        EndpointRegistrationLog<EndpointTypeCollectionBase<TBase>>.GroupRegistered(logger, Name, groupServiceCount, endpointCount);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -427,29 +456,42 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
     /// <returns>The host, or the first failure encountered.</returns>
-    public IGenericResult<IHost> Initialize(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHost> Initialize(
         IHost host,
         ILoggerFactory? loggerFactory = null,
         bool force = false,
         bool defer = false)
     {
-        if (!force && (Initialized || SkipInitialization))
+        if (!force && ((Initialized && !ServiceTypePhaseForce.IsForced) || SkipInitialization))
         {
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
 
         if (defer)
         {
             _initialize = PhaseStates.Deferred;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
+
+        // The routed members' declared requirements, checked together before anything runs (FDW-4657): one failed result names every missing service, each once, so a host fixes them all in
+        // one boot. A member the collection does not route (SkipRegistration) is not asked, and the member's own Initialize is not where this is done, so a replaced body is still covered.
+        var required = ServiceRequirements.Check(host, loggerFactory, Selected(Members).OfType<IServiceRequirements>().SelectMany(member => member.Requirements), GetType().Name);
+        if (!required.HasSucceeded(out _))
+        {
+            return required;
+        }
+
+        // The forced state is carried beside the members' calls for the length of this phase (FDW-9201): a member that has run runs again when the collection's phase was forced.
+        using var forced = ServiceTypePhaseForce.Begin(force || ServiceTypePhaseForce.IsForced);
 
         _initialize = PhaseStates.Ran;
 
         if (InitializationMethod is not null)
         {
             var own = InitializationMethod(host, loggerFactory);
-            if (own.IsFailure)
+            if (!own.HasSucceeded(out _))
             {
                 return own;
             }
@@ -458,13 +500,14 @@ public abstract class EndpointTypeCollectionBase<TBase> : TypeCollectionBase<TBa
         foreach (var member in Selected(Members))
         {
             var result = member.Initialize(host, loggerFactory);
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out _))
             {
                 return result;
             }
         }
 
-        return GenericResult<IHost>.Success(host);
+        // The domain providers this collection builds, built and asked for their attaches once its own Initialize and its members' have run, because a provider's factory may need what they set up (FDW-8314, FDW-8391).
+        return DomainAttachments.Check(host, loggerFactory, _attachedAtStart, GetType().Name);
     }
 
     private static IEnumerable<IEndpointTypeOption> Selected(IEnumerable<IEndpointTypeOption>? members)

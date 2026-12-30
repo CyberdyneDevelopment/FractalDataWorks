@@ -30,29 +30,18 @@ public sealed class CastDecimalFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
-        return Task.FromResult<IGenericResult<object?>>(input switch
-        {
-            decimal d => GenericResult<object?>.Success(d),
-            double d => GenericResult<object?>.Success(Convert.ToDecimal(d)),
-            float f => GenericResult<object?>.Success(Convert.ToDecimal(f)),
-            int i => GenericResult<object?>.Success(Convert.ToDecimal(i)),
-            long l => GenericResult<object?>.Success(Convert.ToDecimal(l)),
-            short s => GenericResult<object?>.Success(Convert.ToDecimal(s)),
-            byte b => GenericResult<object?>.Success(Convert.ToDecimal(b)),
-            _ => throw new InvalidOperationException(
-                $"CastDecimal does not support input type '{input.GetType().Name}'. " +
-                "Supported types: decimal, double, float, int, long, short, byte.")
-        });
+        return Task.FromResult(Result<object?>.Succeeded(NumericInputKinds.ToDecimal(input, "CastDecimal")));
     }
 
 }

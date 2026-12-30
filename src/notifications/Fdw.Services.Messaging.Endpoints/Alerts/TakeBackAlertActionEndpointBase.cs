@@ -17,7 +17,7 @@ public abstract class TakeBackAlertActionEndpointBase : Endpoint<AlertActionEndp
     /// </summary>
     /// <param name="alerts">The alert action service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected TakeBackAlertActionEndpointBase(IAlertActionService alerts, ILogger logger)
+    protected TakeBackAlertActionEndpointBase(IAlertActionService alerts, ILogger<TakeBackAlertActionEndpointBase> logger)
     {
         Alerts = alerts;
         EndpointLogger = logger;
@@ -27,7 +27,7 @@ public abstract class TakeBackAlertActionEndpointBase : Endpoint<AlertActionEndp
     protected IAlertActionService Alerts { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<TakeBackAlertActionEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -49,12 +49,12 @@ public abstract class TakeBackAlertActionEndpointBase : Endpoint<AlertActionEndp
     /// <inheritdoc/>
     public override async Task HandleAsync(AlertActionEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceAlertEndpoint(EndpointLogger, "take back");
+        MessagingEndpointLog<TakeBackAlertActionEndpointBase>.TraceAlertEndpoint(EndpointLogger, "take back");
 
         var taken = await Alerts.TakeBack(req.Kind, req.Id, req.Action, ct).ConfigureAwait(false);
-        if (!taken.IsSuccess || taken.Value is not { } alert)
+        if (!taken.HasSucceeded(out var takenValue) || takenValue is not { } alert)
         {
-            await Send.ResultAsync(MessagingFailures.Of(taken, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(taken.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

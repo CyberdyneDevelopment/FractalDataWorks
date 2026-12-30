@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
+using Fdw.Data.SchemaImporters.Abstractions.Configuration;
 using Microsoft.Extensions.Logging;
 using Xunit;
 using Shouldly;
@@ -24,6 +25,9 @@ namespace Fdw.Data.DataStores.Rest.Tests;
 /// </remarks>
 public sealed class RestOpenApiSchemaImporterTests : IDisposable
 {
+    // The importer reads no option on these paths: the caller states options, and these state no filter (FDW-5184).
+    private static readonly SchemaImporterOptions NoFilters = new() { IncludeExtendedProperties = true };
+
     private readonly string _tempDirectory = Directory.CreateTempSubdirectory("fdw-rest-openapi-tests-").FullName;
 
     private static RestOpenApiSchemaImporter CreateImporter() => new(Mock.Of<ILogger<RestOpenApiSchemaImporter>>());
@@ -80,10 +84,10 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var importer = CreateImporter();
 
         // Act
-        var result = await importer.Import(source!, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(source!, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiSpecRequired");
         result.Code!.Code.ShouldBe("REST-21001");
@@ -104,7 +108,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Validate(source!, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiSpecRequired");
     }
@@ -122,8 +126,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Validate(path, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -139,8 +143,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Validate(path, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -153,10 +157,10 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var path = Path.Combine(_tempDirectory, "missing-spec.json");
 
         // Act
-        var result = await importer.Import(path, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiFileNotFound");
         result.Code!.Code.ShouldBe("REST-30000");
@@ -172,13 +176,13 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var path = WriteTempFile("garbage.json", "{ this is not a valid OpenAPI document");
 
         // Act
-        var result = await importer.Import(path, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldBeNull();
         result.Messages.ShouldNotBeEmpty();
-        result.Messages[0].Code.ShouldBe("REST-91001");
+        result.Messages[0].Code.ShouldBe("RESTIMPORTER-91001");
     }
 
     [Fact]
@@ -194,11 +198,11 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var path = WriteTempFile("petstore.json", PetStoreOpenApiJson);
 
         // Act
-        var result = await importer.Import(path, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataStore = result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataStore = resultValue!;
         dataStore.Name.ShouldBe("Test Pet Store");
         dataStore.Paths.Count.ShouldBe(2);
         dataStore.Paths.Select(p => p.Name).ShouldBe(["listPets", "createPet"], ignoreOrder: true);
@@ -240,9 +244,9 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, options, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Paths.Count.ShouldBe(1);
-        result.Value!.Paths[0].Name.ShouldBe("createPet");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Paths.Count.ShouldBe(1);
+        resultValue!.Paths[0].Name.ShouldBe("createPet");
     }
 
     [Fact]
@@ -263,8 +267,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, options, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Paths.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Paths.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -277,11 +281,11 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var path = WriteTempFile("integer-no-format.json", OneFieldSpec("""{ "type": "integer" }"""));
 
         // Act
-        var result = await importer.Import(path, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Paths.Single().Containers[0].Fields.Single(f => f.Name == "Response.count").DataType.ShouldBe("Int64");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Paths.Single().Containers[0].Fields.Single(f => f.Name == "Response.count").DataType.ShouldBe("Int64");
     }
 
     [Fact]
@@ -294,10 +298,10 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var path = WriteTempFile("field-no-type.json", OneFieldSpec("{ }"));
 
         // Act
-        var result = await importer.Import(path, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiFieldTypeUnknown");
         result.Details.ShouldNotBeNull();
@@ -315,10 +319,10 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var path = WriteTempFile("field-unmapped-type.json", OneFieldSpec("""{ "type": "file" }"""));
 
         // Act
-        var result = await importer.Import(path, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiFieldTypeUnknown");
         result.Details.ShouldNotBeNull();

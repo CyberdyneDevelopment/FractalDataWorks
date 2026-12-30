@@ -49,7 +49,8 @@ public sealed class PredicateSetHandler : SqlStatementHandlerBase<PredicateSetSt
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(PredicateSetStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20001)]
+    protected override Task<Result<SqlStatementOutcome>> Run(PredicateSetStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var options = Enum.GetValues<SetOptions>().Where(o => o != SetOptions.None && statement.Options.HasFlag(o)).ToList();
         var refused = options.Any(Refused.Contains) || (options.Contains(SetOptions.AnsiNulls) && !statement.IsOn);

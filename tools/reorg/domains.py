@@ -41,7 +41,7 @@ for _g, _ds in {
     "foundation":    ["results", "collections", "messagelogging", "analyzers", "registration", "validation", "security", "abstractions", "services"],
     "identity":      ["authentication", "authorization", "multitenancy", "users"],
     "secrets":       ["secretmanagers", "credentials"],
-    "observability": ["telemetry", "resiliency", "quality"],
+    "observability": ["telemetry", "resiliency", "quality", "testing"],
     "ai":            ["agents", "aegis"],
     "tooling":       ["roslyn", "mcp", "devsession", "shells"],
 }.items():

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Data.SqlClient;
@@ -22,7 +23,8 @@ namespace Fdw.Services.Connections.MsSql;
 /// </para>
 /// <para>
 /// It is not a user: no membership names it, so the user branches never admit it, and it is not a
-/// system elevation, so nothing that refuses a non-system caller lets it through.
+/// system elevation, so nothing that refuses a non-system caller lets it through. The <c>System</c> key is
+/// closed (<see cref="ClosedSessionKeys"/>), so the SQL a run's step carries cannot take it.
 /// </para>
 /// </remarks>
 [ExcludeFromCodeCoverage]
@@ -56,13 +58,18 @@ public sealed class TenantRunSessionContext() : MsSqlSessionContextBase("TenantR
         => TimeSpan.MaxValue;
 
     /// <inheritdoc />
+    /// <remarks>The caller is a run principal in its tenant, so an empty answer is that run's until a write to what it read drops it.</remarks>
+    public override bool KeepsEmptyReads(IAuthenticationContext? authenticationContext) => true;
+
+    /// <inheritdoc />
     public override SessionContextStatement Statement(SessionContextPlan plan, string parameterPrefix)
     {
         var userId = string.Concat(parameterPrefix, "userId");
         var tenantId = string.Concat(parameterPrefix, "tenantId");
         var sql = $"EXEC sp_set_session_context @key = N'UserId', @value = @{userId}, @read_only = 1;"
             + $" EXEC sp_set_session_context @key = N'TenantId', @value = @{tenantId}, @read_only = 1;"
-            + " EXEC sp_set_session_context @key = N'TenantRun', @value = N'1', @read_only = 1;";
+            + " EXEC sp_set_session_context @key = N'TenantRun', @value = N'1', @read_only = 1;"
+            + ClosedSessionKeys.System;
         return new SessionContextStatement(sql, new List<SessionContextParameter>
         {
             new(userId, SqlDbType.UniqueIdentifier, plan.UserId!.Value),
@@ -72,5 +79,5 @@ public sealed class TenantRunSessionContext() : MsSqlSessionContextBase("TenantR
 
     /// <inheritdoc />
     public override void LogApplied(SessionContextPlan plan, SqlConnection connection, ILogger logger)
-        => MsSqlConnectionLogger.TraceTenantContextSet(logger, plan.TenantId!.Value.ToString());
+        => MsSqlConnectionLogger<TenantRunSessionContext>.TraceTenantContextSet(logger.ForOwner<TenantRunSessionContext>(), plan.TenantId!.Value.ToString());
 }

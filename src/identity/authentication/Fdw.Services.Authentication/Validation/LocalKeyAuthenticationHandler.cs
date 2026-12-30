@@ -43,7 +43,7 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
     private readonly IAuthenticationServiceConfigurationProvider _configuration;
     private readonly ISigningCredentialProvider _credentials;
     private readonly ITokenRevocationStore _revocations;
-    private readonly ILogger _log;
+    private readonly ILogger<LocalKeyAuthenticationHandler> _log;
 
     private AuthenticationScheme? _scheme;
     private HttpContext? _context;
@@ -59,17 +59,17 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
         ITokenRevocationStore revocations,
         ILogger<LocalKeyAuthenticationHandler>? logger = null)
     {
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
-        _revocations = revocations ?? throw new ArgumentNullException(nameof(revocations));
+        _configuration = configuration;
+        _credentials = credentials;
+        _revocations = revocations;
         _log = logger ?? NullLogger<LocalKeyAuthenticationHandler>.Instance;
     }
 
     /// <inheritdoc />
     public Task InitializeAsync(AuthenticationScheme scheme, HttpContext context)
     {
-        _scheme = scheme ?? throw new ArgumentNullException(nameof(scheme));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _scheme = scheme;
+        _context = context;
         return Task.CompletedTask;
     }
 
@@ -83,24 +83,29 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
             return AuthenticateResult.NoResult();
 
         var parameters = await ResolveParameters(_context.RequestAborted).ConfigureAwait(false);
-        if (!parameters.IsSuccess || parameters.Value is null)
+        if (parameters.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!parameters.HasSucceeded(out var parametersValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(parameters.WithoutValue()));
+
+        if (parametersValue is null)
             return AuthenticateResult.Fail(parameters.CurrentMessage ?? string.Empty);
 
         var validated = await new JsonWebTokenHandler()
-            .ValidateTokenAsync(token, parameters.Value)
+            .ValidateTokenAsync(token, parametersValue)
             .ConfigureAwait(false);
 
         if (!validated.IsValid)
             return AuthenticateResult.Fail(Text(validated.Exception is { } rejection
-                ? AuthenticationValidationLog.TokenRejected(_log, ServiceName, rejection.Message)
-                : AuthenticationValidationLog.TokenRejectedWithoutReason(_log, ServiceName)));
+                ? AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(_log, ServiceName, rejection.Message)
+                : AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejectedWithoutReason(_log, ServiceName)));
 
         if (await CheckRevocation(validated, _context.RequestAborted).ConfigureAwait(false) is { } rejected)
             return rejected;
 
         // The inbound claim map is not applied: JsonWebTokenHandler does not rewrite claim types the
         // way it would, so sub stays sub and roles stays roles.
-        AuthenticationValidationLog.TokenAccepted(_log, ServiceName, validated.ClaimsIdentity.Name ?? LogPlaceholders.NoName);
+        AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenAccepted(_log, ServiceName, validated.ClaimsIdentity.Name ?? LogPlaceholders.NoName);
 
         return AuthenticateResult.Success(
             new AuthenticationTicket(new ClaimsPrincipal(validated.ClaimsIdentity), _scheme.Name));
@@ -122,32 +127,49 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
         if (validated.ClaimsIdentity.FindFirst(ClaimDefinitions.jti.Name)?.Value is not { Length: > 0 } jtiClaim
             || !Guid.TryParse(jtiClaim, out var jti))
         {
-            return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
+            return AuthenticateResult.Fail(Text(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(
                 _log, ServiceName, "missing or unparseable jti claim")));
         }
 
         if (validated.ClaimsIdentity.FindFirst(ClaimDefinitions.sub.Name)?.Value is not { Length: > 0 } subClaim
             || !Guid.TryParse(subClaim, out var userId))
         {
-            return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
+            return AuthenticateResult.Fail(Text(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(
                 _log, ServiceName, "missing or unparseable sub claim")));
         }
 
-        if (validated.SecurityToken is not JsonWebToken { IssuedAt: var issuedAt } || issuedAt == DateTime.MinValue)
+        if (validated.SecurityToken is not JsonWebToken { IssuedAt: var claimedIssuedAt } || claimedIssuedAt == DateTime.MinValue)
         {
-            return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
+            return AuthenticateResult.Fail(Text(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(
                 _log, ServiceName, "missing iat claim")));
         }
 
-        var revoked = await _revocations
-            .IsRevoked(jti, userId, new DateTimeOffset(DateTime.SpecifyKind(issuedAt, DateTimeKind.Utc)), cancellationToken)
-            .ConfigureAwait(false);
-        if (revoked.IsFailure)
-            return AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(
-                _log, ServiceName, "revocation check failed")));
+        // The cut-off is compared with the jti's issue instant, never with iat: iat has whole seconds, so a
+        // token issued after a cut-off in the same second read as issued before it (FDW-5655). The jti
+        // carries the issue instant to the millisecond (TokenIssueSequence), and must agree with iat.
+        if (!TokenIssueSequence.TryReadIssuedAt(jti, out var issuedAt))
+        {
+            return AuthenticateResult.Fail(Text(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(
+                _log, ServiceName, "jti is not a version-7 issue sequence")));
+        }
 
-        return revoked.Value
-            ? AuthenticateResult.Fail(Text(AuthenticationValidationLog.TokenRejected(_log, ServiceName, "token revoked")))
+        if (!TokenIssueSequence.AgreesWithIssuedAt(issuedAt, new DateTimeOffset(DateTime.SpecifyKind(claimedIssuedAt, DateTimeKind.Utc))))
+        {
+            return AuthenticateResult.Fail(Text(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(
+                _log, ServiceName, "jti issue instant is outside the iat second")));
+        }
+
+        var revoked = await _revocations
+            .IsRevoked(jti, userId, issuedAt, cancellationToken)
+            .ConfigureAwait(false);
+        if (revoked.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!revoked.HasSucceeded(out var revokedValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(revoked.Caused(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(
+                _log, ServiceName, "revocation check failed")).WithoutValue()));
+
+        return revokedValue
+            ? AuthenticateResult.Fail(Text(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.TokenRejected(_log, ServiceName, "token revoked")))
             : null;
     }
 
@@ -159,25 +181,26 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
     /// fields of that row, and nothing built here hangs below it. It used to read every declared
     /// service whole, then this one again by Id (FDW-970).
     /// </remarks>
-    private async Task<IGenericResult<TokenValidationParameters>> ResolveParameters(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TokenValidationParameters>> ResolveParameters(CancellationToken cancellationToken)
     {
         var record = await _configuration.Get(ServiceName, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (!record.IsSuccess)
-            return record.ToNewResult<TokenValidationParameters>();
+        if (!record.HasSucceeded(out var recordValue))
+            return record.PassUp<TokenValidationParameters>();
 
         // Get returns the implementation the domain row names, so the LocalKey contract is what tells
         // this entry from one of another kind. A name with no entry is a success carrying no value.
-        if (record.Value is not ILocalKeyAuthenticationConfiguration body)
+        if (recordValue is not ILocalKeyAuthenticationConfiguration body)
         {
-            return GenericResult<TokenValidationParameters>.Failure(
-                AuthenticationValidationLog.LocalKeyEntryUnreadable(_log, ServiceName));
+            return Failure.From(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.LocalKeyEntryUnreadable(_log, ServiceName));
         }
 
         // Through the same rule the binding was built with, so the string the selector matched and the
         // string checked here cannot differ - see IssuerName.
         var issuer = IssuerName.Read(body.Authority, ServiceName, _log);
-        if (!issuer.IsSuccess || issuer.Value is null)
-            return issuer.ToNewResult<TokenValidationParameters>();
+        if (!issuer.HasSucceeded(out var issuerValue) || issuerValue is null)
+            return issuer.PassUp<TokenValidationParameters>();
 
         // Checked like every other input this method needs. A blank audience is not a null: the
         // column is nullable and the generated mapper converts DBNull to string.Empty, so an unset
@@ -186,24 +209,26 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
         // the log does not name.
         if (string.IsNullOrWhiteSpace(body.Audience))
         {
-            return GenericResult<TokenValidationParameters>.Failure(
-                AuthenticationValidationLog.LocalKeyMissingAudience(_log, ServiceName));
+            return Failure.From(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.LocalKeyMissingAudience(_log, ServiceName));
         }
 
         var credentials = await _credentials.Current(cancellationToken).ConfigureAwait(false);
-        if (!credentials.IsSuccess || credentials.Value is not { Key: { } key })
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (credentials.IsCancelled)
+            return credentials.PassUp<TokenValidationParameters>();
+
+        if (!credentials.HasSucceeded(out var credentialsValue) || credentialsValue is not { Key: { } key })
         {
-            return GenericResult<TokenValidationParameters>.Failure(
-                AuthenticationValidationLog.LocalSigningKeyUnavailable(_log, ServiceName));
+            return credentials.Caused(AuthenticationValidationLog<LocalKeyAuthenticationHandler>.LocalSigningKeyUnavailable(_log, ServiceName)).PassUp<TokenValidationParameters>();
         }
 
-        return GenericResult<TokenValidationParameters>.Success(new TokenValidationParameters
+        return Result<TokenValidationParameters>.Succeeded(new TokenValidationParameters
         {
             ValidateIssuer = true,
 
             // Both spellings — see JwtBearerAuthenticationHandler. The comparison is the JWT
             // handler's and ordinal, so the issuer is expressed in both forms rather than rewritten.
-            ValidIssuers = IssuerName.Spellings(issuer.Value),
+            ValidIssuers = IssuerName.Spellings(issuerValue),
             ValidateAudience = true,
             ValidAudience = body.Audience,
             ValidateLifetime = true,
@@ -211,6 +236,10 @@ internal sealed class LocalKeyAuthenticationHandler : IAuthenticationHandler
             IssuerSigningKey = key,
             RoleClaimType = ClaimDefinitions.roles.Name,
             NameClaimType = ClaimDefinitions.sub.Name,
+
+            // The identity names its scheme (see JwtBearerAuthenticationHandler, FDW-9787), so a request's credential kind can be read from the
+            // principal alone.
+            AuthenticationType = _scheme!.Name,
 
             // Pinned rather than read from the token's own header: an attacker who chooses the
             // algorithm can choose one this key trivially satisfies.

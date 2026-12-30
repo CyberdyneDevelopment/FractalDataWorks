@@ -14,23 +14,22 @@ public static class SqlAssignment
     /// <param name="expression">The expression whose value is assigned.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>Success, error 137 for a variable not declared, or 245 for a value that does not convert.</returns>
-    public static IGenericResult Assign(VariableReference variable, ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Assign(VariableReference variable, ScalarExpression expression, SqlScope scope)
     {
-        ArgumentNullException.ThrowIfNull(variable);
-        ArgumentNullException.ThrowIfNull(expression);
-        ArgumentNullException.ThrowIfNull(scope);
         var variables = scope.Context.Variables;
         if (!variables.TryGetType(variable.Name, out var type))
             return SqlRefusal.Refuse(SqlServerErrors.MustDeclareVariable(variable.Name, variable.StartLine), scope.Context.Logger);
 
         var value = SqlExpressions.Evaluate(expression, scope);
-        if (value.IsFailure)
-            return value;
+        if (!value.HasSucceeded(out var valueValue))
+            return value.PassUp();
 
-        if (!type.TryConvert(value.Value, out var converted))
+        if (!type.TryConvert(valueValue, out var converted))
             return SqlRefusal.Refuse(SqlServerErrors.ConversionFailed(type.ToString(), expression.StartLine), scope.Context.Logger);
 
         variables.TrySet(variable.Name, converted);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

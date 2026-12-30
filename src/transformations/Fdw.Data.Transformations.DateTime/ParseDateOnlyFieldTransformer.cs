@@ -41,14 +41,15 @@ public sealed class ParseDateOnlyFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (input is not string s)
@@ -59,10 +60,10 @@ public sealed class ParseDateOnlyFieldTransformer : FieldTransformationBase
 
         context.Parameters.TryGetValue("format", out var format);
 
-        return Task.FromResult<IGenericResult<object?>>(
+        return Task.FromResult<Result<object?>>(
             TryParseDateOnly(s, format, out var result)
-                ? GenericResult<object?>.Success(result)
-                : GenericResult<object?>.Success(null));
+                ? Result<object?>.Succeeded(result)
+                : Result<object?>.NoValue());
     }
 
 

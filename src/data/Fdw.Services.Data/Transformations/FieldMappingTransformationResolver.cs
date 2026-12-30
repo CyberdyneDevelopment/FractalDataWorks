@@ -11,6 +11,7 @@ using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
 using Fdw.Data.Transformations;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
@@ -56,8 +57,8 @@ public sealed class FieldMappingTransformationResolver
         TransformationConfigurationProvider transformations,
         ILogger<FieldMappingTransformationResolver>? logger = null)
     {
-        _gatewayProvider = gatewayProvider ?? throw new ArgumentNullException(nameof(gatewayProvider));
-        _transformations = transformations ?? throw new ArgumentNullException(nameof(transformations));
+        _gatewayProvider = gatewayProvider;
+        _transformations = transformations;
         _logger = logger ?? NullLogger<FieldMappingTransformationResolver>.Instance;
     }
 
@@ -67,54 +68,58 @@ public sealed class FieldMappingTransformationResolver
     /// </summary>
     /// <param name="source">The source whose stored mappings are resolved.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    public async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>> ForSource(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>> ForSource(
         DataSetSourceConfiguration source, CancellationToken cancellationToken = default)
     {
         var chains = new Dictionary<string, IReadOnlyList<ResolvedFieldTransformation>>(StringComparer.Ordinal);
         var mappings = source.Mappings.Where(m => m.IsCurrent && !m.IsDeleted).ToList();
         if (mappings.Count == 0)
-            return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Success(chains);
+            return Result<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Succeeded(chains);
 
         var gateway = _gatewayProvider.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>();
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>();
 
         var target = new DataStoreTarget(_transformations.DataStoreName, PathName, ContainerName);
 
         foreach (var mapping in mappings)
         {
-            var attachments = await gateway.Value!.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
+            var attachments = await gatewayValue!.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 new QueryCommand<FieldMappingTransformationConfiguration> { Filter = ActiveFor(mapping.Id) },
                 target,
                 cancellationToken).ConfigureAwait(false);
-            if (attachments.IsFailure)
+            if (!attachments.HasSucceeded(out var attachmentValues))
             {
-                FieldMappingTransformationResolverLog.AttachmentsUnreadable(_logger, source.SourceName, mapping.LogicalFieldName);
-                return attachments.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>();
+                FieldMappingTransformationResolverLog<FieldMappingTransformationResolver>.AttachmentsUnreadable(_logger, source.SourceName, mapping.LogicalFieldName);
+                return attachments.PassUp<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>();
             }
 
             var chain = new List<ResolvedFieldTransformation>();
-            foreach (var attachment in attachments.Value!.OrderBy(a => a.Ordinal))
+            foreach (var attachment in attachmentValues!.OrderBy(a => a.Ordinal))
             {
-                var transformation = await _transformations.Get(attachment.TransformationId, cancellationToken).ConfigureAwait(false);
-                if (transformation.IsFailure || transformation.Value is null)
+                // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
+                var read = (await _transformations.Get(attachment.TransformationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+                    () => Failure.From(
+                        FieldMappingTransformationResolverLog<FieldMappingTransformationResolver>.TransformationMissing(_logger, mapping.LogicalFieldName, attachment.TransformationId)));
+                if (!read.HasSucceeded(out var transformationValue))
                 {
-                    return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Failure(
-                        FieldMappingTransformationResolverLog.TransformationMissing(
-                            _logger, mapping.LogicalFieldName, attachment.TransformationId));
+                    return read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>();
                 }
 
-                if (transformation.Value is not IFieldTransformationConfiguration field)
+                var transformation = transformationValue!;
+                if (transformation is not IFieldTransformationConfiguration field)
                 {
-                    return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Failure(
-                        FieldMappingTransformationResolverLog.TransformationNotFieldLevel(
-                            _logger, mapping.LogicalFieldName, transformation.Value.Name, transformation.Value.Implementation));
+                    return Failure.From(
+                        FieldMappingTransformationResolverLog<FieldMappingTransformationResolver>.TransformationNotFieldLevel(
+                            _logger, mapping.LogicalFieldName, transformation.Name, transformation.Implementation));
                 }
 
                 if (TransformationTypes.ByName(field.TransformationType) is not FieldTransformationBase operation)
                 {
-                    return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Failure(
-                        FieldMappingTransformationResolverLog.OperationUnknown(
+                    return Failure.From(
+                        FieldMappingTransformationResolverLog<FieldMappingTransformationResolver>.OperationUnknown(
                             _logger, field.Name, field.TransformationType));
                 }
 
@@ -128,8 +133,61 @@ public sealed class FieldMappingTransformationResolver
                 chains[mapping.LogicalFieldName] = chain;
         }
 
-        FieldMappingTransformationResolverLog.Resolved(_logger, source.SourceName, chains.Count);
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Success(chains);
+        FieldMappingTransformationResolverLog<FieldMappingTransformationResolver>.Resolved(_logger, source.SourceName, chains.Count);
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Succeeded(chains);
+    }
+
+    /// <summary>
+    /// Gets the stored links of every field mapping of <paramref name="source"/> that has attachments, keyed by logical field name and in chain
+    /// order: what a conversion to a Graph data set carries as an input mapping's chain (FDW-6973), which states each link by its transformation.
+    /// </summary>
+    /// <param name="source">The source whose stored mappings are read.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The links by field; a field with none has no entry.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>> Attached(
+        DataSetSourceConfiguration source, CancellationToken cancellationToken = default)
+    {
+        var links = new Dictionary<string, IReadOnlyList<AttachedFieldTransformation>>(StringComparer.Ordinal);
+        var mappings = source.Mappings.Where(m => m.IsCurrent && !m.IsDeleted).ToList();
+        if (mappings.Count == 0)
+            return Result<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>.Succeeded(links);
+
+        var gateway = _gatewayProvider.Get(_transformations.DataStoreName);
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>();
+
+        var target = new DataStoreTarget(_transformations.DataStoreName, PathName, ContainerName);
+        foreach (var mapping in mappings)
+        {
+            var attachments = await gatewayValue!.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
+                new QueryCommand<FieldMappingTransformationConfiguration> { Filter = ActiveFor(mapping.Id) },
+                target,
+                cancellationToken).ConfigureAwait(false);
+            if (!attachments.HasSucceeded(out var attachmentValues))
+            {
+                FieldMappingTransformationResolverLog<FieldMappingTransformationResolver>.AttachmentsUnreadable(_logger, source.SourceName, mapping.LogicalFieldName);
+                return attachments.PassUp<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>();
+            }
+
+            var chain = new List<AttachedFieldTransformation>();
+            foreach (var attachment in attachmentValues!.OrderBy(a => a.Ordinal))
+            {
+                // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
+                var transformation = (await _transformations.Get(attachment.TransformationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+                    () => Failure.From(
+                        FieldMappingTransformationResolverLog<FieldMappingTransformationResolver>.TransformationMissing(_logger, mapping.LogicalFieldName, attachment.TransformationId)));
+                if (!transformation.HasSucceeded(out var transformationValue))
+                    return transformation.PassUp<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>();
+                chain.Add(new AttachedFieldTransformation(attachment.TransformationId, transformationValue!.Name, attachment.Ordinal));
+            }
+
+            if (chain.Count > 0)
+                links[mapping.LogicalFieldName] = chain;
+        }
+
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>>.Succeeded(links);
     }
 
     private static FilterExpression ActiveFor(Guid fieldMappingId) => new()

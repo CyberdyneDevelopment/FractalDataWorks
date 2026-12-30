@@ -34,25 +34,27 @@ public sealed class DataSetWriters : IDataSetWriters
     /// <param name="logger">The logger the read reports through.</param>
     public DataSetWriters(IPipelineConfigurationProvider pipelines, ILogger<DataSetWriters>? logger = null)
     {
-        _pipelines = pipelines ?? throw new ArgumentNullException(nameof(pipelines));
+        _pipelines = pipelines;
         _logger = logger ?? NullLogger<DataSetWriters>.Instance;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>> ByDataSet(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>> ByDataSet(CancellationToken cancellationToken = default)
     {
-        var read = await _pipelines.GetFlat(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>();
+        var read = await _pipelines.GetFlat(ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>();
 
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>.Success(Of(read.Value!.OfType<GraphPipelineConfiguration>(), _logger));
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>.Succeeded(Of(readValue!.OfType<GraphPipelineConfiguration>(), _logger));
     }
 
     /// <summary>Works out, from the graphs alone, the writers of each data set.</summary>
     /// <param name="graphs">The graph pipelines, each with its components.</param>
     /// <param name="logger">The logger the writers left out are reported to.</param>
     /// <returns>The data set's name to its writers, in the order the pipelines were given.</returns>
-    internal static Dictionary<string, IReadOnlyList<DataSetWriter>> Of(IEnumerable<GraphPipelineConfiguration> graphs, ILogger logger)
+    internal static Dictionary<string, IReadOnlyList<DataSetWriter>> Of(IEnumerable<GraphPipelineConfiguration> graphs, ILogger<DataSetWriters> logger)
     {
         var writers = new Dictionary<string, List<DataSetWriter>>(StringComparer.OrdinalIgnoreCase);
         var placeholders = 0;
@@ -80,7 +82,7 @@ public sealed class DataSetWriters : IDataSetWriters
         }
 
         if (placeholders > 0)
-            DataSetWriterLog.PlaceholderWriters(logger, placeholders);
+            DataSetWriterLog<DataSetWriters>.PlaceholderWriters(logger, placeholders);
 
         return writers.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<DataSetWriter>)[.. pair.Value], StringComparer.OrdinalIgnoreCase);
     }

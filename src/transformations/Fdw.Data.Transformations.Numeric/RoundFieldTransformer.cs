@@ -55,14 +55,15 @@ public sealed class RoundFieldTransformer : FieldTransformationBase
         + "When omitted, AwayFromZero is used.";
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (!context.Parameters.TryGetValue("precision", out var precisionText)
@@ -84,25 +85,7 @@ public sealed class RoundFieldTransformer : FieldTransformationBase
                 $"Unknown rounding mode '{modeName}'. Use RoundingTypes.All() for available options.");
         }
 
-        var value = ConvertToDecimal(input);
-        return Task.FromResult(GenericResult<object?>.Success(mode.Round(value, precision)));
-    }
-
-
-
-    private static decimal ConvertToDecimal(object input)
-    {
-        return input switch
-        {
-            decimal d => d,
-            double d => Convert.ToDecimal(d),
-            float f => Convert.ToDecimal(f),
-            int i => Convert.ToDecimal(i),
-            long l => Convert.ToDecimal(l),
-            short s => Convert.ToDecimal(s),
-            byte b => Convert.ToDecimal(b),
-            _ => throw new InvalidOperationException(
-                $"Round does not support input type '{input.GetType().Name}'. Input must be numeric.")
-        };
+        var value = NumericInputKinds.ToDecimal(input, "Round");
+        return Task.FromResult(Result<object?>.Succeeded(mode.Round(value, precision)));
     }
 }

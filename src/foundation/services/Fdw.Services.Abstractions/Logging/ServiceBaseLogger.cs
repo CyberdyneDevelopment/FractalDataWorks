@@ -7,8 +7,9 @@ namespace Fdw.Services.Abstractions.Logging;
 /// <summary>
 /// Static logger class for ServiceBase operations using MessageLogging infrastructure.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ABSTRACTIONS3")]
-public static partial class ServiceBaseLogger
+public static partial class ServiceBaseLogger<T>
 {
     /// <summary>
     /// Logs when a command type mismatch occurs during execution.
@@ -21,5 +22,5 @@ public static partial class ServiceBaseLogger
         EventId = 21000,
         Level = LogLevel.Error,
         Message = "Command type mismatch: expected {expectedType}, received {actualType}")]
-    public static partial IGenericMessage CommandTypeMismatch(ILogger logger, string expectedType, string actualType);
+    public static partial IGenericMessage CommandTypeMismatch(ILogger<T> logger, string expectedType, string actualType);
 }

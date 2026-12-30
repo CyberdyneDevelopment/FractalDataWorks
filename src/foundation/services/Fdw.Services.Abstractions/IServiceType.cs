@@ -90,7 +90,7 @@ public interface IServiceType : IServiceType<Guid>, IServiceTypeRegistration
 
     /// <summary>Sets this option's Configure body.</summary>
     /// <param name="method">The replacement delegate.</param>
-    void Configuration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method);
+    void Configuration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method);
 
     /// <summary>Sets this option's Register body.</summary>
     /// <param name="method">The replacement delegate.</param>
@@ -98,7 +98,7 @@ public interface IServiceType : IServiceType<Guid>, IServiceTypeRegistration
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     void Registration(
-        Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method,
+        Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "");
@@ -110,7 +110,7 @@ public interface IServiceType : IServiceType<Guid>, IServiceTypeRegistration
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     void AppendRegistration(
-        Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method,
+        Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "");
@@ -121,7 +121,7 @@ public interface IServiceType : IServiceType<Guid>, IServiceTypeRegistration
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     void PrependRegistration(
-        Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method,
+        Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "");
@@ -132,7 +132,7 @@ public interface IServiceType : IServiceType<Guid>, IServiceTypeRegistration
     /// <param name="lineNumber">Compiler-supplied line this call is written on; do not pass it.</param>
     /// <param name="memberName">Compiler-supplied name of the member this call is written in; do not pass it.</param>
     void Initialization(
-        Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method,
+        Func<IHost, ILoggerFactory?, Result<IHost>> method,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0,
         [CallerMemberName] string memberName = "");

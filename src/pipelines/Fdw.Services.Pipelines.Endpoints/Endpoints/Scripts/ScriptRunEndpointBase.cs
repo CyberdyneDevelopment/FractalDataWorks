@@ -23,14 +23,14 @@ public abstract class ScriptRunEndpointBase<TRequest> : Endpoint<TRequest, Scrip
     /// <summary>Initializes a new instance of the <see cref="ScriptRunEndpointBase{TRequest}"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="scripts">Runs a script through the data gateway.</param>
-    protected ScriptRunEndpointBase(ILogger? logger, IScriptService scripts)
+    protected ScriptRunEndpointBase(ILogger<ScriptRunEndpointBase<TRequest>>? logger, IScriptService scripts)
     {
-        RunLogger = logger ?? NullLogger.Instance;
-        Scripts = scripts ?? throw new ArgumentNullException(nameof(scripts));
+        RunLogger = logger ?? NullLogger<ScriptRunEndpointBase<TRequest>>.Instance;
+        Scripts = scripts;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger RunLogger { get; }
+    protected ILogger<ScriptRunEndpointBase<TRequest>> RunLogger { get; }
 
     /// <summary>Gets the service that runs a script.</summary>
     protected IScriptService Scripts { get; }
@@ -60,9 +60,9 @@ public abstract class ScriptRunEndpointBase<TRequest> : Endpoint<TRequest, Scrip
     /// <param name="result">What the run answered.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that ends when the answer is sent.</returns>
-    protected Task Answer(IGenericResult<ScriptResultPayload> result, CancellationToken ct)
+    protected Task Answer(Result<ScriptResultPayload> result, CancellationToken ct)
     {
-        if (result.IsSuccess && result.Value is { } payload)
+        if (result.HasSucceeded(out var resultValue) && resultValue is { } payload)
         {
             return Send.OkAsync(payload, ct);
         }

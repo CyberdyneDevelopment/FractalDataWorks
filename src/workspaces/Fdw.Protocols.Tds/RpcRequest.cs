@@ -34,10 +34,12 @@ public sealed class RpcRequest
     public IReadOnlyList<RpcParameter> Parameters { get; }
 
     /// <summary>Parses an RPC payload.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="payload">The message payload.</param>
     /// <param name="logger">The logger for a malformed or unsupported message.</param>
     /// <returns>The request, or the refusal.</returns>
-    public static IGenericResult<RpcRequest> Parse(byte[] payload, ILogger logger)
+    [ReturnsResultCodes(20001, 90004, 91010)]
+    public static Result<RpcRequest> Parse<TOwner>(byte[] payload, ILogger<TOwner> logger)
     {
         var reader = new TdsPayloadReader(payload);
         AllHeaders.Skip(reader);
@@ -55,36 +57,38 @@ public sealed class RpcRequest
         while (reader.Remaining > 0)
         {
             var parameter = ReadParameter(reader, logger);
-            if (parameter.IsFailure)
-                return parameter.ToNewResult<RpcRequest>();
+            if (!parameter.HasSucceeded(out var parameterValue))
+                return parameter.PassUp<RpcRequest>();
 
-            parameters.Add(parameter.Value!);
+            parameters.Add(parameterValue!);
         }
 
-        return GenericResult<RpcRequest>.Success(new RpcRequest(name, parameters));
+        return Result<RpcRequest>.Succeeded(new RpcRequest(name, parameters));
     }
 
-    private static IGenericResult<RpcParameter> ReadParameter(TdsPayloadReader reader, ILogger logger)
+    [ReturnsResultCodes(20001, 90004)]
+    private static Result<RpcParameter> ReadParameter<TOwner>(TdsPayloadReader reader, ILogger<TOwner> logger)
     {
         var first = reader.BytesAt(reader.Position, 1);
         if (first.Length == 1 && first[0] is BatchFlag or NoExecFlag)
-            return GenericResult<RpcParameter>.Failure(TdsProtocolLog.NotSupported(logger, "several RPCs batched in one request"));
+            return Failure.From(TdsProtocolLog<TOwner>.NotSupported(logger, "several RPCs batched in one request"));
 
         var name = reader.ReadByteLengthUnicode();
         var status = reader.ReadByte();
         if (!TdsTypeInfo.TryRead(reader, out var typeInfo))
-            return GenericResult<RpcParameter>.Failure(TdsProtocolLog.NotSupported(logger,
+            return Failure.From(TdsProtocolLog<TOwner>.NotSupported(logger,
                 $"parameter '{name}' of type 0x{typeInfo.TypeId:X2}"));
 
         if (!TdsValueReader.TryRead(reader, typeInfo, out var value, out var problem))
-            return GenericResult<RpcParameter>.Failure(TdsProtocolLog.NotSupported(logger, $"parameter '{name}' as {problem}"));
+            return Failure.From(TdsProtocolLog<TOwner>.NotSupported(logger, $"parameter '{name}' as {problem}"));
 
         if (reader.Overrun)
-            return GenericResult<RpcParameter>.Failure(TdsProtocolLog.Malformed(logger, "RPC request", $"parameter '{name}' runs past the end of the payload"));
+            return Failure.From(TdsProtocolLog<TOwner>.Malformed(logger, "RPC request", $"parameter '{name}' runs past the end of the payload"));
 
-        return GenericResult<RpcParameter>.Success(new RpcParameter(name, (status & OutputFlag) != 0, typeInfo, value));
+        return Result<RpcParameter>.Succeeded(new RpcParameter(name, (status & OutputFlag) != 0, typeInfo, value));
     }
 
-    private static IGenericResult<RpcRequest> Malformed(ILogger logger, string reason)
-        => GenericResult<RpcRequest>.Failure(TdsProtocolLog.Malformed(logger, "RPC request", reason));
+    [ReturnsResultCodes(20001)]
+    private static Result<RpcRequest> Malformed<TOwner>(ILogger<TOwner> logger, string reason)
+        => Failure.From(TdsProtocolLog<TOwner>.Malformed(logger, "RPC request", reason));
 }

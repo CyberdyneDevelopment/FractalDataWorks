@@ -116,14 +116,14 @@ The API layer has its own three-project structure. Every UI reaches it over HTTP
   I{Domain}Provider.cs            — provider interface
   {Domain}TypeBase.cs             — CRTP base: ServiceTypeBase<I{Domain}, I{Domain}Factory>
 
-{Domain}                          — net10.0 (core/collection package)
+{Domain}                          — net11.0 (core/collection package)
   {Domain}Types.cs                — [ServiceTypeCollection] — three-phase DI lifecycle
                                     GenerateProvider = true → Default{Domain}Provider
   Default{Domain}Provider.cs      — default provider implementation
   Logging/
     {Domain}Log.cs                — [MessageLogging] for service operations
 
-{Domain}.{Implementation}         — net10.0 (e.g., MsSql, Webhook, EnvSecrets)
+{Domain}.{Implementation}         — net11.0 (e.g., MsSql, Webhook, EnvSecrets)
   {Impl}{Domain}Type.cs           — [Implementation(typeof({Domain}Types), "{Impl}")]
                                     Configure() → binds IOptions<{Impl}Configuration>
                                     Register()  → registers factory

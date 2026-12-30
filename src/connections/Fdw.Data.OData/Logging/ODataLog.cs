@@ -9,8 +9,9 @@ namespace Fdw.Data.OData.Logging;
 /// Message logging for OData command translators.
 /// EventId range: 4300-4349
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("REST")]
-public static partial class ODataLog
+public static partial class ODataLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Trace (4300-4309) - Detailed translation steps
@@ -24,7 +25,7 @@ public static partial class ODataLog
         Level = LogLevel.Trace,
         Message = "Starting OData query translation for '{dataSetName}'")]
     public static partial IGenericMessage TranslationStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName);
 
     /// <summary>
@@ -35,7 +36,7 @@ public static partial class ODataLog
         Level = LogLevel.Trace,
         Message = "Generated $filter: {filterExpression}")]
     public static partial IGenericMessage FilterGenerated(
-        ILogger logger,
+        ILogger<T> logger,
         string filterExpression);
 
     /// <summary>
@@ -46,7 +47,7 @@ public static partial class ODataLog
         Level = LogLevel.Trace,
         Message = "Generated $select: {selectExpression}")]
     public static partial IGenericMessage SelectGenerated(
-        ILogger logger,
+        ILogger<T> logger,
         string selectExpression);
 
     /// <summary>
@@ -57,7 +58,7 @@ public static partial class ODataLog
         Level = LogLevel.Trace,
         Message = "Generated $orderby: {orderByExpression}")]
     public static partial IGenericMessage OrderByGenerated(
-        ILogger logger,
+        ILogger<T> logger,
         string orderByExpression);
 
     /// <summary>
@@ -68,7 +69,7 @@ public static partial class ODataLog
         Level = LogLevel.Trace,
         Message = "Generated paging: $top={top}, $skip={skip}")]
     public static partial IGenericMessage PagingGenerated(
-        ILogger logger,
+        ILogger<T> logger,
         int top,
         int skip);
 
@@ -84,7 +85,7 @@ public static partial class ODataLog
         Level = LogLevel.Debug,
         Message = "Generated OData URL: {url}")]
     public static partial IGenericMessage UrlGenerated(
-        ILogger logger,
+        ILogger<T> logger,
         string url);
 
     /// <summary>
@@ -95,7 +96,7 @@ public static partial class ODataLog
         Level = LogLevel.Debug,
         Message = "Translated filter operator '{operatorName}' to OData: {odataOperator}")]
     public static partial IGenericMessage OperatorTranslated(
-        ILogger logger,
+        ILogger<T> logger,
         string operatorName,
         string odataOperator);
 
@@ -107,7 +108,7 @@ public static partial class ODataLog
         Level = LogLevel.Debug,
         Message = "Mapped field '{sourceField}' to OData property '{odataProperty}'")]
     public static partial IGenericMessage FieldMapped(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceField,
         string odataProperty);
 
@@ -123,7 +124,7 @@ public static partial class ODataLog
         Level = LogLevel.Information,
         Message = "OData {commandType} translation completed for '{dataSetName}'")]
     public static partial IGenericMessage TranslationCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string dataSetName);
 
@@ -135,7 +136,7 @@ public static partial class ODataLog
         Level = LogLevel.Information,
         Message = "Using fallback translation for unsupported feature '{feature}' in '{dataSetName}'")]
     public static partial IGenericMessage FallbackUsed(
-        ILogger logger,
+        ILogger<T> logger,
         string feature,
         string dataSetName);
 
@@ -151,7 +152,7 @@ public static partial class ODataLog
         Level = LogLevel.Warning,
         Message = "Unsupported filter operator '{operatorName}' - skipping filter condition")]
     public static partial IGenericMessage UnsupportedOperator(
-        ILogger logger,
+        ILogger<T> logger,
         string operatorName);
 
     /// <summary>
@@ -162,7 +163,7 @@ public static partial class ODataLog
         Level = LogLevel.Warning,
         Message = "Field '{fieldName}' projection not supported in OData - ignoring")]
     public static partial IGenericMessage UnsupportedProjection(
-        ILogger logger,
+        ILogger<T> logger,
         string fieldName);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -177,7 +178,7 @@ public static partial class ODataLog
         Level = LogLevel.Error,
         Message = "OData translation failed for '{dataSetName}': {reason}")]
     public static partial IGenericMessage TranslationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         string reason);
 
@@ -189,7 +190,7 @@ public static partial class ODataLog
         Level = LogLevel.Error,
         Message = "OData translation exception for '{dataSetName}'")]
     public static partial IGenericMessage TranslationException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string dataSetName);
 }

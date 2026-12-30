@@ -25,7 +25,7 @@ public sealed class WorkspaceReadService : IWorkspaceReadService
     private readonly IWorkspaceAccessPolicy _access;
     private readonly IDataSetConfigurationProvider _dataSets;
     private readonly IDataSetVariationConfigurationProvider _variations;
-    private readonly ILogger _logger;
+    private readonly ILogger<WorkspaceReadService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceReadService"/> class.</summary>
     /// <param name="workspaces">Resolves workspaces with their members and resources.</param>
@@ -40,103 +40,126 @@ public sealed class WorkspaceReadService : IWorkspaceReadService
         IDataSetVariationConfigurationProvider variations,
         ILogger<WorkspaceReadService>? logger = null)
     {
-        _workspaces = workspaces ?? throw new ArgumentNullException(nameof(workspaces));
-        _access = access ?? throw new ArgumentNullException(nameof(access));
-        _dataSets = dataSets ?? throw new ArgumentNullException(nameof(dataSets));
-        _variations = variations ?? throw new ArgumentNullException(nameof(variations));
+        _workspaces = workspaces;
+        _access = access;
+        _dataSets = dataSets;
+        _variations = variations;
         _logger = logger ?? NullLogger<WorkspaceReadService>.Instance;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Readable(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Readable(
         CancellationToken cancellationToken = default)
         => ReadableWorkspaces.Get(_workspaces, _access, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IWorkspaceImplementationConfiguration>> Readable(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IWorkspaceImplementationConfiguration>> Readable(
         string workspaceName, CancellationToken cancellationToken = default)
     {
         var workspace = await _workspaces.Get(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace;
-        if (workspace.Value is null) return NotReadable(workspaceName);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace;
+        if (workspaceValue is null) return NotReadable(workspaceName);
 
-        var permitted = await _access.MayRead(workspace.Value, cancellationToken).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(permitted))
-            return permitted.ToNewResult<IWorkspaceImplementationConfiguration>();
-
+        var permitted = await _access.MayReadItems(workspaceValue, "DataSet", cancellationToken).ConfigureAwait(false);
         // The policy has already logged the refusal and its reason. The caller is told only what an
-        // absent workspace would tell them.
-        return permitted.IsFailure
-            ? NotReadable(workspaceName)
-            : GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace.Value);
+        // absent workspace would tell them. Only a refusal is hidden: an undetermined answer or a cancel passes up whole (FDW-6830).
+        if (WorkspaceAccessRefusals.IsRefusal(permitted))
+            return NotReadable(workspaceName);
+
+        return permitted.IsSuccess
+            ? Result<IWorkspaceImplementationConfiguration>.Succeeded(workspaceValue)
+            : permitted.PassUp<IWorkspaceImplementationConfiguration>();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<ReadableDataSet>>> DataSets(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ReadableDataSet>>> DataSets(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(workspace);
-        WorkspaceReadLog.ListingDataSets(_logger, workspace.Name);
+        WorkspaceReadLog<WorkspaceReadService>.ListingDataSets(_logger, workspace.Name);
 
         var readable = new List<ReadableDataSet>();
         foreach (var attachment in workspace.Resources.Where(IsCurrentDataSet))
         {
             var dataSet = await _dataSets.Get(attachment.ResourceId, cancellationToken).ConfigureAwait(false);
-            if (dataSet.IsFailure || dataSet.Value is null)
+            if (!dataSet.HasSucceeded(out var dataSetValue))
             {
-                WorkspaceReadLog.AttachmentLeftOut(_logger, workspace.Name, attachment.Name);
+                // Why Status.IsFailure: a data set that fails to read is left out; a cancel passes up whole (FDW-6830).
+                if (!dataSet.IsFailure)
+                    return dataSet.PassUp<IReadOnlyList<ReadableDataSet>>();
+
+                WorkspaceReadLog<WorkspaceReadService>.AttachmentLeftOut(_logger, workspace.Name, attachment.Name);
+                continue;
+            }
+
+            if (dataSetValue is null)
+            {
+                WorkspaceReadLog<WorkspaceReadService>.AttachmentLeftOut(_logger, workspace.Name, attachment.Name);
                 continue;
             }
 
             // A variation attached as a resource is a data set that reads another (FDW-3638): it runs the data set it varies, filtered.
-            var attached = dataSet.Value is IDataSetVariationImplementationConfiguration variationAttached
+            var attached = dataSetValue is IDataSetVariationImplementationConfiguration variationAttached
                 ? await VariedDataSet(variationAttached.VariationName, variationAttached.BaseDataSetId, variationAttached.ParentVariationId, variationAttached.StoredFilters, cancellationToken).ConfigureAwait(false)
-                : GenericResult<ReadableDataSet>.Success(new ReadableDataSet(dataSet.Value.Name, dataSet.Value, []));
-            if (attached.IsFailure)
+                : Result<ReadableDataSet>.Succeeded(new ReadableDataSet(dataSetValue.Name, dataSetValue, []));
+            if (!attached.HasSucceeded(out var attachedValue))
             {
-                WorkspaceReadLog.AttachmentLeftOut(_logger, workspace.Name, attachment.Name);
+                if (!attached.IsFailure)
+                    return attached.PassUp<IReadOnlyList<ReadableDataSet>>();
+
+                WorkspaceReadLog<WorkspaceReadService>.AttachmentLeftOut(_logger, workspace.Name, attachment.Name);
                 continue;
             }
 
-            readable.Add(attached.Value!);
+            readable.Add(attachedValue!);
         }
 
         // The variations the workspace owns are read as data sets too, under the names the workspace knows them by.
         var owned = await DataSetVariationQueries.OwnedBy(_variations, workspace.Id, cancellationToken).ConfigureAwait(false);
-        if (owned.IsFailure) return owned.ToNewResult<IReadOnlyList<ReadableDataSet>>();
+        if (!owned.HasSucceeded(out var ownedValue)) return owned.PassUp<IReadOnlyList<ReadableDataSet>>();
 
-        foreach (var variation in owned.Value!)
+        foreach (var variation in ownedValue!)
         {
             var varied = await VariedDataSet(variation.VariationName, variation.BaseDataSetId, variation.ParentVariationId, variation.StoredFilters, cancellationToken).ConfigureAwait(false);
-            if (varied.IsFailure)
+            if (!varied.HasSucceeded(out var variedValue))
             {
-                WorkspaceReadLog.AttachmentLeftOut(_logger, workspace.Name, variation.VariationName);
+                if (!varied.IsFailure)
+                    return varied.PassUp<IReadOnlyList<ReadableDataSet>>();
+
+                WorkspaceReadLog<WorkspaceReadService>.AttachmentLeftOut(_logger, workspace.Name, variation.VariationName);
                 continue;
             }
 
-            readable.Add(varied.Value!);
+            readable.Add(variedValue!);
         }
 
-        return GenericResult<IReadOnlyList<ReadableDataSet>>.Success(readable);
+        return Result<IReadOnlyList<ReadableDataSet>>.Succeeded(readable);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ReadableDataSet>> DataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ReadableDataSet>> DataSet(
         string workspaceName, string dataSetName, CancellationToken cancellationToken = default)
     {
-        WorkspaceReadLog.ResolvingDataSet(_logger, workspaceName, dataSetName);
+        WorkspaceReadLog<WorkspaceReadService>.ResolvingDataSet(_logger, workspaceName, dataSetName);
 
         var workspace = await Readable(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<ReadableDataSet>();
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<ReadableDataSet>();
 
-        var variation = await DataSetVariationQueries.Named(_variations, workspace.Value!.Id, dataSetName, cancellationToken).ConfigureAwait(false);
-        if (variation.IsFailure) return variation.ToNewResult<ReadableDataSet>();
+        var variation = await DataSetVariationQueries.Named(_variations, workspaceValue!.Id, dataSetName, cancellationToken).ConfigureAwait(false);
+        if (!variation.HasSucceeded(out var variationValue)) return variation.PassUp<ReadableDataSet>();
 
-        var found = variation.Value is { } varied
+        var found = variationValue is { } varied
             ? await VariedDataSet(varied.VariationName, varied.BaseDataSetId, varied.ParentVariationId, varied.StoredFilters, cancellationToken).ConfigureAwait(false)
-            : await FindAttachedDataSet(workspace.Value!, dataSetName, cancellationToken).ConfigureAwait(false);
-        if (found.IsSuccess)
-            WorkspaceReadLog.DataSetResolved(_logger, workspaceName, dataSetName, found.Value!.ExecutionTarget.Name);
+            : await FindAttachedDataSet(workspaceValue!, dataSetName, cancellationToken).ConfigureAwait(false);
+        if (found.HasSucceeded(out var foundValue))
+            WorkspaceReadLog<WorkspaceReadService>.DataSetResolved(_logger, workspaceName, dataSetName, foundValue!.ExecutionTarget.Name);
 
         return found;
     }
@@ -152,32 +175,36 @@ public sealed class WorkspaceReadService : IWorkspaceReadService
     /// when nothing else matched, since the one that failed may have been the one asked for.
     /// </para>
     /// </remarks>
-    private async Task<IGenericResult<ReadableDataSet>> FindAttachedDataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ReadableDataSet>> FindAttachedDataSet(
         IWorkspaceImplementationConfiguration workspace, string dataSetName, CancellationToken cancellationToken)
     {
-        IGenericResult<IDataSetImplementationConfiguration>? firstFailure = null;
+        var firstFailure = Result.Succeeded();
         foreach (var attachment in workspace.Resources.Where(IsCurrentDataSet))
         {
             var dataSet = await _dataSets.Get(attachment.ResourceId, cancellationToken).ConfigureAwait(false);
-            if (dataSet.IsFailure)
+            if (!dataSet.HasSucceeded(out var dataSetValue))
             {
-                if (firstFailure is null) firstFailure = dataSet;
+                // Why Status.IsFailure: a failed read is kept for later and the walk goes on; a cancel passes up whole at once (FDW-6830).
+                if (!dataSet.IsFailure)
+                    return dataSet.PassUp<ReadableDataSet>();
+
+                if (firstFailure.IsSuccess) firstFailure = dataSet.PassUp();
                 continue;
             }
 
-            if (dataSet.Value is not { } found || !string.Equals(found.Name, dataSetName, StringComparison.OrdinalIgnoreCase))
+            if (dataSetValue is not { } found || !string.Equals(found.Name, dataSetName, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             return found is IDataSetVariationImplementationConfiguration variationFound
                 ? await VariedDataSet(variationFound.VariationName, variationFound.BaseDataSetId, variationFound.ParentVariationId, variationFound.StoredFilters, cancellationToken).ConfigureAwait(false)
-                : GenericResult<ReadableDataSet>.Success(new ReadableDataSet(found.Name, found, []));
+                : Result<ReadableDataSet>.Succeeded(new ReadableDataSet(found.Name, found, []));
         }
 
-        if (firstFailure is not null) return firstFailure.ToNewResult<ReadableDataSet>();
+        if (!firstFailure.IsSuccess) return firstFailure.PassUp<ReadableDataSet>();
 
-        return GenericResult<ReadableDataSet>.Failure(
-            WorkspacesResultCodes.ByName("WorkspaceDataSetNotAttached"), _logger,
-            ResultDetails.Create("name", workspace.Name, "dataSet", dataSetName));
+        return Failure.From(WorkspacesResultCodes.ByName("WorkspaceDataSetNotAttached"), _logger, ResultDetails.Create("name", workspace.Name, "dataSet", dataSetName));
     }
 
     /// <summary>The data set a variation runs: the main data set it varies, read as the caller, under the variation's own name.</summary>
@@ -186,29 +213,28 @@ public sealed class WorkspaceReadService : IWorkspaceReadService
     /// the access the workspace gave, narrowed by the stored filter of the view and of every view above it. The main data set is read as the caller: one row-level security hides
     /// answers like an absent data set, so a variation never confirms what the caller cannot see.
     /// </remarks>
-    private async Task<IGenericResult<ReadableDataSet>> VariedDataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ReadableDataSet>> VariedDataSet(
         string variationName, Guid baseDataSetId, Guid? parentVariationId, string? storedFilters, CancellationToken cancellationToken)
     {
         var main = await _dataSets.Get(baseDataSetId, cancellationToken).ConfigureAwait(false);
-        if (main.IsFailure) return main.ToNewResult<ReadableDataSet>();
+        if (!main.HasSucceeded(out var mainValue)) return main.PassUp<ReadableDataSet>();
 
-        if (main.Value is not { } found)
-            return GenericResult<ReadableDataSet>.Failure(
-                WorkspacesResultCodes.ByName("DataSetNotVisible"), _logger,
-                ResultDetails.Create("dataSet", variationName));
+        if (mainValue is not { } found)
+            return Failure.From(WorkspacesResultCodes.ByName("DataSetNotVisible"), _logger, ResultDetails.Create("dataSet", variationName));
 
         var filters = await DataSetVariationChain.StoredFilters(_variations, parentVariationId, variationName, storedFilters, _logger, cancellationToken).ConfigureAwait(false);
-        return filters.IsFailure
-            ? filters.ToNewResult<ReadableDataSet>()
-            : GenericResult<ReadableDataSet>.Success(new ReadableDataSet(variationName, found, filters.Value!));
+        return !filters.HasSucceeded(out var filtersValue)
+            ? filters.PassUp<ReadableDataSet>()
+            : Result<ReadableDataSet>.Succeeded(new ReadableDataSet(variationName, found, filtersValue!));
     }
 
     private static bool IsCurrentDataSet(WorkspaceResourceConfiguration resource) =>
         resource.IsCurrent && !resource.IsDeleted
         && string.Equals(resource.ResourceType, "DataSet", StringComparison.Ordinal);
 
-    private IGenericResult<IWorkspaceImplementationConfiguration> NotReadable(string workspaceName)
-        => GenericResult<IWorkspaceImplementationConfiguration>.Failure(
-            WorkspacesResultCodes.ByName("WorkspaceNotReadable"), _logger,
-            ResultDetails.Create("name", workspaceName));
+    [ReturnsResultCodes(30002)]
+    private Result<IWorkspaceImplementationConfiguration> NotReadable(string workspaceName)
+        => Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotReadable"), _logger, ResultDetails.Create("name", workspaceName));
 }

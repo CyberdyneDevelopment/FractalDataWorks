@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
@@ -11,6 +11,7 @@ using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.Claims.Abstractions;
+using Fdw.Services.Tenants;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -26,10 +27,10 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListTenantsEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="ListTenantsEndpointBase"/> class.</summary>
-    protected ListTenantsEndpointBase(ILogger logger, ITenantProvider tenantProvider, ISystemRoleConfiguration systemRoleConfiguration)
+    protected ListTenantsEndpointBase(ILogger<ListTenantsEndpointBase> logger, ITenantProvider tenantProvider, ISystemRoleConfiguration systemRoleConfiguration)
     {
         EndpointLogger = logger;
         _tenantProvider = tenantProvider;
@@ -63,36 +64,48 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
         if (req.IncludeDeleted && !isAdmin)
         {
             await Send.ResultAsync(TenantProblem.Of(
-                GenericResult.Failure(TenantEndpointLog.DeletedTenantsRequirePlatformAdministrator(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+                Failure.From(TenantEndpointLog<ListTenantsEndpointBase>.DeletedTenantsRequirePlatformAdministrator(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var tenantsResult = await GetTenants(userId, isAdmin, req.IncludeInactive, ct).ConfigureAwait(false);
+        if (req.IncludeUnselectable && !isAdmin)
+        {
+            await Send.ResultAsync(TenantProblem.Of(
+                Failure.From(TenantEndpointLog<ListTenantsEndpointBase>.UnselectableTenantsRequirePlatformAdministrator(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var tenantsResult = await GetTenants(userId, isAdmin, req, ct).ConfigureAwait(false);
 
         // Why a failure and not an empty list: "no tenants exist", "you belong to none" and "the read
         // failed" are three different facts, and only the first two are answerable with [].
         // Returning [] here fabricates an absence out of a failure, and the caller cannot tell
         // which it got -- a console draws "you have no tenants" over a database that has five.
-        if (!tenantsResult.IsSuccess || tenantsResult.Value is null)
+        if (!tenantsResult.HasSucceeded(out var tenantsResultValue) || tenantsResultValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(tenantsResult, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(tenantsResult.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var defaultTenantId = !isAdmin && !string.IsNullOrEmpty(userId)
+        var defaultTenant = !isAdmin && !string.IsNullOrEmpty(userId)
             ? await GetDefaultTenantId(userId, ct).ConfigureAwait(false)
-            : null;
+            : Result<Guid?>.NoValue();
+        if (!defaultTenant.HasSucceeded(out var defaultTenantId))
+        {
+            await Send.ResultAsync(TenantProblem.Of(defaultTenant.PassUp(), HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
-        var tenants = tenantsResult.Value
+        var tenants = tenantsResultValue
             .Select(t => MapTenant(t, isAdmin, defaultTenantId))
             .ToList();
 
         if (req.IncludeDeleted)
         {
             var appended = await AppendDeleted(tenants, isAdmin, ct).ConfigureAwait(false);
-            if (!appended.IsSuccess)
+            if (!appended.HasSucceeded(out _))
             {
-                await Send.ResultAsync(TenantProblem.Of(appended, HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(TenantProblem.Of(appended.PassUp(), HttpContext)).ConfigureAwait(false);
                 return;
             }
         }
@@ -100,10 +113,12 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
         await Send.OkAsync(tenants, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IEnumerable<ITenant>>> AppendDeleted(List<TenantDto> tenants, bool isAdmin, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IEnumerable<ITenant>>> AppendDeleted(List<TenantDto> tenants, bool isAdmin, CancellationToken ct)
     {
-        var deleted = await _tenantProvider.GetDeletedTenants(ct).ConfigureAwait(false);
-        if (deleted.IsSuccess && deleted.Value is { } found)
+        var deleted = await _tenantProvider.GetDeleted(ct).ConfigureAwait(false);
+        if (deleted.HasSucceeded(out var deletedValue) && deletedValue is { } found)
         {
             tenants.AddRange(found.Select(t =>
             {
@@ -119,36 +134,47 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
     /// <summary>
     /// Gets the list of tenants. Override to customize tenant filtering.
     /// </summary>
-    protected virtual async Task<IGenericResult<IEnumerable<ITenant>>> GetTenants(
+    /// <param name="userId">The caller's user id, when the caller states one.</param>
+    /// <param name="isAdmin">Whether the caller is a platform administrator.</param>
+    /// <param name="request">What the caller asked to be listed: inactive tenants, and (an administrator only) the tenants no one switches into.</param>
+    /// <param name="ct">The cancellation token.</param>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual async Task<Result<IEnumerable<ITenant>>> GetTenants(
         string? userId,
         bool isAdmin,
-        bool includeInactive,
+        ListTenantsRequest request,
         CancellationToken ct)
     {
         if (isAdmin)
         {
-            return includeInactive
-                ? await _tenantProvider.GetAllTenants(ct).ConfigureAwait(false)
-                : await _tenantProvider.GetActiveTenants(ct).ConfigureAwait(false);
+            var all = await _tenantProvider.Get(ct).ConfigureAwait(false);
+            return !all.HasSucceeded(out var allValue) || allValue is not { } tenants
+                ? all
+                : Result<IEnumerable<ITenant>>.Succeeded(tenants
+                    .Where(tenant => (request.IncludeInactive || tenant.IsActive) && (request.IncludeUnselectable || tenant.IsSelectable)).ToList());
         }
 
         if (string.IsNullOrEmpty(userId))
         {
-            return GenericResult<IEnumerable<ITenant>>.Success(new List<ITenant>());
+            return Result<IEnumerable<ITenant>>.Succeeded(new List<ITenant>());
         }
 
         // Non-admin users get empty list by default.
         // Override this method to inject IUserTenantConfigurationProvider and call GetUserTenants.
-        return GenericResult<IEnumerable<ITenant>>.Success(Array.Empty<ITenant>());
+        return Result<IEnumerable<ITenant>>.Succeeded(Array.Empty<ITenant>());
     }
 
     /// <summary>
-    /// Gets the user's default tenant identifier for populating <see cref="TenantDto.IsDefault"/>.
-    /// Returns <c>null</c> if the store is not available or the user has no default.
-    /// Override to inject <c>IUserTenantConfigurationProvider</c> and resolve the real default.
+    /// Gets the Id of the user's default tenant, for <see cref="TenantDto.IsDefault"/>. Override to read it.
     /// </summary>
-    protected virtual Task<Guid?> GetDefaultTenantId(string userId, CancellationToken ct)
-        => Task.FromResult<Guid?>(null);
+    /// <param name="userId">The caller's user id.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The Id, no value when the user has no default tenant, or the failure of the read.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<Guid?>> GetDefaultTenantId(string userId, CancellationToken ct)
+        => Task.FromResult(Result<Guid?>.NoValue());
 
     /// <summary>
     /// Maps a tenant entity to a DTO. Override to customize mapping.
@@ -161,6 +187,9 @@ public abstract class ListTenantsEndpointBase : Endpoint<ListTenantsRequest, Lis
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             IsDefault = defaultTenantId.HasValue && defaultTenantId.Value == tenant.Id,
             ConnectionName = isAdmin ? tenant.ConnectionName : null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),

@@ -2,6 +2,7 @@ using System;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.ValueSources;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.Logging;
@@ -18,23 +19,22 @@ public sealed class ConstantValueSourceFactory : ValueSourceFactoryBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
+    [ReturnsResultCodes(20025, 20211)]
+    public override Result<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(source.ConstantDataType) || source.ConstantValue is null)
         {
-            return GenericResult<ColumnValueSource>.Failure(
-                PipelineLoadLog.ValueSourceOptionMissing(logger, owner, source.ColumnName, "a constant value and the type that reads it"));
+            return Failure.From(PipelineLoadLog<ConstantValueSourceFactory>.ValueSourceOptionMissing(logger.ForOwner<ConstantValueSourceFactory>(), owner, source.ColumnName, "a constant value and the type that reads it"));
         }
 
         var type = DataTypes.ByName(source.ConstantDataType);
-        var value = ReferenceEquals(type, DataTypes.NotFound) ? null : type.Convert(source.ConstantValue);
-        if (value is null || value.IsFailure)
+        object? value = null;
+        if (ReferenceEquals(type, DataTypes.NotFound) || !type.Reads(source.ConstantValue, out value))
         {
-            return GenericResult<ColumnValueSource>.Failure(
-                PipelineRunLog.ConstantUnreadable(logger, owner, source.ColumnName, source.ConstantDataType));
+            return Failure.From(PipelineRunLog<ConstantValueSourceFactory>.ConstantUnreadable(logger.ForOwner<ConstantValueSourceFactory>(), owner, source.ColumnName, source.ConstantDataType));
         }
 
-        return GenericResult<ColumnValueSource>.Success(new ConstantValueSource(value.Value));
+        return Result<ColumnValueSource>.Succeeded(new ConstantValueSource(value));
     }
 
     /// <inheritdoc/>

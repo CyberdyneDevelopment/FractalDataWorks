@@ -19,6 +19,8 @@ namespace Fdw.Processors;
 /// Validation should be called before processing to ensure context is valid.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IProcessor<TCommand, TContext>
 {
     /// <summary>
@@ -49,7 +51,7 @@ public interface IProcessor<TCommand, TContext>
     /// Call this before Process to get clear error messages about missing configuration.
     /// The default implementation checks RequiredProperties against the context.
     /// </remarks>
-    IGenericResult Validate(TContext context);
+    Result Validate(TContext context);
 
     /// <summary>
     /// Processes the command using the provided context.
@@ -67,5 +69,5 @@ public interface IProcessor<TCommand, TContext>
     /// Callers should always use the returned value, not the original.
     /// </para>
     /// </remarks>
-    IGenericResult<TCommand> Process(TCommand command, TContext context);
+    Result<TCommand> Process(TCommand command, TContext context);
 }

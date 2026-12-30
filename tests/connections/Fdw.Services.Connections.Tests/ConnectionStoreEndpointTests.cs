@@ -31,31 +31,31 @@ public sealed class ConnectionStoreEndpointTests
     private static readonly Guid GrantId = new("55555555-0000-0000-0000-000000000001");
 
     private sealed class Grant(IConnectionGrants grants, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : GrantConnectionEndpointBase(NullLogger.Instance, grants, audit, roles)
+        : GrantConnectionEndpointBase(NullLogger<GrantConnectionEndpointBase>.Instance, grants, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class Revoke(IConnectionGrants grants, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : RevokeConnectionGrantEndpointBase(NullLogger.Instance, grants, audit, roles)
+        : RevokeConnectionGrantEndpointBase(NullLogger<RevokeConnectionGrantEndpointBase>.Instance, grants, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class ListGrants(IConnectionGrants grants, ISystemRoleConfiguration roles)
-        : ListConnectionGrantsEndpointBase(NullLogger.Instance, grants, roles)
+        : ListConnectionGrantsEndpointBase(NullLogger<ListConnectionGrantsEndpointBase>.Instance, grants, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class Assign(IConnectionAssignments assignments, IAdministrativeAudit audit)
-        : AssignOrganizationConnectionEndpointBase(NullLogger.Instance, assignments, audit)
+        : AssignOrganizationConnectionEndpointBase(NullLogger<AssignOrganizationConnectionEndpointBase>.Instance, assignments, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class Unassign(IConnectionAssignments assignments, IAdministrativeAudit audit)
-        : UnassignOrganizationConnectionEndpointBase(NullLogger.Instance, assignments, audit)
+        : UnassignOrganizationConnectionEndpointBase(NullLogger<UnassignOrganizationConnectionEndpointBase>.Instance, assignments, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -75,7 +75,7 @@ public sealed class ConnectionStoreEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
@@ -90,7 +90,7 @@ public sealed class ConnectionStoreEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var grants = new Mock<IConnectionGrants>();
         grants.Setup(g => g.Grant(Tenant, "RayburnDocs", "documents", "/tenants/a", false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionGrantView>.Success(AGrant));
+            .ReturnsAsync(Result<ConnectionGrantView>.Succeeded(AGrant));
         var endpoint = Factory.Create<Grant>(ActingIn(OtherTenant), grants.Object, Audit(recorded).Object, Roles(true));
 
         await endpoint.HandleAsync(new ConnectionGrantRequest { TenantId = Tenant, ConnectionName = "RayburnDocs", Purpose = "documents", Folder = "/tenants/a" }, CancellationToken.None);
@@ -122,7 +122,7 @@ public sealed class ConnectionStoreEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var grants = new Mock<IConnectionGrants>();
         grants.Setup(g => g.Grant(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionGrantView>.Failure(new GenericMessage("the connection is not a document connection")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the connection is not a document connection")));
         var endpoint = Factory.Create<Grant>(ActingIn(Tenant), grants.Object, Audit(recorded).Object, Roles(true));
 
         await endpoint.HandleAsync(new ConnectionGrantRequest { TenantId = Tenant, ConnectionName = "Nope", Purpose = "documents" }, CancellationToken.None);
@@ -137,7 +137,7 @@ public sealed class ConnectionStoreEndpointTests
     {
         var grants = new Mock<IConnectionGrants>();
         grants.Setup(g => g.Grant(Tenant, "RayburnDocs", "documents", null, false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionGrantView>.Success(AGrant));
+            .ReturnsAsync(Result<ConnectionGrantView>.Succeeded(AGrant));
         var endpoint = Factory.Create<Grant>(ActingIn(Tenant), grants.Object, Audit(succeeds: false).Object, Roles(true));
 
         await endpoint.HandleAsync(new ConnectionGrantRequest { TenantId = Tenant, ConnectionName = "RayburnDocs", Purpose = "documents" }, CancellationToken.None);
@@ -152,7 +152,7 @@ public sealed class ConnectionStoreEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var grants = new Mock<IConnectionGrants>();
         grants.Setup(g => g.Revoke(Tenant, "RayburnDocs", "documents", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionGrantView>.Success(AGrant));
+            .ReturnsAsync(Result<ConnectionGrantView>.Succeeded(AGrant));
         var endpoint = Factory.Create<Revoke>(ActingIn(OtherTenant), grants.Object, Audit(recorded).Object, Roles(true));
 
         await endpoint.HandleAsync(new ConnectionGrantKeyRequest { TenantId = Tenant, ConnectionName = "RayburnDocs", Purpose = "documents" }, CancellationToken.None);
@@ -183,7 +183,7 @@ public sealed class ConnectionStoreEndpointTests
     {
         var grants = new Mock<IConnectionGrants>();
         grants.Setup(g => g.List(Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ConnectionGrantView>>.Success([AGrant]));
+            .ReturnsAsync(Result<IReadOnlyList<ConnectionGrantView>>.Succeeded([AGrant]));
         var endpoint = Factory.Create<ListGrants>(ActingIn(Tenant), grants.Object, Roles(false));
 
         await endpoint.HandleAsync(new TenantConnectionsRequest { TenantId = Tenant }, CancellationToken.None);
@@ -211,7 +211,7 @@ public sealed class ConnectionStoreEndpointTests
     {
         var grants = new Mock<IConnectionGrants>();
         grants.Setup(g => g.List(Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ConnectionGrantView>>.Success([AGrant]));
+            .ReturnsAsync(Result<IReadOnlyList<ConnectionGrantView>>.Succeeded([AGrant]));
         var endpoint = Factory.Create<ListGrants>(ActingIn(OtherTenant), grants.Object, Roles(true));
 
         await endpoint.HandleAsync(new TenantConnectionsRequest { TenantId = Tenant }, CancellationToken.None);
@@ -226,7 +226,7 @@ public sealed class ConnectionStoreEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var assignments = new Mock<IConnectionAssignments>();
         assignments.Setup(a => a.Assign(Finance, "documents", GrantId, "finance", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionAssignmentView>.Success(AnAssignment));
+            .ReturnsAsync(Result<ConnectionAssignmentView>.Succeeded(AnAssignment));
         var endpoint = Factory.Create<Assign>(ActingIn(Tenant), assignments.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationConnectionRequest { OrganizationId = Finance, Purpose = "documents", GrantId = GrantId, BaseFolder = "finance" }, CancellationToken.None);
@@ -245,7 +245,7 @@ public sealed class ConnectionStoreEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var assignments = new Mock<IConnectionAssignments>();
         assignments.Setup(a => a.Assign(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionAssignmentView>.Failure(new GenericMessage("the grant belongs to another tenant")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the grant belongs to another tenant")));
         var endpoint = Factory.Create<Assign>(ActingIn(Tenant), assignments.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationConnectionRequest { OrganizationId = Finance, Purpose = "documents", GrantId = GrantId }, CancellationToken.None);
@@ -261,7 +261,7 @@ public sealed class ConnectionStoreEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var assignments = new Mock<IConnectionAssignments>();
         assignments.Setup(a => a.Unassign(Finance, "documents", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionAssignmentView>.Success(AnAssignment));
+            .ReturnsAsync(Result<ConnectionAssignmentView>.Succeeded(AnAssignment));
         var endpoint = Factory.Create<Unassign>(ActingIn(Tenant), assignments.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationConnectionKeyRequest { OrganizationId = Finance, Purpose = "documents" }, CancellationToken.None);
@@ -278,11 +278,31 @@ public sealed class ConnectionStoreEndpointTests
     {
         var assignments = new Mock<IConnectionAssignments>();
         assignments.Setup(a => a.Unassign(Finance, "documents", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionAssignmentView>.Success(AnAssignment));
+            .ReturnsAsync(Result<ConnectionAssignmentView>.Succeeded(AnAssignment));
         var endpoint = Factory.Create<Unassign>(ActingIn(Tenant), assignments.Object, Audit(succeeds: false).Object);
 
         await endpoint.HandleAsync(new OrganizationConnectionKeyRequest { OrganizationId = Finance, Purpose = "documents" }, CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBe(500);
+    }
+
+    // FDW-7895: the grant was written, so its audit runs to the end whatever the caller's token says, and the grant is answered as done.
+    [Fact]
+    public async Task AGrantWhoseAuditTheCallerCancelsIsStillRecordedAndAnswered201()
+    {
+        var grants = new Mock<IConnectionGrants>();
+        grants.Setup(g => g.Grant(Tenant, "RayburnDocs", "documents", "/tenants/a", false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<ConnectionGrantView>.Succeeded(AGrant));
+        var audit = new Mock<IAdministrativeAudit>(MockBehavior.Strict);
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => t.CanBeCanceled)))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled))).ReturnsAsync(Result.Succeeded());
+        var endpoint = Factory.Create<Grant>(ActingIn(OtherTenant), grants.Object, audit.Object, Roles(true));
+        using var caller = new CancellationTokenSource();
+
+        await endpoint.HandleAsync(new ConnectionGrantRequest { TenantId = Tenant, ConnectionName = "RayburnDocs", Purpose = "documents", Folder = "/tenants/a" }, caller.Token);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(201);
+        audit.Verify(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled)), Times.Once);
     }
 }

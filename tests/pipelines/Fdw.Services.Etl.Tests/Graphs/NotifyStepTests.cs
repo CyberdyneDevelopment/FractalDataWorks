@@ -30,7 +30,7 @@ public sealed class NotifyStepTests
         var notifier = new Mock<IRuleNotifier>();
         notifier.Setup(n => n.Notify(It.IsAny<RuleNotification>(), It.IsAny<CancellationToken>()))
             .Callback<RuleNotification, CancellationToken>((notification, _) => sent.Add(notification))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return (notifier, sent);
     }
 
@@ -45,9 +45,9 @@ public sealed class NotifyStepTests
         var graph = Steps(SourceFlow("flow"), Notify("tell", "ops", "AfterLoad", "{{PipelineName}} read {{RowsExtracted}} rows, outcome {{Outcome}}", ordinal: 1));
 
         var built = GraphFlowBuilder.Build(graph, Context(graph, gateway, notifier.Object));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
         var tally = new FlowRunTally(_executor);
-        var ran = await built.Value!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
+        var ran = await builtValue!.Run(StepContext(new FlowVariables(), tally), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         var notification = sent.ShouldHaveSingleItem();
@@ -112,7 +112,7 @@ public sealed class NotifyStepTests
             Notify("tell", "ops", "AfterLoad", "{{Nonsense}}", ordinal: 1));
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "i", DataType = "Int32", ValueText = "0" });
 
-        var problems = GraphComponentValidator.Problems(graph, [], NullLogger.Instance);
+        var problems = GraphComponentValidator.Problems(graph, [], NullLogger<NotifyStepTests>.Instance);
 
         problems.ShouldContain(problem => problem.Reason.Contains("alarm") && problem.Reason.Contains("top of the pipeline"));
         problems.ShouldContain(problem => problem.Reason.Contains("Nonsense"));
@@ -125,7 +125,7 @@ public sealed class NotifyStepTests
     {
         var graph = Steps(SourceFlow("flow"), Notify("tell", "ops", "Sometime", "done", ordinal: 1));
 
-        var problems = GraphComponentValidator.Problems(graph, [], NullLogger.Instance);
+        var problems = GraphComponentValidator.Problems(graph, [], NullLogger<NotifyStepTests>.Instance);
 
         problems.ShouldContain(problem => problem.Reason.Contains("Sometime"));
     }
@@ -134,15 +134,15 @@ public sealed class NotifyStepTests
     {
         public string Name => "fail";
 
-        public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult>(GenericResult.Failure(new Fdw.Messages.GenericMessage("the step failed")));
+        public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result>(Failure.From(new Fdw.Messages.GenericMessage("the step failed")));
     }
 
     private sealed class PassingStep : IFlowStep
     {
         public string Name => "pass";
 
-        public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result>(Result.Succeeded());
     }
 }

@@ -16,7 +16,7 @@ public abstract class ListAlertKindsEndpointBase : EndpointWithoutRequest<AlertK
     /// </summary>
     /// <param name="kinds">The alert kind settings service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ListAlertKindsEndpointBase(IAlertKindSettingsService kinds, ILogger logger)
+    protected ListAlertKindsEndpointBase(IAlertKindSettingsService kinds, ILogger<ListAlertKindsEndpointBase> logger)
     {
         Kinds = kinds;
         EndpointLogger = logger;
@@ -26,7 +26,7 @@ public abstract class ListAlertKindsEndpointBase : EndpointWithoutRequest<AlertK
     protected IAlertKindSettingsService Kinds { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListAlertKindsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -47,12 +47,12 @@ public abstract class ListAlertKindsEndpointBase : EndpointWithoutRequest<AlertK
     /// <inheritdoc/>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        MessagingEndpointLog.TraceAlertEndpoint(EndpointLogger, "list kinds");
+        MessagingEndpointLog<ListAlertKindsEndpointBase>.TraceAlertEndpoint(EndpointLogger, "list kinds");
 
         var listed = await Kinds.List(ct).ConfigureAwait(false);
-        if (!listed.IsSuccess || listed.Value is not { } kinds)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } kinds)
         {
-            await Send.ResultAsync(MessagingFailures.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

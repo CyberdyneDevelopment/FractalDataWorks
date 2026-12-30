@@ -37,79 +37,76 @@ public sealed class UserAccountEligibility : IIssuanceEligibility
         IAuthenticationContextAccessor authContextAccessor,
         ILogger<UserAccountEligibility>? logger = null)
     {
-        _users = users ?? throw new ArgumentNullException(nameof(users));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
+        _users = users;
+        _authContextAccessor = authContextAccessor;
         _logger = logger ?? NullLogger<UserAccountEligibility>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Decision>> MayBeIssued(
-        Principal principal, ITenantProvider tenants, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Decision>> MayBeIssued(
+        Principal principal, ITenantAccess access, CancellationToken cancellationToken = default)
     {
         if (principal is null)
-            return GenericResult<Decision>.Failure(EligibilityLog.PrincipalMissing(_logger));
+            return Failure.From(EligibilityLog<UserAccountEligibility>.PrincipalMissing(_logger));
 
         // This platform authentication lookup precedes the request authentication context.
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var user = await _users.Get(principal.Id, cancellationToken).ConfigureAwait(false);
 
-        if (user.IsFailure)
-            return user.ToNewResult<Decision>();
+        if (!user.HasSucceeded(out var userValue))
+            return user.PassUp<Decision>();
 
-        if (user.Value is null)
+        if (userValue is null)
             return Deny(principal.Id, "the principal names no user");
 
-        if (user.Value.IsDeleted)
+        if (userValue.IsDeleted)
             return Deny(principal.Id, "the account is deleted");
 
-        if (!user.Value.IsActive)
+        if (!userValue.IsActive)
             return Deny(principal.Id, "the account is disabled");
 
-        if (user.Value.LockoutEnd is { } until && until > DateTimeOffset.UtcNow)
+        if (userValue.LockoutEnd is { } until && until > DateTimeOffset.UtcNow)
             return Deny(principal.Id, "the account is locked out");
 
         // Not "is this the account's home tenant": a user acts in any tenant they are a member of,
         // and a member of the global tenant may act in any tenant (FDW-825). One question, one
         // answer -- the tenant switch asks the same one before issuing.
-        var access = await tenants
+        var mayAct = await access
             .ValidateTenantAccess(principal.TenantId, principal.Id.ToString(), cancellationToken)
             .ConfigureAwait(false);
-        if (access.IsFailure)
-            return access.ToNewResult<Decision>();
+        if (!mayAct.HasSucceeded(out var mayActValue))
+            return mayAct.PassUp<Decision>();
 
-        if (!access.Value)
+        if (!mayActValue)
             return Deny(principal.Id, "the principal may not act in the tenant the token would be issued for");
 
-        // A token for a department is issued only to a person who may act in it (FDW-1802). The tenant provider answers, as it does for the
+        // A token for a department is issued only to a person who may act in it (FDW-1802). The tenant access answers, as it does for the
         // tenant: it is handed to every run, so this check holds nothing it cannot be built with at start-up. No department stated is the
         // ordinary token.
-        if (principal.OrganizationId is { } organizationId
-            && await RefusalForDepartment(principal, organizationId, tenants, cancellationToken).ConfigureAwait(false) is { } refusal)
-            return refusal;
+        if (principal.OrganizationId is { } organizationId)
+        {
+            var department = await access
+                .ValidateOrganizationAccess(principal.TenantId, organizationId, principal.Id.ToString(), cancellationToken)
+                .ConfigureAwait(false);
+            if (!department.HasSucceeded(out var departmentValue))
+                return department.PassUp<Decision>();
 
-        EligibilityLog.Permitted(_logger, principal.Id);
+            if (!departmentValue)
+                return Deny(principal.Id, "the principal may not act in the department");
+        }
 
-        return GenericResult<Decision>.Success(
-            new Decision { Permitted = true, Reason = "the account is active" });
+        EligibilityLog<UserAccountEligibility>.Permitted(_logger, principal.Id);
+
+        return Result<Decision>.Succeeded(new Decision { Permitted = true, Reason = "the account is active" });
     }
 
-    // Why a person may not be issued a token for a department, or null when they may.
-    private async Task<IGenericResult<Decision>?> RefusalForDepartment(
-        Principal principal, Guid organizationId, ITenantProvider tenants, CancellationToken cancellationToken)
+    [ReturnsResultCodes]
+    private Result<Decision> Deny(Guid principalId, string reason)
     {
-        var access = await tenants
-            .ValidateOrganizationAccess(principal.TenantId, organizationId, principal.Id.ToString(), cancellationToken)
-            .ConfigureAwait(false);
-        if (access.IsFailure)
-            return access.ToNewResult<Decision>();
-
-        return access.Value ? null : Deny(principal.Id, "the principal may not act in the department");
-    }
-
-    private IGenericResult<Decision> Deny(Guid principalId, string reason)
-    {
-        EligibilityLog.Denied(_logger, principalId, reason);
-        return GenericResult<Decision>.Success(new Decision { Permitted = false, Reason = reason });
+        EligibilityLog<UserAccountEligibility>.Denied(_logger, principalId, reason);
+        return Result<Decision>.Succeeded(new Decision { Permitted = false, Reason = reason });
     }
 }

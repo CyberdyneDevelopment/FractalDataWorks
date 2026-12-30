@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data.RowSources.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
@@ -12,6 +13,7 @@ using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs.Building;
+using Fdw.Services.Etl.Tests.Pipelines;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Graphs;
@@ -74,14 +76,14 @@ public sealed class PhysicalAddressTests
 
         var atStart = ComponentParameters.Render(Source(null, "{{File}}"), context);
 
-        atStart.IsSuccess.ShouldBeTrue(atStart.CurrentMessage);
-        atStart.Value!.PhysicalName.ShouldBe("{{File}}");
+        atStart.HasSucceeded(out var atStartValue).ShouldBeTrue(atStart.CurrentMessage);
+        atStartValue!.PhysicalName.ShouldBe("{{File}}");
 
-        var atTheStep = ComponentParameters.RenderLate(atStart.Value, new Dictionary<string, object?> { ["File"] = "orders.csv" }, NullLogger.Instance);
+        var atTheStep = ComponentParameters.RenderLate(atStartValue, new Dictionary<string, object?> { ["File"] = "orders.csv" }, NullLogger<PhysicalAddressTests>.Instance);
 
-        atTheStep.IsSuccess.ShouldBeTrue(atTheStep.CurrentMessage);
-        atTheStep.Value!.PhysicalName.ShouldBe("orders.csv");
-        atTheStep.Value.ContainerName.ShouldBe("Orders");
+        atTheStep.HasSucceeded(out var atTheStepValue).ShouldBeTrue(atTheStep.CurrentMessage);
+        atTheStepValue!.PhysicalName.ShouldBe("orders.csv");
+        atTheStepValue.ContainerName.ShouldBe("Orders");
     }
 
     [Fact]
@@ -89,7 +91,7 @@ public sealed class PhysicalAddressTests
     [Trait("Category", "Etl")]
     public void AValueTheStepHasNotGotFailsNamingTheComponentTheSettingAndTheName()
     {
-        var rendered = ComponentParameters.RenderLate(Source(null, "{{FileName}}"), new Dictionary<string, object?> { ["FileName"] = null }, NullLogger.Instance);
+        var rendered = ComponentParameters.RenderLate(Source(null, "{{FileName}}"), new Dictionary<string, object?> { ["FileName"] = null }, NullLogger<PhysicalAddressTests>.Instance);
 
         rendered.IsFailure.ShouldBeTrue();
         rendered.CurrentMessage.ShouldNotBeNull().ShouldContain("FileName");
@@ -119,17 +121,17 @@ public sealed class PhysicalAddressTests
     {
         string? seenName = null;
         var gateway = new Mock<IEtlDataGateway>();
-        gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
+        gateway.Setup(g => g.OpenRecordSource(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, string?, string?, CancellationToken>((_, _, _, name, _) => seenName = name)
-            .Returns(Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([])));
+            .Returns(Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([], []))));
         var deferred = GraphFlowBuilder.Build(Flow(Source(null, "{{FileName}}")), On(gateway.Object));
         var variables = new FlowVariables();
         variables.Declare("FileName", null);
         variables.TrySet("FileName", "feed-20261019.csv");
 
-        var ran = await deferred.Value!.Run(GraphTestKit.StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        var ran = await deferred.ShouldHaveSucceeded()!.Run(GraphTestKit.StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         seenName.ShouldBe("feed-20261019.csv");
@@ -144,7 +146,7 @@ public sealed class PhysicalAddressTests
         var variables = new FlowVariables();
         variables.Declare("FileName", null);
 
-        var ran = await deferred.Value!.Run(GraphTestKit.StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        var ran = await deferred.ShouldHaveSucceeded()!.Run(GraphTestKit.StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
 
         ran.IsFailure.ShouldBeTrue();
         ran.CurrentMessage.ShouldNotBeNull().ShouldContain("FileName");
@@ -175,12 +177,12 @@ public sealed class PhysicalAddressTests
     [Trait("Category", "Etl")]
     public void TheSaveCheckAcceptsAVariableALowerStageSetsInAPhysicalSettingAndRefusesItInAnyOther()
     {
-        var accepted = GraphShapeValidator.Problems(Calculating(Source(null, "{{FileName}}"), flowOrdinal: 6), NullLogger.Instance);
+        var accepted = GraphShapeValidator.Problems(Calculating(Source(null, "{{FileName}}"), flowOrdinal: 6), NullLogger<PhysicalAddressTests>.Instance);
         accepted.ShouldNotContain(problem => problem.Reason.Contains("FileName", StringComparison.Ordinal));
 
         var inTheContainer = Calculating(Source(null, null), flowOrdinal: 6);
         inTheContainer.Components.Single(component => component.Name == "file").ContainerName = "{{FileName}}";
-        var refused = GraphShapeValidator.Problems(inTheContainer, NullLogger.Instance);
+        var refused = GraphShapeValidator.Problems(inTheContainer, NullLogger<PhysicalAddressTests>.Instance);
         refused.ShouldContain(problem => problem.Reason.Contains("FileName", StringComparison.Ordinal) && problem.Reason.Contains("read when the run starts", StringComparison.Ordinal));
     }
 
@@ -189,7 +191,7 @@ public sealed class PhysicalAddressTests
     [Trait("Category", "Etl")]
     public void TheSaveCheckRefusesAPhysicalSettingThatNamesAVariableNoLowerStageSets()
     {
-        var problems = GraphShapeValidator.Problems(Calculating(Source(null, "{{FileName}}"), flowOrdinal: 4), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(Calculating(Source(null, "{{FileName}}"), flowOrdinal: 4), NullLogger<PhysicalAddressTests>.Instance);
 
         problems.ShouldContain(problem => problem.Reason.Contains("no component of a lower stage", StringComparison.Ordinal) && problem.Reason.Contains("FileName", StringComparison.Ordinal));
     }

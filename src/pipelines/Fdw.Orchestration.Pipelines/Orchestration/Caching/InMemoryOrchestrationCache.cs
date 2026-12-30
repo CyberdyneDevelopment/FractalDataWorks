@@ -26,7 +26,7 @@ public sealed class InMemoryOrchestrationCache : IOrchestrationCache
     /// <param name="cache">The memory cache instance.</param>
     public InMemoryOrchestrationCache(IMemoryCache cache)
     {
-        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _cache = cache;
         _keys = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
     }
 
@@ -135,14 +135,14 @@ public sealed class InMemoryOrchestrationCache : IOrchestrationCache
             memoryCacheOptions.SlidingExpiration = options.SlidingExpiration.Value;
         }
 
-        memoryCacheOptions.Priority = options.Priority.Name switch
+        // Why refuse: the NotFound placeholder states no memory priority (it would read as Low), and an entry that names a
+        // priority no collection holds is a caller error this method has no result to report.
+        if (ReferenceEquals(options.Priority, CachePriorities.NotFound))
         {
-            "Low" => CacheItemPriority.Low,
-            "Normal" => CacheItemPriority.Normal,
-            "High" => CacheItemPriority.High,
-            "NeverRemove" => CacheItemPriority.NeverRemove,
-            _ => CacheItemPriority.Normal
-        };
+            throw new ArgumentException("The cache entry names a priority that CachePriorities does not hold.", nameof(options));
+        }
+
+        memoryCacheOptions.Priority = options.Priority.MemoryPriority;
 
         return memoryCacheOptions;
     }
@@ -153,19 +153,19 @@ public sealed class InMemoryOrchestrationCache : IOrchestrationCache
         if (string.Equals(pattern, "*", StringComparison.Ordinal))
             return true;
 
-        if (pattern.StartsWith('*') && pattern.EndsWith('*'))
+        if (pattern is ['*', ..] && pattern is [.., '*'])
         {
             var middle = pattern.Substring(1, pattern.Length - 2);
             return value.Contains(middle, StringComparison.Ordinal);
         }
 
-        if (pattern.StartsWith('*'))
+        if (pattern is ['*', ..])
         {
             var suffix = pattern.Substring(1);
             return value.EndsWith(suffix, StringComparison.Ordinal);
         }
 
-        if (pattern.EndsWith('*'))
+        if (pattern is [.., '*'])
         {
             var prefix = pattern.Substring(0, pattern.Length - 1);
             return value.StartsWith(prefix, StringComparison.Ordinal);

@@ -15,7 +15,7 @@ namespace Fdw.WebMcp.Abstractions;
 ///
 /// Carries no route. The route lives in the endpoint's FastEndpoints <c>Configure()</c> body, and a
 /// copy here would be a second source of truth free to drift from the one the router actually uses.
-/// It is resolved at the WebMcp registrant's Initialize from the live endpoint data source instead.
+/// It is resolved from the live endpoint data source when the host starts instead.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 [ExcludeFromCodeCoverage]

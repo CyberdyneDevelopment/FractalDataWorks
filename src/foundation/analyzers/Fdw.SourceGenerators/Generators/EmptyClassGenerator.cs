@@ -22,7 +22,7 @@ public sealed class EmptyClassGenerator
     /// <param name="config">The configuration for collection generation.</param>
     public EmptyClassGenerator(CollectionBuilderConfiguration config)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
+        _config = config;
     }
 
     /// <summary>
@@ -284,7 +284,7 @@ public sealed class EmptyClassGenerator
     /// Generates appropriate return statement for a method.
     /// Logic:
     /// 1. If return type matches an input parameter type -> return that parameter
-    /// 2. If IGenericResult&lt;T&gt; where T matches input parameter -> return GenericResult&lt;T&gt;.Success(parameter)
+    /// 2. If Result&lt;T&gt; where T matches input parameter -> return Result&lt;T&gt;.Succeeded(parameter)
     /// 3. If string -> return string.Empty
     /// 4. Otherwise -> return default
     /// </summary>
@@ -305,13 +305,12 @@ public sealed class EmptyClassGenerator
             }
         }
 
-        // Check for IGenericResult<T> where T matches a parameter
+        // Check for Result<T> where T matches a parameter
         if (returnType is INamedTypeSymbol namedReturnType && namedReturnType.IsGenericType)
         {
             var genericDef = namedReturnType.OriginalDefinition.ToDisplayString();
 
-            // Check if it's IGenericResult<T>
-            if (genericDef.Contains("IGenericResult") && namedReturnType.TypeArguments.Length == 1)
+            if (string.Equals(genericDef, "Fdw.Results.Result<T>", StringComparison.Ordinal) && namedReturnType.TypeArguments.Length == 1)
             {
                 var resultGenericType = namedReturnType.TypeArguments[0];
 
@@ -321,7 +320,7 @@ public sealed class EmptyClassGenerator
                     if (SymbolEqualityComparer.Default.Equals(resultGenericType, param.Type))
                     {
                         var genericTypeDisplay = resultGenericType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                        return $"return global::Fdw.Results.GenericResult<{genericTypeDisplay}>.Success({param.Name});";
+                        return $"return global::Fdw.Results.Result<{genericTypeDisplay}>.Succeeded({param.Name});";
                     }
                 }
             }

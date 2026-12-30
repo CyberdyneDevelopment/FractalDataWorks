@@ -21,10 +21,11 @@ namespace Fdw.Services.Etl.Flow;
 /// </remarks>
 public sealed class FlowDoWhile : IFlowStep
 {
-    private readonly Func<FlowVariables, bool> _condition;
+    private readonly Func<FlowVariables, Result<bool>> _condition;
+    private readonly bool _judgedOverRound;
     private readonly int _maximum;
     private readonly IReadOnlyList<IFlowStep> _body;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowDoWhile"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -32,12 +33,22 @@ public sealed class FlowDoWhile : IFlowStep
     /// <param name="maximum">The most times the body may run; at least one.</param>
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowDoWhile(string name, Func<FlowVariables, bool> condition, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
+    public FlowDoWhile(string name, Func<FlowVariables, Result<bool>> condition, int maximum, IReadOnlyList<IFlowStep> body, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
+        : this(name, condition, false, maximum, body, logger)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="FlowDoWhile"/> class.</summary>
+    /// <param name="name">The step's name.</param>
+    /// <param name="condition">True to run the body again.</param>
+    /// <param name="judgedOverRound">True when the condition is judged over the scope of the round that just ran, where a decision of the body wrote what it fired (FDW-6134); false for the variables in scope.</param>
+    /// <param name="maximum">The most times the body may run; at least one.</param>
+    /// <param name="body">The steps run each iteration; at least one.</param>
+    /// <param name="logger">The logger.</param>
+    public FlowDoWhile(string name, Func<FlowVariables, Result<bool>> condition, bool judgedOverRound, int maximum, IReadOnlyList<IFlowStep> body, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(condition);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
-        ArgumentNullException.ThrowIfNull(body);
         if (body.Count == 0)
         {
             throw new ArgumentException("A loop's body has at least one step.", nameof(body));
@@ -45,33 +56,41 @@ public sealed class FlowDoWhile : IFlowStep
 
         Name = name;
         _condition = condition;
+        _judgedOverRound = judgedOverRound;
         _maximum = maximum;
         _body = body;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         for (var run = 1; run <= _maximum; run++)
         {
-            var ran = await FlowSequence.RunRound(_body, context.CreateChild(), run, cancellationToken).ConfigureAwait(false);
-            if (ran.IsFailure)
+            var round = context.CreateChild();
+            var ran = await FlowSequence.RunRound(_body, round, run, cancellationToken).ConfigureAwait(false);
+            if (!ran.IsSuccess)
             {
                 return ran;
             }
 
-            if (!_condition(context.Variables))
+            var again = _condition(_judgedOverRound ? round.Variables : context.Variables);
+            if (!again.HasSucceeded(out var repeats))
             {
-                return GenericResult.Success();
+                return again.PassUp();
+            }
+
+            if (!repeats)
+            {
+                return Result.Succeeded();
             }
         }
 
-        return GenericResult.Failure(FlowLog.LoopLimitExceeded(_logger, Name, _maximum));
+        return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.LoopLimitExceeded(_logger, Name, _maximum));
     }
 }

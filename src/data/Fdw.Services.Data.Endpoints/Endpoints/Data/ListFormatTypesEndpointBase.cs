@@ -39,9 +39,11 @@ public abstract class ListFormatTypesEndpointBase : CrudListEndpointBase<FormatT
     /// <summary>Loads every registered format as a payload.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The formats, without the sentinel for a name that did not resolve.</returns>
-    protected override Task<IGenericResult<List<FormatTypePayload>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<FormatTypePayload>>> LoadItems(CancellationToken ct)
     {
-        FormatTypeEndpointLog.ListingFormatTypes(Logger);
+        FormatTypeEndpointLog<CrudListEndpointBase<FormatTypePayload>>.ListingFormatTypes(Logger);
 
         var items = FormatTypes.All()
             .Where(f => !ReferenceEquals(f, FormatTypes.NotFound))
@@ -60,7 +62,7 @@ public abstract class ListFormatTypesEndpointBase : CrudListEndpointBase<FormatT
             })
             .ToList();
 
-        FormatTypeEndpointLog.ListedFormatTypes(Logger, items.Count);
-        return Task.FromResult(GenericResult<List<FormatTypePayload>>.Success(items));
+        FormatTypeEndpointLog<CrudListEndpointBase<FormatTypePayload>>.ListedFormatTypes(Logger, items.Count);
+        return Task.FromResult(Result<List<FormatTypePayload>>.Succeeded(items));
     }
 }

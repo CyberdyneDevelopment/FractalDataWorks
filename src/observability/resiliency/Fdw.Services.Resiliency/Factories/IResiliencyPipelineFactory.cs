@@ -11,6 +11,9 @@ namespace Fdw.Services.Resiliency.Factories;
 /// The factory is a singleton that caches pipelines by policy name for efficient reuse.
 /// Pipelines are created lazily on first request and stored in a thread-safe cache.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 39999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IResiliencyPipelineFactory
 {
     /// <summary>
@@ -22,7 +25,7 @@ public interface IResiliencyPipelineFactory
     /// A result containing the ResiliencePipeline if successful,
     /// or an error message if pipeline creation fails.
     /// </returns>
-    IGenericResult<ResiliencePipeline> GetOrCreate(
+    Result<ResiliencePipeline> GetOrCreate(
         IResiliencyPolicy policy,
         string operationName);
 
@@ -35,7 +38,7 @@ public interface IResiliencyPipelineFactory
     /// A result containing the ResiliencePipeline if successful,
     /// or an error message if the policy is not found or pipeline creation fails.
     /// </returns>
-    IGenericResult<ResiliencePipeline> GetOrCreate(
+    Result<ResiliencePipeline> GetOrCreate(
         string policyName,
         string operationName);
 
@@ -49,7 +52,7 @@ public interface IResiliencyPipelineFactory
     /// A result containing the ResiliencePipeline if successful,
     /// or an error message if pipeline creation fails.
     /// </returns>
-    IGenericResult<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
+    Result<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
         IResiliencyPolicy policy,
         string operationName);
 
@@ -63,7 +66,7 @@ public interface IResiliencyPipelineFactory
     /// A result containing the ResiliencePipeline if successful,
     /// or an error message if the policy is not found or pipeline creation fails.
     /// </returns>
-    IGenericResult<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
+    Result<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
         string policyName,
         string operationName);
 

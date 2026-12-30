@@ -16,11 +16,13 @@ namespace Fdw.Services.Data.Endpoints;
 /// Generic base endpoint for retrieving sources for a specific data set.
 /// Uses IDataSetConfigurationProvider for the dataset lookup; sources are part of the composed aggregate.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class GetDataSetSourcesEndpointBase : CrudGetEndpointBase<DataSetNameRequest, List<DataSetSourcePayload>>
 {
     private readonly IDataSetConfigurationProvider _dataSetProvider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetDataSetSourcesEndpointBase"/> class.</summary>
     protected GetDataSetSourcesEndpointBase(ILogger<GetDataSetSourcesEndpointBase> logger, IDataSetConfigurationProvider dataSetProvider) : base(logger)
     {
         _dataSetProvider = dataSetProvider;
@@ -33,7 +35,7 @@ public abstract class GetDataSetSourcesEndpointBase : CrudGetEndpointBase<DataSe
     protected override string GetResourceIdentifier(DataSetNameRequest request) => request.Name;
 
     /// <summary>Finds a data set by name and returns its sources.</summary>
-    protected override Task<IGenericResult<List<DataSetSourcePayload>?>> FindByIdentifier(DataSetNameRequest request, CancellationToken ct)
+    protected override Task<Result<List<DataSetSourcePayload>?>> FindByIdentifier(DataSetNameRequest request, CancellationToken ct)
     {
         return LoadDataSetSources(request.Name, ct);
     }
@@ -45,14 +47,14 @@ public abstract class GetDataSetSourcesEndpointBase : CrudGetEndpointBase<DataSe
     /// Reads only the sources and what hangs from them; the data set's fields, joins and filters are
     /// not composed (FDW-951). A data set that does not exist fails as not found.
     /// </remarks>
-    protected virtual async Task<IGenericResult<List<DataSetSourcePayload>?>> LoadDataSetSources(string dataSetName, CancellationToken ct)
+    protected virtual async Task<Result<List<DataSetSourcePayload>?>> LoadDataSetSources(string dataSetName, CancellationToken ct)
     {
-        DataSetEndpointLog.LoadingSources(Logger, dataSetName);
+        DataSetEndpointLog<CrudGetEndpointBase<DataSetNameRequest, List<DataSetSourcePayload>>>.LoadingSources(Logger, dataSetName);
 
         var read = await _dataSetProvider.Get<DataSetSourceConfiguration>(dataSetName, ConfigurationLevels.WholeAggregate, ct).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<List<DataSetSourcePayload>?>();
+        if (!read.HasSucceeded(out var readValue)) return read.PassUp<List<DataSetSourcePayload>?>();
 
-        var sources = read.Value!.Select(DataSetQueryHelper.MapToSourceDto).ToList();
-        return GenericResult<List<DataSetSourcePayload>?>.Success((List<DataSetSourcePayload>?)sources);
+        var sources = readValue!.Select(DataSetQueryHelper.MapToSourceDto).ToList();
+        return ((List<DataSetSourcePayload>?)sources) is { } found ? Result<List<DataSetSourcePayload>?>.Succeeded(found) : Result<List<DataSetSourcePayload>?>.NoValue();
     }
 }

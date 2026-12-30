@@ -26,6 +26,8 @@ namespace Fdw.Processors;
 /// </list>
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAsyncProcessor<TCommand, TContext>
 {
     /// <summary>
@@ -43,7 +45,7 @@ public interface IAsyncProcessor<TCommand, TContext>
     /// </summary>
     /// <param name="context">The processing context to validate.</param>
     /// <returns>Success if valid, Failure with error messages if not.</returns>
-    IGenericResult Validate(TContext context);
+    Result Validate(TContext context);
 
     /// <summary>
     /// Asynchronously processes the command using the provided context.
@@ -58,7 +60,7 @@ public interface IAsyncProcessor<TCommand, TContext>
     /// Validation is synchronous and should be called before async processing begins.
     /// </para>
     /// </remarks>
-    Task<IGenericResult<TCommand>> Process(
+    Task<Result<TCommand>> Process(
         TCommand command,
         TContext context,
         CancellationToken cancellationToken = default);

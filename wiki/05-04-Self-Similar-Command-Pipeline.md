@@ -45,7 +45,7 @@ flowchart LR
     F --> G["Connection.Execute&lt;T&gt;(TCommand, container)"]
     G --> H["Record source / writer<br/><i>RecordSourceTypes</i>"]
     H --> I["PocoMapperCollection<br/>MapFromReader"]
-    I --> J["IGenericResult&lt;T&gt;"]
+    I --> J["Result&lt;T&gt;"]
 ```
 
 Every box in italics is a TypeCollection. Every arrow is `Execute` or `Translate`. There is no other
@@ -206,7 +206,7 @@ public interface IDataCommandTranslator<TCommand> : ITypeOption<int>
 {
     string DomainName { get; }   // "Sql", "Rest", "File", …
 
-    Task<IGenericResult<TCommand>> Translate(
+    Task<Result<TCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,          // schema + physical address + format
         CancellationToken cancellationToken = default);
@@ -258,14 +258,14 @@ public abstract class ConnectionBase<TCommand, TConfiguration, TService>
 {
     protected abstract IDataCommandTranslator<TCommand> GetTranslator(string commandType);
 
-    public async Task<IGenericResult<T>> Execute<T>(
+    public async Task<Result<T>> Execute<T>(
         IDataCommand command, IDataContainer container, CancellationToken ct)
     {
         var translator = GetTranslator(command.CommandType);
         // translate → Execute<T>(TCommand, container, ct) → materialize
     }
 
-    protected abstract Task<IGenericResult<T>> Execute<T>(
+    protected abstract Task<Result<T>> Execute<T>(
         TCommand command, IStorageContainer container, CancellationToken cancellationToken);
 }
 ```
@@ -323,7 +323,7 @@ The *streaming* counterpart is a capability interface on the connection, not a s
 ```csharp
 public interface IRecordSourceConnection
 {
-    Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default);
 }
 ```
@@ -353,7 +353,7 @@ Documentation earns trust by being exact about the gap between the mechanism and
 | Roslyn *commands* | Live, but through their own sibling stack: `RoslynCommandBase : TypeOptionBase<int, RoslynCommandBase>` in the `RoslynCommands` collection, `IRoslynCommandTranslator : IDevelopmentCommandTranslator`, executed by `RoslynCommandHandler.Execute<TCommand, TResult>` over a `TranslatorRegistry`. |
 
 Read that last row again: the Roslyn stack is **the same three parts** — a command TypeCollection, a
-translator keyed by command type, and an `Execute` that returns `IGenericResult<T>`. The remaining
+translator keyed by command type, and an `Execute` that returns `Result<T>`. The remaining
 work to make a Roslyn command interchangeable with a data command is to declare
 `IRoslynWorkspaceCommand` types and a translator — *not* to build a bridge. There is no bridge to
 build, and that is the point.

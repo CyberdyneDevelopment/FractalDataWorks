@@ -87,20 +87,21 @@ public sealed class StandardAcrPolicy : IAcrPolicy
     /// declared level answers to is a misconfigured flow, and is refused as one rather than read as a
     /// proof that fell short.
     /// </remarks>
-    public IGenericResult<bool> Meets(string? achieved, string? required)
+    [ReturnsResultCodes(60004)]
+    public Result<bool> Meets(string? achieved, string? required)
     {
         if (required is null)
-            return GenericResult<bool>.Success(true);
+            return Result<bool>.Succeeded(true);
 
         if (Level(required) is not { } demanded)
-            return GenericResult<bool>.Failure(AcrPolicyLog.LevelNotDeclared(_logger, required));
+            return Failure.From(AcrPolicyLog<StandardAcrPolicy>.LevelNotDeclared(_logger, required));
 
         if (achieved is null)
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         return Level(achieved) is { } reached
-            ? GenericResult<bool>.Success(reached.FactorKinds >= demanded.FactorKinds)
-            : GenericResult<bool>.Failure(AcrPolicyLog.LevelNotDeclared(_logger, achieved));
+            ? Result<bool>.Succeeded(reached.FactorKinds >= demanded.FactorKinds)
+            : Failure.From(AcrPolicyLog<StandardAcrPolicy>.LevelNotDeclared(_logger, achieved));
     }
 
     private IAssuranceLevel? Level(string acrValue)

@@ -14,9 +14,11 @@ namespace Fdw.Services.TokenManagers.Abstractions;
 /// implementation returning a key it read from disk beside the application is a finding, not a
 /// deployment choice.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISigningCredentialProvider
 {
     /// <summary>Returns the credentials to sign with now.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<SigningCredentials>> Current(CancellationToken cancellationToken = default);
+    Task<Result<SigningCredentials>> Current(CancellationToken cancellationToken = default);
 }

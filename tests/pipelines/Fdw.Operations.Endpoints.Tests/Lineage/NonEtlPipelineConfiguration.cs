@@ -22,9 +22,12 @@ internal sealed class NonEtlPipelineConfiguration : IPipelineImplementationConfi
     public string Implementation { get; set; } = string.Empty;
 
     /// <inheritdoc/>
-    public Guid? OrgId { get; set; }
+    public Guid? OrganizationId { get; set; }
 
     public string? Description { get; set; }
+
+    /// <inheritdoc />
+    public System.Collections.Generic.IReadOnlyList<Fdw.Services.Pipelines.Abstractions.IDescribedPipelineParameter> DescribedParameters => [];
 
     /// <inheritdoc/>
     public DateTimeOffset CreateDate { get; set; }

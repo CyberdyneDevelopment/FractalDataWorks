@@ -20,12 +20,14 @@ public sealed class ServerPropertyFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var name = call.Text(0);
-        if (name.IsFailure)
-            return name.ToNewResult<object?>();
+        if (!name.HasSucceeded(out var nameValue))
+            return name.PassUp<object?>();
 
-        return SqlFunctionCall.Ok(name.Value is { } property && ServerProperties.TryRead(property, call.Context, out var value) ? value : null);
+        return SqlFunctionCall.Ok(nameValue is { } property && ServerProperties.TryRead(property, call.Context, out var value) ? value : null);
     }
 }

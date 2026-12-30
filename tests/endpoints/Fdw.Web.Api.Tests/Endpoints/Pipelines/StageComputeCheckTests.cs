@@ -29,13 +29,13 @@ public sealed class StageComputeCheckTests
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => Found(known.FirstOrDefault(item => item.Id == id)));
-        return new StageComputeCheck(provider.Object, NullLogger.Instance);
+        return new StageComputeCheck(provider.Object, NullLogger<StageChainLookup>.Instance);
     }
 
-    private static IGenericResult<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
+    private static Result<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
         found is null
-            ? GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage("not found"))
-            : GenericResult<ITransformationImplementationConfiguration>.Success(found);
+            ? Result<ITransformationImplementationConfiguration>.NoValue()
+            : Result<ITransformationImplementationConfiguration>.Succeeded(found);
 
     private static BuiltTransformationConfiguration Settlement() => new()
     {
@@ -100,6 +100,27 @@ public sealed class StageComputeCheckTests
         // Assert
         problems.Count.ShouldBe(1);
         problems[0].Reason.ShouldContain("missing");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ATransformationWhoseReadFailsIsAProblemThatSaysItCouldNotBeReadAndNotThatItDoesNotExist()
+    {
+        // Arrange
+        var provider = new Mock<ITransformationConfigurationProvider>();
+        provider
+            .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        // Act
+        var (_, problems) = await Run(new StageComputeCheck(provider.Object, NullLogger<StageChainLookup>.Instance), Stated("settlement", null, ("price", "unit_price")));
+
+        // Assert
+        problems.Count.ShouldBe(1);
+        problems[0].Reason.ShouldContain("could not be read");
+        problems[0].Reason.ShouldContain("the store refused the query");
+        problems[0].Reason.ShouldNotContain("was not found");
     }
 
     [Fact]

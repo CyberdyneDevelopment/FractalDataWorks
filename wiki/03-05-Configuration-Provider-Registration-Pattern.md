@@ -130,7 +130,7 @@ Check the specific provider before calling it — there is no uniform signature.
 ## Reading and invalidating through the provider
 
 Domain providers expose a read API of `Get(name)`, `Get(id)`, and `Get()` (all
-`Task<IGenericResult<…>>` on `IFdwServiceProvider`) — never `GetAll` / `List` / `Fetch`. Cache
+`Task<Result<…>>` on `IFdwServiceProvider`) — never `GetAll` / `List` / `Fetch`. Cache
 invalidation is `ICacheInvalidator.InvalidateByTag`.
 
 ## Initialize phase

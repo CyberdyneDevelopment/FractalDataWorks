@@ -19,8 +19,8 @@ FastEndpoints auto-discovery  IValidateOptions<T>
 | Package | Target | Purpose |
 |---------|--------|---------|
 | `Fdw.Validation.Abstractions` | netstandard2.0 | `IEntityValidator<T>` interface (no FluentValidation dependency) |
-| `Fdw.Validation` | net10.0 | Base validators, common rules, DI integration, GenericResult bridge |
-| `Fdw.Validation.FastEndpoints` | net10.0 | `FdwEndpointValidator<T>` base for FastEndpoints auto-discovery |
+| `Fdw.Validation` | net11.0 | Base validators, common rules, DI integration, Result bridge |
+| `Fdw.Validation.FastEndpoints` | net11.0 | `FdwEndpointValidator<T>` base for FastEndpoints auto-discovery |
 
 ## Layer 1: API Endpoint Validation (FluentValidation)
 
@@ -81,7 +81,6 @@ public sealed class CreatePipelineRequestValidator : Validator<CreatePipelineReq
 | `IsNotEmpty()` | `Guid` | Must not be `Guid.Empty` |
 | `IsSafeString(maxLength)` | `string` | No control characters, max length |
 | `IsValidConnectionString()` | `string` | Required, no SQL injection patterns |
-| `IsValidCronExpression()` | `string` | Valid 5-6 part cron format |
 
 ### Using FdwEndpointValidator Base Class
 
@@ -166,9 +165,9 @@ FDW ships no client-side validation layer. The web console (`reference-react-ui`
    → Displays error messages from response body
 ```
 
-## GenericResult Integration
+## Result Integration
 
-For service-layer validation (outside FastEndpoints), convert FluentValidation results to `IGenericResult`:
+For service-layer validation (outside FastEndpoints), convert FluentValidation results to `Result`:
 
 ```csharp
 using Fdw.Validation;
@@ -176,9 +175,9 @@ using Fdw.Validation;
 var validator = new CreateConnectionRequestValidator();
 var result = validator.Validate(request);
 
-IGenericResult genericResult = result.ToGenericResult(logger);
+Result saved = result.ToResult(logger);
 // or with a value:
-IGenericResult<Connection> typedResult = result.ToGenericResult(connection, logger);
+Result<Connection> typedResult = result.ToResult(connection, logger);
 ```
 
 A refused request is one failure that names every failed rule (`property: message`, joined by `; `). Its message is `VALIDATION-20001`, a number in the Validation band, with a client message, so a host answers it with 400 and the failed rules as the reason (FDW-3539).
@@ -192,7 +191,7 @@ using Fdw.Validation.Abstractions;
 
 public interface IConnectionService
 {
-    IGenericResult Create(ConnectionRequest request, IEntityValidator<ConnectionRequest> validator);
+    Result Create(ConnectionRequest request, IEntityValidator<ConnectionRequest> validator);
 }
 ```
 

@@ -28,7 +28,9 @@ public class SettingsApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A result containing the list of server settings.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<ServerSettingResponse>>> List(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ServerSettingResponse>>> List(CancellationToken ct = default)
         => GetList<ServerSettingResponse>("settings/server", ct);
 
     /// <summary>
@@ -37,7 +39,9 @@ public class SettingsApiClient : ApiClientBase
     /// <param name="settingName">The setting name.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A result containing the server setting.</returns>
-    public virtual Task<IGenericResult<ServerSettingResponse>> Get(string settingName, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ServerSettingResponse>> Get(string settingName, CancellationToken ct = default)
         => Get<ServerSettingResponse>($"settings/server/{Uri.EscapeDataString(settingName)}", ct);
 
     /// <summary>
@@ -47,7 +51,9 @@ public class SettingsApiClient : ApiClientBase
     /// <param name="request">The update request.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A result containing the updated server setting.</returns>
-    public virtual Task<IGenericResult<ServerSettingResponse>> Update(string settingName, UpdateServerSettingPayload request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ServerSettingResponse>> Update(string settingName, UpdateServerSettingPayload request, CancellationToken ct = default)
         => Patch<UpdateServerSettingPayload, ServerSettingResponse>(
             $"settings/server/{Uri.EscapeDataString(settingName)}", request, ct);
 }

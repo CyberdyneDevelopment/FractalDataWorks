@@ -11,6 +11,7 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Npgsql;
 using Fdw.Services.Connections.Sql;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.PostgreSql;
 
@@ -31,51 +32,49 @@ public sealed partial class PostgreSqlInsertTranslator : PostgreSqlDataCommandTr
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodes(21000, 21005, 91001, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    public override Task<Result<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            var source = Source(command, container);
-            if (source.IsFailure)
-                return Task.FromResult(source.ToNewResult<NpgsqlCommand>());
+            var source = Source(command, container, logger);
+            if (!source.HasSucceeded(out var sourceValue))
+                return Task.FromResult(source.PassUp<NpgsqlCommand>());
 
-            var (dbPath, rows) = source.Value!;
-            return Task.FromResult(GenericResult<NpgsqlCommand>.Success(
-                BuildBatchedInsertStatements(container, dbPath, rows, ReturnedColumnsOf(command, container))));
+            var (dbPath, rows) = sourceValue!;
+            return Task.FromResult(Result<NpgsqlCommand>.Succeeded(BuildBatchedInsertStatements(container, dbPath, rows, ReturnedColumnsOf(command, container))));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"),
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<InsertSource> Source(IDataCommand command, IStorageContainer? container)
+    [ReturnsResultCodes(21000, 21005)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    private static Result<InsertSource> Source(IDataCommand command, IStorageContainer? container, ILogger logger)
     {
         if (container == null)
-            return GenericResult<InsertSource>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
 
         if (container.Path is not IDatabasePath dbPath)
-            return GenericResult<InsertSource>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
 
         var dataObj = GetCommandData(command);
         if (dataObj == null)
         {
-            return GenericResult<InsertSource>.Failure(
-                PostgreSqlDataResultCodes.ByName("MissingInputData"),
-                ResultDetails.Create("CommandType", "InsertCommand"));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", "InsertCommand"));
         }
 
         return dataObj is IEnumerable rows
-            ? GenericResult<InsertSource>.Success(new InsertSource(dbPath, rows))
-            : GenericResult<InsertSource>.Failure(
-                PostgreSqlDataResultCodes.ByName("InvalidDataType"),
-                ResultDetails.Create("TranslatorName", "PostgreSqlInsertTranslator", "ActualType", dataObj.GetType().Name));
+            ? Result<InsertSource>.Succeeded(new InsertSource(dbPath, rows))
+            : Failure.From(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("TranslatorName", "PostgreSqlInsertTranslator", "ActualType", dataObj.GetType().Name));
     }
 
     private sealed record InsertSource(IDatabasePath Path, IEnumerable Rows);

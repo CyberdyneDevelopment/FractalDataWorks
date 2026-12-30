@@ -53,7 +53,7 @@ public sealed class LocalKeyAuthenticationType : AuthenticationServiceTypeBase
             // Registered rather than left to ActivatorUtilities so its dependencies are stated in
             // the one place a reader looks for them.
             builder.Services.TryAddTransient<LocalKeyAuthenticationHandler>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Initialize, because both providers have to be resolvable: the option is the only thing that
@@ -62,9 +62,12 @@ public sealed class LocalKeyAuthenticationType : AuthenticationServiceTypeBase
         // read fails at the point a token arrives rather than at startup.
         Initialization((host, loggerFactory) =>
         {
-            host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
+            var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<ILocalKeyAuthenticationConfigurationProvider>());
-            return GenericResult<IHost>.Success(host);
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
+
+            return Result<IHost>.Succeeded(host);
         });
     }
 
@@ -106,25 +109,22 @@ public sealed class LocalKeyAuthenticationType : AuthenticationServiceTypeBase
     public static string SchemeNameFor(string serviceName) => SchemePrefix + serviceName;
 
     /// <inheritdoc />
-    public override IGenericResult<AuthenticationSchemeBinding> TakeScheme(
+    [ReturnsResultCodeRange(61101, 61103)]
+    [ReturnsResultCodes(91010)]
+    public override Result<AuthenticationSchemeBinding> TakeScheme(
         IAuthenticationServiceImplementationConfiguration configuration,
         IAuthenticationSchemeProvider schemes,
         IServiceProvider services,
         ILoggerFactory? loggerFactory)
     {
-        if (configuration is null) throw new ArgumentNullException(nameof(configuration));
-        if (schemes is null) throw new ArgumentNullException(nameof(schemes));
-
         var log = loggerFactory?.CreateLogger<LocalKeyAuthenticationType>()
             ?? NullLogger<LocalKeyAuthenticationType>.Instance;
 
         if (configuration.Name is not { Length: > 0 } serviceName)
-            return GenericResult<AuthenticationSchemeBinding>.Failure(
-                AuthenticationValidationLog.EntryMissingName(log, "(unnamed)"));
+            return Failure.From(AuthenticationValidationLog<LocalKeyAuthenticationType>.EntryMissingName(log, "(unnamed)"));
 
         if (configuration.Authority is not { Length: > 0 })
-            return GenericResult<AuthenticationSchemeBinding>.Failure(
-                AuthenticationValidationLog.EntryMissingAuthority(log, serviceName));
+            return Failure.From(AuthenticationValidationLog<LocalKeyAuthenticationType>.EntryMissingAuthority(log, serviceName));
 
         // Through IssuerName, which the options bridge also reads its ValidIssuer through: the
         // selector matches the binding ordinally and the scheme checks ValidIssuer ordinally, so both
@@ -133,8 +133,8 @@ public sealed class LocalKeyAuthenticationType : AuthenticationServiceTypeBase
         // the kinds that validate an issuer, and not by the collection for every entry: a kind whose
         // credential names no issuer (ApiKey, Session) has no Authority to read (FDW-903).
         var read = IssuerName.Read(configuration.Authority, serviceName, log);
-        if (!read.IsSuccess || read.Value is not { } issuer)
-            return read.ToNewResult<AuthenticationSchemeBinding>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } issuer)
+            return read.PassUp<AuthenticationSchemeBinding>();
 
         // The scheme is added here and names the handler that validates for it. The handler reads
         // this entry's rows through the configuration provider on every request - nothing is cached
@@ -143,7 +143,6 @@ public sealed class LocalKeyAuthenticationType : AuthenticationServiceTypeBase
         schemes.AddScheme(new AuthenticationScheme(
             SchemeNameFor(serviceName), displayName: null, handlerType: typeof(LocalKeyAuthenticationHandler)));
 
-        return GenericResult<AuthenticationSchemeBinding>.Success(
-            new AuthenticationSchemeBinding(serviceName, issuer, SchemeNameFor(serviceName)));
+        return Result<AuthenticationSchemeBinding>.Succeeded(new AuthenticationSchemeBinding(serviceName, issuer, SchemeNameFor(serviceName)));
     }
 }

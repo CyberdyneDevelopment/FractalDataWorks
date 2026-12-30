@@ -17,10 +17,12 @@ namespace Fdw.Services.Data.Endpoints;
 internal static class RequestedDataSetKinds
 {
     /// <summary>Reads <c>?kind=A,B</c> (or several <c>kind=</c> parameters) as the kinds asked for: none when it is absent, else each once, and each a kind of data set.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The kind names as the request spelled them, or the refusal that names a kind <see cref="DataSetTypes"/> does not hold.</returns>
-    public static IGenericResult<IReadOnlyList<string>> Of(HttpRequest request, ILogger logger)
+    [ReturnsResultCodes(21002)]
+    public static Result<IReadOnlyList<string>> Of<TOwner>(HttpRequest request, ILogger<TOwner> logger)
     {
         var asked = request.Query["kind"]
             .SelectMany(value => (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -30,10 +32,10 @@ internal static class RequestedDataSetKinds
         foreach (var kind in asked)
         {
             if (ReferenceEquals(DataSetTypes.ByName(kind), DataSetTypes.NotFound))
-                return GenericResult<IReadOnlyList<string>>.Failure(DataSetEndpointLog.LookupKindUnknown(logger, kind));
+                return Failure.From(DataSetEndpointLog<TOwner>.LookupKindUnknown(logger, kind));
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(asked);
+        return Result<IReadOnlyList<string>>.Succeeded(asked);
     }
 
     /// <summary>The names of the implementations the kinds stand for.</summary>
@@ -56,6 +58,6 @@ internal static class RequestedDataSetKinds
         var root = query.Filter?.Root is { } caller
             ? (IFilterNode)new FilterGroup { Operator = LogicalOperator.And, Nodes = [caller, kind] }
             : kind;
-        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal);
+        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search);
     }
 }

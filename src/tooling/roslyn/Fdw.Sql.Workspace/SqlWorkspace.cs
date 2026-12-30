@@ -71,16 +71,18 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
     }
 
     /// <inheritdoc/>
-    public IGenericResult<TSqlModel> RestoreSnapshot(string snapshotId)
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<TSqlModel> RestoreSnapshot(string snapshotId)
     {
         if (string.IsNullOrWhiteSpace(snapshotId))
-            return GenericResult<TSqlModel>.Failure(SqlWorkspaceResultCodes.SnapshotIdRequired);
+            return Failure.From(SqlWorkspaceResultCodes.SnapshotIdRequired, _logger);
         if (!_snapshots.TryGetValue(snapshotId, out var snap))
-            return GenericResult<TSqlModel>.Failure(SqlWorkspaceResultCodes.SnapshotNotFound, ResultDetails.Create("SnapshotId", snapshotId));
+            return Failure.From(SqlWorkspaceResultCodes.SnapshotNotFound, _logger, ResultDetails.Create("SnapshotId", snapshotId));
         _scripts.Clear();
         foreach (var kv in snap.Scripts) _scripts[kv.Key] = kv.Value;
         RebuildModel();
-        return GenericResult<TSqlModel>.Success(_model);
+        return Result<TSqlModel>.Succeeded(_model);
     }
 
     /// <inheritdoc/>
@@ -106,10 +108,12 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public async Task<Result<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default)
     {
         var written = new List<string>();
-        var failures = new List<string>();
+        var failures = new List<Result>();
         foreach (var path in _scripts.Keys.ToList())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -117,47 +121,45 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
             if (_lastApplied.TryGetValue(path, out var prev) && string.Equals(prev, current, StringComparison.Ordinal))
                 continue;
 
-            var fileResult = await WriteFile(path, current, cancellationToken).ConfigureAwait(false);
+            var fileResult = await WriteFile(path, current, _logger, cancellationToken).ConfigureAwait(false);
             if (fileResult.IsSuccess)
             {
                 _lastApplied[path] = current;
                 written.Add(path);
             }
+            else if (fileResult.IsFailure)
+            {
+                failures.Add(fileResult);
+            }
             else
             {
-                failures.Add(fileResult.FailureReason().Message);
+                return fileResult.PassUp<IReadOnlyList<string>>();
             }
         }
         if (failures.Count > 0)
         {
-            var aggregated = string.Join(" || ", failures);
-            return GenericResult<IReadOnlyList<string>>.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
-                ResultDetails.Create("WrittenCount", written.Count)
+            return Failure.Combine(failures).Chain(SqlWorkspaceResultCodes.ApplyChangesFailed, _logger, ResultDetails.Create("WrittenCount", written.Count)
                     .With("ErrorCount", failures.Count)
-                    .With("Errors", aggregated));
+                    .With("Errors", string.Join(" || ", failures.Select(failed => failed.CurrentMessage))));
         }
-        return GenericResult<IReadOnlyList<string>>.Success(written);
+        return Result<IReadOnlyList<string>>.Succeeded(written);
     }
 
-    private static async Task<IGenericResult> WriteFile(string path, string content, CancellationToken cancellationToken)
+    [ReturnsResultCodes(70002)]
+    private static async Task<Result> WriteFile(string path, string content, ILogger logger, CancellationToken cancellationToken)
     {
         try
         {
             await File.WriteAllTextAsync(path, content, cancellationToken).ConfigureAwait(false);
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (IOException ex)
         {
-            return GenericResult.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
-                ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
+            return Failure.From(SqlWorkspaceResultCodes.ApplyChangesFailed, logger, ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
         }
         catch (UnauthorizedAccessException ex)
         {
-            return GenericResult.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
-                ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
+            return Failure.From(SqlWorkspaceResultCodes.ApplyChangesFailed, logger, ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
         }
     }
 
@@ -181,10 +183,14 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
     }
 
     /// <summary>Loads a .sqlproj into a workspace by parsing the project XML and reading every &lt;Build/&gt; include.</summary>
-    public static async Task<IGenericResult<ISqlWorkspace>> Load(string sqlprojPath, ILogger<SqlWorkspace>? logger = null, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static async Task<Result<ISqlWorkspace>> Load(string sqlprojPath, ILogger<SqlWorkspace>? logger = null, CancellationToken cancellationToken = default)
     {
+        var log = logger ?? NullLogger<SqlWorkspace>.Instance;
         if (!File.Exists(sqlprojPath))
-            return GenericResult<ISqlWorkspace>.Failure(SqlWorkspaceResultCodes.ProjectNotFound, ResultDetails.Create("Path", sqlprojPath));
+            return Failure.From(SqlWorkspaceResultCodes.ProjectNotFound, log, ResultDetails.Create("Path", sqlprojPath));
 
         var projectDir = Path.GetDirectoryName(Path.GetFullPath(sqlprojPath))!;
         var doc = await Task.Run(() => XDocument.Load(sqlprojPath), cancellationToken).ConfigureAwait(false);
@@ -206,41 +212,41 @@ public sealed class SqlWorkspace : ISqlWorkspace, IDisposable
 
         var model = new TSqlModel(SqlServerVersion.Sql160, new TSqlModelOptions());
         var scripts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var parseFailures = new List<string>();
+        var parseFailures = new List<Result>();
         foreach (var path in scriptPaths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
             scripts[path] = text;
-            var addResult = AddScriptToModel(model, text, path);
-            if (!addResult.IsSuccess)
-                parseFailures.Add(addResult.FailureReason().Message);
+            var addResult = AddScriptToModel(model, text, path, log);
+            if (addResult.IsFailure)
+                parseFailures.Add(addResult);
+            else if (!addResult.IsSuccess)
+                return addResult.PassUp<ISqlWorkspace>();
         }
 
         var ws = new SqlWorkspace(Path.GetFullPath(sqlprojPath), model, scripts, logger);
-        if (parseFailures.Count > 0)
-        {
-            var summary = string.Join(" || ", parseFailures);
-            return GenericResult<ISqlWorkspace>.Success(ws,
-                $"Loaded {scripts.Count} script(s); {parseFailures.Count} failed parse: {summary}");
-        }
-        return GenericResult<ISqlWorkspace>.Success(ws);
+        // Why a success with a code (FDW-8212): a script that fails to parse leaves the rest of the project usable, so the load succeeds and
+        // says which scripts failed in its details; the 1.x form carried this as a plain-text message, which the union does not take.
+        return parseFailures.Count > 0
+            ? Result<ISqlWorkspace>.Succeeded(ws, SqlWorkspaceResultCodes.LoadedWithParseFailures,
+                ResultDetails.Create("Loaded", scripts.Count, "Failed", parseFailures.Count, "Failures", string.Join(" || ", parseFailures.Select(failed => failed.CurrentMessage))))
+            : Result<ISqlWorkspace>.Succeeded(ws);
     }
 
-    private static IGenericResult AddScriptToModel(TSqlModel model, string text, string path)
+    [ReturnsResultCodes(70002)]
+    private static Result AddScriptToModel(TSqlModel model, string text, string path, ILogger logger)
     {
         try
         {
             model.AddObjects(text);
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 #pragma warning disable CA1031 // any parser exception is captured into the workspace result so callers can inspect it
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            return GenericResult.Failure(
-                SqlWorkspaceResultCodes.ApplyChangesFailed,
-                ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
+            return Failure.From(SqlWorkspaceResultCodes.ApplyChangesFailed, logger, ResultDetails.Create("Path", path).With("Exception", ex.GetType().Name).With("ExceptionMessage", ex.Message));
         }
     }
 

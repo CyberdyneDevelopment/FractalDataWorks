@@ -43,7 +43,7 @@ public sealed class FlowStageAdapterRejectTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(goodRows).ShouldBe(new[] { 4, 5, 6, 7, 8, 9, 10 });
         Ids(badRows).ShouldBe(new[] { 1, 2, 3 });
         foreach (var row in badRows)

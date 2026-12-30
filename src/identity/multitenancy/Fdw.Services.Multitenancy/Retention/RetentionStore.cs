@@ -16,34 +16,46 @@ namespace Fdw.Services.Multitenancy;
 internal sealed class RetentionStore
 {
     private readonly IConfigurationGatewayProvider _gateways;
-    private readonly ILogger _logger;
+    private readonly ILogger<RetentionStore> _logger;
 
-    internal RetentionStore(IConfigurationGatewayProvider gateways, RetentionTables tables, ILogger logger)
+    internal RetentionStore(IConfigurationGatewayProvider gateways, RetentionTables tables, ILogger<RetentionStore> logger)
     {
-        _gateways = gateways ?? throw new ArgumentNullException(nameof(gateways));
-        Tables = tables ?? throw new ArgumentNullException(nameof(tables));
+        _gateways = gateways;
+        Tables = tables;
         _logger = logger;
     }
 
     internal RetentionTables Tables { get; }
 
-    internal IGenericResult<IConfigurationGateway> Gateway() => _gateways.Get(Tables.DataStoreName);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal Result<IConfigurationGateway> Gateway() => _gateways.Get(Tables.DataStoreName);
 
     // The rows of one organization in a table, or the failure to read them, named by what they are.
-    internal async Task<IGenericResult<IReadOnlyList<TRow>>> Rows<TRow>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<IReadOnlyList<TRow>>> Rows<TRow>(
         string table, Guid tenantId, Guid organizationId, string what, CancellationToken cancellationToken)
     {
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (gateway.IsCancelled)
+            return gateway.PassUp<IReadOnlyList<TRow>>();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
         {
-            return GenericResult<IReadOnlyList<TRow>>.Failure(RetentionLog.ReadFailed(_logger, what, gateway.CurrentMessage));
+            return gateway.Caused(RetentionLog<RetentionStore>.ReadFailed(_logger, what, gateway.CurrentMessage)).PassUp<IReadOnlyList<TRow>>();
         }
 
         var read = await resolved.Execute<IEnumerable<TRow>>(
             Query.From<TRow>(Tables.DataStoreName, Tables.PathName, table).Where("TenantId", tenantId).Where("OrganizationId", organizationId).Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<IReadOnlyList<TRow>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<TRow>>.Failure(RetentionLog.ReadFailed(_logger, what, read.CurrentMessage));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyList<TRow>>();
+
+        return read.HasSucceeded(out var readValue) && readValue is { } rows
+            ? Result<IReadOnlyList<TRow>>.Succeeded([.. rows])
+            : read.Caused(RetentionLog<RetentionStore>.ReadFailed(_logger, what, read.CurrentMessage)).PassUp<IReadOnlyList<TRow>>();
     }
 }

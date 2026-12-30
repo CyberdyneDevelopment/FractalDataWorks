@@ -35,7 +35,7 @@ public sealed class RecordRowMatcherTests
         var parent2 = Row(("RowId", 2L), ("Name", "Other"));
         var child = Row(("SecretManagerRowId", 2L));
 
-        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1, parent2], "SecretManagerRowId", "RowId", "SecretManager", null);
+        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1, parent2], "SecretManagerRowId", "RowId", "SecretManager", null, StringComparison.OrdinalIgnoreCase);
 
         matched.ShouldBeTrue();
     }
@@ -47,7 +47,7 @@ public sealed class RecordRowMatcherTests
         var parent1 = Row(("RowId", 1L));
         var child = Row(("SecretManagerRowId", 999L));
 
-        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1], "SecretManagerRowId", "RowId", "SecretManager", null);
+        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1], "SecretManagerRowId", "RowId", "SecretManager", null, StringComparison.OrdinalIgnoreCase);
 
         matched.ShouldBeFalse();
     }
@@ -59,7 +59,7 @@ public sealed class RecordRowMatcherTests
         var parent1 = Row(("RowId", 1L));
         var child = Row(("SomeOtherColumn", 1L));
 
-        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1], "SecretManagerRowId", "RowId", "SecretManager", null);
+        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1], "SecretManagerRowId", "RowId", "SecretManager", null, StringComparison.OrdinalIgnoreCase);
 
         matched.ShouldBeFalse();
     }
@@ -72,9 +72,23 @@ public sealed class RecordRowMatcherTests
         var parent1 = Row(("Id", guid.ToString()));
         var child = Row(("SecretManagerId", guid));
 
-        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1], "SecretManagerId", "Id", "SecretManager", null);
+        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1], "SecretManagerId", "Id", "SecretManager", null, StringComparison.OrdinalIgnoreCase);
 
         matched.ShouldBeTrue();
+    }
+
+    [Theory]
+    [Trait("Category", "DataSets.FDW8053")]
+    [InlineData(StringComparison.OrdinalIgnoreCase, true)]
+    [InlineData(StringComparison.Ordinal, false)]
+    public void MatchesJoinedRowComparesTheJoinKeysTextAsItsCallerStates(StringComparison keyText, bool matches)
+    {
+        var parent = Row(("Code", "NORTH"));
+        var child = Row(("RegionCode", "north"));
+
+        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent], "RegionCode", "Code", "Region", null, keyText);
+
+        matched.ShouldBe(matches);
     }
 
     // ── Fix #4: real INNER JOIN semantics — ALL matching parent rows considered ────
@@ -89,7 +103,7 @@ public sealed class RecordRowMatcherTests
         var child = Row(("SecretManagerRowId", 1L));
         var filter = new FilterCondition { PropertyName = "SecretManager.Name", Operator = new EqualOperator(), Value = "EnvSecrets" };
 
-        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1, parent2], "SecretManagerRowId", "RowId", "SecretManager", filter);
+        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1, parent2], "SecretManagerRowId", "RowId", "SecretManager", filter, StringComparison.OrdinalIgnoreCase);
 
         matched.ShouldBeTrue();
     }
@@ -104,7 +118,7 @@ public sealed class RecordRowMatcherTests
         var child = Row(("SecretManagerRowId", 1L));
         var filter = new FilterCondition { PropertyName = "SecretManager.Name", Operator = new EqualOperator(), Value = "EnvSecrets" };
 
-        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1, parent2], "SecretManagerRowId", "RowId", "SecretManager", filter);
+        var matched = RecordRowMatcher.MatchesJoinedRow(child, [parent1, parent2], "SecretManagerRowId", "RowId", "SecretManager", filter, StringComparison.OrdinalIgnoreCase);
 
         matched.ShouldBeFalse();
     }

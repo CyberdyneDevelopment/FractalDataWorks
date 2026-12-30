@@ -27,7 +27,7 @@ public abstract class GetConnectionEndpointBase : CrudGetEndpointBase<Connection
     protected GetConnectionEndpointBase(ILogger<GetConnectionEndpointBase> logger, IConnectionConfigurationProvider configProvider, IConnectionDisabledStates states) : base(logger)
     {
         _configProvider = configProvider;
-        _states = states ?? throw new ArgumentNullException(nameof(states));
+        _states = states;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -40,27 +40,29 @@ public abstract class GetConnectionEndpointBase : CrudGetEndpointBase<Connection
     /// Finds a connection by name (or Guid id) and maps it to a detail DTO. A read through the domain is
     /// already dispatched, so what comes back is the implementation itself.
     /// </summary>
-    protected override async Task<IGenericResult<ConnectionDetailDto?>> FindByIdentifier(ConnectionNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConnectionDetailDto?>> FindByIdentifier(ConnectionNameRequest request, CancellationToken ct)
     {
         // Accept either Guid (connection Id) or string name as identifier.
         var domainResult = Guid.TryParse(request.Name, out var id)
             ? await _configProvider.Get(id, ct).ConfigureAwait(false)
             : await _configProvider.Get(request.Name, ct).ConfigureAwait(false);
-        if (!domainResult.IsSuccess) return domainResult.ToNewResult<ConnectionDetailDto?>();
+        if (!domainResult.HasSucceeded(out var domain)) return domainResult.PassUp<ConnectionDetailDto?>();
 
-        var connection = domainResult.Value;
-        if (connection is null) return GenericResult<ConnectionDetailDto?>.Success(null);
+        var connection = domain;
+        if (connection is null) return Result<ConnectionDetailDto?>.NoValue();
 
         var detail = ConnectionDetailMapper.Map(ConnectionTypes.ByName(connection.Implementation), connection, Logger);
-        if (detail.IsFailure) return detail.ToNewResult<ConnectionDetailDto?>();
+        if (!detail.HasSucceeded(out var detailValue)) return detail.PassUp<ConnectionDetailDto?>();
 
         // A state that cannot be read fails the read: a connection is never shown as enabled because its state could not be asked (FDW-4290).
         var state = await _states.Read(connection.Id, ct).ConfigureAwait(false);
-        if (state.IsFailure) return state.ToNewResult<ConnectionDetailDto?>();
+        if (!state.HasSucceeded(out var stateValue)) return state.PassUp<ConnectionDetailDto?>();
 
-        var found = detail.Value!;
+        var found = detailValue!;
         found.SchemaDiscovery = SchemaDiscoveryTypeInfo.Of(connection.SchemaDiscovery);
-        found.Disabled = state.Value is { } disabled ? ConnectionDisabledDto.Of(disabled) : null;
-        return GenericResult<ConnectionDetailDto?>.Success(found);
+        found.Disabled = stateValue is { } disabled ? ConnectionDisabledDto.Of(disabled) : null;
+        return Result<ConnectionDetailDto?>.Succeeded(found, [.. detail.Messages]);
     }
 }

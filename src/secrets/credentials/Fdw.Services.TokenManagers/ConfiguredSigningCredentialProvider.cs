@@ -23,17 +23,19 @@ internal sealed class ConfiguredSigningCredentialProvider : ISigningCredentialPr
     /// <param name="resolver">Resolves the configured key.</param>
     public ConfiguredSigningCredentialProvider(JwtIssuanceResolver resolver)
     {
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _resolver = resolver;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<SigningCredentials>> Current(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<SigningCredentials>> Current(
         CancellationToken cancellationToken = default)
     {
         var credentials = await _resolver.Credentials(cancellationToken).ConfigureAwait(false);
 
-        return credentials.IsFailure || credentials.Value is not { } resolved
-            ? credentials.ToNewResult<SigningCredentials>()
+        return !credentials.HasSucceeded(out var credentialsValue) || credentialsValue is not { } resolved
+            ? credentials.PassUp<SigningCredentials>()
             : await resolved.Current(cancellationToken).ConfigureAwait(false);
     }
 }

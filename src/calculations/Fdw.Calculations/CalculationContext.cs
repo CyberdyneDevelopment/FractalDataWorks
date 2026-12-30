@@ -42,7 +42,7 @@ public sealed class CalculationContext : ICalculationContext
         ILogger<CalculationContext>? logger = null,
         CancellationToken cancellationToken = default)
     {
-        _dataGateways = dataGateways ?? throw new ArgumentNullException(nameof(dataGateways));
+        _dataGateways = dataGateways;
         ExecutionId = Guid.NewGuid();
         StartTime = DateTimeOffset.UtcNow;
         Parameters = parameters ?? NoParameters;
@@ -82,28 +82,32 @@ public sealed class CalculationContext : ICalculationContext
     public CancellationToken CancellationToken { get; }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<TData>> GetData<TData>(
+    [ReturnsResultCodes(21006)]
+    [ReturnsResultCodeRange(21002, 21003)]
+    public Task<Result<TData>> GetData<TData>(
         string connectionName,
         string containerName,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(connectionName))
-            return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.ConnectionNameRequired()));
+            return Task.FromResult<Result<TData>>(Failure.From(CalculationResultCodes.ConnectionNameRequired(), Logger));
 
         if (string.IsNullOrWhiteSpace(containerName))
-            return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.ContainerNameRequired()));
+            return Task.FromResult<Result<TData>>(Failure.From(CalculationResultCodes.ContainerNameRequired(), Logger));
 
-        return Task.FromResult(GenericResult<TData>.Failure(CalculationResultCodes.UseDataCommandOverload()));
+        return Task.FromResult<Result<TData>>(Failure.From(CalculationResultCodes.UseDataCommandOverload(), Logger));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<TData>> GetData<TData>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<TData>> GetData<TData>(
         IDataCommand command,
         DataStoreTarget target,
         CancellationToken cancellationToken = default)
     {
         if (command == null)
-            return GenericResult<TData>.Failure(CalculationResultCodes.CommandRequired());
+            return Failure.From(CalculationResultCodes.CommandRequired(), Logger);
 
         return await DataGateway.Execute<TData>(command, target, cancellationToken).ConfigureAwait(false);
     }

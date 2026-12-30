@@ -34,7 +34,7 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
     public const string UserReplyType = "UserReply";
 
     private readonly IMessageService _messageService;
-    private readonly ILogger _logger;
+    private readonly ILogger<SendMessageEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SendMessageEndpointBase"/> class.
@@ -43,7 +43,7 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
     /// <param name="logger">The logger.</param>
     protected SendMessageEndpointBase(
         IMessageService messageService,
-        ILogger logger)
+        ILogger<SendMessageEndpointBase> logger)
     {
         _messageService = messageService;
         _logger = logger;
@@ -86,11 +86,12 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
     /// the FDW007 complexity threshold, and because a condition that needs a result should return
     /// one rather than write an error into endpoint state from three places.
     /// </remarks>
-    private IGenericResult Validate(SendMessageRequest req, string derivedType)
+    [ReturnsResultCodeRange(21025, 21027)]
+    private Result Validate(SendMessageRequest req, string derivedType)
     {
         if (string.IsNullOrWhiteSpace(req.ReferenceId))
         {
-            return GenericResult.Failure(MessagingEndpointLog.ReferenceIdMissing(_logger));
+            return Failure.From(MessagingEndpointLog<SendMessageEndpointBase>.ReferenceIdMissing(_logger));
         }
 
         // A caller may state its side, but only to be checked against the derived one. Contradiction
@@ -99,17 +100,15 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
         if (req.MessageType is not null
             && !string.Equals(req.MessageType, derivedType, StringComparison.Ordinal))
         {
-            return GenericResult.Failure(
-                MessagingEndpointLog.MessageTypeRefused(_logger, req.MessageType));
+            return Failure.From(MessagingEndpointLog<SendMessageEndpointBase>.MessageTypeRefused(_logger, req.MessageType));
         }
 
         if (string.IsNullOrWhiteSpace(req.Subject))
         {
-            return GenericResult.Failure(
-                MessagingEndpointLog.SubjectMissing(_logger, req.ReferenceId));
+            return Failure.From(MessagingEndpointLog<SendMessageEndpointBase>.SubjectMissing(_logger, req.ReferenceId));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
@@ -117,15 +116,15 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var userId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.SendMessageNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<SendMessageEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<SendMessageEndpointBase>.SendMessageNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var tenantIdClaim = HttpContext.User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value;
         if (string.IsNullOrEmpty(tenantIdClaim) || !Guid.TryParse(tenantIdClaim, out var tenantId))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.SendMessageTenantContextRequired(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<SendMessageEndpointBase>.SendMessageTenantContextRequired(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -145,6 +144,12 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
                 : UserReplyType;
 
         var validation = Validate(req, derivedType);
+        if (validation.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(validation, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (validation.IsFailure)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(validation, HttpContext)).ConfigureAwait(false);
@@ -155,7 +160,7 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
         // the method boundary for the compiler. The value is read four times below.
         var referenceId = req.ReferenceId!;
 
-        MessagingEndpointLog.SendingMessage(_logger, referenceId);
+        MessagingEndpointLog<SendMessageEndpointBase>.SendingMessage(_logger, referenceId);
 
         try
         {
@@ -174,15 +179,15 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
                 },
                 ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                MessagingEndpointLog.MessageSendFailed(_logger, referenceId, result.CurrentMessage!);
+                MessagingEndpointLog<SendMessageEndpointBase>.MessageSendFailed(_logger, referenceId, result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.MessageSent(_logger, result.Value!.Id.ToString(), referenceId);
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            MessagingEndpointLog<SendMessageEndpointBase>.MessageSent(_logger, resultValue!.Id.ToString(), referenceId);
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -190,8 +195,8 @@ public abstract class SendMessageEndpointBase : Endpoint<SendMessageRequest, Mes
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "send-message");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.SendMessageFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<SendMessageEndpointBase>.MessagingException(_logger, ex, "send-message");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<SendMessageEndpointBase>.SendMessageFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

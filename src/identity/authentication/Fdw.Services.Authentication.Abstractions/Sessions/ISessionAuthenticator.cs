@@ -21,6 +21,8 @@ namespace Fdw.Services.Authentication.Abstractions.Sessions;
 /// authenticated caller with nothing checked.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISessionAuthenticator
 {
     /// <summary>Uses the session the id names and builds its principal.</summary>
@@ -29,6 +31,6 @@ public interface ISessionAuthenticator
     /// <param name="authenticationType">The authentication type the principal's identity carries.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The live session and its principal, or the refusal.</returns>
-    Task<IGenericResult<AuthenticatedSession>> Authenticate(
+    Task<Result<AuthenticatedSession>> Authenticate(
         string sessionId, string serviceName, string authenticationType, CancellationToken cancellationToken = default);
 }

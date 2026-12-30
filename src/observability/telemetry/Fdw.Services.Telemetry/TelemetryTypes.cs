@@ -42,6 +42,9 @@ public partial class TelemetryTypes : ServiceTypeCollectionBase<
 
     static TelemetryTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ITelemetryConfigurationProvider>();
+
         var collectOptions = RegisterFunc;
 
         Registration((builder, loggerFactory) =>
@@ -60,15 +63,15 @@ public partial class TelemetryTypes : ServiceTypeCollectionBase<
                 sp => (TelemetryConfigurationProvider)sp.GetRequiredService<ITelemetryConfigurationProvider>());
 
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(TelemetryTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<TelemetryTypes>.DomainOptionsCollected(log, nameof(TelemetryTypes), declaredOptions.Length, optionNames);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

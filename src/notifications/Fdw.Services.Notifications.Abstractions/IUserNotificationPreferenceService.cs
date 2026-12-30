@@ -10,6 +10,8 @@ namespace Fdw.Services.Notifications.Abstractions;
 /// Reads and writes per-user notification preferences (the notification-type /
 /// delivery-channel enabled toggles) persisted in <c>notify.UserNotificationPreference</c>.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IUserNotificationPreferenceService
 {
     /// <summary>
@@ -18,7 +20,7 @@ public interface IUserNotificationPreferenceService
     /// <param name="userId">The user whose preferences to load.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The user's persisted preferences (empty when none are stored).</returns>
-    Task<IGenericResult<IReadOnlyList<NotificationPreference>>> GetPreferences(
+    Task<Result<IReadOnlyList<NotificationPreference>>> GetPreferences(
         Guid userId,
         CancellationToken cancellationToken = default);
 
@@ -30,7 +32,7 @@ public interface IUserNotificationPreferenceService
     /// <param name="preferences">The preferences to persist.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The persisted preferences read back from storage.</returns>
-    Task<IGenericResult<IReadOnlyList<NotificationPreference>>> SavePreferences(
+    Task<Result<IReadOnlyList<NotificationPreference>>> SavePreferences(
         Guid userId,
         IReadOnlyList<NotificationPreference> preferences,
         CancellationToken cancellationToken = default);

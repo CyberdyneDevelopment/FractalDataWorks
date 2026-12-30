@@ -6,6 +6,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Connections.Sql.Tests.Fakes;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Sql.Tests;
 
@@ -19,7 +20,7 @@ public sealed class SqlTranslatorBaseKeyListSpillTests
 {
     private static readonly FakeDialect Dialect = new();
 
-    private static IFilterExpression In(string column, IEnumerable<object?> values, FilterOperatorBase? op = null)
+    private static FilterExpression In(string column, IEnumerable<object?> values, FilterOperatorBase? op = null)
         => new FilterExpression { Root = new FilterCondition { PropertyName = column, Operator = op ?? new InOperator(), Value = values.ToList() } };
 
     private static (string Sql, List<(string Name, object? Value)> Parameters) Build(IFilterExpression filter)
@@ -27,19 +28,6 @@ public sealed class SqlTranslatorBaseKeyListSpillTests
         var captured = new List<(string, object?)>();
         var sql = SqlTranslatorProxy.ExposeWhereClause(filter, Dialect, (name, value) => captured.Add((name, value)));
         return (sql, captured);
-    }
-
-    // No NOT IN operator is declared in FilterOperators; this stands in for one so the spill's keeping of the condition's own operator is tested.
-    private sealed class NotInTestOperator : FilterOperatorBase
-    {
-        public NotInTestOperator()
-            : base(name: "NotInTest", sqlOperator: "NOT IN", odataOperator: "notin", requiresValue: true)
-        {
-        }
-
-        public override string FormatODataValue(object? value) => string.Empty;
-
-        public override bool Matches(object? left, object? right) => false;
     }
 
     private static IEnumerable<object?> Ints(int count) => Enumerable.Range(1, count).Select(i => (object?)i);
@@ -91,9 +79,25 @@ public sealed class SqlTranslatorBaseKeyListSpillTests
     {
         using var scope = KeyListSpillScope.Begin(new TranslationSettings(5), "[t]");
 
-        var (sql, _) = Build(In("id", Ints(6), new NotInTestOperator()));
+        var (sql, _) = Build(In("id", Ints(6), new NotInOperator()));
 
         sql.ShouldContain(" NOT IN (SELECT v FROM keys_");
+    }
+
+    // FDW-5666: the declared NotIn renders as NOT IN through the same list path as In, each value its own parameter.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public void ANotInListAtTheSettingIsNotInOverItsParameters()
+    {
+        using var scope = KeyListSpillScope.Begin(new TranslationSettings(5), "[t]");
+
+        var (sql, parameters) = Build(In("city", ["Bern", "Bergen"], (FilterOperatorBase)FilterOperators.ByName("NotIn")));
+
+        sql.ShouldStartWith("\"city\" NOT IN (");
+        sql.ShouldNotContain("SELECT v FROM keys_");
+        parameters.Select(p => p.Value).ShouldBe(new object?[] { "Bern", "Bergen" });
+        scope.HasStatements.ShouldBeFalse();
     }
 
     [Fact]
@@ -155,7 +159,7 @@ public sealed class SqlTranslatorBaseKeyListSpillTests
         var inner = new ScopeRecordingTranslator();
         var bound = new SettingsBoundTranslator<object>(inner, new TranslationSettings(37));
 
-        await bound.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, TestContext.Current.CancellationToken);
+        await bound.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         inner.Seen.ShouldBe(new TranslationSettings(37));
         KeyListSpillScope.Current.ShouldBeNull();
@@ -168,7 +172,7 @@ public sealed class SqlTranslatorBaseKeyListSpillTests
     {
         var inner = new ScopeRecordingTranslator();
 
-        await inner.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, TestContext.Current.CancellationToken);
+        await inner.Translate(new Moq.Mock<IDataCommand>().Object, new Moq.Mock<IStorageContainer>().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         inner.RanInAScope.ShouldBeFalse();
     }

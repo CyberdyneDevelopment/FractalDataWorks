@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines;
 using Fdw.Web.RestEndpoints.Crud;
@@ -34,8 +35,10 @@ public abstract class LookupPipelinesEndpointBase : LookupEndpointBase<DomainCon
     protected override string ResourceName => "pipelines";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
-        => _configProvider.Get(query, ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
+        => PlainRecords.Of(await _configProvider.Get(query, ct).ConfigureAwait(false), ct);
 
     /// <summary>Leaves out the rows the pipeline list leaves out.</summary>
     /// <param name="row">The pipeline row.</param>

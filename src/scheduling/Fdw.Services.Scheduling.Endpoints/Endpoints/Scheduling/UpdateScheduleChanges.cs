@@ -54,11 +54,15 @@ public static class UpdateScheduleChanges
             Apply: (request, schedule, _) => schedule.MissedFireRule = request.MissedFireRule!),
 
         new(nameof(UpdateScheduleRequest.IsEnabled), request => request.IsEnabled.HasValue,
-            Apply: (request, schedule, _) => schedule.IsEnabled = request.IsEnabled!.Value),
+            Apply: (request, schedule, _) => schedule.ChangeEnabled(request.IsEnabled!.Value)),
 
         // Stated values replace the stored set whole; a body that states none leaves them (contract v2 item 9).
         new(nameof(UpdateScheduleRequest.Parameters), request => request.Parameters is not null,
             Apply: (request, schedule, _) => schedule.Parameters = ScheduleParameterMapper.ToConfiguration(request.Parameters)),
+
+        // The grant a person states is issued by the endpoint (ScheduleRunAsGrants), which stores its id on the schedule; the member is here so a body that states only it is a change (FDW-6144).
+        new(nameof(UpdateScheduleRequest.RunAs), request => request.RunAs is not null,
+            Apply: (_, _, _) => { }),
 
         // The roles arrive already judged (RunRoleAuthority); stated roles replace the recorded ones whole (FDW-1161).
         new(nameof(UpdateScheduleRequest.RunRoles), request => request.RunRoles is not null,
@@ -98,8 +102,27 @@ public static class UpdateScheduleChanges
     /// <param name="storedType">The type the stored schedule is saved under.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when the body states no type or the stored one; otherwise the refusal naming both types.</returns>
-    public static IGenericResult CheckType(UpdateScheduleRequest request, string storedType, ILogger logger) =>
+    [ReturnsResultCodes(21007)]
+    public static Result CheckType(UpdateScheduleRequest request, string storedType, ILogger logger) =>
         ScheduleTypeChange.Check(request.SchedulerType, storedType, logger);
+
+    /// <summary>Checks a stated cron expression that differs from the one a Cron schedule holds (FDW-11155).</summary>
+    /// <param name="request">The update body.</param>
+    /// <param name="stored">The stored schedule, before the update is applied to it.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>Success when no other expression is stated; otherwise what <see cref="CronTimetable"/> answers.</returns>
+    [ReturnsResultCodes(20000, 21006, 21014, 21015, 21018, 91010)]
+    public static Result CheckCron(UpdateScheduleRequest request, IScheduleImplementationConfiguration stored, ILogger logger)
+    {
+        if (request.CronExpression is not { } expression
+            || !string.Equals(stored.Implementation, "Cron", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(expression, stored.CronExpression, StringComparison.Ordinal))
+        {
+            return Result.Succeeded();
+        }
+
+        return CronTimetable.Parse(expression, request.TimeZoneId ?? stored.TimeZoneId, logger).WithoutValue();
+    }
 
     /// <summary>Applies every member the body states to the stored schedule; a member it does not state is left as stored.</summary>
     /// <param name="request">The update body.</param>

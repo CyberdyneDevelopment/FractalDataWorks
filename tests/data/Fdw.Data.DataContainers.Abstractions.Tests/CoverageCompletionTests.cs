@@ -223,14 +223,14 @@ public class CoverageCompletionTests
         public IEnumerable<ISchemaField> GetFields(IEnumerable<string> names) =>
             names.Select(GetField).Where(f => f != null)!;
 
-        public IGenericResult ValidateRecord(IReadOnlyDictionary<string, object> record) =>
-            GenericResult.Success();
+        public Result ValidateRecord(IReadOnlyDictionary<string, object> record) =>
+            Result.Succeeded();
 
-        public IGenericResult ValidateRecord<T>(T record) where T : class =>
-            GenericResult.Success();
+        public Result ValidateRecord<T>(T record) where T : class =>
+            Result.Succeeded();
 
-        public IGenericResult CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode) =>
-            GenericResult.Success();
+        public Result CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode) =>
+            Result.Succeeded();
 
         public IDataSchema ExtendWith(IEnumerable<ISchemaField> additionalFields) =>
             throw new NotImplementedException("Not needed for test");

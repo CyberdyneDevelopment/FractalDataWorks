@@ -27,10 +27,10 @@ public sealed class DataQueryTranslatorTests
     {
         var command = Translator().Translate(new DataQueryRequest { Skip = 20 }, 10);
 
-        command.IsSuccess.ShouldBeTrue();
-        command.Value!.Paging!.Skip.ShouldBe(20);
-        command.Value.Paging.Take.ShouldBe(11);
-        command.Value.Filter.ShouldBeNull();
+        command.HasSucceeded(out var commandValue).ShouldBeTrue();
+        commandValue!.Paging!.Skip.ShouldBe(20);
+        commandValue.Paging.Take.ShouldBe(11);
+        commandValue.Filter.ShouldBeNull();
     }
 
     [Fact]
@@ -41,8 +41,8 @@ public sealed class DataQueryTranslatorTests
             Filter = new QueryFilterNode { Field = "region", Operator = "Equal", Value = Json("\"West\"") },
         }, 10);
 
-        command.IsSuccess.ShouldBeTrue();
-        var condition = command.Value!.Filter!.Root.ShouldBeOfType<FilterCondition>();
+        command.HasSucceeded(out var commandValue).ShouldBeTrue();
+        var condition = commandValue!.Filter!.Root.ShouldBeOfType<FilterCondition>();
         condition.PropertyName.ShouldBe("Region");
         condition.Value.ShouldBe("West");
     }
@@ -63,8 +63,8 @@ public sealed class DataQueryTranslatorTests
             },
         }, 10);
 
-        command.IsSuccess.ShouldBeTrue();
-        var group = command.Value!.Filter!.Root.ShouldBeOfType<FilterGroup>();
+        command.HasSucceeded(out var commandValue).ShouldBeTrue();
+        var group = commandValue!.Filter!.Root.ShouldBeOfType<FilterGroup>();
         group.Operator.ShouldBe(LogicalOperator.Or);
         group.Nodes.Count.ShouldBe(2);
         ((FilterCondition)group.Nodes[0]).Value.ShouldBeOfType<List<object?>>().ShouldBe(new List<object?> { "West", "East" });
@@ -100,8 +100,8 @@ public sealed class DataQueryTranslatorTests
             Sort = [new QuerySort { Field = "units", Direction = "Descending" }],
         }, 10);
 
-        command.IsSuccess.ShouldBeTrue();
-        var ordered = command.Value!.Ordering!.OrderedFields.ShouldHaveSingleItem();
+        command.HasSucceeded(out var commandValue).ShouldBeTrue();
+        var ordered = commandValue!.Ordering!.OrderedFields.ShouldHaveSingleItem();
         ordered.PropertyName.ShouldBe("Units");
         ordered.Direction.IsAscending.ShouldBeFalse();
     }
@@ -124,7 +124,7 @@ public sealed class DataQueryTranslatorTests
     {
         var translator = DataQueryTranslator.Create(
                 [Field("Region", 1), Calculated("Margin", 2)], "Sales", NullLogger.Instance)
-            .Value!;
+            .ShouldHaveSucceeded()!;
 
         translator.Translate(new DataQueryRequest
         {
@@ -174,7 +174,7 @@ public sealed class DataQueryTranslatorTests
         {
             Filter = new QueryFilterNode { Field = field, Operator = op, Value = Json(valueJson) },
         }, 10);
-        return command.IsSuccess ? command.Value!.Filter!.Root : null;
+        return command.HasSucceeded(out var commandValue) ? commandValue!.Filter!.Root : null;
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class DataQueryTranslatorTests
     {
         var translator = DataQueryTranslator.Create(
             [Field("Id", 1, "Guid"), Field("Active", 2, "Bool"), Field("Amount", 3, "Decimal"), Field("On", 4, "DateTimeOffset")],
-            "Sales", NullLogger.Instance).Value!;
+            "Sales", NullLogger.Instance).ShouldHaveSucceeded()!;
         var id = System.Guid.NewGuid();
 
         ((FilterCondition)Root(translator, "Id", "Equal", "\"" + id + "\"")!).Value.ShouldBe(id);
@@ -198,9 +198,11 @@ public sealed class DataQueryTranslatorTests
     [InlineData("Amount", "Decimal", "\"abc\"")]
     [InlineData("On", "DateTimeOffset", "\"not a date\"")]
     [InlineData("Units", "Int32", "\"lots\"")]
+    [InlineData("On", "DateTimeOffset", "\"2026-09-29T21:00:00\"")]
+    [InlineData("Written", "DateTime", "\"2026-09-29T21:00:00Z\"")]
     public void AValueThatIsNotOfTheDeclaredTypeIsRefusedAsDataQueryInvalidNamingTheField(string field, string typeName, string valueJson)
     {
-        var translator = DataQueryTranslator.Create([Field(field, 1, typeName)], "Sales", NullLogger.Instance).Value!;
+        var translator = DataQueryTranslator.Create([Field(field, 1, typeName)], "Sales", NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var command = translator.Translate(new DataQueryRequest
         {
@@ -213,7 +215,7 @@ public sealed class DataQueryTranslatorTests
     [Fact]
     public void AFieldWhoseTypeNameIsNotAKnownOneDeclaresNoTypeAndPassesTheValueAsGiven()
     {
-        var translator = DataQueryTranslator.Create([Field("Blob", 1, "Some.Custom.Thing")], "Sales", NullLogger.Instance).Value!;
+        var translator = DataQueryTranslator.Create([Field("Blob", 1, "Some.Custom.Thing")], "Sales", NullLogger.Instance).ShouldHaveSucceeded()!;
 
         ((FilterCondition)Root(translator, "Blob", "Equal", "5")!).Value.ShouldBe(5L);
     }
@@ -335,14 +337,14 @@ public sealed class DataQueryTranslatorTests
         => DataQueryTranslator.Create(
                 [Field("Region", 1), new DataSetFieldConfiguration { Name = "Secret", Ordinal = 2, TypeName = "String", IsFilterable = false }],
                 "Sales", NullLogger.Instance)
-            .Value!;
+            .ShouldHaveSucceeded()!;
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private static DataQueryTranslator Translator()
         => DataQueryTranslator.Create(
                 [Field("Units", 2, "Int64"), Field("Region", 1)], "Sales", NullLogger.Instance)
-            .Value!;
+            .ShouldHaveSucceeded()!;
 
     // A typed, filterable field: FDW-1102 gives an untyped field no filter operator and a field no default for isFilterable.
     private static DataSetFieldConfiguration Field(string name, int ordinal, string typeName = "String")
@@ -352,7 +354,7 @@ public sealed class DataQueryTranslatorTests
         => new() { Name = name, Ordinal = 1, TypeName = typeName, IsFilterable = isFilterable, DatumTypeId = datumTypeId };
 
     private static DataQueryTranslator Over(params DataSetFieldConfiguration[] fields)
-        => DataQueryTranslator.Create(fields, "Sales", NullLogger.Instance).Value!;
+        => DataQueryTranslator.Create(fields, "Sales", NullLogger.Instance).ShouldHaveSucceeded()!;
 
     private static DataSetFieldConfiguration Calculated(string name, int ordinal)
         => new() { Name = name, Ordinal = ordinal, TypeName = "Decimal", CalculationName = "Margin" };

@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Web.Http.Authentication;
 
 namespace Fdw.TUI.Management.Services.Api;
@@ -23,10 +24,13 @@ public sealed class InstanceAccessTokenProvider : IAccessTokenProvider
     /// </summary>
     public InstanceAccessTokenProvider(IConnectionManager connectionManager)
     {
-        _connectionManager = connectionManager ?? throw new ArgumentNullException(nameof(connectionManager));
+        _connectionManager = connectionManager;
     }
 
     /// <inheritdoc />
-    public Task<string?> GetAccessToken(CancellationToken cancellationToken = default) =>
-        Task.FromResult(_connectionManager.GetCurrentConnection()?.ApiKey);
+    [ReturnsResultCodes]
+    public Task<Result<string>> GetAccessToken(CancellationToken cancellationToken = default) =>
+        Task.FromResult(_connectionManager.GetCurrentConnection()?.ApiKey is { Length: > 0 } key
+            ? Result<string>.Succeeded(key)
+            : Result<string>.NoValue());
 }

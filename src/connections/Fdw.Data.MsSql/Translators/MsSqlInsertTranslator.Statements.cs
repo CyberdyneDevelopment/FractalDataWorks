@@ -42,7 +42,7 @@ public sealed partial class MsSqlInsertTranslator
         var insertable = InsertableFields(container);
         if (insertable.Count == 0)
         {
-            MsSqlInsertTranslatorLog.NoInsertableFields(
+            MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.NoInsertableFields(
                 NullLogger<MsSqlInsertTranslator>.Instance, container.Name);
             throw new InvalidOperationException($"Container {container.Name} has no insertable fields");
         }
@@ -50,7 +50,7 @@ public sealed partial class MsSqlInsertTranslator
         var entities = collection.Cast<object>().ToList();
         if (entities.Count == 0)
         {
-            MsSqlInsertTranslatorLog.EmptyCollection(
+            MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.EmptyCollection(
                 NullLogger<MsSqlInsertTranslator>.Instance, container.Name);
             throw new InvalidOperationException("Cannot insert empty collection");
         }
@@ -59,7 +59,7 @@ public sealed partial class MsSqlInsertTranslator
         var fields = InsertColumns.Supplied(insertable, entities);
         if (fields.Count == 0)
         {
-            MsSqlInsertTranslatorLog.NoMatchingProperties(
+            MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.NoMatchingProperties(
                 NullLogger<MsSqlInsertTranslator>.Instance, container.Name);
             throw new InvalidOperationException(
                 $"The rows have no properties matching insertable fields for container {container.Name}");
@@ -125,7 +125,7 @@ public sealed partial class MsSqlInsertTranslator
             bind(command);
         }
 
-        MsSqlInsertTranslatorLog.Translated(
+        MsSqlInsertTranslatorLog<MsSqlInsertTranslator>.Translated(
             NullLogger<MsSqlInsertTranslator>.Instance, container.Name, sqlBatches.Count, entities.Count);
         return command;
     }

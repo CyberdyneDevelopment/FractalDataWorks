@@ -1,0 +1,11 @@
+<Project>
+  <!-- A generator cannot run code of the project it compiles, so the steps of each listed feature are read here, after the compile, with the keyword
+       collection of the built test assembly, the project's own keywords included (FDW-9694). -->
+  <Target Name="FdwReadDataTestSteps" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true' And '$(TargetFramework)' != ''">
+    <ItemGroup>
+      <_FdwDataTestFeature Include="@(AdditionalFiles)" Condition="'%(AdditionalFiles.Extension)' == '.feature'" />
+    </ItemGroup>
+    <Exec Condition="'@(_FdwDataTestFeature)' != ''"
+          Command="&quot;$(DOTNET_HOST_PATH)&quot; exec --runtimeconfig &quot;$(TargetDir)$(AssemblyName).runtimeconfig.json&quot; --depsfile &quot;$(TargetDir)$(AssemblyName).deps.json&quot; &quot;$(TargetDir)Fdw.Testing.DataTests.Xunit.dll&quot; &quot;$(TargetPath)&quot; $(FdwDataTestLanguage) @(_FdwDataTestFeature->'&quot;%(FullPath)&quot;', ' ')" />
+  </Target>
+</Project>

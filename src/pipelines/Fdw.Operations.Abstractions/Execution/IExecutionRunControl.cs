@@ -12,20 +12,22 @@ namespace Fdw.Operations.Abstractions.Execution;
 /// turn, running or paused. A run it does not hold (not started yet, already finished, or held by another host) is a failure,
 /// never a quiet success, so the caller does not record a state the run never reached.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 59999)]
+[ReturnsResultCodeRange(70000, 119999)]
 public interface IExecutionRunControl
 {
     /// <summary>Stops the run: a run waiting for its turn leaves the queue and a running run is cancelled.</summary>
     /// <param name="executionId">The execution row's id.</param>
     /// <returns>Success once the run was told to stop; a failure when this host holds no such run.</returns>
-    IGenericResult Cancel(Guid executionId);
+    Result Cancel(Guid executionId);
 
     /// <summary>Holds the run before its next batch of rows until it is resumed or cancelled.</summary>
     /// <param name="executionId">The execution row's id.</param>
     /// <returns>Success once the run was told to hold; a failure when this host holds no such run, or it is already paused.</returns>
-    IGenericResult Pause(Guid executionId);
+    Result Pause(Guid executionId);
 
     /// <summary>Lets a paused run go on.</summary>
     /// <param name="executionId">The execution row's id.</param>
     /// <returns>Success once the run was released; a failure when this host holds no such run, or it is not paused.</returns>
-    IGenericResult Resume(Guid executionId);
+    Result Resume(Guid executionId);
 }

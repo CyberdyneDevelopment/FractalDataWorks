@@ -23,6 +23,7 @@ public sealed class DataStoreSliceBuildTests
     private static DataStoreImplementationConfiguration Store() => new()
     {
         Id = Guid.NewGuid(),
+        ConnectionId = Guid.NewGuid(),
         Name = "Rig",
         Paths =
         [
@@ -30,15 +31,20 @@ public sealed class DataStoreSliceBuildTests
             {
                 Id = Guid.NewGuid(),
                 Name = "dsperf",
+                PathValue = "dsperf",
                 Containers = [Container("A", AIdField, "B"), Container("B", BIdField, "A")],
             },
         ],
     };
 
+    // The id of the key a container is cited by: a foreign key states its target by this id and by nothing else (FDW-9984).
+    private static Guid KeyIdOf(string container) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"Surrogate_{container}")));
+
     private static DataContainerConfiguration Container(string name, Guid idField, string pointsAt) => new()
     {
         Id = Guid.NewGuid(),
         Name = name,
+        TypeId = "Endpoint",
         Fields =
         [
             new DataContainerFieldConfiguration { Id = idField, Name = "Id", Ordinal = 0 },
@@ -48,13 +54,13 @@ public sealed class DataStoreSliceBuildTests
         [
             new DataContainerKeyConfiguration
             {
-                Id = Guid.NewGuid(), Name = $"Surrogate_{name}", TypeId = "Surrogate",
+                Id = KeyIdOf(name), Name = $"Surrogate_{name}", TypeId = "Surrogate",
                 KeyFields = [new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), DataContainerFieldId = idField, Ordinal = 0 }],
             },
             new DataContainerKeyConfiguration
             {
                 Id = Guid.NewGuid(), Name = $"FK_{name}_Ref", TypeId = "Foreign",
-                ReferencedContainerName = pointsAt, ReferencedKeyName = $"Surrogate_{pointsAt}",
+                ReferencedKeyId = KeyIdOf(pointsAt),
                 KeyFields = [new DataContainerKeyFieldConfiguration { Id = Guid.NewGuid(), Name = "RefId", Ordinal = 0 }],
             },
         ],
@@ -68,8 +74,8 @@ public sealed class DataStoreSliceBuildTests
             builder.DeclareSlice(slice);
 
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!;
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!;
     }
 
     [Fact]
@@ -88,8 +94,8 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task ANamedContainerHasTheKeysAndReferencedContainerTheWholeBuildGivesIt()
     {
-        var whole = (await Build(null)).Paths.Single().Container("A").Value!;
-        var slice = (await Build(["A"])).Paths.Single().Container("A").Value!;
+        var whole = (await Build(null)).Paths.Single().Container("A").ShouldHaveSucceeded()!;
+        var slice = (await Build(["A"])).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         slice.Keys.Select(k => k.KeyName).ShouldBe(whole.Keys.Select(k => k.KeyName));
         var sliceForeign = slice.Keys.Single(k => k.ReferencedContainer is not null);
@@ -104,7 +110,7 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task AContainerOnlyReferencedIsTheBareNodeSoACycleStillResolves()
     {
-        var slice = (await Build(["A"])).Paths.Single().Container("A").Value!;
+        var slice = (await Build(["A"])).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         var referenced = slice.Keys.Single(k => k.ReferencedContainer is not null).ReferencedContainer!;
 
@@ -117,7 +123,7 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task TheKeysPointingAtANamedContainerAreNotResolvedAndSaySo()
     {
-        var slice = (await Build(["A"])).Paths.Single().Container("A").Value!;
+        var slice = (await Build(["A"])).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         slice.ReferencingKeys.IsSuccess.ShouldBeFalse();
     }
@@ -127,9 +133,9 @@ public sealed class DataStoreSliceBuildTests
     [Trait("Category", "DataIntegrity")]
     public async Task AWholeBuildStillResolvesTheKeysPointingAtAContainer()
     {
-        var whole = (await Build(null)).Paths.Single().Container("A").Value!;
+        var whole = (await Build(null)).Paths.Single().Container("A").ShouldHaveSucceeded()!;
 
         whole.ReferencingKeys.IsSuccess.ShouldBeTrue();
-        whole.ReferencingKeys.Value!.Select(b => b.Owner.Name).ShouldBe(["B"]);
+        whole.ReferencingKeys.ShouldHaveSucceeded()!.Select(b => b.Owner.Name).ShouldBe(["B"]);
     }
 }

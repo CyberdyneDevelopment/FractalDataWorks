@@ -32,11 +32,11 @@ public sealed class ConnectionCredentialSlots
         string? secretManagerName,
         IReadOnlyDictionary<string, string?> references)
     {
-        Method = method ?? throw new ArgumentNullException(nameof(method));
-        Credentials = credentials ?? throw new ArgumentNullException(nameof(credentials));
+        Method = method;
+        Credentials = credentials;
         Fields = credentials.Select(credential => credential.Field).ToList();
         SecretManagerName = string.IsNullOrEmpty(secretManagerName) ? null : secretManagerName;
-        References = references ?? throw new ArgumentNullException(nameof(references));
+        References = references;
     }
 
     /// <summary>Gets the slots of a connection whose authentication carries no stored credential.</summary>
@@ -64,6 +64,10 @@ public sealed class ConnectionCredentialSlots
     /// <summary>Gets the fields that have no stored credential yet.</summary>
     public IReadOnlyList<string> MissingFields => Fields.Where(credentialField => !IsSet(credentialField)).ToList();
 
+    /// <summary>Gets the credential fields the connection cannot open without and has no stored credential for.</summary>
+    public IReadOnlyList<string> MissingRequiredFields
+        => Credentials.Where(credential => !credential.Optional && !IsSet(credential.Field)).Select(credential => credential.Field).ToList();
+
     /// <summary>Whether <paramref name="field"/> names a stored credential.</summary>
     /// <param name="field">A credential field.</param>
     /// <returns><see langword="true"/> when the connection names both a secret manager and a secret for the field.</returns>
@@ -82,9 +86,6 @@ public sealed class ConnectionCredentialSlots
     public static ConnectionCredentialSlots From(
         string method, IReadOnlyList<ConnectionCredentialField> credentials, IDictionary<string, string?> values)
     {
-        if (credentials is null) throw new ArgumentNullException(nameof(credentials));
-        if (values is null) throw new ArgumentNullException(nameof(values));
-
         var lookup = new Dictionary<string, string?>(values, StringComparer.OrdinalIgnoreCase);
         var references = credentials.ToDictionary(
             credential => credential.Field,
@@ -105,9 +106,7 @@ public sealed class ConnectionCredentialSlots
         string secretManagerName,
         IReadOnlyDictionary<string, string> secretKeyByField)
     {
-        if (values is null) throw new ArgumentNullException(nameof(values));
         if (string.IsNullOrEmpty(secretManagerName)) throw new ArgumentException("A secret manager name is required.", nameof(secretManagerName));
-        if (secretKeyByField is null) throw new ArgumentNullException(nameof(secretKeyByField));
 
         values[ConnectionCredentialProperties.SecretManager] = secretManagerName;
         foreach (var binding in secretKeyByField)

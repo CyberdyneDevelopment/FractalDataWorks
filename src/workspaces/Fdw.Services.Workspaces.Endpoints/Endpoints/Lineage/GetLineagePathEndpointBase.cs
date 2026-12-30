@@ -6,6 +6,7 @@ using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data;
 using Fdw.Services.Workspaces.Logging;
+using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -16,10 +17,10 @@ public abstract class GetLineagePathEndpointBase : LineageEndpointBase<LineagePa
 {
     /// <summary>Initializes a new instance of the <see cref="GetLineagePathEndpointBase"/> class.</summary>
     protected GetLineagePathEndpointBase(
-        ILogger logger,
+        ILogger<GetLineagePathEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
-        IPipelineConfigurationProvider pipelines,
+        PipelineServiceConfigurationProvider pipelines,
         IDataSetVariationConfigurationProvider variations,
         ICategoryConfigurationProvider categories,
         IWorkspaceConfigurationProvider workspaces,
@@ -39,18 +40,20 @@ public abstract class GetLineagePathEndpointBase : LineageEndpointBase<LineagePa
     public override async Task HandleAsync(LineagePathRequest req, CancellationToken ct)
         => await Reply(await Trace(req, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
-    private async Task<IGenericResult<LineagePathResponse>> Trace(LineagePathRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<LineagePathResponse>> Trace(LineagePathRequest request, CancellationToken ct)
     {
-        var query = LineageRequests.Path(request, LineageLogger);
-        if (query.IsFailure) return query.ToNewResult<LineagePathResponse>();
+        var query = LineageRequests.Path(request, Resolve<WorkspaceLimits>(), LineageLogger);
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<LineagePathResponse>();
 
         var graph = await Reader.Read(request.Workspace, User, readCategories: false, ct).ConfigureAwait(false);
-        if (graph.IsFailure) return graph.ToNewResult<LineagePathResponse>();
+        if (!graph.HasSucceeded(out var graphValue)) return graph.PassUp<LineagePathResponse>();
 
-        var missing = Missing(graph.Value!, query.Value!);
+        var missing = Missing(graphValue!, queryValue!);
         return missing is not null
             ? MapRequestRefusals.NodeNotFound<LineagePathResponse>(LineageLogger, missing)
-            : Answer(graph.Value!, query.Value!);
+            : Answer(graphValue!, queryValue!);
     }
 
     private static string? Missing(LineageGraph graph, LineagePathQuery query)
@@ -59,7 +62,8 @@ public abstract class GetLineagePathEndpointBase : LineageEndpointBase<LineagePa
         return graph.Node(query.To) is null ? query.To : null;
     }
 
-    private IGenericResult<LineagePathResponse> Answer(LineageGraph graph, LineagePathQuery query)
+    [ReturnsResultCodes]
+    private Result<LineagePathResponse> Answer(LineageGraph graph, LineagePathQuery query)
     {
         var walk = graph.Path(query.From, query.To, query.MaxDepth);
         var flows = new List<LineageFlow>();
@@ -67,7 +71,7 @@ public abstract class GetLineagePathEndpointBase : LineageEndpointBase<LineagePa
 
         var vias = LineageResponses.Vias(graph, flows, true);
 
-        WorkspaceLineageLog.PathSearched(LineageLogger, query.From, query.To, query.MaxDepth, walk is null ? "not found" : "found");
-        return GenericResult<LineagePathResponse>.Success(LineageResponses.Path(walk, query.MaxDepth, vias));
+        WorkspaceLineageLog<LineageEndpointBase<LineagePathRequest, LineagePathResponse>>.PathSearched(LineageLogger, query.From, query.To, query.MaxDepth, walk is null ? "not found" : "found");
+        return Result<LineagePathResponse>.Succeeded(LineageResponses.Path(walk, query.MaxDepth, vias));
     }
 }

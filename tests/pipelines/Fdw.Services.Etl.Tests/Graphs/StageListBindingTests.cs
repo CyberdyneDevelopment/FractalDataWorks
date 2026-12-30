@@ -94,8 +94,8 @@ public sealed class StageListBindingTests
 
         var applied = BoundSettings.Apply(stored, context);
 
-        applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
-        var stage = applied.Value!.Stages.ShouldHaveSingleItem();
+        applied.HasSucceeded(out var appliedValue).ShouldBeTrue(applied.CurrentMessage);
+        var stage = appliedValue!.Stages.ShouldHaveSingleItem();
         stage.ShouldNotBeSameAs(storedStage);
         stage.GroupByFields.OrderBy(field => field.Ordinal).Select(field => field.FieldName).ShouldBe(["City", "StateProvince"]);
         stored.Stages[0].ShouldBeSameAs(storedStage);
@@ -142,8 +142,8 @@ public sealed class StageListBindingTests
 
         var applied = BoundSettings.Apply(stored, context);
 
-        applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
-        var fields = applied.Value!.Stages.ShouldHaveSingleItem().SortFields.OrderBy(field => field.Ordinal).ToList();
+        applied.HasSucceeded(out var appliedValue).ShouldBeTrue(applied.CurrentMessage);
+        var fields = appliedValue!.Stages.ShouldHaveSingleItem().SortFields.OrderBy(field => field.Ordinal).ToList();
         fields.Select(field => field.FieldName).ShouldBe(["City", "State Province", "Id"]);
         fields.Select(field => field.Direction).ShouldBe(["Ascending", "Descending", "Descending"]);
         storedStage.SortFields.ShouldHaveSingleItem().FieldName.ShouldBe("Id");

@@ -46,7 +46,7 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <summary>
     /// Gets the logger used for hub lifecycle and subscription events.
     /// </summary>
-    protected ILogger Logger { get; }
+    protected ILogger<RealTimeHubBase<TClient>> Logger { get; }
 
     /// <summary>
     /// Gets the short, stable hub name used in log messages (e.g. <c>"PipelineStatus"</c>).
@@ -68,8 +68,8 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <inheritdoc/>
     public override async Task OnConnectedAsync()
     {
-        SignalRLog.ClientConnected(Logger, Context.ConnectionId, HubName);
-        await OnJoin().ConfigureAwait(false);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientConnected(Logger, Context.ConnectionId, HubName);
+        await OnJoin(Context.ConnectionAborted).ConfigureAwait(false);
         await base.OnConnectedAsync().ConfigureAwait(false);
     }
 
@@ -78,11 +78,11 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     {
         if (exception is not null)
         {
-            SignalRLog.ClientDisconnectedWithError(Logger, Context.ConnectionId, HubName, exception.Message);
+            SignalRLog<RealTimeHubBase<TClient>>.ClientDisconnectedWithError(Logger, Context.ConnectionId, HubName, exception.Message);
         }
         else
         {
-            SignalRLog.ClientDisconnected(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.ClientDisconnected(Logger, Context.ConnectionId, HubName);
         }
 
         return base.OnDisconnectedAsync(exception);
@@ -105,18 +105,18 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     {
         if (string.IsNullOrWhiteSpace(scopeKey))
         {
-            SignalRLog.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
             return;
         }
 
         if (!await AuthorizeJoin(scopeKey, Context.ConnectionAborted).ConfigureAwait(false))
         {
-            SignalRLog.SubscriptionRejectedNotAuthorized(Logger, Context.ConnectionId, HubName, scopeKey);
+            SignalRLog<RealTimeHubBase<TClient>>.SubscriptionRejectedNotAuthorized(Logger, Context.ConnectionId, HubName, scopeKey);
             return;
         }
 
         await Groups.AddToGroupAsync(Context.ConnectionId, scopeKey, Context.ConnectionAborted).ConfigureAwait(false);
-        SignalRLog.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
     }
 
     /// <summary>
@@ -128,12 +128,12 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     {
         if (string.IsNullOrWhiteSpace(scopeKey))
         {
-            SignalRLog.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
             return;
         }
 
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, scopeKey, Context.ConnectionAborted).ConfigureAwait(false);
-        SignalRLog.ClientLeftGroup(Logger, Context.ConnectionId, scopeKey);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientLeftGroup(Logger, Context.ConnectionId, scopeKey);
     }
 
     /// <summary>
@@ -145,7 +145,7 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// to opt into automatic membership (for example a per-user group derived from the authenticated
     /// principal). Use <see cref="JoinScope"/> to perform the join with consistent logging.
     /// </remarks>
-    protected virtual Task OnJoin() => Task.CompletedTask;
+    protected virtual Task OnJoin(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     /// <summary>
     /// Override to authorize a <see cref="Subscribe"/> request against the caller's identity/tenant.
@@ -199,11 +199,12 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// Joins the calling connection to <paramref name="scopeKey"/> with consistent logging.
     /// </summary>
     /// <param name="scopeKey">The group key to join.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <returns>A task representing the join operation.</returns>
-    protected async Task JoinScope(string scopeKey)
+    protected async Task JoinScope(string scopeKey, CancellationToken cancellationToken = default)
     {
-        await Groups.AddToGroupAsync(Context.ConnectionId, scopeKey, Context.ConnectionAborted).ConfigureAwait(false);
-        SignalRLog.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
+        await Groups.AddToGroupAsync(Context.ConnectionId, scopeKey, cancellationToken).ConfigureAwait(false);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
     }
 
     /// <summary>
@@ -213,20 +214,20 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <returns>A task representing the join operation.</returns>
     /// <remarks>
     /// When the connection has no authenticated identity the join is skipped and
-    /// <see cref="SignalRLog.HubIdentityMissing"/> is logged — the hub never substitutes a
+    /// <see cref="SignalRLog{T}.HubIdentityMissing"/> is logged — the hub never substitutes a
     /// placeholder identity (no <c>?? "anonymous"</c>). This is the shared user-scope convention for
     /// hubs that auto-join a per-user group.
     /// </remarks>
-    protected Task JoinAuthenticatedUserScope()
+    protected Task JoinAuthenticatedUserScope(CancellationToken cancellationToken = default)
     {
         var userId = AuthenticatedUserId;
         if (string.IsNullOrEmpty(userId))
         {
-            SignalRLog.HubIdentityMissing(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.HubIdentityMissing(Logger, Context.ConnectionId, HubName);
             return Task.CompletedTask;
         }
 
-        return JoinScope(HubScopes.User(userId));
+        return JoinScope(HubScopes.User(userId), cancellationToken);
     }
 
     /// <summary>

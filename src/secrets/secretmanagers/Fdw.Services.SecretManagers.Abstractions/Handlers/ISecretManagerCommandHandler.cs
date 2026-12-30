@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.SecretManagers.Abstractions.Handlers;
 
@@ -20,6 +21,8 @@ namespace Fdw.Services.SecretManagers.Abstractions.Handlers;
 /// has to register a hand-written option to stand in for one — which puts a non-handler into the
 /// handler set that every enumeration of All() then has to know to skip.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISecretManagerCommandHandler : ITypeOption<int, ISecretManagerCommandHandler>
 {
 
@@ -39,12 +42,15 @@ public interface ISecretManagerCommandHandler : ITypeOption<int, ISecretManagerC
     /// Validates the command before execution.
     /// </summary>
     /// <param name="command">The command to validate.</param>
+    /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Validation result.</returns>
-    IGenericResult Validate(ISecretManagerCommand command);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Validate(ISecretManagerCommand command, ILogger logger);
 
     /// <summary>
     /// Gets the execution delegate for this handler.
-    /// The delegate signature is: Func&lt;TCommand, ISecretManagerExecutionContext, CancellationToken, Task&lt;IGenericResult&lt;TResult&gt;&gt;&gt;
+    /// The delegate signature is: Func&lt;TCommand, ISecretManagerExecutionContext, CancellationToken, Task&lt;Result&lt;TResult&gt;&gt;&gt;
     /// where TCommand and TResult are the handler's specific types.
     /// </summary>
     Delegate ExecuteFunc { get; }
@@ -55,13 +61,13 @@ public interface ISecretManagerCommandHandler : ITypeOption<int, ISecretManagerC
     /// <remarks>
     /// Reflection-free dispatch entry point: the typed handler base implements this against its
     /// statically-known TResult, so the caller does not <c>DynamicInvoke</c> <see cref="ExecuteFunc"/>
-    /// and reflection-await the resulting <c>Task&lt;IGenericResult&lt;TResult&gt;&gt;</c>.
+    /// and reflection-await the resulting <c>Task&lt;Result&lt;TResult&gt;&gt;</c>.
     /// </remarks>
     /// <param name="command">The command to execute.</param>
     /// <param name="context">The execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The result with its value boxed as object.</returns>
-    Task<IGenericResult<object?>> InvokeBoxed(
+    Task<Result<object?>> InvokeBoxed(
         ISecretManagerCommand command,
         ISecretManagerExecutionContext context,
         CancellationToken cancellationToken);

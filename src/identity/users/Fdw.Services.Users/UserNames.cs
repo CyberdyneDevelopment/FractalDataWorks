@@ -28,24 +28,26 @@ public sealed class UserNames : IUserNames
     /// <param name="logger">The logger.</param>
     public UserNames(IUserConfigurationProvider users, ILogger<UserNames>? logger)
     {
-        _users = users ?? throw new ArgumentNullException(nameof(users));
+        _users = users;
         _logger = logger ?? NullLogger<UserNames>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Get(Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Get(Guid userId, CancellationToken cancellationToken = default)
     {
-        UserNamesLog.Reading(_logger, userId);
+        UserNamesLog<UserNames>.Reading(_logger, userId);
 
         var found = await _users.Get(userId, cancellationToken).ConfigureAwait(false);
-        if (!found.IsSuccess)
-            return found.ToNewResult<string>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<string>();
 
-        if (found.Value is not { } account)
-            return GenericResult<string>.Failure(UserNamesLog.AccountNotFound(_logger, userId));
+        if (foundValue is not { } account)
+            return Failure.From(UserNamesLog<UserNames>.AccountNotFound(_logger, userId));
 
         return string.IsNullOrWhiteSpace(account.Name)
-            ? GenericResult<string>.Failure(UserNamesLog.NameBlank(_logger, userId))
-            : GenericResult<string>.Success(account.Name);
+            ? Failure.From(UserNamesLog<UserNames>.NameBlank(_logger, userId))
+            : Result<string>.Succeeded(account.Name);
     }
 }

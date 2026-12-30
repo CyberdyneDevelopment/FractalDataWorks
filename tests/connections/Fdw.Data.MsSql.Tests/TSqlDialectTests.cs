@@ -35,6 +35,16 @@ public sealed class TSqlDialectTests
         ((IKeyListSpillDialect)_sut).KeyListJson("Id", [1, "a", id]).ShouldBe("[1,\"a\",\"11111111-2222-3333-4444-555555555555\"]");
     }
 
+    [Theory]
+    [InlineData(true, "1")]
+    [InlineData(false, "0")]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataGateway")]
+    public void ABooleanIsWrittenAsTheBitLiteralAFilteredIndexMatches(bool value, string literal)
+    {
+        _sut.BooleanLiteral(value).ShouldBe(literal);
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataGateway")]

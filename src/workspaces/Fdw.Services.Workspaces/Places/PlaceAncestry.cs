@@ -26,12 +26,14 @@ public sealed class PlaceAncestry : IPlaceAncestry
     /// <param name="logger">The logger.</param>
     public PlaceAncestry(IEnumerable<IPlaceParentSource> sources, ILogger<PlaceAncestry>? logger)
     {
-        _sources = (sources ?? throw new ArgumentNullException(nameof(sources))).ToDictionary(source => source.Kind, StringComparer.Ordinal);
+        _sources = sources.ToDictionary(source => source.Kind, StringComparer.Ordinal);
         _logger = logger ?? NullLogger<PlaceAncestry>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<PlaceStep>>> Get(string placeKind, Guid placeId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PlaceStep>>> Get(string placeKind, Guid placeId, CancellationToken cancellationToken = default)
     {
         var place = string.Create(CultureInfo.InvariantCulture, $"{placeKind} '{placeId:D}'");
         var steps = new List<PlaceStep>();
@@ -39,20 +41,20 @@ public sealed class PlaceAncestry : IPlaceAncestry
         while (current is not null)
         {
             if (steps.Count >= _sources.Count)
-                return GenericResult<IReadOnlyList<PlaceStep>>.Failure(PlaceAncestryLog.TreeBroken(_logger, place));
+                return Failure.From(PlaceAncestryLog<PlaceAncestry>.TreeBroken(_logger, place));
 
             if (!_sources.TryGetValue(current.Kind, out var source))
-                return GenericResult<IReadOnlyList<PlaceStep>>.Failure(PlaceAncestryLog.KindUnknown(_logger, current.Kind));
+                return Failure.From(PlaceAncestryLog<PlaceAncestry>.KindUnknown(_logger, current.Kind));
 
             var above = await source.Above(current.Id, cancellationToken).ConfigureAwait(false);
-            if (above.IsFailure)
-                return above.ToNewResult<IReadOnlyList<PlaceStep>>();
+            if (!above.HasSucceeded(out var aboveValue))
+                return above.PassUp<IReadOnlyList<PlaceStep>>();
 
             steps.Add(new PlaceStep(current.Kind, current.Id, steps.Count));
-            current = above.Value;
+            current = aboveValue;
         }
 
-        PlaceAncestryLog.Read(_logger, place, steps.Count);
-        return GenericResult<IReadOnlyList<PlaceStep>>.Success(steps);
+        PlaceAncestryLog<PlaceAncestry>.Read(_logger, place, steps.Count);
+        return Result<IReadOnlyList<PlaceStep>>.Succeeded(steps);
     }
 }

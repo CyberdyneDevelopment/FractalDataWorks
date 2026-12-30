@@ -29,27 +29,27 @@ public class ServiceTypePhaseFuncTests
         public string ServiceType => "Test";
         public bool IsAvailable => true;
 
-        public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
-            => Task.FromResult(GenericResult<T>.Success(default!));
+        public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+            => Task.FromResult(Result<T>.NoValue());
 
-        public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken)
+            => Task.FromResult(Result.Succeeded());
     }
 
     [ExcludeFromCodeCoverage]
     private sealed class SimpleFactory : IServiceFactory<SimpleService, IServiceConfiguration>
     {
-        public IGenericResult<SimpleService> Create(IServiceConfiguration configuration)
-            => GenericResult<SimpleService>.Success(new SimpleService());
+        public Result<SimpleService> Create(IServiceConfiguration configuration)
+            => Result<SimpleService>.Succeeded(new SimpleService());
 
-        public IGenericResult<SimpleService> Create(IGenericConfiguration configuration)
-            => GenericResult<SimpleService>.Success(new SimpleService());
+        public Result<SimpleService> Create(IGenericConfiguration configuration)
+            => Result<SimpleService>.Succeeded(new SimpleService());
 
-        IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
-            => GenericResult<IGenericService>.Success(new SimpleService());
+        Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+            => Result<IGenericService>.Succeeded(new SimpleService());
 
-        IGenericResult<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
-            => GenericResult<T>.Success(default!);
+        Result<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
+            => Result<T>.NoValue();
     }
 
     private sealed class TestServiceType : ServiceTypeBase<SimpleService, SimpleFactory, IServiceConfiguration>
@@ -72,12 +72,12 @@ public class ServiceTypePhaseFuncTests
         var before = builder.Services.Count;
 
         var configured = serviceType.Configure(builder);
-        configured.IsSuccess.ShouldBeTrue();
-        configured.Value.ShouldBeSameAs(builder);
+        configured.HasSucceeded(out var configuredValue).ShouldBeTrue();
+        configuredValue.ShouldBeSameAs(builder);
 
         var registered = serviceType.Register(builder, null);
-        registered.IsSuccess.ShouldBeTrue();
-        registered.Value.ShouldBeSameAs(builder);
+        registered.HasSucceeded(out var registeredValue).ShouldBeTrue();
+        registeredValue.ShouldBeSameAs(builder);
 
         builder.Services.Count.ShouldBe(before);
     }
@@ -89,7 +89,7 @@ public class ServiceTypePhaseFuncTests
     {
         var serviceType = new TestServiceType();
         var ran = 0;
-        serviceType.Configuration(b => { ran++; return GenericResult<IHostApplicationBuilder>.Success(b); });
+        serviceType.Configuration(b => { ran++; return Result<IHostApplicationBuilder>.Succeeded(b); });
 
         serviceType.Configure(NewBuilder());
 
@@ -103,10 +103,10 @@ public class ServiceTypePhaseFuncTests
     {
         var serviceType = new TestServiceType();
         var replacement = NewBuilder();
-        serviceType.Registration((_, _) => GenericResult<IHostApplicationBuilder>.Success(replacement));
+        serviceType.Registration((_, _) => Result<IHostApplicationBuilder>.Succeeded(replacement));
 
         serviceType.Register(NewBuilder(), null)
-            .Value.ShouldBeSameAs(replacement);
+            .ShouldHaveSucceeded().ShouldBeSameAs(replacement);
     }
 
     [Fact]
@@ -116,10 +116,10 @@ public class ServiceTypePhaseFuncTests
     {
         var serviceType = new TestServiceType();
         var replacement = Host.CreateApplicationBuilder().Build();
-        serviceType.Initialization((_, _) => GenericResult<IHost>.Success(replacement));
+        serviceType.Initialization((_, _) => Result<IHost>.Succeeded(replacement));
 
         serviceType.Initialize(Host.CreateApplicationBuilder().Build(), null)
-            .Value.ShouldBeSameAs(replacement);
+            .ShouldHaveSucceeded().ShouldBeSameAs(replacement);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class ServiceTypePhaseFuncTests
         var replaced = new TestServiceType();
         var untouched = new TestServiceType();
         var ran = 0;
-        replaced.Configuration(b => { ran++; return GenericResult<IHostApplicationBuilder>.Success(b); });
+        replaced.Configuration(b => { ran++; return Result<IHostApplicationBuilder>.Succeeded(b); });
 
         untouched.Configure(NewBuilder());
 
@@ -163,7 +163,7 @@ public class ServiceTypePhaseFuncTests
     {
         IServiceType serviceType = new TestServiceType();
         var ran = 0;
-        serviceType.Configuration(b => { ran++; return GenericResult<IHostApplicationBuilder>.Success(b); });
+        serviceType.Configuration(b => { ran++; return Result<IHostApplicationBuilder>.Succeeded(b); });
 
         serviceType.Configure(NewBuilder());
 
@@ -181,7 +181,7 @@ public class ServiceTypePhaseFuncTests
             PrependRegistration((builder, loggerFactory) =>
             {
                 BaseRegisterCount++;
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             });
         }
 
@@ -196,7 +196,7 @@ public class ServiceTypePhaseFuncTests
             => Registration((builder, loggerFactory) =>
             {
                 OwnRegisterCount++;
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             });
     }
 

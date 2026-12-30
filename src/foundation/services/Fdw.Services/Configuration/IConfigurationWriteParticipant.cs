@@ -24,9 +24,15 @@ namespace Fdw.Services.Configuration;
 /// from the public interface keeps one registry: the domain holds providers by this type and its read
 /// paths are unaffected.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 internal interface IConfigurationWriteParticipant<TContract> : IImplementationConfigurationProvider<TContract>
     where TContract : IImplementationConfiguration
 {
+    /// <summary>Gets the configuration type this provider saves and reads, whose child lists its save and read cascade through (FDW-8308).</summary>
+    /// <remarks>Null only for a stand-in that states none; the domain then refuses it with SERVICES-60006 rather than walking nothing.</remarks>
+    System.Type? ConfigurationType { get; }
+
     /// <summary>Tells this provider which container its domain rows live in, when the domain provider registers it.</summary>
     /// <param name="domainContainerName">The domain provider's container.</param>
     void AttachDomain(string domainContainerName);
@@ -38,7 +44,7 @@ internal interface IConfigurationWriteParticipant<TContract> : IImplementationCo
     /// <param name="unit">The unit of work the domain provider opened.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The key values of the version retired and of the row written, or the failure that stopped it.</returns>
-    Task<IGenericResult<ConfigurationWriteResult>> Save(
+    Task<Result<ConfigurationWriteResult>> Save(
         TContract record,
         IDataContainer domain,
         IReadOnlyDictionary<string, object?> domainKeyValues,
@@ -51,7 +57,7 @@ internal interface IConfigurationWriteParticipant<TContract> : IImplementationCo
     /// <param name="unit">The unit of work the domain provider opened.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the failure that stopped it.</returns>
-    Task<IGenericResult> Delete(
+    Task<Result> Delete(
         IDataContainer domain,
         IReadOnlyDictionary<string, object?> domainKeyValues,
         ConfigurationWriteScope unit,

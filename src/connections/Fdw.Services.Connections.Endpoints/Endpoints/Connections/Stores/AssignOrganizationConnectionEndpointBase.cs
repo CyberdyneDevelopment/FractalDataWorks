@@ -19,10 +19,10 @@ public abstract class AssignOrganizationConnectionEndpointBase : Endpoint<Organi
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<AssignOrganizationConnectionEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="AssignOrganizationConnectionEndpointBase"/> class.</summary>
-    protected AssignOrganizationConnectionEndpointBase(ILogger logger, IConnectionAssignments assignments, IAdministrativeAudit audit)
+    protected AssignOrganizationConnectionEndpointBase(ILogger<AssignOrganizationConnectionEndpointBase> logger, IConnectionAssignments assignments, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _assignments = assignments;
@@ -43,18 +43,18 @@ public abstract class AssignOrganizationConnectionEndpointBase : Endpoint<Organi
     public override async Task HandleAsync(OrganizationConnectionRequest req, CancellationToken ct)
     {
         var assigned = await _assignments.Assign(req.OrganizationId, req.Purpose, req.GrantId, req.BaseFolder, ct).ConfigureAwait(false);
-        if (assigned.IsFailure || assigned.Value is null)
+        if (!assigned.HasSucceeded(out var assignedValue) || assignedValue is null)
         {
-            await Send.ResultAsync(ConnectionStoreProblem.Of(assigned, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ConnectionStoreProblem.Of(assigned.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var assignment = assigned.Value;
+        var assignment = assignedValue;
         var audited = await ConnectionStoreAudit.Assignment(_audit, "ConnectionAssigned", req.OrganizationId, req.Purpose, null,
-            ConnectionStoreAudit.Describe(assignment.GrantId, assignment.ConnectionName, assignment.FolderPath, assignment.BaseFolder), ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            ConnectionStoreAudit.Describe(assignment.GrantId, assignment.ConnectionName, assignment.FolderPath, assignment.BaseFolder)).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            ConnectionStoreEndpointLog.ChangeNotAudited(EndpointLogger, "assignment", $"{req.OrganizationId}:{req.Purpose}", audited.CurrentMessage);
+            ConnectionStoreEndpointLog<AssignOrganizationConnectionEndpointBase>.ChangeNotAudited(EndpointLogger, "assignment", $"{req.OrganizationId}:{req.Purpose}", audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

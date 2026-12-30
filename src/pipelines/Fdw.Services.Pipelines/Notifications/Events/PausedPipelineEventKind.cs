@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -15,11 +16,11 @@ public sealed class PausedPipelineEventKind : PipelineEventKindBase
     }
 
     /// <inheritdoc />
-    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request)
+    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request, CancellationToken cancellationToken = default)
     {
         if (request.ExecutionId != Guid.Empty)
         {
-            await broadcaster.BroadcastExecutionPaused(request.ExecutionId).ConfigureAwait(false);
+            await broadcaster.BroadcastExecutionPaused(request.ExecutionId, cancellationToken).ConfigureAwait(false);
             return true;
         }
 

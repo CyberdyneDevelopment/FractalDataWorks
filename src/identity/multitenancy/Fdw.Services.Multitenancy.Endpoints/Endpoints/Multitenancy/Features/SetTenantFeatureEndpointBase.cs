@@ -19,10 +19,10 @@ public abstract class SetTenantFeatureEndpointBase : Endpoint<SetTenantFeatureRe
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SetTenantFeatureEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SetTenantFeatureEndpointBase"/> class.</summary>
-    protected SetTenantFeatureEndpointBase(ILogger logger, IFeatureEnablement features, IAdministrativeAudit audit)
+    protected SetTenantFeatureEndpointBase(ILogger<SetTenantFeatureEndpointBase> logger, IFeatureEnablement features, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _features = features;
@@ -43,21 +43,21 @@ public abstract class SetTenantFeatureEndpointBase : Endpoint<SetTenantFeatureRe
     public override async Task HandleAsync(SetTenantFeatureRequest req, CancellationToken ct)
     {
         var set = await _features.SetForTenant(req.TenantId, req.Feature, req.Enabled, ct).ConfigureAwait(false);
-        if (set.IsFailure || set.Value is null)
+        if (!set.HasSucceeded(out var setValue) || setValue is null)
         {
-            await Send.ResultAsync(FeatureProblem.Of(set, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(FeatureProblem.Of(set.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var itemId = $"{req.TenantId}:{set.Value.Name}";
-        var audited = await FeatureAudit.Record(_audit, req.Enabled, FeatureState.PlatformLevel, itemId, null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+        var itemId = $"{req.TenantId}:{setValue.Name}";
+        var audited = await FeatureAudit.Record(_audit, req.Enabled, FeatureState.PlatformLevel, itemId, null).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            FeatureEndpointLog.SwitchNotAudited(EndpointLogger, set.Value.Name, itemId, audited.CurrentMessage);
+            FeatureEndpointLog<SetTenantFeatureEndpointBase>.SwitchNotAudited(EndpointLogger, setValue.Name, itemId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(FeatureMap.Of(set.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(FeatureMap.Of(setValue), ct).ConfigureAwait(false);
     }
 }

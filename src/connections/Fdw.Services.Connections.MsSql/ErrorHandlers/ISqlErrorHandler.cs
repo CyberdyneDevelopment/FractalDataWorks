@@ -1,3 +1,4 @@
+using Fdw.Results;
 using System;
 using System.Collections.Generic;
 using Fdw.Collections;
@@ -35,6 +36,8 @@ public interface ISqlErrorHandler : ITypeOption<int, SqlErrorHandlerBase>
     /// <param name="ex">The caught exception.</param>
     /// <param name="commandText">The SQL command text that failed.</param>
     /// <returns>A generic message describing the failure.</returns>
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
     IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText);
 
     /// <summary>

@@ -2,10 +2,14 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.TokenManagers.Abstractions;
 using Fdw.Services.Users;
+using Fdw.Services.Users.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 
 namespace Fdw.Services.Users.Endpoints;
@@ -21,10 +25,10 @@ public abstract class DeleteUserEndpointBase : Endpoint<UserScopedRequest>
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<DeleteUserEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="DeleteUserEndpointBase"/> class.</summary>
-    protected DeleteUserEndpointBase(ILogger logger, IUserConfigurationProvider userProvider)
+    protected DeleteUserEndpointBase(ILogger<DeleteUserEndpointBase> logger, IUserConfigurationProvider userProvider)
     {
         EndpointLogger = logger;
         _userProvider = userProvider;
@@ -59,20 +63,18 @@ public abstract class DeleteUserEndpointBase : Endpoint<UserScopedRequest>
     public override async Task HandleAsync(UserScopedRequest req, CancellationToken ct)
     {
         
-        var lookup = Guid.TryParse(req.IdOrName, out var requestedId)
+        // A failed read is answered with its own code; only a user that is not there answers DeleteUserUserNotFound (FDW-8952).
+        var lookup = (Guid.TryParse(req.IdOrName, out var requestedId)
             ? await _userProvider.Get(requestedId, ct).ConfigureAwait(false)
-            : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false);
-        if (!lookup.IsSuccess || lookup.Value is null)
+            : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false)).WhenAbsent(
+                () => Failure.From(UserEndpointLog<DeleteUserEndpointBase>.DeleteUserUserNotFound(EndpointLogger, req.IdOrName)));
+        if (!lookup.HasSucceeded(out var lookupValue))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.DeleteUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(lookup, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var userId = lookup.Value.Id;
-
-        OnDeletingUser(userId);
-
-        var result = await _userProvider.Delete(userId, ct).ConfigureAwait(false);
+        var result = await DeleteAndEndSignIns(lookupValue!.Id, req.IdOrName, ct).ConfigureAwait(false);
 
         if (!result.IsSuccess)
         {
@@ -80,9 +82,35 @@ public abstract class DeleteUserEndpointBase : Endpoint<UserScopedRequest>
             return;
         }
 
+        await Send.NoContentAsync(ct).ConfigureAwait(false);
+    }
+
+    // A deleted user cannot be read, so a delete sent again cannot end their sign-ins. They are ended before the delete, where a failure
+    // changes nothing and can be sent again, and once more after it, for any made in between (FDW-8406).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> DeleteAndEndSignIns(Guid userId, string idOrName, CancellationToken ct)
+    {
+        if (TryResolve<ITokenRevocationStore>() is not { } revocations)
+            return Failure.From(UserEndpointLog<DeleteUserEndpointBase>.UserSignInServicesMissing(EndpointLogger, idOrName));
+
+        var before = await revocations.RevokeAll(userId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+        if (!before.IsSuccess)
+            return before.Caused(UserEndpointLog<DeleteUserEndpointBase>.UserNotDeletedSignInsNotEnded(EndpointLogger, idOrName, before.CurrentMessage));
+
+        OnDeletingUser(userId);
+
+        var deleted = await _userProvider.Delete(userId, ct).ConfigureAwait(false);
+        if (!deleted.IsSuccess)
+            return deleted;
+
         OnUserDeleted(userId);
 
-        await Send.NoContentAsync(ct).ConfigureAwait(false);
+        var after = await revocations.RevokeAll(userId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+        return await UserSignIns.Record(
+            TryResolve<IAdministrativeAudit>(),
+            after.IsSuccess ? after : after.Caused(UserEndpointLog<DeleteUserEndpointBase>.DeletedUserLateSignInsNotEnded(EndpointLogger, idOrName, after.CurrentMessage)),
+            "UserDeleted", userId, idOrName, null, null, EndpointLogger).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -8,6 +8,7 @@ using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Transforms;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Tests.Transforms;
@@ -24,8 +25,21 @@ public sealed class LookupTransformTypeTests
 {
     private readonly LookupTransformType _sut = new();
 
-    private static TransformContext CreateContext(IDataGateway? dataGateway = null) =>
-        new(Guid.NewGuid(), NullLogger.Instance, new Dictionary<string, object?>(), dataGateway: dataGateway);
+    private static TransformContext CreateContext(IDataGateway? dataGateway = null, ILogger? logger = null) =>
+        new(Guid.NewGuid(), logger ?? NullLogger.Instance, new Dictionary<string, object?>(), dataGateway: dataGateway);
+
+    /// <summary>Keeps each line the code under test writes, so a test can read what the log says.</summary>
+    private sealed class LineLogger : ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
+    }
 
     private static PipelineTransformConfiguration CreateConfig(params PipelineTransformLookupConfiguration[] lookups) =>
         new() { Id = Guid.NewGuid(), Name = "Lookup1", OperationType = "Lookup", Lookups = [.. lookups] };
@@ -48,7 +62,7 @@ public sealed class LookupTransformTypeTests
             JoinType = joinType,
         };
 
-    private static Mock<IDataGateway> CreateGatewayMock(IGenericResult<IEnumerable<Dictionary<string, object?>>> response)
+    private static Mock<IDataGateway> CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>> response)
     {
         var mock = new Mock<IDataGateway>();
         mock.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
@@ -74,7 +88,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, configuration, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61003");
     }
 
@@ -91,7 +105,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, CreateConfig(), CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61008");
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -111,7 +125,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61009");
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -131,8 +145,8 @@ public sealed class LookupTransformTypeTests
             new List<IDictionary<string, object?>>(), config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -150,7 +164,7 @@ public sealed class LookupTransformTypeTests
             new() { ["Id"] = "A1", ["Name"] = "Device One" },
             new() { ["Id"] = "A2", ["Name"] = "Device Two" },
         };
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         var config = CreateConfig(LookupColumn("Name"));
         var inputs = new List<IDictionary<string, object?>>
         {
@@ -162,8 +176,8 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var enriched = new List<IDictionary<string, object?>>(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var enriched = new List<IDictionary<string, object?>>(resultValue!);
         enriched.Count.ShouldBe(2);
         enriched[0]["Name"].ShouldBe("Device One");
         enriched[1]["Name"].ShouldBe("Device Two");
@@ -182,7 +196,7 @@ public sealed class LookupTransformTypeTests
             new() { ["Id"] = "A1", ["Name"] = "Device One" },
             new() { ["Id"] = "A2", ["Name"] = "Device Two" },
         };
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         var config = CreateConfig(LookupColumn("Name"));
         var inputs = new List<IDictionary<string, object?>>
         {
@@ -195,7 +209,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        var enriched = new List<IDictionary<string, object?>>(result.Value!);
+        var enriched = new List<IDictionary<string, object?>>(result.ShouldHaveSucceeded()!);
         enriched[0]["Name"].ShouldBe("Device One");
         enriched[1]["Name"].ShouldBe("Device One");
         enriched[2]["Name"].ShouldBe("Device Two");
@@ -214,7 +228,7 @@ public sealed class LookupTransformTypeTests
         {
             new() { ["Id"] = "A1", ["Name"] = "Device One", ["Region"] = "West" },
         };
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         var config = CreateConfig(LookupColumn("Name"), LookupColumn("Region"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
 
@@ -222,7 +236,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        var enriched = new List<IDictionary<string, object?>>(result.Value!);
+        var enriched = new List<IDictionary<string, object?>>(result.ShouldHaveSucceeded()!);
         enriched[0]["Name"].ShouldBe("Device One");
         enriched[0]["Region"].ShouldBe("West");
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
@@ -236,7 +250,7 @@ public sealed class LookupTransformTypeTests
     {
         // Arrange
         var rows = new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } };
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         var config = CreateConfig(LookupColumn("Name", outputFieldPrefix: "Device_"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
 
@@ -244,7 +258,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        var enriched = new List<IDictionary<string, object?>>(result.Value!);
+        var enriched = new List<IDictionary<string, object?>>(result.ShouldHaveSucceeded()!);
         enriched[0]["Device_Name"].ShouldBe("Device One");
     }
 
@@ -255,7 +269,7 @@ public sealed class LookupTransformTypeTests
     {
         // Arrange — one context is one run; a paged run hands it every page in turn.
         var rows = new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } };
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         var config = CreateConfig(LookupColumn("Name"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
         var run = CreateContext(gateway.Object);
@@ -265,8 +279,30 @@ public sealed class LookupTransformTypeTests
         var second = await _sut.TransformBatch(inputs, config, run, TestContext.Current.CancellationToken);
 
         // Assert
-        new List<IDictionary<string, object?>>(first.Value!)[0]["Name"].ShouldBe("Device One");
-        new List<IDictionary<string, object?>>(second.Value!)[0]["Name"].ShouldBe("Device One");
+        new List<IDictionary<string, object?>>(first.ShouldHaveSucceeded()!)[0]["Name"].ShouldBe("Device One");
+        new List<IDictionary<string, object?>>(second.ShouldHaveSucceeded()!)[0]["Name"].ShouldBe("Device One");
+        gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
+            It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task TransformBatchAsksForAKeyThatMatchedNothingOnlyOnceInARun()
+    {
+        // Arrange — the key has no match; one context is one run, handed two pages (FDW-4960).
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>>()));
+        var config = CreateConfig(LookupColumn("Name"));
+        var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "ZZ" } };
+        var run = CreateContext(gateway.Object);
+
+        // Act
+        var first = await _sut.TransformBatch(inputs, config, run, TestContext.Current.CancellationToken);
+        var second = await _sut.TransformBatch(inputs, config, run, TestContext.Current.CancellationToken);
+
+        // Assert — both pages succeed (a Left join), and the miss is asked for once.
+        first.HasSucceeded(out _).ShouldBeTrue(first.CurrentMessage);
+        second.HasSucceeded(out _).ShouldBeTrue(second.CurrentMessage);
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -280,17 +316,15 @@ public sealed class LookupTransformTypeTests
         // both would hand run two the record run one cached.
         var config = CreateConfig(LookupColumn("Name"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
-        var runOneGateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-            new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } }));
-        var runTwoGateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-            new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Renamed Device" } }));
+        var runOneGateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } }));
+        var runTwoGateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Renamed Device" } }));
 
         // Act
         await _sut.TransformBatch(inputs, config, CreateContext(runOneGateway.Object), TestContext.Current.CancellationToken);
         var second = await _sut.TransformBatch(inputs, config, CreateContext(runTwoGateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        new List<IDictionary<string, object?>>(second.Value!)[0]["Name"].ShouldBe("Renamed Device");
+        new List<IDictionary<string, object?>>(second.ShouldHaveSucceeded()!)[0]["Name"].ShouldBe("Renamed Device");
         runTwoGateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -304,10 +338,8 @@ public sealed class LookupTransformTypeTests
         // the one process-wide cache, so run A's next page came back without its lookup column.
         var config = CreateConfig(LookupColumn("Name"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
-        var gatewayA = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-            new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } }));
-        var gatewayB = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-            new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } }));
+        var gatewayA = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } }));
+        var gatewayB = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>> { new() { ["Id"] = "A1", ["Name"] = "Device One" } }));
         var runA = CreateContext(gatewayA.Object);
 
         // Act
@@ -316,7 +348,7 @@ public sealed class LookupTransformTypeTests
         var runAPageTwo = await _sut.TransformBatch(inputs, config, runA, TestContext.Current.CancellationToken);
 
         // Assert — page two is enriched from run A's own cache, with no second query.
-        new List<IDictionary<string, object?>>(runAPageTwo.Value!)[0]["Name"].ShouldBe("Device One");
+        new List<IDictionary<string, object?>>(runAPageTwo.ShouldHaveSucceeded()!)[0]["Name"].ShouldBe("Device One");
         gatewayA.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -329,7 +361,7 @@ public sealed class LookupTransformTypeTests
     public async Task TransformBatchLeftJoinLeavesFieldUnsetOnUnmatchedKeyWithoutReportingError()
     {
         // Arrange — gateway returns no rows for the requested key.
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(new List<Dictionary<string, object?>>()));
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>>()));
         var config = CreateConfig(LookupColumn("Name", joinType: "Left"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "X9" } };
         var context = CreateContext(gateway.Object);
@@ -338,8 +370,8 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var enriched = new List<IDictionary<string, object?>>(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var enriched = new List<IDictionary<string, object?>>(resultValue!);
         enriched[0].ContainsKey("Name").ShouldBeFalse();
         context.Errors.ShouldBeEmpty();
     }
@@ -350,7 +382,7 @@ public sealed class LookupTransformTypeTests
     public async Task TransformBatchInnerJoinReportsErrorOnUnmatchedKeyWithoutFailingTheBatch()
     {
         // Arrange
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(new List<Dictionary<string, object?>>()));
+        var gateway = CreateGatewayMock(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(new List<Dictionary<string, object?>>()));
         var config = CreateConfig(LookupColumn("Name", joinType: "Inner"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "X9" } };
         var context = CreateContext(gateway.Object);
@@ -359,8 +391,8 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, context, TestContext.Current.CancellationToken);
 
         // Assert — the miss is reported through the context, not a batch failure
-        result.IsSuccess.ShouldBeTrue();
-        var enriched = new List<IDictionary<string, object?>>(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var enriched = new List<IDictionary<string, object?>>(resultValue!);
         enriched[0].ContainsKey("Name").ShouldBeFalse();
         context.Errors.ShouldContain(e => e.Message.Contains("no match found for key 'X9'"));
     }
@@ -383,7 +415,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert — the distinct-keys-to-look-up set is empty, so the gateway is never consulted.
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -397,8 +429,7 @@ public sealed class LookupTransformTypeTests
     {
         // Arrange — FDW-1192: a failed preload used to be a soft context error, the stage succeeded and every
         // row then looked like a missing key.
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(
-            Fdw.Messages.GenericMessage.Create(Fdw.Messages.MessageSeverity.Error, "query rejected", null, null)));
+        var gateway = CreateGatewayMock(Failure.From(Fdw.Messages.GenericMessage.Create(Fdw.Messages.MessageSeverity.Error, "query rejected", null, null)));
         var config = CreateConfig(LookupColumn("Name"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
         var context = CreateContext(gateway.Object);
@@ -407,7 +438,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-91016");
         result.Messages[^1].Message.ShouldContain("query rejected");
         result.Messages[^1].Message.ShouldContain("preload from Devices");
@@ -434,11 +465,34 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-91016");
         result.Messages[^1].Message.ShouldContain("Batch lookup operation failed");
         result.Messages[^1].Message.ShouldContain("connection refused");
         context.Errors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TransformBatchWritesALineWhenDataGatewayThrows()
+    {
+        // Arrange — FDW-9403: the failure BatchLookupOperationFailed used to be made with no logger, so a thrown gateway call left no line of its own.
+        var gateway = new Mock<IDataGateway>();
+        gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
+                It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("connection refused"));
+        var logger = new LineLogger();
+        var config = CreateConfig(LookupColumn("Name"));
+        var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
+
+        // Act
+        var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object, logger), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsSuccess.ShouldBeFalse();
+        logger.Lines.ShouldContain(line => line.Contains("Batch lookup operation failed", StringComparison.Ordinal)
+            && line.Contains("connection refused", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -454,7 +508,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61010");
         result.Messages[^1].Message.ShouldContain("Lookup1");
     }
@@ -465,8 +519,7 @@ public sealed class LookupTransformTypeTests
     public async Task TransformBatchStopsAtTheFirstFailedPreloadWithoutQueryingTheNextGroup()
     {
         // Arrange — two lookup groups (different data sets); the first group's preload fails.
-        var gateway = CreateGatewayMock(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(
-            Fdw.Messages.GenericMessage.Create(Fdw.Messages.MessageSeverity.Error, "query rejected", null, null)));
+        var gateway = CreateGatewayMock(Failure.From(Fdw.Messages.GenericMessage.Create(Fdw.Messages.MessageSeverity.Error, "query rejected", null, null)));
         var config = CreateConfig(LookupColumn("Name"), LookupColumn("Region", dataSet: "Regions"));
         var inputs = new List<IDictionary<string, object?>> { new Dictionary<string, object?> { ["DeviceId"] = "A1" } };
 
@@ -474,7 +527,7 @@ public sealed class LookupTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(gateway.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-91016");
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()), Times.Once);

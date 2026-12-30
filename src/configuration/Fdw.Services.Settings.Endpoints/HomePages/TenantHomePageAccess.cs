@@ -12,11 +12,13 @@ namespace Fdw.Services.Settings.Endpoints;
 /// </summary>
 internal static class TenantHomePageAccess
 {
-    internal static async Task<IGenericResult<HomePageScope>> Check(IScopeAuthority authority, Guid tenantId, string right, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<HomePageScope>> Check(IScopeAuthority authority, Guid tenantId, string right, CancellationToken cancellationToken)
     {
         var may = await authority.May(right, new ThingScope(tenantId, null), cancellationToken).ConfigureAwait(false);
-        return may.IsFailure
-            ? may.ToNewResult<HomePageScope>()
-            : GenericResult<HomePageScope>.Success(new HomePageScope(HomePageKinds.Tenant, tenantId, tenantId));
+        return !may.IsSuccess
+            ? may.PassUp<HomePageScope>()
+            : Result<HomePageScope>.Succeeded(new HomePageScope(HomePageKinds.Tenant, tenantId, tenantId));
     }
 }

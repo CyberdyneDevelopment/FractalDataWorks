@@ -119,16 +119,14 @@ public static class UpdateConnectionChanges
     /// <param name="request">The update body.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when the body states none of them; otherwise the refusal naming the connection and the first member stated.</returns>
-    public static IGenericResult CheckUnchangeable(UpdateConnectionRequest request, ILogger logger)
+    [ReturnsResultCodes(20009)]
+    public static Result CheckUnchangeable(UpdateConnectionRequest request, ILogger logger)
     {
         var stated = NotStored.FirstOrDefault(member => member.Stated(request));
         if (stated is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
-        ConnectionEndpointLog.ConnectionMemberNotSettable(logger, request.Name, stated.Name);
-        return GenericResult.Failure(
-            ConnectionsResultCodes.ByName("ConnectionMemberNotSettable"),
-            ResultDetails.Create("name", request.Name, "property", stated.Name));
+        return Failure.From(ConnectionsResultCodes.ByName("ConnectionMemberNotSettable"), logger, ResultDetails.Create("name", request.Name, "property", stated.Name));
     }
 
     // Why not string.IsNullOrEmpty alone at each row: the body builder writes a text member only when it is not empty, so an empty

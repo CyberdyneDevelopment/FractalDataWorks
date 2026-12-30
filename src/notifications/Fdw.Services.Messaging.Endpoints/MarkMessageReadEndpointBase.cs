@@ -15,7 +15,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class MarkMessageReadEndpointBase : Endpoint<MessageIdRequest>
 {
     private readonly IMessageService _messageService;
-    private readonly ILogger _logger;
+    private readonly ILogger<MarkMessageReadEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MarkMessageReadEndpointBase"/> class.
@@ -24,7 +24,7 @@ public abstract class MarkMessageReadEndpointBase : Endpoint<MessageIdRequest>
     /// <param name="logger">The logger.</param>
     protected MarkMessageReadEndpointBase(
         IMessageService messageService,
-        ILogger logger)
+        ILogger<MarkMessageReadEndpointBase> logger)
     {
         _messageService = messageService;
         _logger = logger;
@@ -59,7 +59,7 @@ public abstract class MarkMessageReadEndpointBase : Endpoint<MessageIdRequest>
     /// <inheritdoc/>
     public override async Task HandleAsync(MessageIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.MarkingMessageRead(_logger, req.Id.ToString());
+        MessagingEndpointLog<MarkMessageReadEndpointBase>.MarkingMessageRead(_logger, req.Id.ToString());
 
         try
         {
@@ -67,12 +67,12 @@ public abstract class MarkMessageReadEndpointBase : Endpoint<MessageIdRequest>
 
             if (!result.IsSuccess)
             {
-                MessagingEndpointLog.MarkReadFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
+                MessagingEndpointLog<MarkMessageReadEndpointBase>.MarkReadFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.MessageMarkedRead(_logger, req.Id.ToString());
+            MessagingEndpointLog<MarkMessageReadEndpointBase>.MessageMarkedRead(_logger, req.Id.ToString());
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -81,8 +81,8 @@ public abstract class MarkMessageReadEndpointBase : Endpoint<MessageIdRequest>
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "mark-message-read");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.MarkMessageReadFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<MarkMessageReadEndpointBase>.MessagingException(_logger, ex, "mark-message-read");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<MarkMessageReadEndpointBase>.MarkMessageReadFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

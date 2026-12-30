@@ -4,7 +4,7 @@ Contracts for calculation entities and their configuration.
 
 Implementations live in the sibling packages; this one holds the interfaces, base types and models they agree on, so a consumer can depend on the contract without taking the implementation.
 
-## Interfaces (16)
+## Interfaces (15)
 
 | Type | Kind | Purpose |
 |---|---|---|
@@ -22,9 +22,8 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `ICalculationTraceRecorder` | interface | Collects the per-step derivation of a single calculation execution as it happens. |
 | `ICalculationTypedConfiguration` | interface | Marker interface for a calculation entity's polymorphic typed body (Formula / Windowed). |
 | `IOperationParameterKind` | interface | Represents a kind of parameter that a calculation operation accepts. Describes the shape of the… |
-| `IScalarValueType` | interface | Represents a scalar value type supported as a calculation input. |
 
-## Base types (13)
+## Base types (11)
 
 | Type | Kind | Purpose |
 |---|---|---|
@@ -39,7 +38,7 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `CalculationSourceTypes` | class | Extensible registry of calculation catalog origins. Built-in options are "Default" (codified, ships with… |
 | `OperationParameterKindBase` | class | Base class for operation parameter kinds (CRTP pattern). Each subclass represents a distinct shape of… |
 
-## Models and supporting types (34)
+## Models and supporting types (26)
 
 | Type | Kind | Purpose |
 |---|---|---|
@@ -53,7 +52,6 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `CalculationNotFoundCode` | class | The requested calculation entity was not found. |
 | `CalculationOperandTrace` | class | Records where one operand of a calculation step got its value. |
 | `CalculationOutputSpec` | class | Describes where a calculation result should be written and what field/type it produces. |
-| `CalculationScalarValue` | class | A typed scalar value used as a literal calculation input. |
 | `CalculationSourceContext` | record | Execution context handed to each option so it can resolve its own catalog entries. |
 
 ## Installation

@@ -30,4 +30,10 @@ public sealed class ServerSettingDetailDto
 
     /// <summary>Gets or sets whether the setting is active.</summary>
     public bool IsActive { get; set; }
+
+    /// <summary>
+    /// Gets or sets what the caller of an update must know about what was stored: set when a value was stored on a record that is switched off,
+    /// so the value is not in force (FDW-8356), or when the setting was stored and its description could not be read for the answer (FDW-10803). Null otherwise.
+    /// </summary>
+    public string? Notice { get; set; }
 }

@@ -50,12 +50,12 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
     ];
 
     /// <inheritdoc/>
-    protected override IGenericResult ValidateTypedConfiguration(WindowedCalculationConfiguration configuration)
+    [ReturnsResultCodes(21002, 21020)]
+    protected override Result ValidateTypedConfiguration(WindowedCalculationConfiguration configuration)
     {
         if (string.IsNullOrWhiteSpace(configuration.TargetField))
         {
-            return GenericResult.Failure(
-                CalculationEntityLog.CalculationValidationFailed(
+            return Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.CalculationValidationFailed(
                     _logger,
                     "Windowed",
                     "TargetField is required and must not be empty"));
@@ -63,8 +63,7 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
 
         if (string.IsNullOrWhiteSpace(configuration.WindowFunction))
         {
-            return GenericResult.Failure(
-                CalculationEntityLog.CalculationValidationFailed(
+            return Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.CalculationValidationFailed(
                     _logger,
                     "Windowed",
                     "WindowFunction is required and must not be empty"));
@@ -72,34 +71,34 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
 
         if (WindowedCalculationTypes.ByName(configuration.WindowFunction).Id == 0)
         {
-            return GenericResult.Failure(
-                CalculationEntityLog.WindowFunctionNotOffered(
+            return Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.WindowFunctionNotOffered(
                     _logger,
                     "Windowed",
                     configuration.WindowFunction,
                     WindowedCalculationTypes.OfferedNames));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<string>> ExecuteTyped(
+    [ReturnsResultCodes(21002, 21023, 61020, 91004, 91010)]
+    [ReturnsResultCodeRange(21020, 21021)]
+    protected override async Task<Result<string>> ExecuteTyped(
         ICalculationEntity entity,
         IReadOnlyList<ResolvedCalculationInput> inputs,
         ICalculationContext context,
         CancellationToken cancellationToken)
     {
-        CalculationEntityLog.CalculationExecuteStarted(_logger, entity.Name);
+        CalculationEntityLog<WindowedCalculationEntityType>.CalculationExecuteStarted(_logger, entity.Name);
 
         var supplied = SpecFor(entity, context);
-        if (!supplied.IsSuccess || supplied.Value is not { } spec) return supplied.ToNewResult<string>();
+        if (!supplied.HasSucceeded(out var suppliedValue) || suppliedValue is not { } spec) return supplied.PassUp<string>();
 
         var function = WindowedCalculationTypes.ByName(spec.WindowFunction);
         if (function.Id == 0)
         {
-            return GenericResult<string>.Failure(
-                CalculationEntityLog.WindowFunctionNotOffered(
+            return Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.WindowFunctionNotOffered(
                     _logger, entity.Name, spec.WindowFunction, WindowedCalculationTypes.OfferedNames));
         }
 
@@ -108,43 +107,41 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
             var rows = CollectRows(inputs);
             if (rows.Count == 0)
             {
-                return GenericResult<string>.Failure(CalculationEntityLog.NoInputRows(_logger, entity.Name, "Windowed"));
+                return Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.NoInputRows(_logger, entity.Name, "Windowed"));
             }
 
             var refusal = CheckColumns(entity, spec, rows);
             if (refusal is not null)
             {
-                return GenericResult<string>.Failure(refusal);
+                return Failure.From(refusal);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            return GenericResult<string>.Success(Apply(entity, spec, function, rows));
+            return Result<string>.Succeeded(Apply(entity, spec, function, rows));
         }
         catch (Exception ex)
         {
-            return GenericResult<string>.Failure(
-                CalculationEntityLog.WindowedExecutionFailed(_logger, ex, entity.Name));
+            return Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.WindowedExecutionFailed(_logger, ex, entity.Name));
         }
     }
 
     // What the run is told to compute: the spec the caller put in the execution context, else the calculation's stored configuration.
-    private IGenericResult<WindowedCalculationSpec> SpecFor(ICalculationEntity entity, ICalculationContext context)
+    [ReturnsResultCodes(21021, 61020)]
+    private Result<WindowedCalculationSpec> SpecFor(ICalculationEntity entity, ICalculationContext context)
     {
         if (context.Parameters is { } parameters && parameters.TryGetValue(WindowedCalculationSpec.ParameterName, out var supplied))
         {
             return supplied is WindowedCalculationSpec given
-                ? GenericResult<WindowedCalculationSpec>.Success(given)
-                : GenericResult<WindowedCalculationSpec>.Failure(
-                    CalculationEntityLog.WindowedSpecInvalid(_logger, entity.Name, supplied is null ? "null" : supplied.GetType().Name));
+                ? Result<WindowedCalculationSpec>.Succeeded(given)
+                : Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.WindowedSpecInvalid(_logger, entity.Name, supplied is null ? "null" : supplied.GetType().Name));
         }
 
         if (entity.TypedConfiguration is not WindowedCalculationConfiguration configuration)
         {
-            return GenericResult<WindowedCalculationSpec>.Failure(
-                CalculationEntityLog.WindowedConfigurationNotLoaded(_logger, entity.Name));
+            return Failure.From(CalculationEntityLog<WindowedCalculationEntityType>.WindowedConfigurationNotLoaded(_logger, entity.Name));
         }
 
-        return GenericResult<WindowedCalculationSpec>.Success(new WindowedCalculationSpec
+        return Result<WindowedCalculationSpec>.Succeeded(new WindowedCalculationSpec
         {
             TargetField = configuration.TargetField,
             WindowFunction = configuration.WindowFunction,
@@ -166,6 +163,7 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
         return rows;
     }
 
+    [ReturnsResultCodes(21002)]
     private IGenericMessage? CheckColumns(
         ICalculationEntity entity,
         WindowedCalculationSpec spec,
@@ -173,7 +171,7 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
     {
         if (string.IsNullOrWhiteSpace(spec.OutputFieldName))
         {
-            return CalculationEntityLog.CalculationValidationFailed(
+            return CalculationEntityLog<WindowedCalculationEntityType>.CalculationValidationFailed(
                 _logger, entity.Name, "The windowed calculation names no output field");
         }
 
@@ -183,7 +181,7 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
         var absent = named.Find(field => !rows.Exists(row => row.ContainsKey(field)));
         return absent is null
             ? null
-            : CalculationEntityLog.CalculationValidationFailed(_logger, entity.Name, $"'{absent}' is not a column of the input rows");
+            : CalculationEntityLog<WindowedCalculationEntityType>.CalculationValidationFailed(_logger, entity.Name, $"'{absent}' is not a column of the input rows");
     }
 
     private string Apply(
@@ -193,7 +191,7 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
         List<Dictionary<string, object?>> rows)
     {
         var partitions = Partition(rows, spec.PartitionByFields);
-        CalculationEntityLog.WindowedExecutionStarted(_logger, entity.Name, function.Name, partitions.Count);
+        CalculationEntityLog<WindowedCalculationEntityType>.WindowedExecutionStarted(_logger, entity.Name, function.Name, partitions.Count);
 
         foreach (var partition in partitions)
         {
@@ -208,7 +206,7 @@ public sealed class WindowedCalculationEntityType : CalculationEntityBase<Window
             }
         }
 
-        CalculationEntityLog.WindowedExecutionSucceeded(_logger, entity.Name, rows.Count);
+        CalculationEntityLog<WindowedCalculationEntityType>.WindowedExecutionSucceeded(_logger, entity.Name, rows.Count);
         return JsonSerializer.Serialize(new
         {
             CalculationName = entity.Name,

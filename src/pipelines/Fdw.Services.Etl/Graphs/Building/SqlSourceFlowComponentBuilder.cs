@@ -16,7 +16,9 @@ public sealed class SqlSourceFlowComponentBuilder : FlowComponentBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20956, 20962, 20968, 21010, 91010)]
+    [ReturnsResultCodeRange(20958, 20959)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.DataStoreName is not { } dataStore || component.ScriptText is not { } script
             || component.MaxRows is not { } maxRows || component.BatchSize is not { } batchSize)
@@ -26,16 +28,15 @@ public sealed class SqlSourceFlowComponentBuilder : FlowComponentBuilderBase
 
         if (context.EtlGateway is not { } gateway)
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
+            return Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
         }
 
         var parameters = ScriptParameters.Of(component, ScriptParameters.Setting, context);
-        if (parameters.IsFailure || parameters.Value is null)
+        if (!parameters.HasSucceeded(out var parametersValue) || parametersValue is null)
         {
-            return parameters.ToNewResult<IFlowComponent>();
+            return parameters.PassUp<IFlowComponent>();
         }
 
-        return GenericResult<IFlowComponent>.Success(
-            new FlowScriptSource(component.Name, gateway, dataStore, script, parameters.Value, maxRows, batchSize, context.Logger, context.Test?.MaxRowsPerSource));
+        return Result<IFlowComponent>.Succeeded(new FlowScriptSource(component.Name, gateway, dataStore, script, parametersValue, maxRows, batchSize, context.Logger, context.Test?.MaxRowsPerSource));
     }
 }

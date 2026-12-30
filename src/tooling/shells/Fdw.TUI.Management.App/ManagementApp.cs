@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.TUI.Management.Navigation;
 using Fdw.TUI.Management.Screens;
@@ -26,17 +27,18 @@ public sealed class ManagementApp
         INavigationService navigation,
         IScreenFactory screenFactory)
     {
-        _console = console ?? throw new ArgumentNullException(nameof(console));
-        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
-        _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
-        _screenFactory = screenFactory ?? throw new ArgumentNullException(nameof(screenFactory));
+        _console = console;
+        _theme = theme;
+        _navigation = navigation;
+        _screenFactory = screenFactory;
     }
 
     /// <summary>
     /// Runs the management application.
     /// </summary>
+    /// <param name="cancellationToken">Cancels the application.</param>
     /// <returns>Exit code (0 for success).</returns>
-    public async Task<int> Run()
+    public async Task<int> Run(CancellationToken cancellationToken = default)
     {
         RenderWelcome();
 
@@ -53,7 +55,7 @@ public sealed class ManagementApp
                 break;
             }
 
-            var result = await currentScreen.Show().ConfigureAwait(false);
+            var result = await currentScreen.Show(cancellationToken).ConfigureAwait(false);
 
             switch (result.Action.Name)
             {

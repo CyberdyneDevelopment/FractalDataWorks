@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -14,7 +15,10 @@ using Fdw.Services.Authentication.Flow;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
+using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Results;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -46,11 +50,11 @@ public class AuthenticationFlowAdministrationTests
 
         var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         harness.Saved.ShouldNotBeNull();
         harness.Saved.Steps.Select(s => (s.StepOrder, s.StepName)).ShouldBe([(1, "password"), (2, "gate"), (3, "authorizes")]);
         harness.Saved.Steps[1].Configuration.ShouldBe(Gate(Password));
-        result.Value!.RequiredPermissions.ShouldBe([Password]);
+        resultValue!.RequiredPermissions.ShouldBe([Password]);
         harness.Flows.Verify(f => f.LoadAndValidate(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -110,6 +114,73 @@ public class AuthenticationFlowAdministrationTests
     }
 
     [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AFailedReadOfTheAdministratorsPermissionsPassesItsOwnCodeUpUnderTheFlowMessage()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { HeldFails = "PermissionHeldByNoRole" };
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("PermissionHeldByNoRole"));
+        result.CodeChain.ShouldNotContain(AuthenticationResultCodes.ByName("ChangeLocksOutAdministrator"));
+        result.Messages.Select(m => m.Code).ShouldContain("AUTHENTICATION-91308");
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AListingWhoseFlowReadFailsAnswersWithTheCodeOfTheReadFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { RowsFail = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.Get(TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result.WithoutValue(), "AUTHENTICATION-91261");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AChangeWhoseFlowReadFailsAnswersWithTheCodeOfTheReadFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { RowsFail = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.SetEnabled("PasswordLogin", isEnabled: false, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result.WithoutValue(), "AUTHENTICATION-91261");
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task ALimitWhoseRoleGrantReadFailsAnswersWithTheCodeOfTheReadFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { GrantsFail = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result.WithoutValue(), "AUTHENTICATION-91307");
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AChangeWhoseSaveFailsAnswersWithTheCodeOfTheSaveFirst()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { SaveFails = "ConfigurationNotFound" };
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        ShouldCarryTheReadsCodeFirst(result.WithoutValue(), "AUTHENTICATION-91302");
+        harness.Flows.Verify(f => f.LoadAndValidate(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task SwitchingOffTheLastFlowTheAdministratorSignsInThroughIsRefused()
     {
         var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null)));
@@ -129,10 +200,10 @@ public class AuthenticationFlowAdministrationTests
 
         var result = await harness.Administration.SetEnabled("PasswordLogin", isEnabled: false, SignedInWithPassword, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         harness.Saved!.IsEnabled.ShouldBeFalse();
-        result.Value!.IsServing.ShouldBeFalse();
-        result.Value.Problem.ShouldBeNull();
+        resultValue!.IsServing.ShouldBeFalse();
+        resultValue.Problem.ShouldBeNull();
     }
 
     [Fact]
@@ -194,7 +265,7 @@ public class AuthenticationFlowAdministrationTests
 
         var result = await harness.Administration.Open("PasswordLogin", SignedInWithPassword, TestContext.Current.CancellationToken);
 
-        result.Value!.RequiredPermissions.ShouldBeEmpty();
+        result.ShouldHaveSucceeded()!.RequiredPermissions.ShouldBeEmpty();
         harness.Saved!.Steps.Select(s => (s.StepOrder, s.StepName)).ShouldBe([(1, "password"), (2, "authorizes")]);
     }
 
@@ -244,7 +315,7 @@ public class AuthenticationFlowAdministrationTests
 
         var result = await harness.Administration.Get(TestContext.Current.CancellationToken);
 
-        var flows = result.Value!;
+        var flows = result.ShouldHaveSucceeded()!;
         flows.Select(f => f.Name).ShouldBe(["PasswordLogin", "PasswordSession", "TenantSwitch"]);
         flows[0].AuthenticationMethods.ShouldBe(["pwd"]);
         flows[0].RequiredPermissions.ShouldBe([Password]);
@@ -255,7 +326,121 @@ public class AuthenticationFlowAdministrationTests
         flows[2].CanChangeRequiredPermissionReason.ShouldNotBeNull();
     }
 
+    // ---------------------------------------------------------------- a step that relays one of several authorities
+
+    private static readonly AuthenticationFlowAdministrator SignedInWithCorpMfa = new() { UserId = AdminId, AuthenticationMethods = ["mfa"] };
+
+    [Fact]
+    public async Task GetStepRowsNamingDifferentAuthoritiesStateEachFlowsMethods()
+    {
+        var harness = new Harness([],
+            Row("CorpLogin", ("federated", TwoAuthorityStep.Settings("corp")), ("authorizes", null)),
+            Row("PartnerLogin", ("federated", TwoAuthorityStep.Settings("partner")), ("authorizes", null)));
+
+        var result = await harness.Administration.Get(TestContext.Current.CancellationToken);
+
+        var flows = result.ShouldHaveSucceeded();
+        flows.Single(f => f.Name == "CorpLogin").AuthenticationMethods.ShouldBe(["mfa"]);
+        flows.Single(f => f.Name == "PartnerLogin").AuthenticationMethods.ShouldBe(["otp"]);
+        flows.ShouldAllBe(f => f.Problem == null);
+    }
+
+    [Fact]
+    public async Task SetEnabledSwitchingOffTheFlowWhoseAuthorityProvesTheAdministratorsMethodIsRefused()
+    {
+        var harness = new Harness([],
+            Row("CorpLogin", ("federated", TwoAuthorityStep.Settings("corp")), ("authorizes", null)),
+            Row("PartnerLogin", ("federated", TwoAuthorityStep.Settings("partner")), ("authorizes", null)));
+
+        var result = await harness.Administration.SetEnabled("CorpLogin", isEnabled: false, SignedInWithCorpMfa, TestContext.Current.CancellationToken);
+
+        result.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("ChangeLocksOutAdministrator"));
+        harness.Saved.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SetEnabledSwitchingOffTheOtherAuthoritysFlowIsAllowed()
+    {
+        var harness = new Harness([],
+            Row("CorpLogin", ("federated", TwoAuthorityStep.Settings("corp")), ("authorizes", null)),
+            Row("PartnerLogin", ("federated", TwoAuthorityStep.Settings("partner")), ("authorizes", null)));
+
+        var result = await harness.Administration.SetEnabled("PartnerLogin", isEnabled: false, SignedInWithCorpMfa, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        harness.Saved!.IsEnabled.ShouldBeFalse();
+    }
+
+    // ---------------------------------------------------------------- descriptions (FDW-6208)
+
+    private static DescriptionEntry Text(Guid flowId, string name, string text)
+        => new(new DescriptionKey(AuthenticationFlowDescriptionType.OptionName, DescriptionTextSubType.OptionName, flowId, "en-US"), name, null, text);
+
+    [Fact]
+    public async Task ListingReadsEveryFlowsDescriptionOnceAndAFlowWithNoTextShowsNone()
+    {
+        var login = Row("PasswordLogin", ("password", null), ("authorizes", null));
+        login.Id = PasswordId;
+        var session = Row("PasswordSession", ("password", null), ("authorizes", null));
+        session.Id = EntraId;
+        var harness = new Harness([Password], login, session);
+        harness.Texts[PasswordId] = Text(PasswordId, "PasswordLogin", "Signs a caller in with a username and password");
+
+        var result = await harness.Administration.Get(TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Single(f => f.Name == "PasswordLogin").Description.ShouldBe("Signs a caller in with a username and password");
+        resultValue!.Single(f => f.Name == "PasswordSession").Description.ShouldBeNull();
+        harness.Reader.Verify(r => r.ReadMany(AuthenticationFlowDescriptionType.OptionName, DescriptionTextSubType.OptionName,
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AListingWhoseDescriptionReadFailsFailsAndNoTextStandsInForIt()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { ReadFails = "DescriptionLanguageNotStated" };
+
+        var result = await harness.Administration.Get(TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AChangeAnswersWithTheFlowsDescriptionReadOnceAndSavesTheFlowWithNoTextSoTheStoredOneIsKept()
+    {
+        var login = Row("PasswordLogin", ("password", null), ("authorizes", null));
+        login.Id = PasswordId;
+        var harness = new Harness([Password], login);
+        harness.Texts[PasswordId] = Text(PasswordId, "PasswordLogin", "Signs a caller in with a username and password");
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Description.ShouldBe("Signs a caller in with a username and password");
+        harness.Saved!.Description.ShouldBeNull();
+        harness.Reader.Verify(r => r.ReadMany(AuthenticationFlowDescriptionType.OptionName, DescriptionTextSubType.OptionName,
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.Contains(PasswordId)), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task AChangeWhoseDescriptionReadFailsFailsAfterTheFlowIsSavedAndShowsNoText()
+    {
+        var harness = new Harness([Password], Row("PasswordLogin", ("password", null), ("authorizes", null))) { ReadFails = "DescriptionLanguageNotStated" };
+
+        var result = await harness.Administration.RequirePermission("PasswordLogin", Password, SignedInWithPassword, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+    }
+
     // ---------------------------------------------------------------- doubles and builders
+
+    private static void ShouldCarryTheReadsCodeFirst(Result result, string ownMessage)
+    {
+        var read = ServicesResultCodes.ByName("ConfigurationNotFound");
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBe(read);
+        result.Messages.Select(m => m.Code).ShouldBe([read.Code, ownMessage]);
+    }
 
     private static string Gate(string permission) => JsonSerializer.Serialize(new { RequiredPermission = permission });
 
@@ -304,25 +489,61 @@ public class AuthenticationFlowAdministrationTests
         /// <summary>Which permissions some role carries. Both, unless a test says otherwise.</summary>
         public Guid[] CarriedByARole { get; init; } = [PasswordId, EntraId];
 
+        /// <summary>The name of the result code the read of the administrator's permissions fails with; null for a read that succeeds.</summary>
+        public string? HeldFails { get; init; }
+
+        /// <summary>The name of the result code the read of the flow rows fails with; null for a read that succeeds.</summary>
+        public string? RowsFail { get; init; }
+
+        /// <summary>The name of the result code the read of the role grants fails with; null for a read that succeeds.</summary>
+        public string? GrantsFail { get; init; }
+
+        /// <summary>The name of the result code the save of a flow fails with; null for a save that succeeds.</summary>
+        public string? SaveFails { get; init; }
+
         public Mock<IAuthenticationFlowProvider> Flows { get; } = new();
+
+        /// <summary>The descriptions the reader holds, by the Id of the flow: the flow provider never fills a text, so the administration reads it.</summary>
+        public Dictionary<Guid, DescriptionEntry> Texts { get; } = [];
+
+        public Mock<IDescriptionReader> Reader { get; } = new();
+
+        /// <summary>When set, the reader fails with this code name (the description language is not stated).</summary>
+        public string? ReadFails { get; set; }
 
         public AuthenticationFlowImplementationConfiguration? Saved { get; private set; }
 
         public AuthenticationFlowAdministration Administration => _administration ??= Build();
 
+        private static async IAsyncEnumerable<IAuthenticationFlowImplementationConfiguration> Stream(IReadOnlyList<IAuthenticationFlowImplementationConfiguration> rows)
+        {
+            foreach (var row in rows)
+                yield return row;
+
+            await Task.CompletedTask.ConfigureAwait(false);
+        }
+
         private AuthenticationFlowAdministration Build()
         {
             var configuration = new Mock<IAuthenticationFlowConfigurationProvider>();
             configuration.Setup(c => c.Get(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Success(_rows));
+                .ReturnsAsync(() => RowsFail is null
+                    ? Result<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Succeeded(_rows)
+                    : Failure.From(ServicesResultCodes.ByName(RowsFail)));
+            // The listing reads every flow its search selects through the provider's one query (FDW-8147); the stand-in answers every row it holds.
+            configuration.Setup(c => c.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => RowsFail is null
+                    ? Result<ConfigurationPage<IAuthenticationFlowImplementationConfiguration>>.Succeeded(
+                        new ConfigurationPage<IAuthenticationFlowImplementationConfiguration>(0, int.MaxValue - 1, false, _ => Stream(_rows)))
+                    : Failure.From(ServicesResultCodes.ByName(RowsFail)));
             configuration.Setup(c => c.Update(
                     It.IsAny<AuthenticationFlowImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Callback<AuthenticationFlowImplementationConfiguration, string, string, string, CancellationToken>((saved, _, _, _, _) => Saved = saved)
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(() => SaveFails is null ? Result.Succeeded() : Failure.From(ServicesResultCodes.ByName(SaveFails)));
 
-            Flows.Setup(f => f.LoadAndValidate(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            Flows.Setup(f => f.LoadAndValidate(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             Flows.Setup(f => f.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string name, CancellationToken _) => GenericResult<AuthenticationFlow>.Success(new AuthenticationFlow
+                .ReturnsAsync((string name, CancellationToken _) => Result<AuthenticationFlow>.Succeeded(new AuthenticationFlow
                 {
                     Name = name,
                     Steps = [],
@@ -332,21 +553,23 @@ public class AuthenticationFlowAdministrationTests
                 }));
 
             var permissions = new Mock<IPermissionConfigurationProvider>();
-            permissions.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IPermissionImplementationConfiguration>>.Success(
-                    [Permission(PasswordId, Password), Permission(EntraId, Entra)]));
+            permissions.Setup(p => p.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Result<IReadOnlyList<IPermissionImplementationConfiguration>>.Succeeded([Permission(PasswordId, Password), Permission(EntraId, Entra)]));
 
             var grants = new Mock<IRolePermissionConfigurationProvider>();
             grants.Setup(g => g.Get(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Success(
-                    [.. CarriedByARole.Select(Grant)]));
+                .ReturnsAsync(() => GrantsFail is null
+                    ? Result<IReadOnlyList<IRolePermissionImplementationConfiguration>>.Succeeded([.. CarriedByARole.Select(Grant)])
+                    : Failure.From(ServicesResultCodes.ByName(GrantsFail)));
 
             var tenants = new Mock<ITenantResolver>();
             tenants.Setup(t => t.TenantFor(AdminId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+                .ReturnsAsync(Result<Guid>.Succeeded(TenantId));
             var held = new Mock<IUserPermissions>();
             held.Setup(p => p.Get(AdminId.ToString(), TenantId, null, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(_held, [], validUntil: null)));
+                .ReturnsAsync(() => HeldFails is null
+                    ? Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(_held, [], validUntil: null))
+                    : Failure.From(AuthenticationResultCodes.ByName(HeldFails)));
 
             var steps = new NamedSteps()
                 .Add("password", new HostileStep
@@ -357,6 +580,7 @@ public class AuthenticationFlowAdministrationTests
                 })
                 .Add("gate", new AdministrableGate())
                 .Add("readonly-gate", new ReadOnlyGate())
+                .Add("federated", new TwoAuthorityStep())
                 .Add("authorizes", new HostileStep
                 {
                     Name = "authorizes",
@@ -364,8 +588,13 @@ public class AuthenticationFlowAdministrationTests
                     Contributes = [ContextElements.Decision],
                 });
 
+            Reader.Setup(r => r.ReadMany(AuthenticationFlowDescriptionType.OptionName, DescriptionTextSubType.OptionName, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => ReadFails is null
+                    ? Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(Texts)
+                    : Failure.From(new GenericMessage(ReadFails)));
+
             return new AuthenticationFlowAdministration(
-                configuration.Object, Flows.Object, permissions.Object, grants.Object, tenants.Object, held.Object,
+                configuration.Object, Flows.Object, Reader.Object, permissions.Object, grants.Object, tenants.Object, held.Object,
                 new AuthenticationContextAccessor(), steps.Lookup,
                 () => new[] { "password", "gate", "readonly-gate", "authorizes" }.Select(steps.Lookup).OfType<IAuthenticationStep>());
         }
@@ -382,22 +611,22 @@ public class AuthenticationFlowAdministrationTests
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public IGenericResult ValidateConfiguration(string? configuration)
-            => RequiredPermission(configuration) is { IsSuccess: true } ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("bad settings"));
+        public Result ValidateConfiguration(string? configuration)
+            => RequiredPermission(configuration) is { IsSuccess: true } ? Result.Succeeded() : Failure.From(new GenericMessage("bad settings"));
 
-        public IGenericResult<string> RequiredPermission(string? configuration)
+        public Result<string> RequiredPermission(string? configuration)
             => configuration is not null
                 && JsonDocument.Parse(configuration).RootElement.TryGetProperty("RequiredPermission", out var p)
                 && p.GetString() is { Length: > 0 } name
-                ? GenericResult<string>.Success(name)
-                : GenericResult<string>.Failure(new GenericMessage("no RequiredPermission"));
+                ? Result<string>.Succeeded(name)
+                : Failure.From(new GenericMessage("no RequiredPermission"));
 
-        public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        public Task<Result<StepOutcome>> Execute(
+            AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("never run here");
 
-        public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, string? configuration, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        public Task<Result<StepOutcome>> Execute(
+            AuthenticationContext context, string? configuration, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("never run here");
     }
 

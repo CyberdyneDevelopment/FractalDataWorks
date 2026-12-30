@@ -18,6 +18,7 @@ public class LineageContainerEndsTests
             .Select(p => new DataPathConfiguration
             {
                 Name = p.Path,
+                PathValue = p.Path,
                 Containers = p.Containers.Select(name => new DataContainerConfiguration { Name = name }).ToList(),
             })
             .ToList());

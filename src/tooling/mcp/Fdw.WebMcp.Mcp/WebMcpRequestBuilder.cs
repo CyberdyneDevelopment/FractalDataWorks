@@ -27,18 +27,17 @@ public static class WebMcpRequestBuilder
 
 
     /// <summary>Builds the call for one tool invocation.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="plan">The tool's plan.</param>
     /// <param name="arguments">What the agent supplied, or <see langword="null"/> for none.</param>
     /// <param name="logger">Receives a message when a required value is absent.</param>
     /// <returns>The call, or a failure naming the value the URL cannot be built without.</returns>
-    public static IGenericResult<WebMcpToolRequest> Build(
+    [ReturnsResultCodes(20000)]
+    public static Result<WebMcpToolRequest> Build<TOwner>(
         WebMcpToolPlan plan,
         IReadOnlyDictionary<string, JsonElement>? arguments,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
-        ArgumentNullException.ThrowIfNull(plan);
-        ArgumentNullException.ThrowIfNull(logger);
-
         // MCP lets a caller omit `arguments` entirely, and an omitted set IS an empty set -- it is
         // not a missing value being stood in for. A tool that needs a value still refuses below,
         // naming it, rather than proceeding on a default.
@@ -57,8 +56,7 @@ public static class WebMcpRequestBuilder
             // string "undefined" in the URL here and take the 404 -- worth not copying.
             if (!supplied.TryGetValue(part.Text, out var value) || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             {
-                return GenericResult<WebMcpToolRequest>.Failure(
-                    McpBridgeLog.RequiredArgumentMissing(logger, plan.Tool.Name, part.Text));
+                return Failure.From(McpBridgeLog<TOwner>.RequiredArgumentMissing(logger, plan.Tool.Name, part.Text));
             }
 
             url.Append(Uri.EscapeDataString(AsText(value)));
@@ -66,8 +64,7 @@ public static class WebMcpRequestBuilder
 
         AppendQuery(url, plan, supplied);
 
-        return GenericResult<WebMcpToolRequest>.Success(
-            new WebMcpToolRequest(plan.Tool.HttpMethod, url.ToString(), Body(plan, supplied)));
+        return Result<WebMcpToolRequest>.Succeeded(new WebMcpToolRequest(plan.Tool.HttpMethod, url.ToString(), Body(plan, supplied)));
     }
 
     /// <summary>Appends the query string a bodyless tool carries its remaining inputs in.</summary>

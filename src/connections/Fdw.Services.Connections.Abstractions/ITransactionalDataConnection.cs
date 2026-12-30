@@ -24,6 +24,7 @@ public interface ITransactionalDataConnection : IDataConnection
     /// A result containing the transaction scope on success, or a structured failure if the
     /// underlying connection cannot be opened or the transaction cannot be started.
     /// </returns>
-    Task<IGenericResult<IDataConnectionTransaction>> BeginTransaction(
+    [ReturnsResultCodeRange(30000, 119999)]
+    Task<Result<IDataConnectionTransaction>> BeginTransaction(
         CancellationToken cancellationToken = default);
 }

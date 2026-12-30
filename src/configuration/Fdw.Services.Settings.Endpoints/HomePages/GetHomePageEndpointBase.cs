@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
@@ -41,14 +42,14 @@ public abstract class GetHomePageEndpointBase : EndpointWithoutRequest<AppliedHo
         if (_authContext.Current is not { IsAuthenticated: true, ActiveTenantId: { } tenantId } caller
             || !Guid.TryParse(caller.UserId, out var userId))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SettingsAnswerLog.GetHomePageNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SettingsAnswerLog<GetHomePageEndpointBase>.GetHomePageNotSignedIn(Logger.ForOwner<GetHomePageEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var applied = await _pages.Applying(userId, tenantId, caller.ActiveOrgId, ct).ConfigureAwait(false);
-        if (applied.IsFailure || applied.Value is not { } page)
+        if (!applied.HasSucceeded(out var appliedValue) || appliedValue is not { } page)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(applied, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(applied.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

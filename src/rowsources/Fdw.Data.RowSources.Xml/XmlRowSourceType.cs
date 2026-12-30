@@ -36,6 +36,10 @@ public sealed class XmlRowSourceType : RecordSourceTypeBase
     public int MaxCharactersFromEntities { get; set; }
 
     /// <inheritdoc />
+    /// <remarks>Reads elements through an XmlReader as the stream is read. (FDW-4967)</remarks>
+    public override bool ParsesIncrementally => true;
+
+    /// <inheritdoc />
     public override bool SupportsSync => true;
 
     /// <inheritdoc />
@@ -55,7 +59,10 @@ public sealed class XmlRowSourceType : RecordSourceTypeBase
         => new XmlStreamRowSource(content, options as XmlRowSourceOptions ?? throw new ArgumentException("The Xml format reads with XmlRowSourceOptions.", nameof(options)));
 
     /// <inheritdoc />
-    public override IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowSourceOptions> CreateOptions(IStorageContainer container)
     {
         var choices = Choices(container);
         return choices.Result<RowSourceOptions>(new XmlRowSourceOptions

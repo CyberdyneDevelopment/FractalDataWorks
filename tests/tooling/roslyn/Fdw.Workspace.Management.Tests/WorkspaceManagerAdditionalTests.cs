@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class WorkspaceManagerAdditionalTests : IDisposable
 {
     private readonly InMemorySessionStore _sessionStore = new();
@@ -81,8 +80,8 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var result = await _sut.LoadWorkspace(_tempSolutionPath, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBe(Guid.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBe(Guid.Empty);
         _sut.WorkspaceCount.ShouldBe(1);
     }
 
@@ -101,7 +100,7 @@ public class WorkspaceManagerAdditionalTests : IDisposable
 
         // Assert
         _sut.WorkspaceCount.ShouldBe(1);
-        _sut.IsLoaded(result.Value).ShouldBeTrue();
+        _sut.IsLoaded(result.ShouldHaveSucceeded()).ShouldBeTrue();
     }
 
     [Fact]
@@ -117,11 +116,11 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var loadResult = await _sut.LoadWorkspace(_tempSolutionPath, TestContext.Current.CancellationToken);
 
         // Act
-        var getResult = await _sut.GetWorkspace(loadResult.Value, TestContext.Current.CancellationToken);
+        var getResult = await _sut.GetWorkspace(loadResult.ShouldHaveSucceeded(), TestContext.Current.CancellationToken);
 
         // Assert
-        getResult.IsSuccess.ShouldBeTrue();
-        getResult.Value.ShouldNotBeNull();
+        getResult.HasSucceeded(out var getResultValue).ShouldBeTrue();
+        getResultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -138,12 +137,12 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var loadResult = await _sut.LoadWorkspace(_tempSolutionPath, TestContext.Current.CancellationToken);
 
         // Act
-        var unloadResult = await _sut.UnloadWorkspace(loadResult.Value, TestContext.Current.CancellationToken);
+        var unloadResult = await _sut.UnloadWorkspace(loadResult.ShouldHaveSucceeded(), TestContext.Current.CancellationToken);
 
         // Assert
         unloadResult.IsSuccess.ShouldBeTrue();
         _sut.WorkspaceCount.ShouldBe(0);
-        _sut.IsLoaded(loadResult.Value).ShouldBeFalse();
+        _sut.IsLoaded(loadResult.ShouldHaveSucceeded()).ShouldBeFalse();
     }
 
     [Fact]
@@ -199,11 +198,11 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var loadResult = await _sut.LoadWorkspace(_tempSolutionPath, TestContext.Current.CancellationToken);
 
         // Act
-        var saveResult = await _sut.SaveSession(loadResult.Value, TestContext.Current.CancellationToken);
+        var saveResult = await _sut.SaveSession(loadResult.ShouldHaveSucceeded(), TestContext.Current.CancellationToken);
 
         // Assert
-        saveResult.IsSuccess.ShouldBeTrue();
-        saveResult.Value.ShouldNotBe(Guid.Empty);
+        saveResult.HasSucceeded(out var save).ShouldBeTrue();
+        save.ShouldNotBe(Guid.Empty);
     }
 
     [Fact]
@@ -233,13 +232,13 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var loadResult = await _sut.LoadWorkspace(_tempSolutionPath, TestContext.Current.CancellationToken);
 
         // Act
-        var saveResult = await _sut.SaveSession(loadResult.Value, TestContext.Current.CancellationToken);
+        var saveResult = await _sut.SaveSession(loadResult.ShouldHaveSucceeded(), TestContext.Current.CancellationToken);
 
         // Assert
-        saveResult.IsSuccess.ShouldBeTrue();
+        saveResult.HasSucceeded(out var save).ShouldBeTrue();
 
         // Verify session was saved to store
-        var sessionExists = await _sessionStore.Exists(saveResult.Value, TestContext.Current.CancellationToken);
+        var sessionExists = await _sessionStore.Exists(save, TestContext.Current.CancellationToken);
         sessionExists.ShouldBeTrue();
     }
 
@@ -267,16 +266,16 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var loadResult = await _sut.LoadWorkspace(_tempSolutionPath, TestContext.Current.CancellationToken);
 
         // Act
-        var saveResult = await _sut.SaveSession(loadResult.Value, TestContext.Current.CancellationToken);
+        var saveResult = await _sut.SaveSession(loadResult.ShouldHaveSucceeded(), TestContext.Current.CancellationToken);
 
         // Assert
-        saveResult.IsSuccess.ShouldBeTrue();
+        saveResult.HasSucceeded(out var save).ShouldBeTrue();
 
         // Load session and verify baseline was included
-        var sessionResult = await _sessionStore.Load(saveResult.Value, TestContext.Current.CancellationToken);
-        sessionResult.IsSuccess.ShouldBeTrue();
-        sessionResult.Value!.BaselineSnapshot.ShouldBe("baseline");
-        sessionResult.Value.Snapshots.ShouldContain(s => string.Equals(s.Id, "baseline", StringComparison.Ordinal));
+        var sessionResult = await _sessionStore.Load(save, TestContext.Current.CancellationToken);
+        sessionResult.HasSucceeded(out var session).ShouldBeTrue();
+        session!.BaselineSnapshot.ShouldBe("baseline");
+        session.Snapshots.ShouldContain(s => string.Equals(s.Id, "baseline", StringComparison.Ordinal));
 
         adhoc.Dispose();
     }
@@ -303,15 +302,15 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var loadResult = await _sut.LoadWorkspace(_tempSolutionPath, TestContext.Current.CancellationToken);
 
         // Act
-        var saveResult = await _sut.SaveSession(loadResult.Value, TestContext.Current.CancellationToken);
+        var saveResult = await _sut.SaveSession(loadResult.ShouldHaveSucceeded(), TestContext.Current.CancellationToken);
 
         // Assert
-        saveResult.IsSuccess.ShouldBeTrue();
+        saveResult.HasSucceeded(out var save).ShouldBeTrue();
 
-        var sessionResult = await _sessionStore.Load(saveResult.Value, TestContext.Current.CancellationToken);
-        sessionResult.IsSuccess.ShouldBeTrue();
+        var sessionResult = await _sessionStore.Load(save, TestContext.Current.CancellationToken);
+        sessionResult.HasSucceeded(out var session).ShouldBeTrue();
         // Snapshot with null changes should be skipped
-        sessionResult.Value!.Snapshots.ShouldBeEmpty();
+        session!.Snapshots.ShouldBeEmpty();
     }
 
     [Fact]
@@ -391,8 +390,8 @@ public class WorkspaceManagerAdditionalTests : IDisposable
         var result = await _sut.ResumeSession(session.Id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBe(Guid.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBe(Guid.Empty);
 
         // Verify baseline changes were applied
         workspaceMock.Verify(w => w.ApplyDocumentChanges(It.IsAny<IReadOnlyDictionary<string, string>>()), Times.Once);

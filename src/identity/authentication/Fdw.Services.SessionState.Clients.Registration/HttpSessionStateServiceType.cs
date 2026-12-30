@@ -39,13 +39,13 @@ public sealed class HttpSessionStateServiceType : SessionStateServiceTypeBase<IG
 
             builder.Services.AddApiHttpClient(HttpClientName);
     
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
         {
             builder.Services.AddScoped<ISessionStateService, HttpSessionStateService>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

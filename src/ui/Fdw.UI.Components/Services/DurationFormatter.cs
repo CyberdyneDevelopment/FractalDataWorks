@@ -14,19 +14,20 @@ public static class DurationFormatter
     /// <summary>
     /// Formats a duration from start and end timestamps.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="start">The start time.</param>
     /// <param name="end">The end time, or null if not completed.</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A formatted duration string.</returns>
-    public static string Format(DateTimeOffset start, DateTimeOffset? end, ILogger? logger = null)
+    public static string Format<TOwner>(DateTimeOffset start, DateTimeOffset? end, ILogger<TOwner>? logger = null)
     {
         if (!end.HasValue)
         {
-            DurationFormatterLog.FormattingIncompleteRange(logger ?? NullLogger.Instance, start);
+            DurationFormatterLog<TOwner>.FormattingIncompleteRange(logger ?? NullLogger<TOwner>.Instance, start);
             return "\u2014"; // em dash
         }
 
-        DurationFormatterLog.FormattingRange(logger ?? NullLogger.Instance, start, end.Value);
+        DurationFormatterLog<TOwner>.FormattingRange(logger ?? NullLogger<TOwner>.Instance, start, end.Value);
         var duration = end.Value - start;
         return Format(duration, logger);
     }
@@ -34,17 +35,18 @@ public static class DurationFormatter
     /// <summary>
     /// Formats a <see cref="TimeSpan"/> as a human-readable string.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="duration">The duration to format.</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A formatted duration string.</returns>
-    public static string Format(TimeSpan duration, ILogger? logger = null)
+    public static string Format<TOwner>(TimeSpan duration, ILogger<TOwner>? logger = null)
     {
-        var effectiveLogger = logger ?? NullLogger.Instance;
-        DurationFormatterLog.FormattingDuration(effectiveLogger, duration);
+        var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+        DurationFormatterLog<TOwner>.FormattingDuration(effectiveLogger, duration);
 
         var result = ResolveDurationString(duration);
 
-        DurationFormatterLog.FormattedDuration(effectiveLogger, duration, result);
+        DurationFormatterLog<TOwner>.FormattedDuration(effectiveLogger, duration, result);
         return result;
     }
 

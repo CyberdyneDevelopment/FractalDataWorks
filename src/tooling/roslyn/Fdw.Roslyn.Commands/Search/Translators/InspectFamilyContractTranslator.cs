@@ -51,53 +51,50 @@ public sealed class InspectFamilyContractTranslator : RoslynCommandTranslatorBas
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<FamilyContract>>> Translate(
+    [ReturnsResultCodes(20000, 91008)]
+    public override async Task<Result<QueryResult<FamilyContract>>> Translate(
         InspectFamilyContractCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        InspectFamilyContractTranslatorLog.TranslateStart(_logger, command.TypeName);
+        InspectFamilyContractTranslatorLog<InspectFamilyContractTranslator>.TranslateStart(_logger, command.TypeName);
 
         if (string.IsNullOrEmpty(command.TypeName))
         {
-            InspectFamilyContractTranslatorLog.ValidationFailedTypeNameRequired(_logger);
-            return GenericResult<QueryResult<FamilyContract>>.Failure(
-                RoslynResultCodes.ByName("ClassNameRequired"));
+            return Failure.From(RoslynResultCodes.ByName("ClassNameRequired"), _logger);
         }
 
         var typeSymbol = await FamilyTypeResolver.Resolve(command.TypeName, solution, cancellationToken, _logger).ConfigureAwait(false);
         if (typeSymbol is null)
         {
-            InspectFamilyContractTranslatorLog.TypeNotFound(_logger, command.TypeName);
-            return GenericResult<QueryResult<FamilyContract>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"),
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetTypeSymbol"), _logger,
                 ResultDetails.Create().With("TypeName", command.TypeName));
         }
 
         var kindLabel = FamilyMemberHelpers.DescribeTypeKind(typeSymbol, _logger);
-        InspectFamilyContractTranslatorLog.TypeResolved(_logger, typeSymbol.ToDisplayString(), kindLabel, typeSymbol.IsAbstract, typeSymbol.IsSealed);
+        InspectFamilyContractTranslatorLog<InspectFamilyContractTranslator>.TypeResolved(_logger, typeSymbol.ToDisplayString(), kindLabel, typeSymbol.IsAbstract, typeSymbol.IsSealed);
 
         var members = FamilyMemberHelpers.GetDeclaredPublicMembers(typeSymbol, _logger)
             .Select(m => FamilyMemberHelpers.ToContractMember(m, _logger))
             .ToList();
-        InspectFamilyContractTranslatorLog.MembersEnumerated(_logger, members.Count);
+        InspectFamilyContractTranslatorLog<InspectFamilyContractTranslator>.MembersEnumerated(_logger, members.Count);
 
         var genericParameters = typeSymbol.TypeParameters
             .Select(p => FamilyMemberHelpers.DescribeTypeParameter(p, _logger))
             .ToList();
-        InspectFamilyContractTranslatorLog.GenericParametersEnumerated(_logger, genericParameters.Count);
+        InspectFamilyContractTranslatorLog<InspectFamilyContractTranslator>.GenericParametersEnumerated(_logger, genericParameters.Count);
 
         var baseTypes = new List<string>();
         for (var current = typeSymbol.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
             baseTypes.Add(current.ToDisplayString());
         }
-        InspectFamilyContractTranslatorLog.BaseChainWalked(_logger, baseTypes.Count);
+        InspectFamilyContractTranslatorLog<InspectFamilyContractTranslator>.BaseChainWalked(_logger, baseTypes.Count);
 
         var implementedInterfaces = typeSymbol.Interfaces
             .Select(i => i.ToDisplayString())
             .ToList();
-        InspectFamilyContractTranslatorLog.InterfacesEnumerated(_logger, implementedInterfaces.Count);
+        InspectFamilyContractTranslatorLog<InspectFamilyContractTranslator>.InterfacesEnumerated(_logger, implementedInterfaces.Count);
 
         var location = typeSymbol.Locations.FirstOrDefault(l => l.IsInSource);
         var lineSpan = location?.GetLineSpan();
@@ -121,7 +118,7 @@ public sealed class InspectFamilyContractTranslator : RoslynCommandTranslatorBas
             $"Contract for '{typeSymbol.Name}': {members.Count} member(s)",
             contract);
 
-        InspectFamilyContractTranslatorLog.TranslateSuccess(_logger, typeSymbol.Name, members.Count);
-        return GenericResult<QueryResult<FamilyContract>>.Success(result);
+        InspectFamilyContractTranslatorLog<InspectFamilyContractTranslator>.TranslateSuccess(_logger, typeSymbol.Name, members.Count);
+        return Result<QueryResult<FamilyContract>>.Succeeded(result);
     }
 }

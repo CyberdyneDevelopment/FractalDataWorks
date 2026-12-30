@@ -31,11 +31,11 @@ public sealed class PipelineStageRulesTests
         ]);
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var stage = result.Value![0];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var stage = resultValue![0];
         stage.OnFail.ShouldBe("Reject");
         stage.Checks.Select(check => (check.Name, check.Expression, check.Ordinal))
             .ShouldBe(new[] { ("Positive", "Points > 0", 1), ("HasRegion", "Region != null", 2) });
@@ -51,10 +51,10 @@ public sealed class PipelineStageRulesTests
     {
         // Act
         var result = PipelineTransformConfigurationMapper.Map(
-            [Validate(onFail: onFail, checks: [new PipelineCheck { Name = "Positive", Expression = "Points > 0" }])], NullLogger.Instance);
+            [Validate(onFail: onFail, checks: [new PipelineCheck { Name = "Positive", Expression = "Points > 0" }])], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(20001);
         result.Details!.GetValue<string>("StepName").ShouldBe("Clean");
     }
@@ -65,10 +65,10 @@ public sealed class PipelineStageRulesTests
     public void AValidateStageWithNoChecksIsRefused()
     {
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([Validate()], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([Validate()], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Details!.GetValue<string>("Reason").ShouldNotBeNull().ShouldContain("at least one check");
     }
 
@@ -79,10 +79,10 @@ public sealed class PipelineStageRulesTests
     {
         // Act
         var result = PipelineTransformConfigurationMapper.Map(
-            [Validate(checks: [new PipelineCheck { Name = "Broken", Expression = "garbage expression" }])], NullLogger.Instance);
+            [Validate(checks: [new PipelineCheck { Name = "Broken", Expression = "garbage expression" }])], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(20001);
         result.Details!.GetValue<string>("StepName").ShouldBe("Clean");
         result.Details!.GetValue<string>("Reason").ShouldNotBeNull().ShouldContain("garbage expression");
@@ -94,10 +94,10 @@ public sealed class PipelineStageRulesTests
     public void AFilterConditionThatCannotBeReadIsRefusedWhenTheStageIsMapped()
     {
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([Filter(expression: "Age >")], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([Filter(expression: "Age >")], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert: it used to be saved and then pass every record at run time
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(20001);
         result.Details!.GetValue<string>("StepName").ShouldBe("Keep");
         result.Details!.GetValue<string>("Reason").ShouldNotBeNull().ShouldContain("Age >");
@@ -112,10 +112,10 @@ public sealed class PipelineStageRulesTests
     public void AStageNameWithADotIsRefusedNamingIt(string name)
     {
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([Filter(name)], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([Filter(name)], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(20001);
         result.Details!.GetValue<string>("StepName").ShouldBe(name);
         result.Details!.GetValue<string>("Reason").ShouldNotBeNull().ShouldContain("'.'");
@@ -127,10 +127,10 @@ public sealed class PipelineStageRulesTests
     public void TwoStagesWithTheSameNameAreRefusedIgnoringCase()
     {
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([Filter("Keep"), Filter("keep", "Age < 99")], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([Filter("Keep"), Filter("keep", "Age < 99")], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Details!.GetValue<string>("StepName").ShouldBe("keep");
         result.Details!.GetValue<string>("Reason").ShouldNotBeNull().ShouldContain("more than one stage");
     }
@@ -145,10 +145,10 @@ public sealed class PipelineStageRulesTests
         request.Sort = [new PipelineSortField { Field = "Age", Direction = "Ascending" }];
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(20001);
         result.Details!.GetValue<string>("Reason").ShouldBe("'sort' is not a member of a Filter stage");
     }
@@ -163,10 +163,10 @@ public sealed class PipelineStageRulesTests
         request.FilterExpression = "Points > 0";
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Details!.GetValue<string>("Reason").ShouldBe("'filterExpression' is not a member of a Validate stage");
     }
 
@@ -181,9 +181,9 @@ public sealed class PipelineStageRulesTests
         request.Checks = [];
 
         // Act
-        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance);
+        var result = PipelineTransformConfigurationMapper.Map([request], NullLogger<PipelineStageRulesTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
     }
 }

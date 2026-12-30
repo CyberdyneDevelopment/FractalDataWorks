@@ -7,15 +7,20 @@ using Fdw.Collections.Attributes;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.Transformations;
 
 /// <summary>
-/// Applies a named timezone offset to a DateTime, DateTimeOffset, or parseable string value.
+/// Expresses a DateTime, DateTimeOffset, or parseable string value in a named time zone. A value without an offset is read in the source time zone,
+/// and is refused when none is given.
 /// </summary>
 [TypeOption(typeof(TransformationTypes), "Timezone")]
 public sealed class TimezoneFieldTransformer : FieldTransformationBase
 {
+    private static readonly ILogger<TimezoneFieldTransformer> Logger = NullLogger<TimezoneFieldTransformer>.Instance;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TimezoneFieldTransformer"/> class.
     /// </summary>
@@ -23,7 +28,7 @@ public sealed class TimezoneFieldTransformer : FieldTransformationBase
         : base(
             name: "Timezone",
             displayName: "Timezone",
-            description: "Applies a named timezone offset to a DateTime, DateTimeOffset, or parseable string value.",
+            description: "Expresses a DateTime, DateTimeOffset, or parseable string value in a named time zone. A value without an offset requires the source time zone.",
             category: "DateTime",
             supportsBatching: true,
             new OperationParameterDefinition
@@ -33,49 +38,39 @@ public sealed class TimezoneFieldTransformer : FieldTransformationBase
                 IsRequired = true,
                 DisplayName = "Timezone",
                 HelpText = "Target timezone name from TimeZoneTypes (e.g., UTC, Central, Eastern, Pacific, Mountain).",
-            })
+            },
+            SourceTimeZone.Definition)
     {
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes(21001)]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var timeZone = ResolveTimeZone(context.Parameters);
 
-        var converted = ConvertToTimeZone(input, timeZone);
-        return Task.FromResult(GenericResult<object?>.Success(converted));
+        return Task.FromResult<Result<object?>>(Moment(input, SourceTimeZone.Of(context.Parameters)) is { } moment
+            ? Result<object?>.Succeeded(TimeZoneInfo.ConvertTime(moment, timeZone))
+            : Failure.From(FieldTransformerLog<TimezoneFieldTransformer>.SourceTimeZoneRequired(Logger, Name)));
     }
 
 
 
-    private static DateTimeOffset ConvertToTimeZone(object input, TimeZoneInfo timeZone)
+    private static DateTimeOffset? Moment(object input, TimeZoneInfo? sourceZone)
     {
-        return input switch
-        {
-            DateTimeOffset dto => TimeZoneInfo.ConvertTime(dto, timeZone),
-            DateTime dt => ConvertDateTime(dt, timeZone),
-            string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
-                => TimeZoneInfo.ConvertTime(parsed, timeZone),
-            _ => throw new InvalidOperationException(
+        var source = TimeZoneSourceKinds.OfValue(input);
+        return ReferenceEquals(source, TimeZoneSourceKinds.NotFound)
+            ? throw new InvalidOperationException(
                 $"Cannot apply timezone to input of type '{input.GetType().Name}'. Expected DateTime, DateTimeOffset, or parseable string.")
-        };
-    }
-
-    private static DateTimeOffset ConvertDateTime(DateTime input, TimeZoneInfo timeZone)
-    {
-        var utcDt = input.Kind == DateTimeKind.Unspecified
-            ? DateTime.SpecifyKind(input, DateTimeKind.Utc)
-            : input.ToUniversalTime();
-        var converted = TimeZoneInfo.ConvertTimeFromUtc(utcDt, timeZone);
-        return new DateTimeOffset(converted, timeZone.GetUtcOffset(converted));
+            : source.Moment(input, sourceZone);
     }
 
     private static TimeZoneInfo ResolveTimeZone(IReadOnlyDictionary<string, string> parameters)

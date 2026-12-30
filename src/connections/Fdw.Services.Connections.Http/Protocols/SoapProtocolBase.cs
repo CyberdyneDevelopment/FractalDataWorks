@@ -17,6 +17,7 @@ using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Security;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Http.Protocols;
 
@@ -75,7 +76,10 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override async Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -83,36 +87,40 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     {
         try
         {
+            // The body holds the operation and the input, never a write's filter (FDW-10328).
+            if (RefuseUnsentWriteRows(command, container, context.LoggerFactory.CreateLogger<SoapProtocolBase>()) is { IsSuccess: false } unsent)
+                return unsent.PassUp<HttpRequestMessage>();
+
             // Step 1: Build the SOAP body content (service-specific)
             var bodyResult = await BuildSoapBody(command, container, context, cancellationToken).ConfigureAwait(false);
-            if (!bodyResult.IsSuccess)
+            if (!bodyResult.HasSucceeded(out var bodyValue))
             {
-                return bodyResult.ToNewResult<HttpRequestMessage>();
+                return bodyResult.PassUp<HttpRequestMessage>();
             }
 
             // Step 2: Wrap in SOAP envelope
-            var envelope = WrapInEnvelope(bodyResult.Value!, context);
+            var envelope = WrapInEnvelope(bodyValue!, context);
 
             // Step 3: Apply WS-Security if configured
             var securityType = (context.Configuration as HttpConnectionConfigurationBase)?.AuthenticationType;
             if (!string.IsNullOrEmpty(securityType) && !string.Equals(securityType, "None", StringComparison.OrdinalIgnoreCase))
             {
                 var securityResult = await ApplySecurity(envelope, context, cancellationToken).ConfigureAwait(false);
-                if (!securityResult.IsSuccess)
+                if (!securityResult.HasSucceeded(out var securityValue))
                 {
-                    return securityResult.ToNewResult<HttpRequestMessage>();
+                    return securityResult.PassUp<HttpRequestMessage>();
                 }
-                envelope = securityResult.Value!;
+                envelope = securityValue!;
             }
 
             // Step 4: Build HTTP request
             var endpoint = GetRequestPath(command, container, context);
-            if (!endpoint.IsSuccess)
+            if (!endpoint.HasSucceeded(out var endpointValue))
             {
-                return endpoint.ToNewResult<HttpRequestMessage>();
+                return endpoint.PassUp<HttpRequestMessage>();
             }
 
-            var request = new HttpRequestMessage(HttpMethod.Post, endpoint.Value!)
+            var request = new HttpRequestMessage(HttpMethod.Post, endpointValue!)
             {
                 Content = new StringContent(envelope.ToString(), Encoding.UTF8, DefaultContentType)
             };
@@ -124,18 +132,20 @@ public abstract class SoapProtocolBase : HttpProtocolBase
                 request.Headers.Add("SOAPAction", $"\"{soapAction}\"");
             }
 
-            return GenericResult<HttpRequestMessage>.Success(request);
+            return Result<HttpRequestMessage>.Succeeded(request);
         }
         catch (Exception ex)
         {
-            return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("SoapRequestBuildFailed"),
+            return Failure.From(
+                HttpResultCodes.ByName("SoapRequestBuildFailed"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<object?>> ProcessResponse(
+    [ReturnsResultCodeRange(20000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    public override async Task<Result<object?>> ProcessResponse(
         HttpResponseMessage response,
         IStorageContainer container,
         Type resultType,
@@ -149,10 +159,10 @@ public abstract class SoapProtocolBase : HttpProtocolBase
             // For SOAP, empty response on success status is unusual but possible
             if (response.IsSuccessStatusCode)
             {
-                return GenericResult<object?>.Success(null);
+                return Result<object?>.NoValue();
             }
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("SoapHttpError"),
+            return Failure.From(
+                HttpResultCodes.ByName("SoapHttpError"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create()
                     .With("StatusCode", (int)response.StatusCode)
                     .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase));
@@ -165,23 +175,23 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         }
         catch (Exception ex)
         {
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("SoapResponseParseFailed"),
+            return Failure.From(
+                HttpResultCodes.ByName("SoapResponseParseFailed"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 
         // Check for SOAP fault (can occur even with HTTP 200)
-        var faultResult = CheckForSoapFault(doc);
+        var faultResult = CheckForSoapFault(doc, context.LoggerFactory.CreateLogger<SoapProtocolBase>());
         if (!faultResult.IsSuccess)
         {
-            return faultResult.ToNewResult<object?>();
+            return faultResult.PassUp<object?>();
         }
 
         // Extract body element
         var body = ExtractSoapBody(doc);
         if (body is null)
         {
-            return GenericResult<object?>.Failure(HttpResultCodes.ByName("SoapMissingBody"));
+            return Failure.From(HttpResultCodes.ByName("SoapMissingBody"), context.LoggerFactory.CreateLogger<SoapProtocolBase>());
         }
 
         // Delegate to virtual method for service-specific extraction
@@ -194,7 +204,8 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     /// Builds the SOAP body content for the request.
     /// </summary>
     /// <remarks>
-    /// Override this method to build service-specific body content.
+    /// Override this method to build service-specific body content. One that puts a write's filter in the body also overrides
+    /// <see cref="HttpProtocolBase.SendsWriteRows"/>; until it does, a write with a filter is refused before this is called.
     /// For example, ERCOT would build its RequestMessage XML here.
     /// </remarks>
     /// <param name="command">The data command being translated.</param>
@@ -202,7 +213,10 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     /// <param name="context">The protocol context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The body content as an XElement.</returns>
-    protected virtual Task<IGenericResult<XElement>> BuildSoapBody(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Task<Result<XElement>> BuildSoapBody(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -212,8 +226,8 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         // build: the command type is not a SOAP operation (FDW-3580).
         if (command.Metadata.GetValueOrDefault("Operation") is not string { Length: > 0 } operationName)
         {
-            return Task.FromResult(GenericResult<XElement>.Failure(
-                HttpResultCodes.ByName("SoapOperationMissing"),
+            return Task.FromResult<Result<XElement>>(Failure.From(
+                HttpResultCodes.ByName("SoapOperationMissing"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("CommandType", command.CommandType)));
         }
 
@@ -227,7 +241,7 @@ public abstract class SoapProtocolBase : HttpProtocolBase
             body.Add(new XElement("Data", RequestInput(command, commandWithInput)!.ToString()));
         }
 
-        return Task.FromResult(GenericResult<XElement>.Success(body));
+        return Task.FromResult(Result<XElement>.Succeeded(body));
     }
 
     /// <summary>
@@ -266,7 +280,10 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     /// <param name="context">The protocol context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The extracted result.</returns>
-    protected virtual Task<IGenericResult<object?>> ExtractResultFromBody(
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    protected virtual Task<Result<object?>> ExtractResultFromBody(
         XElement body,
         Type resultType,
         HttpProtocolContext context,
@@ -275,23 +292,23 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         // Default: return body as string if that's the expected type
         if (resultType == typeof(string))
         {
-            return Task.FromResult(GenericResult<object?>.Success(body.ToString()));
+            return Task.FromResult(Result<object?>.Succeeded(body.ToString()));
         }
 
         if (resultType == typeof(XElement))
         {
-            return Task.FromResult(GenericResult<object?>.Success(body));
+            return Task.FromResult(Result<object?>.Succeeded(body));
         }
 
         // For other types, try to deserialize the first child element
         var firstChild = body.Elements().FirstOrDefault();
         if (firstChild is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         // Return as string for now - full implementation would use XML serialization
-        return Task.FromResult(GenericResult<object?>.Success(firstChild.ToString()));
+        return Task.FromResult(Result<object?>.Succeeded(firstChild.ToString()));
     }
 
     #endregion
@@ -323,14 +340,19 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     /// <summary>
     /// Checks for SOAP fault in the response.
     /// </summary>
-    protected virtual IGenericResult CheckForSoapFault(XDocument doc)
+    /// <param name="doc">The response envelope.</param>
+    /// <param name="logger">The logger a fault is written to.</param>
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    protected virtual Result CheckForSoapFault(XDocument doc, ILogger logger)
     {
         var body = doc.Root?.Element(Version.EnvelopeNamespace + "Body");
         var fault = body?.Element(Version.EnvelopeNamespace + "Fault");
 
         if (fault is null)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         // Why read by version: SOAP 1.1 and 1.2 shape a fault differently, and this protocol speaks one of them, so
@@ -340,8 +362,8 @@ public abstract class SoapProtocolBase : HttpProtocolBase
             ? (fault.Element("faultcode")?.Value, fault.Element("faultstring")?.Value)
             : (fault.Element(ns + "Code")?.Element(ns + "Value")?.Value, fault.Element(ns + "Reason")?.Element(ns + "Text")?.Value);
 
-        return GenericResult.Failure(
-            HttpResultCodes.ByName("SoapFault"),
+        return Failure.From(
+            HttpResultCodes.ByName("SoapFault"), logger,
             ResultDetails.Create()
                 .With("FaultCode", faultCode ?? HttpPlaceholders.NoFaultCode)
                 .With("FaultString", faultString ?? HttpPlaceholders.NoFaultString));
@@ -350,7 +372,10 @@ public abstract class SoapProtocolBase : HttpProtocolBase
     /// <summary>
     /// Applies WS-Security to the SOAP envelope.
     /// </summary>
-    protected virtual async Task<IGenericResult<XDocument>> ApplySecurity(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual async Task<Result<XDocument>> ApplySecurity(
         XDocument envelope,
         HttpProtocolContext context,
         CancellationToken cancellationToken)
@@ -358,14 +383,14 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         var securityType = (context.Configuration as HttpConnectionConfigurationBase)?.AuthenticationType;
         if (string.IsNullOrEmpty(securityType))
         {
-            return GenericResult<XDocument>.Success(envelope);
+            return Result<XDocument>.Succeeded(envelope);
         }
 
         var processor = SoapSecurityProcessors.ByName(securityType);
         if (processor == SoapSecurityProcessors.NotFound)
         {
-            return GenericResult<XDocument>.Failure(
-                HttpResultCodes.ByName("UnknownSecurityType"),
+            return Failure.From(
+                HttpResultCodes.ByName("UnknownSecurityType"), context.LoggerFactory.CreateLogger<SoapProtocolBase>(),
                 ResultDetails.Create().With("SecurityType", securityType));
         }
 
@@ -380,6 +405,9 @@ public abstract class SoapProtocolBase : HttpProtocolBase
         => FormatRowReaders.Has(container);
 
     /// <inheritdoc />
-    protected override IGenericResult<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
         => FormatRowReaders.Create(container, content);
 }

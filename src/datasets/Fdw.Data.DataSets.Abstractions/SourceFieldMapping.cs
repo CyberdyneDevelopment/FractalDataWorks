@@ -9,7 +9,7 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// <remarks>
 /// Why: This type exists in Abstractions (netstandard2.0) so that <see cref="DataSetSourceMapperContext"/>
 /// and <see cref="DataSetSourceMapperTypeBase"/> can reference field mappings without depending on the
-/// full <c>DataSetFieldMappingConfiguration</c> class in the net10.0 DataSets project.
+/// full <c>DataSetFieldMappingConfiguration</c> class in the net11.0 DataSets project.
 /// Callers convert from <c>DataSetFieldMappingConfiguration</c> to this type when building the context.
 /// </remarks>
 public sealed class SourceFieldMapping

@@ -1,0 +1,6 @@
+<Project>
+  <!-- FDW-9054: empty on purpose. A consumer outside FDW states its package version on the reference, as the probe does. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

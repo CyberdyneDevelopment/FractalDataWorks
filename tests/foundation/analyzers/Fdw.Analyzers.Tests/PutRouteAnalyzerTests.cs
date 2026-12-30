@@ -6,8 +6,7 @@ using Xunit;
 namespace Fdw.Analyzers.Tests;
 
 /// <summary>
-/// FDW058 (FDW-4125): an endpoint never declares PUT. Mike, 2026-11-05: "we always always always use post and patch
-/// definitely not put".
+/// FDW058 (FDW-4125): an endpoint never declares PUT: POST and PATCH only.
 /// </summary>
 public class PutRouteAnalyzerTests
 {

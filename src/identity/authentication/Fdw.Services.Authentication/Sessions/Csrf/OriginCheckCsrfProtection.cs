@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Sessions;
@@ -31,17 +32,16 @@ public sealed class OriginCheckCsrfProtection : SessionCsrfProtectionBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(61503)]
+    public override Result ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-
         if (configuration.CsrfHeaderName is not null)
-            return GenericResult.Failure(SessionLog.SessionServiceInvalid(
-                logger, configuration.Name, "CsrfHeaderName is set, but OriginCheck reads no header; set it only for SynchronizerToken"));
+            return Failure.From(SessionLog<OriginCheckCsrfProtection>.SessionServiceInvalid(
+                logger.ForOwner<OriginCheckCsrfProtection>(), configuration.Name, "CsrfHeaderName is set, but OriginCheck reads no header; set it only for SynchronizerToken"));
 
         if (configuration.AllowedOrigins is not { } allowed || Origins(allowed) is not { Length: > 0 } origins)
-            return GenericResult.Failure(SessionLog.SessionServiceInvalid(
-                logger, configuration.Name, "OriginCheck lists no AllowedOrigins; name every origin the browser app is served from"));
+            return Failure.From(SessionLog<OriginCheckCsrfProtection>.SessionServiceInvalid(
+                logger.ForOwner<OriginCheckCsrfProtection>(), configuration.Name, "OriginCheck lists no AllowedOrigins; name every origin the browser app is served from"));
 
         // An origin is scheme, host and optional port -- no path, no trailing slash. Anything else
         // can never equal what a browser sends, so the row would refuse every write it meant to allow.
@@ -50,34 +50,33 @@ public sealed class OriginCheckCsrfProtection : SessionCsrfProtectionBase
             || (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal) && !string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal))
             || !string.Equals(uri.GetLeftPart(UriPartial.Authority), o, StringComparison.Ordinal));
         return malformed is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(SessionLog.SessionServiceInvalid(
-                logger, configuration.Name, $"'{malformed}' in AllowedOrigins is not an origin (scheme://host[:port], nothing after it)"));
+            ? Result.Succeeded()
+            : Failure.From(SessionLog<OriginCheckCsrfProtection>.SessionServiceInvalid(
+                logger.ForOwner<OriginCheckCsrfProtection>(), configuration.Name, $"'{malformed}' in AllowedOrigins is not an origin (scheme://host[:port], nothing after it)"));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult> Verify(
+    [ReturnsResultCodes(51504, 61503)]
+    [ReturnsResultCodeRange(101505, 101506)]
+    public override Task<Result> Verify(
         HttpRequest request, SessionRecord session, ISessionAuthenticationConfiguration configuration, ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(configuration);
-
         var origin = request.Headers.Origin.ToString();
         if (origin.Length == 0)
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.CsrfRefused(
-                logger, Name, request.Method, request.Path, configuration.Name, "the request names no Origin")));
+            return Task.FromResult<Result>(Failure.From(SessionLog<OriginCheckCsrfProtection>.OriginMissing(
+                logger.ForOwner<OriginCheckCsrfProtection>(), Name, request.Method, request.Path, configuration.Name)));
 
         if (configuration.AllowedOrigins is not { } allowed)
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.SessionServiceInvalid(
-                logger, configuration.Name, "OriginCheck lists no AllowedOrigins; name every origin the browser app is served from")));
+            return Task.FromResult<Result>(Failure.From(SessionLog<OriginCheckCsrfProtection>.SessionServiceInvalid(
+                logger.ForOwner<OriginCheckCsrfProtection>(), configuration.Name, "OriginCheck lists no AllowedOrigins; name every origin the browser app is served from")));
 
         if (!Origins(allowed).Contains(origin, StringComparer.Ordinal))
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(SessionLog.CsrfRefused(
-                logger, Name, request.Method, request.Path, configuration.Name, $"Origin '{origin}' is not listed")));
+            return Task.FromResult<Result>(Failure.From(SessionLog<OriginCheckCsrfProtection>.OriginNotListed(
+                logger.ForOwner<OriginCheckCsrfProtection>(), Name, request.Method, request.Path, configuration.Name, origin)));
 
-        SessionLog.CsrfPassed(logger, Name, request.Method, request.Path, configuration.Name);
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        SessionLog<OriginCheckCsrfProtection>.CsrfPassed(logger.ForOwner<OriginCheckCsrfProtection>(), Name, request.Method, request.Path, configuration.Name);
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 
     private static string[] Origins(string allowedOrigins)

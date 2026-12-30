@@ -29,7 +29,9 @@ public sealed class ProfileApiClient : ApiClientBase
     /// <param name="dataSetName">The DataSet name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the data profile.</returns>
-    public Task<IGenericResult<DataProfilePayload>> GetProfile(string dataSetName, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<DataProfilePayload>> GetProfile(string dataSetName, CancellationToken ct = default)
         => Get<DataProfilePayload>($"datasets/{dataSetName}/profile", ct);
 
     /// <summary>
@@ -38,6 +40,8 @@ public sealed class ProfileApiClient : ApiClientBase
     /// <param name="dataSetName">The DataSet name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the generated data profile.</returns>
-    public Task<IGenericResult<DataProfilePayload>> RunProfile(string dataSetName, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<DataProfilePayload>> RunProfile(string dataSetName, CancellationToken ct = default)
         => PostWithResponse<DataProfilePayload>($"datasets/{dataSetName}/profile", ct);
 }

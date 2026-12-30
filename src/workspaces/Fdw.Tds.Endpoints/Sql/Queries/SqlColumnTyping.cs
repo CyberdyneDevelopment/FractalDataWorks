@@ -4,6 +4,8 @@ using System.Linq;
 using Fdw.Protocols.Tds;
 using Fdw.Protocols.Tds.Types;
 using Fdw.Results;
+using Fdw.Tds.Endpoints.Hosting;
+using Fdw.Tds.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Tds.Endpoints.Sql.Queries;
@@ -36,18 +38,17 @@ public static class SqlColumnTyping
 
     /// <summary>Describes a table column as its source declares it, before any row is read.</summary>
     /// <param name="column">The column.</param>
-    /// <param name="logger">The logger a refusal is recorded through.</param>
-    /// <returns>The column type, or the refusal for a type with no SQL Server equivalent.</returns>
-    public static IGenericResult<TdsColumnType> Declared(SqlTableColumn column, ILogger logger)
+    /// <param name="logger">The logger.</param>
+    /// <returns>The column type; null for a declared type with no SQL Server equivalent, whose column is typed from its values.</returns>
+    public static TdsColumnType? Declared(SqlTableColumn column, ILogger<TdsListener> logger)
     {
-        ArgumentNullException.ThrowIfNull(column);
         if (column.ClrType is not { } clr || !SqlDataTypes.ForClrType(clr, out var dataType))
         {
-            return SqlRefusal.Refuse<TdsColumnType>(new SqlServerMessage(50000, 2, 16,
-                $"Column '{column.Name}' declares type '{column.DeclaredTypeName}', which has no SQL Server type here.", 1), logger);
+            TdsEndpointLog<TdsListener>.ColumnTypeNotMapped(logger, column.Name, column.DeclaredTypeName);
+            return null;
         }
 
-        return GenericResult<TdsColumnType>.Success(new TdsColumnType(dataType, Length(dataType, column.MaxLength), 0, Scale(dataType)));
+        return new TdsColumnType(dataType, Length(dataType, column.MaxLength), 0, Scale(dataType));
     }
 
     /// <summary>Settles a result column's type from what its source declares and the values it returns.</summary>
@@ -55,17 +56,16 @@ public static class SqlColumnTyping
     /// <param name="values">Every value the column returns.</param>
     /// <param name="logger">The logger a refusal is recorded through.</param>
     /// <returns>The column type, or the refusal.</returns>
-    public static IGenericResult<TdsColumnType> Settle(SqlOutputColumn column, IEnumerable<object?> values, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<TdsColumnType> Settle(SqlOutputColumn column, IEnumerable<object?> values, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(column);
-        ArgumentNullException.ThrowIfNull(values);
         var present = values.Where(v => v is not null).Select(v => v!).ToList();
 
         if (column.Declared is { } declared)
-            return declared.DataType.HasPrecision && declared.Precision == 0 ? Decimal(column, present, logger) : GenericResult<TdsColumnType>.Success(declared);
+            return declared.DataType.HasPrecision && declared.Precision == 0 ? Decimal(column, present, logger) : Result<TdsColumnType>.Succeeded(declared);
 
         if (present.Count == 0)
-            return GenericResult<TdsColumnType>.Success(new TdsColumnType(SqlDataTypes.ByName("Int"), 0, 0, 0));
+            return Result<TdsColumnType>.Succeeded(new TdsColumnType(SqlDataTypes.ByName("Int"), 0, 0, 0));
 
         if (!SqlDataTypes.ForClrType(present[0].GetType(), out var dataType))
         {
@@ -75,7 +75,7 @@ public static class SqlColumnTyping
 
         return dataType.HasPrecision
             ? Decimal(column, present, logger)
-            : GenericResult<TdsColumnType>.Success(new TdsColumnType(dataType, Measured(dataType, present), 0, Scale(dataType)));
+            : Result<TdsColumnType>.Succeeded(new TdsColumnType(dataType, Measured(dataType, present), 0, Scale(dataType)));
     }
 
     private static int Length(ISqlDataType dataType, int? declared)
@@ -101,11 +101,12 @@ public static class SqlColumnTyping
         return longest > limit ? TdsColumnType.Max : Math.Max(longest, 1);
     }
 
-    private static IGenericResult<TdsColumnType> Decimal(SqlOutputColumn column, IReadOnlyList<object> values, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    private static Result<TdsColumnType> Decimal(SqlOutputColumn column, IReadOnlyList<object> values, ILogger logger)
     {
         var facets = DecimalFacets.Of(values);
         return facets.Precision <= SqlDecimalType.MaxPrecision
-            ? GenericResult<TdsColumnType>.Success(new TdsColumnType(SqlDataTypes.ByName("Decimal"), 0, facets.Precision, facets.Scale))
+            ? Result<TdsColumnType>.Succeeded(new TdsColumnType(SqlDataTypes.ByName("Decimal"), 0, facets.Precision, facets.Scale))
             : SqlRefusal.Refuse<TdsColumnType>(new SqlServerMessage(50000, 4, 16,
                 $"Column '{column.Name}' returns decimals spanning {facets.Precision} digits, more than SQL Server's 38.", 1), logger);
     }

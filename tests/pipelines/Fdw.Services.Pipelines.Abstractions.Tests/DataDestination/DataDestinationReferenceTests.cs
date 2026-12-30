@@ -5,7 +5,6 @@ using Xunit;
 
 namespace Fdw.Services.Pipelines.Abstractions.Tests.DataDestination;
 
-[Collection(nameof(PipelinesTestCollection))]
 public class DataDestinationReferenceTests
 {
     [Fact]

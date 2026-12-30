@@ -43,7 +43,7 @@ internal sealed class CatalogSearch
     private readonly ICalculationConfigurationProvider _calculations;
     private readonly ITransformationConfigurationProvider _transformations;
     private readonly Dictionary<string, IRankedSearch> _searches;
-    private readonly ILogger _logger;
+    private readonly ILogger<SearchCatalogEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="CatalogSearch"/> class.</summary>
     /// <param name="dataSets">Supplies the data sets.</param>
@@ -61,7 +61,7 @@ internal sealed class CatalogSearch
         ICalculationConfigurationProvider calculations,
         ITransformationConfigurationProvider transformations,
         IEnumerable<IRankedSearch> searches,
-        ILogger? logger)
+        ILogger<SearchCatalogEndpointBase>? logger)
     {
         _dataSets = dataSets;
         _dataStores = dataStores;
@@ -69,7 +69,7 @@ internal sealed class CatalogSearch
         _calculations = calculations;
         _transformations = transformations;
         _searches = searches.ToDictionary(search => search.Kind, StringComparer.Ordinal);
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<SearchCatalogEndpointBase>.Instance;
         foreach (var kind in _searches.Keys.Where(kind => !RankedKinds.Contains(kind, StringComparer.Ordinal)))
         {
             throw new ArgumentException($"'{kind}' is not a kind the catalog searches at the store; they are {string.Join(", ", RankedKinds)}", nameof(searches));
@@ -83,13 +83,15 @@ internal sealed class CatalogSearch
     /// <param name="take">How many matches to return.</param>
     /// <param name="cancellationToken">Cancels the search.</param>
     /// <returns>The page, or the failure of the first read that could not be answered.</returns>
-    internal async Task<IGenericResult<CatalogSearchResponse>> Run(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<CatalogSearchResponse>> Run(
         CatalogKindSet kinds, string text, int skip, int take, CancellationToken cancellationToken)
     {
         var sources = Sources(kinds, skip + take);
-        if (sources.IsFailure)
+        if (!sources.HasSucceeded(out var sourcesValue))
         {
-            return sources.ToNewResult<CatalogSearchResponse>();
+            return sources.PassUp<CatalogSearchResponse>();
         }
 
         var candidates = new List<CatalogCandidate>();
@@ -97,12 +99,12 @@ internal sealed class CatalogSearch
         foreach (var read in Reads(kinds))
         {
             var found = await read(cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure)
+            if (!found.HasSucceeded(out var foundValue))
             {
-                return found.ToNewResult<CatalogSearchResponse>();
+                return found.PassUp<CatalogSearchResponse>();
             }
 
-            foreach (var entry in found.Value!)
+            foreach (var entry in foundValue!)
             {
                 var rank = SearchRank.Of(entry.Name, entry.Description, text);
                 if (rank != SearchRank.NoMatch)
@@ -113,16 +115,16 @@ internal sealed class CatalogSearch
             }
         }
 
-        foreach (var source in sources.Value!)
+        foreach (var source in sourcesValue!)
         {
             var found = await source.Search(text, skip + take, cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure)
+            if (!found.HasSucceeded(out var foundValue))
             {
-                return found.ToNewResult<CatalogSearchResponse>();
+                return found.PassUp<CatalogSearchResponse>();
             }
 
-            total += found.Value!.Matches;
-            candidates.AddRange(found.Value.Hits.Select((hit, order) =>
+            total += foundValue!.Matches;
+            candidates.AddRange(foundValue.Hits.Select((hit, order) =>
                 new CatalogCandidate(hit.Rank, source.Kind, hit.Name, string.Empty, order, null, source, hit)));
         }
 
@@ -136,15 +138,15 @@ internal sealed class CatalogSearch
             .Take(take)
             .ToList();
         var items = await Place(page, cancellationToken).ConfigureAwait(false);
-        if (items.IsFailure)
+        if (!items.HasSucceeded(out var itemsValue))
         {
-            return items.ToNewResult<CatalogSearchResponse>();
+            return items.PassUp<CatalogSearchResponse>();
         }
 
-        CatalogSearchLog.Searched(_logger, text, kinds.Names.Count, total);
-        return GenericResult<CatalogSearchResponse>.Success(new CatalogSearchResponse
+        CatalogSearchLog<SearchCatalogEndpointBase>.Searched(_logger, text, kinds.Names.Count, total);
+        return Result<CatalogSearchResponse>.Succeeded(new CatalogSearchResponse
         {
-            Items = items.Value!,
+            Items = itemsValue!,
             Skip = skip,
             Take = take,
             Total = total,
@@ -155,47 +157,50 @@ internal sealed class CatalogSearch
 
     // The searches of the stored kinds that were asked for. A kind with no search, or one that reads fewer matches than the page needs, is a
     // mistake of the host and fails the search rather than leaving the kind out.
-    private IGenericResult<List<IRankedSearch>> Sources(CatalogKindSet kinds, int window)
+    [ReturnsResultCodes(21643, 61642)]
+    private Result<List<IRankedSearch>> Sources(CatalogKindSet kinds, int window)
     {
         var sources = new List<IRankedSearch>();
         foreach (var kind in RankedKinds.Where(kinds.Wants))
         {
             if (!_searches.TryGetValue(kind, out var source))
             {
-                return GenericResult<List<IRankedSearch>>.Failure(CatalogSearchLog.NoSourceForKind(_logger, kind));
+                return Failure.From(CatalogSearchLog<SearchCatalogEndpointBase>.NoSourceForKind(_logger, kind));
             }
 
             if (window > source.MaxWindow)
             {
-                return GenericResult<List<IRankedSearch>>.Failure(CatalogSearchLog.WindowPastSource(_logger, kind, window, source.MaxWindow));
+                return Failure.From(CatalogSearchLog<SearchCatalogEndpointBase>.WindowPastSource(_logger, kind, window, source.MaxWindow));
             }
 
             sources.Add(source);
         }
 
-        return GenericResult<List<IRankedSearch>>.Success(sources);
+        return Result<List<IRankedSearch>>.Succeeded(sources);
     }
 
     // Names where the hits of a page sit, one question to each source for the hits it found, then makes the entries in the page's order.
-    private static async Task<IGenericResult<List<CatalogEntryDto>>> Place(List<CatalogCandidate> page, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<List<CatalogEntryDto>>> Place(List<CatalogCandidate> page, CancellationToken cancellationToken)
     {
         var placed = new Dictionary<SearchHit, SearchHit>(ReferenceEqualityComparer.Instance);
         foreach (var group in page.Where(candidate => candidate.Hit is not null).GroupBy(candidate => candidate.Source!))
         {
             var hits = group.Select(candidate => candidate.Hit!).ToList();
             var located = await group.Key.Place(hits, cancellationToken).ConfigureAwait(false);
-            if (located.IsFailure)
+            if (!located.HasSucceeded(out var locatedValue))
             {
-                return located.ToNewResult<List<CatalogEntryDto>>();
+                return located.PassUp<List<CatalogEntryDto>>();
             }
 
             // The answer keeps the order of the hits and leaves out the ones whose parents the caller cannot read.
             var next = 0;
             foreach (var hit in hits)
             {
-                if (next < located.Value!.Count && Same(hit, located.Value[next]))
+                if (next < locatedValue!.Count && Same(hit, locatedValue[next]))
                 {
-                    placed[hit] = located.Value[next++];
+                    placed[hit] = locatedValue[next++];
                 }
             }
         }
@@ -213,7 +218,7 @@ internal sealed class CatalogSearch
             }
         }
 
-        return GenericResult<List<CatalogEntryDto>>.Success(entries);
+        return Result<List<CatalogEntryDto>>.Succeeded(entries);
     }
 
     private static bool Same(SearchHit hit, SearchHit placed) =>
@@ -231,7 +236,7 @@ internal sealed class CatalogSearch
     };
 
     // One read per provider, and only for a provider that serves a kind that was asked for.
-    private IEnumerable<Func<CancellationToken, Task<IGenericResult<List<CatalogEntryDto>>>>> Reads(CatalogKindSet kinds)
+    private IEnumerable<Func<CancellationToken, Task<Result<List<CatalogEntryDto>>>>> Reads(CatalogKindSet kinds)
     {
         if (kinds.Wants(CatalogKinds.DataSet))
             yield return ct => DataSetEntries.Read(_dataSets, ct);

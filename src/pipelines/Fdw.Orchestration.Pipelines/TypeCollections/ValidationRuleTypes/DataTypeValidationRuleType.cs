@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 using Fdw.Orchestration.Pipelines.Results;
+using Fdw.Orchestration.Pipelines.TypeCollections.ValidationData;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using ValidationRuleTypesCollection = Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions.ValidationRuleTypes;
 
 namespace Fdw.Orchestration.Pipelines.TypeCollections.ValidationRuleTypes;
@@ -32,18 +34,20 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodes(21000)]
+    public override Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
 
         if (!parameters.TryGetValue("DataType", out var dataTypeObj) || dataTypeObj is not string dataType)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("DataTypeParameterRequired")));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Failure.From(PipelineResultCodes.ByName("DataTypeParameterRequired"), logger));
         }
 
         foreach (var field in fields)
@@ -60,13 +64,12 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
 
         if (errors.Count > 0)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Success(
-                    ValidationRuleResult.Failure("DataType validation failed", errors)));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Failure("DataType validation failed", errors)));
         }
 
-        return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Success(ValidationRuleResult.Success()));
+        return Task.FromResult<Result<ValidationRuleResult>>(
+            Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Success()));
     }
 
     private static bool ValidateDataType(object value, string dataType)
@@ -75,17 +78,6 @@ public sealed class DataTypeValidationRuleType : ValidationRuleTypeBase
         if (stringValue == null)
             return false;
 
-        return dataType.ToUpperInvariant() switch
-        {
-            "INT" or "INT32" or "INTEGER" => int.TryParse(stringValue, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _),
-            "LONG" or "INT64" => long.TryParse(stringValue, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _),
-            "DECIMAL" or "NUMERIC" => decimal.TryParse(stringValue, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out _),
-            "DOUBLE" or "FLOAT" => double.TryParse(stringValue, System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out _),
-            "BOOL" or "BOOLEAN" => bool.TryParse(stringValue, out _),
-            "DATE" or "DATETIME" => DateTime.TryParse(stringValue, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _),
-            "GUID" or "UUID" => Guid.TryParse(stringValue, out _),
-            "STRING" or "TEXT" => true,
-            _ => false
-        };
+        return ValidationDataKinds.ByWord(dataType) is { } kind && kind.Accepts(stringValue);
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
@@ -36,31 +37,23 @@ public class ResultHttpStatusMapperTests
         return context;
     }
 
-    private static IGenericResult CreateFailureWithCode(int id, string code)
+    // Why real failures and no stand-ins (FDW-8212): a result is a union, a value type no mock can stand in for. A code states the message
+    // Failure.From builds from it, and may state a text for the caller.
+    private static IResultCode Code(int id, string code, string? clientMessage = null)
     {
         var mockCode = new Mock<IResultCode>();
         mockCode.Setup(c => c.Id).Returns(id);
         mockCode.Setup(c => c.Code).Returns(code);
-
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsSuccess).Returns(false);
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns(mockCode.Object);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode>());
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage>());
-        return mockResult.Object;
+        mockCode.Setup(c => c.Domain).Returns("TEST");
+        mockCode.Setup(c => c.FormatMessage(It.IsAny<IResultDetails?>())).Returns("failure " + code);
+        mockCode.Setup(c => c.FormatClientMessage(It.IsAny<IResultDetails?>())).Returns(clientMessage);
+        return mockCode.Object;
     }
 
-    private static IGenericResult CreateFailureWithNoCode()
-    {
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsSuccess).Returns(false);
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns((IResultCode?)null);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode>());
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage>());
-        return mockResult.Object;
-    }
+    private static Failure CreateFailureWithCode(int id, string code) => Failure.From(Code(id, code));
+
+    // A failure whose message carries no code at all.
+    private static Failure CreateFailureWithNoCode() => Failure.From(new GenericMessage("the failure carries no code"));
 
     #region Category -> Status Code Mapping
 
@@ -96,7 +89,8 @@ public class ResultHttpStatusMapperTests
     [Trait("Category", "Api")]
     public void MapLegacyUncategorizedCodeReturns500()
     {
-        // Arrange -- a code whose number is below the 10000 category band
+        // Arrange -- a code whose number is below the 10000 category band. On 2.0 Failure.From refuses it when the failure is made
+        // (FailureGivenNonFailureNumber), and that failure answers 500 as the 1.x uncategorized code did.
         var result = CreateFailureWithCode(LegacyCode, "MSSQL_LEGACY");
         var context = CreateHttpContext();
 
@@ -232,25 +226,18 @@ public class ResultHttpStatusMapperTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
-    public void MapUsesCodeChainWhenPrimaryCodeNull()
+    public void MapAnswersTheCategoryOfACodeChainedOverAMessageFailure()
     {
-        // Arrange -- no primary Code, but CodeChain has a categorized code
-        var mockChainCode = new Mock<IResultCode>();
-        mockChainCode.Setup(c => c.Id).Returns(ConflictCode);
-        mockChainCode.Setup(c => c.Code).Returns("TEST-CONFLICT");
-
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns((IResultCode?)null);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode> { mockChainCode.Object });
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage>());
+        // Arrange -- 2.0 (FDW-8212): a failure with no code of its own and a code further down its chain cannot be built, because Chain
+        // puts the code on the outside. The 1.x case's counterpart: a failure built from a message with no code, chained under a code.
+        var result = Failure.From(new GenericMessage("the failure carries no code")).Chain(Code(ConflictCode, "TEST-CONFLICT"));
 
         var context = CreateHttpContext();
 
         // Act
-        var (statusCode, _) = ResultHttpStatusMapper.Map(mockResult.Object, context);
+        var (statusCode, _) = ResultHttpStatusMapper.Map(result, context);
 
-        // Assert -- should find the code in the chain and map to its category (409)
+        // Assert -- the chained code's category answers (409)
         statusCode.ShouldBe(409);
     }
 
@@ -260,19 +247,12 @@ public class ResultHttpStatusMapperTests
     public void MapMessageOnlyInternalCodeReturns500()
     {
         // Arrange -- no primary Code, no CodeChain; only a message code in the Internal category
-        var mockMessage = new Mock<IGenericMessage>();
-        mockMessage.Setup(m => m.Code).Returns("TEST-90001");
-
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns((IResultCode?)null);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode>());
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage> { mockMessage.Object });
+        var result = Failure.From(new GenericMessage(MessageSeverity.Error, "the failure's only message", "TEST-90001"));
 
         var context = CreateHttpContext();
 
         // Act
-        var (statusCode, _) = ResultHttpStatusMapper.Map(mockResult.Object, context);
+        var (statusCode, _) = ResultHttpStatusMapper.Map(result, context);
 
         // Assert -- the message code's number is category 9 (Internal) -> 500
         statusCode.ShouldBe(500);
@@ -283,19 +263,12 @@ public class ResultHttpStatusMapperTests
     [Trait("Category", "Api")]
     public void MapMessageOnlyNotFoundCodeReturns404()
     {
-        // Arrange -- GenericResult.Failure(message) leaves Code null; the [MessageLogging] message
+        // Arrange -- Failure.From(message) leaves Code null; the [MessageLogging] message
         // carries "PREFIX-NNNNN", whose number encodes the category (FDW-888)
-        var mockMessage = new Mock<IGenericMessage>();
-        mockMessage.Setup(m => m.Code).Returns("DATAENDPOINTS-31550");
-
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns((IResultCode?)null);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode>());
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage> { mockMessage.Object });
+        var result = Failure.From(new GenericMessage(MessageSeverity.Error, "the failure's only message", "DATAENDPOINTS-31550"));
 
         // Act
-        var (statusCode, response) = ResultHttpStatusMapper.Map(mockResult.Object, CreateHttpContext());
+        var (statusCode, response) = ResultHttpStatusMapper.Map(result, CreateHttpContext());
 
         // Assert
         statusCode.ShouldBe(404);
@@ -307,18 +280,12 @@ public class ResultHttpStatusMapperTests
     [Trait("Category", "Api")]
     public void MapMessageOnlyProgressCodeNeverAnswersSuccess()
     {
-        // Arrange -- a failure whose only message is a progress code (category 1)
-        var mockMessage = new Mock<IGenericMessage>();
-        mockMessage.Setup(m => m.Code).Returns("DATAENDPOINTS-11550");
-
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns((IResultCode?)null);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode>());
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage> { mockMessage.Object });
+        // Arrange -- a failure whose only message is a progress code (category 1). On 2.0 Failure.From refuses a number below 20000
+        // (FailureGivenNonFailureNumber), so the failure is never read as a progress.
+        var result = Failure.From(new GenericMessage(MessageSeverity.Error, "the failure's only message", "DATAENDPOINTS-11550"));
 
         // Act
-        var (statusCode, _) = ResultHttpStatusMapper.Map(mockResult.Object, CreateHttpContext());
+        var (statusCode, _) = ResultHttpStatusMapper.Map(result, CreateHttpContext());
 
         // Assert -- progress codes are never read as a status; the failure stays a 500
         statusCode.ShouldBe(500);
@@ -327,21 +294,7 @@ public class ResultHttpStatusMapperTests
     #endregion
     #region Reasons written for the caller (FDW-1046, every category since FDW-1566)
 
-    private static IGenericResult CreateFailureWithClientMessage(int id, string? clientMessage)
-    {
-        var mockCode = new Mock<IResultCode>();
-        mockCode.Setup(c => c.Id).Returns(id);
-        mockCode.Setup(c => c.Code).Returns($"TEST-{id}");
-        mockCode.Setup(c => c.FormatClientMessage(It.IsAny<IResultDetails?>())).Returns(clientMessage);
-
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsSuccess).Returns(false);
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns(mockCode.Object);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode>());
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage>());
-        return mockResult.Object;
-    }
+    private static Failure CreateFailureWithClientMessage(int id, string? clientMessage) => Failure.From(Code(id, $"TEST-{id}", clientMessage));
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -370,7 +323,7 @@ public class ResultHttpStatusMapperTests
         response.Detail.ShouldBe("The request was invalid");
     }
 
-    // A refusal says why in every category (Mike, 2026-10-16, FDW-1566): a code that formats a client message wrote that
+    // A refusal says why in every category (FDW-1566): a code that formats a client message wrote that
     // text for the caller, so it is the detail whatever the category. FDW-1046 had held it to Validation until audited; the
     // audit found two such codes outside it, both written for the caller.
     [Theory]
@@ -392,18 +345,9 @@ public class ResultHttpStatusMapperTests
     #endregion
     #region Reasons from [MessageLogging] messages written for the caller (FDW-1538)
 
-    // A failure as GenericResult.Failure(message) builds it: no result code, only the message the [MessageLogging] method
+    // A failure as Failure.From(message) builds it: no result code, only the message the [MessageLogging] method
     // returned, a ClientMessage when the method has a ClientMessage template.
-    private static IGenericResult CreateFailureFromMessage(IGenericMessage message)
-    {
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsSuccess).Returns(false);
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns((IResultCode?)null);
-        mockResult.Setup(r => r.CodeChain).Returns(new List<IResultCode>());
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage> { message });
-        return mockResult.Object;
-    }
+    private static Failure CreateFailureFromMessage(IGenericMessage message) => Failure.From(message);
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -476,17 +420,10 @@ public class ResultHttpStatusMapperTests
 
     #region Relayed downstream ids (FDW-1132)
 
-    private static IGenericResult CreateFailureRelayingADownstream(IResultCode code, bool ownCode, IResultDetails details)
-    {
-        var mockResult = new Mock<IGenericResult>();
-        mockResult.Setup(r => r.IsSuccess).Returns(false);
-        mockResult.Setup(r => r.IsFailure).Returns(true);
-        mockResult.Setup(r => r.Code).Returns(ownCode ? code : null);
-        mockResult.Setup(r => r.CodeChain).Returns(ownCode ? new List<IResultCode>() : new List<IResultCode> { code });
-        mockResult.Setup(r => r.Messages).Returns(new List<IGenericMessage>());
-        mockResult.Setup(r => r.Details).Returns(details);
-        return mockResult.Object;
-    }
+    // ownCode false: on 2.0 the code that answers is always the failure's own (FDW-8212), so the 1.x case of a result that only chains the code
+    // becomes a failure that holds the downstream ids on its cause only, chained under a code of its own.
+    private static Failure CreateFailureRelayingADownstream(IResultCode code, bool ownCode, IResultDetails details) =>
+        ownCode ? Failure.From(code, details) : Failure.From(code, details).Chain(CreateInternalCode());
 
     private static IResultCode CreateInternalCode()
     {
@@ -557,5 +494,72 @@ public class ResultHttpStatusMapperTests
 
         response.Extensions["executionId"].ShouldBe("01a18cdc-fc5f-7f15-9aa4-fc11aa47a0df");
         without.Extensions.ContainsKey("executionId").ShouldBeFalse();
+    }
+
+    // FDW-8504: Caused keeps the cause first, so the status and code stay its own, and appends the caller's message. When the
+    // cause wrote nothing for the caller, that message's text is what the caller reads.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void ACausedFailureShowsTheCallersTextWithTheCausesStatusAndCode()
+    {
+        var cause = Failure.From(new GenericMessage(MessageSeverity.Error, "row 42 of conn.Connection on SRV01 refused", $"TEST-{DependencyCode}"));
+        var context = new ClientMessage(MessageSeverity.Error, "[Roles] the change is stored: SRV01", $"TEST-{InternalCode}", null,
+            "The change is stored. Send the same request again.");
+
+        var (statusCode, response) = ResultHttpStatusMapper.Map(cause.Caused(context), CreateHttpContext());
+
+        statusCode.ShouldBe(502);
+        response.Extensions["code"].ShouldBe($"TEST-{DependencyCode}");
+        response.Detail.ShouldBe("The change is stored. Send the same request again.");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void ACausedFailureKeepsTheTextItsCauseWroteForTheCaller()
+    {
+        var cause = Failure.From(new ClientMessage(MessageSeverity.Warning, "[Roles] refused on SRV01", $"TEST-{ConflictCode}", null,
+            "The role is held by the last administrator"));
+        var context = new ClientMessage(MessageSeverity.Error, "[Roles] not removed", $"TEST-{InternalCode}", null, "The role was not removed");
+
+        var (statusCode, response) = ResultHttpStatusMapper.Map(cause.Caused(context), CreateHttpContext());
+
+        statusCode.ShouldBe(409);
+        response.Detail.ShouldBe("The role is held by the last administrator");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public void ACausedFailureWithNoTextForTheCallerKeepsTheGenericDetail()
+    {
+        var cause = Failure.From(new GenericMessage(MessageSeverity.Error, "row 42 on SRV01 refused", $"TEST-{InternalCode}"));
+        var context = new GenericMessage(MessageSeverity.Error, "the write on SRV01 failed", $"TEST-{InternalCode}");
+
+        var (_, response) = ResultHttpStatusMapper.Map(cause.Caused(context), CreateHttpContext());
+
+        response.Detail.ShouldNotBeNull().ShouldNotContain("SRV01");
+    }
+
+    // FDW-9464: a refusal of another category than Validation lists its refusals too. An add refused because a row names an option type that is not there answers
+    // 404 with that refusal's code, and the body also says which row it was (DATA-21676), each with its own code and text.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void AMissingRefusalOfTwoClientMessagesListsBothWithTheirCodes()
+    {
+        var missing = new ClientMessage(MessageSeverity.Warning, "[DataOptions] 'NoSuchType' is not a data option type", $"DATAOPTION-{MissingCode}", null,
+            "'NoSuchType' is not a data option type.");
+        var row = new ClientMessage(MessageSeverity.Warning, "Row 1 of the add is refused, so no row is added", "DATA-21676", null,
+            "Row 1 of the add is refused, so no row is added.");
+
+        var (statusCode, response) = ResultHttpStatusMapper.Map(Failure.From([missing, row]), CreateHttpContext());
+
+        statusCode.ShouldBe(404);
+        response.Extensions["code"].ShouldBe($"DATAOPTION-{MissingCode}");
+        var refusals = response.Extensions["refusals"].ShouldBeAssignableTo<IReadOnlyList<IReadOnlyDictionary<string, string>>>().ShouldNotBeNull();
+        refusals.Select(refusal => refusal["code"]).ShouldBe([$"DATAOPTION-{MissingCode}", "DATA-21676"]);
+        refusals.Select(refusal => refusal["message"]).ShouldBe(["'NoSuchType' is not a data option type.", "Row 1 of the add is refused, so no row is added."]);
     }
 }

@@ -23,7 +23,10 @@ public interface IValueSourceFactory : ITypeOption<int, IValueSourceFactory>
     /// <param name="owner">What the value source belongs to, for refusal messages.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>The value source, or a failure saying why the row cannot be built.</returns>
-    IGenericResult<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger);
 
     /// <summary>Gives the producer of the value a row-supplying kind puts in its column; the load calls it once for each row.</summary>
     /// <param name="source">The built value source.</param>

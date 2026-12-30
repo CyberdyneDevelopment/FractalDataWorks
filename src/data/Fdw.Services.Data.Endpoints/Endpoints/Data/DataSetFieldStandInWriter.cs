@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +10,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
 
@@ -27,15 +27,17 @@ namespace Fdw.Services.Data.Endpoints;
 /// </remarks>
 internal static class DataSetFieldStandInWriter
 {
-    public static async Task<IGenericResult<DataSetFieldStandInResponse>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<DataSetFieldStandInResponse>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
-        Guid dataSetFieldId, string fieldName, SetDataSetFieldStandInRequest request, CancellationToken ct)
+        Guid dataSetFieldId, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var standInTarget = new DataStoreTarget(dataStoreName, pathName, "DataSetFieldStandIn");
 
         var retired = await RetireCurrent(gateway, standInTarget, dataSetFieldId, now, markDeleted: false, ct).ConfigureAwait(false);
-        if (retired.IsFailure) return retired.ToNewResult<DataSetFieldStandInResponse>();
+        if (!retired.HasSucceeded(out _)) return retired.PassUp<DataSetFieldStandInResponse>();
 
         var standIn = new DataSetFieldStandInConfiguration
         {
@@ -49,217 +51,32 @@ internal static class DataSetFieldStandInWriter
 
         var standInResult = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<DataSetFieldStandInConfiguration>(standIn, replacesCurrent: true), standInTarget, ct).ConfigureAwait(false);
-        if (standInResult.IsFailure) return standInResult.ToNewResult<DataSetFieldStandInResponse>();
+        if (!standInResult.HasSucceeded(out _)) return standInResult.PassUp<DataSetFieldStandInResponse>();
 
-        var childResult = await WriteChild(gateway, dataStoreName, pathName, standIn, request, now, ct).ConfigureAwait(false);
-        if (childResult.IsFailure) return childResult.ToNewResult<DataSetFieldStandInResponse>();
+        var childResult = await WriteChild(gateway, dataStoreName, pathName, standIn, request, now, logger, ct).ConfigureAwait(false);
+        if (!childResult.HasSucceeded(out var child)) return childResult.PassUp<DataSetFieldStandInResponse>();
 
-        return GenericResult<DataSetFieldStandInResponse>.Success(new DataSetFieldStandInResponse
+        return Result<DataSetFieldStandInResponse>.Succeeded(new DataSetFieldStandInResponse
         {
             FieldId = dataSetFieldId,
             Field = fieldName,
             Strategy = request.Strategy,
             NullPercent = standIn.NullPercent,
             Seed = standIn.Seed,
-            Parameters = childResult.Value!,
+            Parameters = child!,
         });
     }
 
-    private static Task<IGenericResult<Dictionary<string, object?>>> WriteChild(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Dictionary<string, object?>>> WriteChild(
         IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct) =>
-        request.Strategy switch
-        {
-            "FixedValue" => WriteFixedValue(gateway, dataStoreName, pathName, standIn, request, now, ct),
-            "Sequence" => WriteSequence(gateway, dataStoreName, pathName, standIn, request, now, ct),
-            "NumericRange" => WriteNumericRange(gateway, dataStoreName, pathName, standIn, request, now, ct),
-            "DateRange" => WriteDateRange(gateway, dataStoreName, pathName, standIn, request, now, ct),
-            "RegexPattern" => WriteRegexPattern(gateway, dataStoreName, pathName, standIn, request, now, ct),
-            "WeightedPick" => WriteWeightedPick(gateway, dataStoreName, pathName, standIn, request, now, ct),
-            "DrawFromDataSet" => WriteDrawFromDataSet(gateway, dataStoreName, pathName, standIn, request, now, ct),
-            _ => Task.FromResult(GenericResult<Dictionary<string, object?>>.Success([])),
-        };
-
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteFixedValue(
-        IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
+        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, ILogger logger, CancellationToken ct)
     {
-        var row = new FixedValueStandInConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            Name = standIn.Name,
-            DataSetFieldStandInId = standIn.Id,
-            FixedValue = request.FixedValue!,
-            CreateDate = now,
-        };
-        var saved = await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<FixedValueStandInConfiguration>(row, replacesCurrent: true),
-            new DataStoreTarget(dataStoreName, pathName, "FixedValueStandIn"), ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal) { ["fixedValue"] = row.FixedValue });
-    }
-
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteSequence(
-        IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
-    {
-        var row = new SequenceStandInConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            Name = standIn.Name,
-            DataSetFieldStandInId = standIn.Id,
-            StartValue = request.StartValue!.Value,
-            Increment = request.Increment!.Value,
-            CreateDate = now,
-        };
-        var saved = await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<SequenceStandInConfiguration>(row, replacesCurrent: true),
-            new DataStoreTarget(dataStoreName, pathName, "SequenceStandIn"), ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["startValue"] = row.StartValue,
-                ["increment"] = row.Increment,
-            });
-    }
-
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteNumericRange(
-        IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
-    {
-        var row = new NumericRangeStandInConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            Name = standIn.Name,
-            DataSetFieldStandInId = standIn.Id,
-            MinValue = request.MinValue!.Value,
-            MaxValue = request.MaxValue!.Value,
-            Decimals = request.Decimals,
-            CreateDate = now,
-        };
-        var saved = await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<NumericRangeStandInConfiguration>(row, replacesCurrent: true),
-            new DataStoreTarget(dataStoreName, pathName, "NumericRangeStandIn"), ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["minValue"] = row.MinValue,
-                ["maxValue"] = row.MaxValue,
-                ["decimals"] = row.Decimals,
-            });
-    }
-
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteDateRange(
-        IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
-    {
-        var row = new DateRangeStandInConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            Name = standIn.Name,
-            DataSetFieldStandInId = standIn.Id,
-            FromDate = request.FromDate!.Value,
-            ToDate = request.ToDate!.Value,
-            CreateDate = now,
-        };
-        var saved = await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<DateRangeStandInConfiguration>(row, replacesCurrent: true),
-            new DataStoreTarget(dataStoreName, pathName, "DateRangeStandIn"), ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["fromDate"] = row.FromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                ["toDate"] = row.ToDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            });
-    }
-
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteRegexPattern(
-        IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
-    {
-        var row = new RegexPatternStandInConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            Name = standIn.Name,
-            DataSetFieldStandInId = standIn.Id,
-            Pattern = request.Pattern!,
-            CreateDate = now,
-        };
-        var saved = await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<RegexPatternStandInConfiguration>(row, replacesCurrent: true),
-            new DataStoreTarget(dataStoreName, pathName, "RegexPatternStandIn"), ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal) { ["pattern"] = row.Pattern });
-    }
-
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteWeightedPick(
-        IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
-    {
-        var pick = new WeightedPickStandInConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            Name = standIn.Name,
-            DataSetFieldStandInId = standIn.Id,
-            CreateDate = now,
-        };
-        var pickSaved = await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<WeightedPickStandInConfiguration>(pick, replacesCurrent: true),
-            new DataStoreTarget(dataStoreName, pathName, "WeightedPickStandIn"), ct).ConfigureAwait(false);
-        if (pickSaved.IsFailure) return pickSaved.ToNewResult<Dictionary<string, object?>>();
-
-        var valueTarget = new DataStoreTarget(dataStoreName, pathName, "WeightedPickStandInValue");
-        foreach (var option in request.Values!)
-        {
-            var valueRow = new WeightedPickStandInValueConfiguration
-            {
-                Id = Guid.CreateVersion7(),
-                Name = $"{pick.Name}:{option.Ordinal}",
-                WeightedPickStandInId = pick.Id,
-                Value = option.Value,
-                Weight = option.Weight,
-                Ordinal = option.Ordinal,
-                CreateDate = now,
-            };
-            var valueSaved = await gateway.Execute<ConfigurationWriteResult>(
-                new ConfigurationSaveCommand<WeightedPickStandInValueConfiguration>(valueRow, replacesCurrent: true), valueTarget, ct).ConfigureAwait(false);
-            if (valueSaved.IsFailure) return valueSaved.ToNewResult<Dictionary<string, object?>>();
-        }
-
-        return GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["values"] = request.Values.Select(v => new { v.Value, v.Weight, v.Ordinal }).ToList(),
-        });
-    }
-
-    private static async Task<IGenericResult<Dictionary<string, object?>>> WriteDrawFromDataSet(
-        IDataGateway gateway, string dataStoreName, string pathName,
-        DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken ct)
-    {
-        var row = new DrawFromDataSetStandInConfiguration
-        {
-            Id = Guid.CreateVersion7(),
-            Name = standIn.Name,
-            DataSetFieldStandInId = standIn.Id,
-            SourceDataSetId = request.SourceDataSetId!.Value,
-            SourceFieldId = request.SourceFieldId!.Value,
-            CreateDate = now,
-        };
-        var saved = await gateway.Execute<ConfigurationWriteResult>(
-            new ConfigurationSaveCommand<DrawFromDataSetStandInConfiguration>(row, replacesCurrent: true),
-            new DataStoreTarget(dataStoreName, pathName, "DrawFromDataSetStandIn"), ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["sourceDataSetId"] = row.SourceDataSetId.ToString(),
-                ["sourceFieldId"] = row.SourceFieldId.ToString(),
-            });
+        var handler = StandInHandlers.For(request.Name, request.Field, request.Strategy, logger);
+        return !handler.HasSucceeded(out var handlerValue)
+            ? handler.PassUp<Dictionary<string, object?>>()
+            : await handlerValue!.Write(gateway, dataStoreName, pathName, standIn, request, now, ct).ConfigureAwait(false);
     }
 
     /// <summary>Clears a field's stand-in: its current row is retired and marked deleted (FDW-982).</summary>
@@ -270,14 +87,18 @@ internal static class DataSetFieldStandInWriter
     /// retired the field reads as having no stand-in, and its strategy row is unreachable, just as a
     /// replaced stand-in's is. The row stays as history.
     /// </remarks>
-    public static Task<IGenericResult<bool>> Clear(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<bool>> Clear(
         IDataGateway gateway, string dataStoreName, string pathName, Guid dataSetFieldId, CancellationToken ct)
         => RetireCurrent(gateway, new DataStoreTarget(dataStoreName, pathName, "DataSetFieldStandIn"), dataSetFieldId,
             DateTimeOffset.UtcNow, markDeleted: true, ct);
 
     // Retires the field's current stand-in row, if it has one. A replace retires it; a clear also marks
     // it deleted. The answer is whether there was a row to retire.
-    private static async Task<IGenericResult<bool>> RetireCurrent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<bool>> RetireCurrent(
         IDataGateway gateway, DataStoreTarget standInTarget, Guid dataSetFieldId, DateTimeOffset now, bool markDeleted, CancellationToken ct)
     {
         var existingCommand = new QueryCommand<DataSetFieldStandInConfiguration>
@@ -298,17 +119,21 @@ internal static class DataSetFieldStandInWriter
         };
 
         var existing = await gateway.Execute<IEnumerable<DataSetFieldStandInConfiguration>>(existingCommand, standInTarget, ct).ConfigureAwait(false);
-        if (existing.IsFailure) return existing.ToNewResult<bool>();
+        if (!existing.HasSucceeded(out var existingValue)) return existing.PassUp<bool>();
 
-        var current = existing.Value?.FirstOrDefault();
-        if (current is null) return GenericResult<bool>.Success(false);
+        var current = existingValue?.FirstOrDefault();
+        if (current is null) return Result<bool>.Succeeded(false);
 
         current.IsCurrent = false;
         current.IsDeleted = markDeleted;
         current.ModifyDate = now;
 
+        // Only what this retire changes: the row was read with the fields a plain read returns, so writing it back whole would set any withheld field to
+        // its default (FDW-8698).
         var updateCommand = new UpdateCommand<DataSetFieldStandInConfiguration>(current)
         {
+            Sets = [nameof(current.IsCurrent), nameof(current.IsDeleted), nameof(current.ModifyDate)],
+            SeeksRows = true,
             Filter = new FilterExpression
             {
                 Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = current.Id }
@@ -316,6 +141,6 @@ internal static class DataSetFieldStandInWriter
         };
 
         var retired = await gateway.Execute<int>(updateCommand, standInTarget, ct).ConfigureAwait(false);
-        return retired.IsFailure ? retired.ToNewResult<bool>() : GenericResult<bool>.Success(true);
+        return !retired.HasSucceeded(out _) ? retired.PassUp<bool>() : Result<bool>.Succeeded(true);
     }
 }

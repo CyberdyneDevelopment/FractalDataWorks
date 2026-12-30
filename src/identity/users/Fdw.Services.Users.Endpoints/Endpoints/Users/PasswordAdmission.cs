@@ -23,10 +23,11 @@ public static class PasswordAdmission
     /// <param name="userId">The account.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>True when a password would be usable; a failure when that could not be decided.</returns>
-    public static Task<IGenericResult<bool>> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<bool>> Check(
         ISignInMethodAdmission admission, Guid userId, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(admission);
         return admission.MayUse(userId, Method, cancellationToken);
     }
 }

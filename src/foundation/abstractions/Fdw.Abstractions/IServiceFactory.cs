@@ -6,6 +6,8 @@ namespace Fdw.Abstractions;
 /// <summary>
 /// Generic factory interface for creating Service instances
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IServiceFactory
 {
     /// <summary>
@@ -14,38 +16,45 @@ public interface IServiceFactory
     /// <typeparam name="T">The type of service to create.</typeparam>
     /// <param name="configuration">The configuration for the service.</param>
     /// <returns>A result containing the created service or an error message.</returns>
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService;
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService;
 
     /// <summary>
     /// Creates a service instance.
     /// </summary>
     /// <param name="configuration">The configuration for the service.</param>
     /// <returns>A result containing the created service or an error message.</returns>
-    IGenericResult<IGenericService> Create(IGenericConfiguration configuration);
+    Result<IGenericService> Create(IGenericConfiguration configuration);
 }
 
 /// <summary>
 /// Generic factory interface for creating Service instances of a specific type.
-/// Covariant in TService to allow factories of derived types to be used where base type factories are expected.
 /// </summary>
 /// <typeparam name="TService">The type of service this factory creates</typeparam>
-public interface IServiceFactory<out TService> : IServiceFactory
+/// <remarks>
+/// Why TService is invariant in 2.0 (FDW-8212): <see cref="Create(IGenericConfiguration)"/> answers a <see cref="Result{T}"/>, a union, and a
+/// union's type parameter is invariant, so a factory of a derived service is no longer a factory of its base.
+/// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
+public interface IServiceFactory<TService> : IServiceFactory
 {
     /// <summary>
     /// Creates a service instance of the specified type.
     /// </summary>
     /// <param name="configuration">The configuration for the service.</param>
     /// <returns>A result containing the created service or an error message.</returns>
-    new IGenericResult<TService> Create(IGenericConfiguration configuration);
+    new Result<TService> Create(IGenericConfiguration configuration);
 }
 
 /// <summary>
 /// Generic factory interface for creating Service instances with specific service and configuration types.
-/// Covariant in TService, contravariant in TConfiguration.
+/// Contravariant in TConfiguration; TService is invariant, as on <see cref="IServiceFactory{TService}"/>.
 /// </summary>
 /// <typeparam name="TService">The type of service this factory creates</typeparam>
 /// <typeparam name="TConfiguration">The configuration type required by the service</typeparam>
-public interface IServiceFactory<out TService, in TConfiguration> : IServiceFactory<TService>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
+public interface IServiceFactory<TService, in TConfiguration> : IServiceFactory<TService>
     where TConfiguration : IGenericConfiguration
 {
     /// <summary>
@@ -53,5 +62,5 @@ public interface IServiceFactory<out TService, in TConfiguration> : IServiceFact
     /// </summary>
     /// <param name="configuration">The strongly-typed configuration for the service.</param>
     /// <returns>A result containing the created service or an error message.</returns>
-    IGenericResult<TService> Create(TConfiguration configuration);
+    Result<TService> Create(TConfiguration configuration);
 }

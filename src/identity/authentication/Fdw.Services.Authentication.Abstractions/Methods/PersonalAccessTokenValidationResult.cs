@@ -14,4 +14,11 @@ public sealed class PersonalAccessTokenValidationResult
 
     /// <summary>Gets or sets the token ID, when valid.</summary>
     public Guid TokenId { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the key was created with RFC 9396 authorization details (FDW-9649), as its row's NOT NULL
+    /// <c>StatesAuthorizationDetails</c> states (the FDW-9649 migration set 0 on every key made before). A key that states details is refused when
+    /// none are stored for it.
+    /// </summary>
+    public bool StatesAuthorizationDetails { get; set; }
 }

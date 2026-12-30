@@ -65,7 +65,7 @@ public sealed class ServiceLifetimeTests : IDisposable
             s.AddSingleton<ISingletonThing, HoldsScoped>();
         });
 
-        var findings = ServiceLifetimeCheck.Check(services, NullLogger.Instance, []);
+        var findings = ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, []);
 
         findings.Count.ShouldBe(1);
         findings[0].Code!.ShouldEndWith("-61022");
@@ -80,7 +80,7 @@ public sealed class ServiceLifetimeTests : IDisposable
             s.AddSingleton<ISingletonThing, HoldsTransient>();
         });
 
-        var findings = ServiceLifetimeCheck.Check(services, NullLogger.Instance, []);
+        var findings = ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, []);
 
         findings.Count.ShouldBe(1);
         findings[0].Code!.ShouldEndWith("-61023");
@@ -104,8 +104,8 @@ public sealed class ServiceLifetimeTests : IDisposable
             s.AddSingleton<ISingletonThing, OptionsLike<string>>();
         });
 
-        ServiceLifetimeCheck.Check(services, NullLogger.Instance, [typeof(IFactoryOf<>)]).ShouldBeEmpty();
-        ServiceLifetimeCheck.Check(services, NullLogger.Instance, []).Count.ShouldBe(1);
+        ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, [typeof(IFactoryOf<>)]).ShouldBeEmpty();
+        ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, []).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class ServiceLifetimeTests : IDisposable
     {
         var services = Services(s => s.AddOptions());
 
-        ServiceLifetimeCheck.Check(services, NullLogger.Instance, PlatformServices.LifetimeCheckSkippedServiceTypes).ShouldBeEmpty();
-        ServiceLifetimeCheck.Check(services, NullLogger.Instance, []).Count.ShouldBeGreaterThan(0);
+        ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, PlatformServices.LifetimeCheckSkippedServiceTypes).ShouldBeEmpty();
+        ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, []).Count.ShouldBeGreaterThan(0);
     }
 
     [Fact]
@@ -123,13 +123,13 @@ public sealed class ServiceLifetimeTests : IDisposable
         PlatformServices.LifetimeCheckSkippedServiceTypes = [];
         PlatformServices.Add("Options", new ServiceTypeCollectionDescriptor(
             "Options", typeof(string),
-            (builder, _, _, _) => GenericResult<IHostApplicationBuilder>.Success(builder),
+            (builder, _, _, _) => Result<IHostApplicationBuilder>.Succeeded(builder),
             (builder, _, _, _) =>
             {
                 builder.Services.AddOptions();
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             },
-            (host, _, _, _) => GenericResult<IHost>.Success(host)));
+            (host, _, _, _) => Result<IHost>.Succeeded(host)));
 
         PlatformServices.Register(Host.CreateApplicationBuilder()).IsFailure.ShouldBeTrue();
     }
@@ -143,7 +143,7 @@ public sealed class ServiceLifetimeTests : IDisposable
             s.AddScoped<IScopedThing, HoldsSingleton>();
         });
 
-        ServiceLifetimeCheck.Check(services, NullLogger.Instance, []).ShouldBeEmpty();
+        ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, []).ShouldBeEmpty();
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class ServiceLifetimeTests : IDisposable
             s.AddSingleton<ISingletonThing>(sp => new HoldsScoped(sp.GetRequiredService<IScopedThing>()));
         });
 
-        ServiceLifetimeCheck.Check(services, NullLogger.Instance, []).ShouldBeEmpty();
+        ServiceLifetimeCheck.Check(services, NullLogger<ServiceLifetimeTests>.Instance, []).ShouldBeEmpty();
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class ServiceLifetimeTests : IDisposable
         });
         using var provider = services.BuildServiceProvider(ContainerValidation.Options);
 
-        var findings = SingletonResolution.ResolveAll(services, provider, NullLogger.Instance);
+        var findings = SingletonResolution.ResolveAll(services, provider, NullLogger<ServiceLifetimeTests>.Instance);
 
         findings.Count.ShouldBe(1);
         findings[0].Code!.ShouldEndWith("-61025");
@@ -184,7 +184,7 @@ public sealed class ServiceLifetimeTests : IDisposable
         });
         using var provider = services.BuildServiceProvider(ContainerValidation.Options);
 
-        SingletonResolution.ResolveAll(services, provider, NullLogger.Instance).ShouldBeEmpty();
+        SingletonResolution.ResolveAll(services, provider, NullLogger<ServiceLifetimeTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -192,14 +192,14 @@ public sealed class ServiceLifetimeTests : IDisposable
     {
         PlatformServices.Add("Captive", new ServiceTypeCollectionDescriptor(
             "Captive", typeof(string),
-            (builder, _, _, _) => GenericResult<IHostApplicationBuilder>.Success(builder),
+            (builder, _, _, _) => Result<IHostApplicationBuilder>.Succeeded(builder),
             (builder, _, _, _) =>
             {
                 builder.Services.AddScoped<IScopedThing, ScopedThing>();
                 builder.Services.AddSingleton<ISingletonThing, HoldsScoped>();
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             },
-            (host, _, _, _) => GenericResult<IHost>.Success(host)));
+            (host, _, _, _) => Result<IHost>.Succeeded(host)));
 
         var registered = PlatformServices.Register(Host.CreateApplicationBuilder());
 
@@ -213,14 +213,14 @@ public sealed class ServiceLifetimeTests : IDisposable
         PlatformServices.LifetimeFindingsFailStartup = false;
         PlatformServices.Add("Captive", new ServiceTypeCollectionDescriptor(
             "Captive", typeof(string),
-            (builder, _, _, _) => GenericResult<IHostApplicationBuilder>.Success(builder),
+            (builder, _, _, _) => Result<IHostApplicationBuilder>.Succeeded(builder),
             (builder, _, _, _) =>
             {
                 builder.Services.AddScoped<IScopedThing, ScopedThing>();
                 builder.Services.AddSingleton<ISingletonThing, HoldsScoped>();
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             },
-            (host, _, _, _) => GenericResult<IHost>.Success(host)));
+            (host, _, _, _) => Result<IHost>.Succeeded(host)));
 
         PlatformServices.Register(Host.CreateApplicationBuilder()).IsSuccess.ShouldBeTrue();
     }
@@ -230,14 +230,14 @@ public sealed class ServiceLifetimeTests : IDisposable
     {
         PlatformServices.Add("Fine", new ServiceTypeCollectionDescriptor(
             "Fine", typeof(string),
-            (builder, _, _, _) => GenericResult<IHostApplicationBuilder>.Success(builder),
+            (builder, _, _, _) => Result<IHostApplicationBuilder>.Succeeded(builder),
             (builder, _, _, _) =>
             {
                 builder.Services.AddScoped<IScopedThing, ScopedThing>();
                 builder.Services.AddSingleton<ISingletonThing, SingletonThing>();
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             },
-            (host, _, _, _) => GenericResult<IHost>.Success(host)));
+            (host, _, _, _) => Result<IHost>.Succeeded(host)));
 
         PlatformServices.Register(Host.CreateApplicationBuilder()).IsSuccess.ShouldBeTrue();
     }

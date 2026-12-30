@@ -15,7 +15,7 @@ public abstract class CancelExecutionEndpointBase : ExecutionRunStateEndpointBas
     /// <summary>
     /// Initializes a new instance of the <see cref="CancelExecutionEndpointBase"/> class.
     /// </summary>
-    protected CancelExecutionEndpointBase(ILogger logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
+    protected CancelExecutionEndpointBase(ILogger<CancelExecutionEndpointBase> logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
         : base(logger, tracker, runControl, userNames)
     {
     }
@@ -24,11 +24,9 @@ public abstract class CancelExecutionEndpointBase : ExecutionRunStateEndpointBas
     public override void Configure()
     {
         Post("/executions/{Id}/cancel");
+        // No policy on the route: the right to change a run is the run's type's, so the handler checks it once it has read the run (FDW-9940).
 #if DEVELOP
         AllowAnonymous();
-#else
-        // Why execute, not read: stopping or resuming a run changes it; a read permission never may.
-        Policies("pipelines:execute");
 #endif
         Summary(s =>
         {
@@ -44,7 +42,9 @@ public abstract class CancelExecutionEndpointBase : ExecutionRunStateEndpointBas
     protected override string Verb => "cancel";
 
     /// <inheritdoc/>
-    protected override IGenericResult Act(Guid executionId) => RunControl.Cancel(executionId);
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    protected override Result Act(Guid executionId) => RunControl.Cancel(executionId);
 
     /// <inheritdoc/>
     protected override void OnRequested(Guid id) => OnCancellingExecution(id);

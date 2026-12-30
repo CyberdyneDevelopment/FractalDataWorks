@@ -27,8 +27,6 @@ public sealed class McpToolSourceHost : IHostedService, IAsyncDisposable
     /// <summary>Initializes the tool-source host.</summary>
     public McpToolSourceHost(IMcpEventBus bus, IEnumerable<IMcpToolSource> sources, ILogger<McpToolSourceHost>? logger = null)
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(sources);
         _bus = bus;
         _sources = new List<IMcpToolSource>(sources);
         _logger = logger ?? NullLogger<McpToolSourceHost>.Instance;
@@ -39,7 +37,7 @@ public sealed class McpToolSourceHost : IHostedService, IAsyncDisposable
     {
         foreach (var source in _sources)
         {
-            McpBusLog.ToolSourceStarting(_logger, source.ServerName);
+            McpBusLog<McpToolSourceHost>.ToolSourceStarting(_logger, source.ServerName);
             await source.Start(_bus, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -50,7 +48,7 @@ public sealed class McpToolSourceHost : IHostedService, IAsyncDisposable
         foreach (var source in _sources)
         {
             try { await source.Stop(cancellationToken).ConfigureAwait(false); }
-            catch (Exception ex) { McpBusLog.ToolSourceStopThrew(_logger, source.ServerName, ex); }
+            catch (Exception ex) { McpBusLog<McpToolSourceHost>.ToolSourceStopThrew(_logger, source.ServerName, ex); }
         }
     }
 
@@ -60,7 +58,7 @@ public sealed class McpToolSourceHost : IHostedService, IAsyncDisposable
         foreach (var source in _sources)
         {
             try { await source.DisposeAsync().ConfigureAwait(false); }
-            catch (Exception ex) { McpBusLog.ToolSourceDisposeThrew(_logger, source.ServerName, ex); }
+            catch (Exception ex) { McpBusLog<McpToolSourceHost>.ToolSourceDisposeThrew(_logger, source.ServerName, ex); }
         }
     }
 }

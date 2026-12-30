@@ -35,14 +35,14 @@ internal sealed class SqlBatchHarness
     public async Task<BatchOutcome> Run(string text)
     {
         using var stream = new MemoryStream();
-        var response = new TdsResponse(new TdsMessageWriter(stream, NullLogger.Instance), 64 * 1024, CancellationToken.None);
-        var context = new SqlExecutionContext(Session, Identity, Endpoint, response, NullLogger.Instance);
+        var response = new TdsResponse(new TdsMessageWriter(stream, NullLogger<TdsMessageWriter>.Instance), 64 * 1024, CancellationToken.None);
+        var context = new SqlExecutionContext(Session, Identity, Endpoint, response, NullLogger<TdsListener>.Instance);
 
         var result = await SqlBatchRunner.Run(text, context, TestContext.Current.CancellationToken);
-        (await response.Complete()).IsSuccess.ShouldBeTrue();
+        (await response.Complete(TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         stream.Position = 0;
-        var message = await new TdsMessageReader(stream, 10_000_000, NullLogger.Instance).Read(TestContext.Current.CancellationToken);
-        return new BatchOutcome(result, ResponseTokens.Read(message.Value!.Payload));
+        var message = await new TdsMessageReader(stream, 10_000_000, NullLogger<TdsMessageReader>.Instance).Read(TestContext.Current.CancellationToken);
+        return new BatchOutcome(result, ResponseTokens.Read(message.ShouldHaveSucceeded()!.Payload));
     }
 }

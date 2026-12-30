@@ -34,8 +34,8 @@ public sealed class TypeCollisionProbeTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
 
         data.Breaks.ShouldNotContain(b => b.Kind == "TypeCollision");
     }
@@ -64,8 +64,8 @@ public class BinaryType
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
 
         var collision = data.Breaks.FirstOrDefault(b => b.Kind == "TypeCollision");
         collision.ShouldNotBeNull();
@@ -103,8 +103,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>().Data;
 
         var collision = data.Breaks.FirstOrDefault(b => b.Kind == "TypeCollision");
         collision.ShouldNotBeNull();
@@ -167,8 +167,8 @@ public class BinaryType
             TestContext.Current.CancellationToken);
 
         // Previewing exists precisely to surface this before anyone commits to it.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>()
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeOfType<QueryResult<MoveTypeToProjectData>>()
             .Data.Breaks.ShouldContain(b => b.Kind == "TypeCollision");
     }
 }

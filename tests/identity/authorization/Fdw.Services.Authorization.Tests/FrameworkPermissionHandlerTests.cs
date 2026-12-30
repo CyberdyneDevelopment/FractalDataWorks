@@ -27,24 +27,6 @@ public sealed class FrameworkPermissionHandlerTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public void Constructor_Throws_WhenAuthorizationServiceNull()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new FrameworkPermissionHandler(null!, NullLogger<FrameworkPermissionHandler>.Instance));
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    public void Constructor_Throws_WhenLoggerNull()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new FrameworkPermissionHandler(_authorizationServiceMock.Object, null!));
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
     public async Task HandleRequirementAsync_UnauthenticatedUser_DoesNotSucceed_AndSkipsAuthorizeCall()
     {
         var principal = new ClaimsPrincipal(new ClaimsIdentity());
@@ -85,7 +67,7 @@ public sealed class FrameworkPermissionHandlerTests
         var context = BuildContext(principal, "connections", "read");
         _authorizationServiceMock
             .Setup(s => s.Authorize(It.IsAny<IAuthenticationContext>(), "connections", "read", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<bool>.Succeeded(true));
         var sut = CreateHandler();
 
         await sut.HandleAsync(context);
@@ -102,7 +84,7 @@ public sealed class FrameworkPermissionHandlerTests
         var context = BuildContext(principal, "connections", "write");
         _authorizationServiceMock
             .Setup(s => s.Authorize(It.IsAny<IAuthenticationContext>(), "connections", "write", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(false));
+            .ReturnsAsync(Result<bool>.Succeeded(false));
         var sut = CreateHandler();
 
         await sut.HandleAsync(context);
@@ -119,7 +101,7 @@ public sealed class FrameworkPermissionHandlerTests
         var context = BuildContext(principal, "connections", "delete");
         _authorizationServiceMock
             .Setup(s => s.Authorize(It.IsAny<IAuthenticationContext>(), "connections", "delete", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(Fdw.Services.Authorization.Logging.AuthorizationLog.AuthorizationContextNull(NullLogger.Instance)));
+            .ReturnsAsync(Failure.From(Fdw.Services.Authorization.Logging.AuthorizationLog<FrameworkPermissionHandlerTests>.AuthorizationContextNull(NullLogger<FrameworkPermissionHandlerTests>.Instance)));
         var sut = CreateHandler();
 
         await sut.HandleAsync(context);

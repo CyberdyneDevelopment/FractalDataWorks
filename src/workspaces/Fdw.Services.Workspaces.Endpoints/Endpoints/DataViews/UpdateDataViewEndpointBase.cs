@@ -25,7 +25,7 @@ public abstract class UpdateDataViewEndpointBase : CrudUpdateEndpointBase<Update
     private readonly IAuthenticationContextAccessor _authContext;
     private readonly IFilterCalculations? _calculations;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="UpdateDataViewEndpointBase"/> class.</summary>
     protected UpdateDataViewEndpointBase(
         ILogger<UpdateDataViewEndpointBase> logger,
         IDataSetVariationConfigurationProvider variations,
@@ -34,9 +34,9 @@ public abstract class UpdateDataViewEndpointBase : CrudUpdateEndpointBase<Update
         IFilterCalculations? calculations = null) : base(logger)
     {
         _calculations = calculations;
-        _variations = variations ?? throw new ArgumentNullException(nameof(variations));
-        _dataSets = dataSets ?? throw new ArgumentNullException(nameof(dataSets));
-        _authContext = authContext ?? throw new ArgumentNullException(nameof(authContext));
+        _variations = variations;
+        _dataSets = dataSets;
+        _authContext = authContext;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -46,43 +46,45 @@ public abstract class UpdateDataViewEndpointBase : CrudUpdateEndpointBase<Update
     protected override string GetResourceIdentifier(UpdateDataViewRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataViewResponse?>> FindForUpdate(UpdateDataViewRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataViewResponse?>> FindForUpdate(UpdateDataViewRequest request, CancellationToken ct)
     {
         var found = await DataViewStore.Find(_variations, request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<DataViewResponse?>();
-        if (found.Value is not { } view) return GenericResult<DataViewResponse?>.Success(null);
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<DataViewResponse?>();
+        if (foundValue is not { } view) return Result<DataViewResponse?>.NoValue();
 
         var parentName = await DataViewStore.ParentName(_variations, view, Logger, ct).ConfigureAwait(false);
-        return parentName.IsFailure
-            ? parentName.ToNewResult<DataViewResponse?>()
-            : GenericResult<DataViewResponse?>.Success(DataViewResponseMapper.ToResponse(view, parentName.Value));
+        return !parentName.HasSucceeded(out var parentNameValue)
+            ? parentName.PassUp<DataViewResponse?>()
+            : Result<DataViewResponse?>.Succeeded(DataViewResponseMapper.ToResponse(view, parentNameValue));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataViewResponse>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataViewResponse>> Update(
         UpdateDataViewRequest request, DataViewResponse existing, CancellationToken ct)
     {
         var found = await DataViewStore.Find(_variations, request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<DataViewResponse>();
-        if (found.Value is not { } view)
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<DataViewResponse>();
+        if (foundValue is not { } view)
         {
-            return GenericResult<DataViewResponse>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
-                ResultDetails.Create("name", request.Name));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", request.Name));
         }
 
         var owned = await MayChange(view, ct).ConfigureAwait(false);
-        if (owned.IsFailure) return owned.ToNewResult<DataViewResponse>();
+        if (!owned.IsSuccess) return owned.PassUp<DataViewResponse>();
 
         var refused = await Refusal(request, view, ct).ConfigureAwait(false);
-        if (refused is not null) return refused;
+        if (!refused.IsSuccess) return refused.PassUp<DataViewResponse>();
 
         // After the checks, because the loaded view is the cached instance: a refusal must leave it as it was read.
         Apply(request, view);
         var saved = await _variations.Update(view, view.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<DataViewResponse>();
+        if (!saved.IsSuccess) return saved.PassUp<DataViewResponse>();
 
-        return GenericResult<DataViewResponse>.Success(DataViewResponseMapper.ToResponse(view, existing.ParentName));
+        return Result<DataViewResponse>.Succeeded(DataViewResponseMapper.ToResponse(view, existing.ParentName));
     }
 
     /// <summary>Says whether the caller may change the view (FDW-2328).</summary>
@@ -93,28 +95,32 @@ public abstract class UpdateDataViewEndpointBase : CrudUpdateEndpointBase<Update
     /// The framework's answer is the person who saved the view. Who else may is policy, so it is a rule a developer replaces by overriding
     /// this: the reference API also lets a holder of the right at the view's scope or above change it, through <c>IScopeAuthority</c>.
     /// </remarks>
-    protected virtual Task<IGenericResult> MayChange(IDataSetVariationImplementationConfiguration view, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> MayChange(IDataSetVariationImplementationConfiguration view, CancellationToken cancellationToken)
         => Task.FromResult(DataViewStore.OwnedByCaller(_authContext, view, Logger));
 
-    /// <summary>The refusal a change that would leave the chart undrawable or the filter unresolvable is answered with, or null.</summary>
-    private async Task<IGenericResult<DataViewResponse>?> Refusal(
+    /// <summary>The refusal a change that would leave the chart undrawable or the filter unresolvable is answered with, or a success.</summary>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Refusal(
         UpdateDataViewRequest request, IDataSetVariationImplementationConfiguration view, CancellationToken ct)
     {
         var refusals = new DataViewRefusals(view.Name, Logger, "DataViewSpecInvalid");
         var main = await _dataSets.Get(view.BaseDataSetId, ct).ConfigureAwait(false);
-        if (main.IsFailure) return main.ToNewResult<DataViewResponse>();
-        if (main.Value is not { } dataSet)
-            return refusals.Invalid<DataViewResponse>($"the data set {view.BaseDataSetId} this view reads no longer exists");
+        if (!main.HasSucceeded(out var mainValue)) return main.PassUp();
+        if (mainValue is not { } dataSet)
+            return refusals.Invalid<DataViewResponse>($"the data set {view.BaseDataSetId} this view reads no longer exists").WithoutValue();
 
         var fields = dataSet.Fields.Where(f => f.IsCurrent && !f.IsDeleted).ToList();
         var reason = DataViewChart.Reason(
             request.ChartType is null ? view.ChartType : request.ChartType,
             request.Encoding is null ? view.Encoding : request.Encoding,
             fields);
-        if (reason is not null) return refusals.Invalid<DataViewResponse>(reason);
+        if (reason is not null) return refusals.Invalid<DataViewResponse>(reason).WithoutValue();
 
         var filter = await DataViewFilter.Translate(Filters(request, view), fields, refusals, _calculations, ct).ConfigureAwait(false);
-        return filter.IsFailure ? filter.ToNewResult<DataViewResponse>() : null;
+        return filter.WithoutValue();
     }
 
     // The filter text the view will hold: the request's when it sent one (empty clears), else the view's own.

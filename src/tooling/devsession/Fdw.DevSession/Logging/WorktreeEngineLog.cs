@@ -8,15 +8,16 @@ namespace Fdw.DevSession.Logging;
 /// MessageLogging for the git-backed worktree engine.
 /// EventId range: 12010-12029 (trace/info), 92010-92029 (errors).
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DEVSESSION")]
-public static partial class WorktreeEngineLog
+public static partial class WorktreeEngineLog<T>
 {
     [MessageLogging(
         EventId = 12010,
         Level = LogLevel.Trace,
         Message = "Running git {arguments} in {workingDirectory}")]
     public static partial IGenericMessage GitInvoking(
-        ILogger logger,
+        ILogger<T> logger,
         string arguments,
         string workingDirectory);
 
@@ -25,7 +26,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Trace,
         Message = "git {arguments} exited {exitCode}")]
     public static partial IGenericMessage GitCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string arguments,
         int exitCode);
 
@@ -34,7 +35,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Information,
         Message = "Created branch {branchName} from {baseRef} in {repoPath}")]
     public static partial IGenericMessage BranchCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string branchName,
         string baseRef,
         string repoPath);
@@ -44,7 +45,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Information,
         Message = "Created worktree {worktreePath} on branch {branchName} from {baseRef}")]
     public static partial IGenericMessage WorktreeCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string worktreePath,
         string branchName,
         string baseRef);
@@ -54,7 +55,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Information,
         Message = "Committed {commitSha} in {path}")]
     public static partial IGenericMessage Committed(
-        ILogger logger,
+        ILogger<T> logger,
         string commitSha,
         string path);
 
@@ -63,7 +64,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Information,
         Message = "Pushed {branchName} to {remote}")]
     public static partial IGenericMessage Pushed(
-        ILogger logger,
+        ILogger<T> logger,
         string branchName,
         string remote);
 
@@ -72,7 +73,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Information,
         Message = "Merged {sourceBranch} into {targetBranch} in {repoPath}")]
     public static partial IGenericMessage Merged(
-        ILogger logger,
+        ILogger<T> logger,
         string sourceBranch,
         string targetBranch,
         string repoPath);
@@ -82,7 +83,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Information,
         Message = "Removed worktree {worktreePath}")]
     public static partial IGenericMessage WorktreeRemoved(
-        ILogger logger,
+        ILogger<T> logger,
         string worktreePath);
 
     [MessageLogging(
@@ -91,7 +92,7 @@ public static partial class WorktreeEngineLog
         Message = "Nothing to commit in {path}",
         ClientMessage = "Nothing to commit")]
     public static partial IGenericMessage NothingToCommit(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     [MessageLogging(
@@ -99,7 +100,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Error,
         Message = "git {arguments} failed with exit code {exitCode}: {error}")]
     public static partial IGenericMessage GitFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string arguments,
         int exitCode,
         string error);
@@ -109,15 +110,15 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Error,
         Message = "git executable could not be started: {error}")]
     public static partial IGenericMessage GitUnavailable(
-        ILogger logger,
+        ILogger<T> logger,
         string error);
 
     [MessageLogging(
-        EventId = 92012,
-        Level = LogLevel.Error,
+        EventId = 22012,
+        Level = LogLevel.Warning,
         Message = "Repository path does not exist or is not a git repository: {repoPath}")]
     public static partial IGenericMessage RepoPathInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string repoPath);
 
     [MessageLogging(
@@ -125,7 +126,7 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Error,
         Message = "Worktree path is required to create a worktree but was not supplied for branch {branchName}")]
     public static partial IGenericMessage WorktreePathMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string branchName);
 
     [MessageLogging(
@@ -133,6 +134,6 @@ public static partial class WorktreeEngineLog
         Level = LogLevel.Error,
         Message = "Isolated copy has no worktree path, so it cannot be removed as a worktree: branch {branchName}")]
     public static partial IGenericMessage NotAWorktree(
-        ILogger logger,
+        ILogger<T> logger,
         string branchName);
 }

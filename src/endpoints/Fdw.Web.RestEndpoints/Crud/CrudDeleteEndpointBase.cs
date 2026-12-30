@@ -20,7 +20,7 @@ public abstract class CrudDeleteEndpointBase<TRequest> : Endpoint<TRequest, obje
     where TRequest : notnull, new()
 {
     /// <summary>Initializes a new instance of the <see cref="CrudDeleteEndpointBase{TRequest}"/> class.</summary>
-    protected CrudDeleteEndpointBase(ILogger logger)
+    protected CrudDeleteEndpointBase(ILogger<CrudDeleteEndpointBase<TRequest>> logger)
     {
         Logger = logger;
     }
@@ -74,7 +74,7 @@ public abstract class CrudDeleteEndpointBase<TRequest> : Endpoint<TRequest, obje
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CrudDeleteEndpointBase<TRequest>> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -127,13 +127,13 @@ public abstract class CrudDeleteEndpointBase<TRequest> : Endpoint<TRequest, obje
 
             // Check existence
             var existsResult = await CheckExistsForDelete(req, ct).ConfigureAwait(false);
-            if (!existsResult.IsSuccess)
+            if (!existsResult.HasSucceeded(out var exists))
             {
-                await SendErrorResponse(existsResult, "find", ct).ConfigureAwait(false);
+                await SendErrorResponse(existsResult.PassUp(), "find", ct).ConfigureAwait(false);
                 return;
             }
 
-            if (!existsResult.Value)
+            if (!exists)
             {
                 OnNotFound(identifier);
                 await Send.ResultAsync(TypedResults.Json(NotFoundProblem($"{ResourceName} '{identifier}' was not found."), statusCode: 404)).ConfigureAwait(false);
@@ -161,7 +161,7 @@ public abstract class CrudDeleteEndpointBase<TRequest> : Endpoint<TRequest, obje
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<CrudDeleteEndpointBase<TRequest>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = msg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -181,19 +181,25 @@ public abstract class CrudDeleteEndpointBase<TRequest> : Endpoint<TRequest, obje
     /// <summary>
     /// Checks whether the resource exists. Return true if it exists (can be deleted).
     /// </summary>
-    protected abstract Task<IGenericResult<bool>> CheckExistsForDelete(TRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<bool>> CheckExistsForDelete(TRequest request, CancellationToken ct);
 
     /// <summary>
     /// Performs the actual deletion.
     /// </summary>
-    protected abstract Task<IGenericResult> Delete(TRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> Delete(TRequest request, CancellationToken ct);
 
     /// <summary>
     /// Validates that the resource can be safely deleted (e.g., no dependent resources).
     /// Override to add referential integrity checks. Default returns success.
     /// </summary>
-    protected virtual Task<IGenericResult> ValidateDelete(TRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> ValidateDelete(TRequest request, CancellationToken ct)
+        => Task.FromResult<Result>(Result.Succeeded());
 
     /// <summary>
     /// Called before the delete operation. Override for logging.
@@ -219,10 +225,10 @@ public abstract class CrudDeleteEndpointBase<TRequest> : Endpoint<TRequest, obje
     /// <summary>
     /// Sends an error response for failed operations.
     /// </summary>
-    protected virtual Task SendErrorResponse(IGenericResult result, string operation, CancellationToken ct)
+    protected virtual Task SendErrorResponse(Result result, string operation, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct);
     }
 
     /// <summary>Builds the RFC 7807 body for a resource that does not exist.</summary>

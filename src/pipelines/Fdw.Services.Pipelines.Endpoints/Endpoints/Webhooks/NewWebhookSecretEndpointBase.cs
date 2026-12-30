@@ -2,7 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Results;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -16,7 +18,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>
 /// Makes a new secret for a webhook trigger (FDW-1884) and answers with it, once. The old secret stops working at once. Holding the
-/// write policy is what allows it: a secret that leaked is replaced without touching the rest of the trigger.
+/// write policy and every run role of the trigger is what allows it (FDW-11056): a secret that leaked is replaced without touching the rest of the trigger.
 /// </summary>
 public abstract class NewWebhookSecretEndpointBase : Endpoint<WebhookNameRequest, WebhookSecretPayload>
 {
@@ -33,7 +35,7 @@ public abstract class NewWebhookSecretEndpointBase : Endpoint<WebhookNameRequest
         IPipelineConfigurationProvider pipelines,
         IRoleGrants grants)
     {
-        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger ?? throw new ArgumentNullException(nameof(logger)));
+        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger.ForOwner<WebhookTriggers>());
     }
 
     /// <inheritdoc />
@@ -56,8 +58,8 @@ public abstract class NewWebhookSecretEndpointBase : Endpoint<WebhookNameRequest
     /// <inheritdoc />
     public override async Task HandleAsync(WebhookNameRequest req, CancellationToken ct)
     {
-        var made = await _triggers.NewSecret(req.Name, ct).ConfigureAwait(false);
-        if (made.IsSuccess && made.Value is { } payload)
+        var made = await _triggers.NewSecret(new ClaimsPrincipalAuthenticationContext(User), req.Name, ct).ConfigureAwait(false);
+        if (made.HasSucceeded(out var madeValue) && madeValue is { } payload)
         {
             await Send.OkAsync(payload, ct).ConfigureAwait(false);
             return;

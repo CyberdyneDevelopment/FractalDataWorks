@@ -1,16 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>$(FdwAbstractionsTargetFramework)</TargetFramework>
     <RootNamespace>Fdw.Services.Workspaces.Abstractions</RootNamespace>
     <AssemblyName>Fdw.Services.Workspaces.Abstractions</AssemblyName>
     <Nullable>enable</Nullable>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <!--
     Why this package is dependency-light: every domain that owns a resource kind attaches its own
-    [TypeOption] to WorkspaceResourceKinds, so those packages reference this one. Anything heavier
+    [TypeOption] to WorkspaceItemTypes, so those packages reference this one. Anything heavier
     here would push a transitive dependency onto Fdw.Data.DataSets and its siblings.
   -->
   <ItemGroup>

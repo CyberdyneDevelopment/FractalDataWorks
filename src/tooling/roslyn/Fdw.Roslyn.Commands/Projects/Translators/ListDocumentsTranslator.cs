@@ -30,22 +30,21 @@ public sealed class ListDocumentsTranslator : RoslynCommandTranslatorBase<ListDo
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<DocumentListResult>>> Translate(
+    [ReturnsResultCodes(31015)]
+    public override Task<Result<QueryResult<DocumentListResult>>> Translate(
         ListDocumentsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ListDocumentsTranslatorLog.Listing(Logger, command.ProjectName, command.Pattern ?? string.Empty);
+        ListDocumentsTranslatorLog<RoslynCommandTranslatorBase>.Listing(Logger, command.ProjectName, command.Pattern ?? string.Empty);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            ListDocumentsTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
-            return Task.FromResult<IGenericResult<QueryResult<DocumentListResult>>>(
-                GenericResult<QueryResult<DocumentListResult>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
+            return Task.FromResult<Result<QueryResult<DocumentListResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -70,8 +69,8 @@ public sealed class ListDocumentsTranslator : RoslynCommandTranslatorBase<ListDo
             $"Found {documentList.Count} documents in {project.Name}",
             result);
 
-        ListDocumentsTranslatorLog.Listed(Logger, project.Name, documentList.Count);
+        ListDocumentsTranslatorLog<RoslynCommandTranslatorBase>.Listed(Logger, project.Name, documentList.Count);
 
-        return Task.FromResult(GenericResult<QueryResult<DocumentListResult>>.Success(queryResult));
+        return Task.FromResult(Result<QueryResult<DocumentListResult>>.Succeeded(queryResult));
     }
 }

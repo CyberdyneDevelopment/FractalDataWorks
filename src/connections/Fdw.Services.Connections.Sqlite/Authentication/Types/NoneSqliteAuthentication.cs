@@ -7,6 +7,7 @@ using Fdw.Results;
 using Fdw.ServiceTypes;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sqlite.Authentication.Types;
 
@@ -29,14 +30,17 @@ public sealed class NoneSqliteAuthentication : SqliteAuthenticationConfiguration
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values)
-        => GenericResult.Success();
+    [ReturnsResultCodes]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
+        => Result.Succeeded();
 
     /// <inheritdoc/>
     /// <inheritdoc/>
-    public override IGenericResult<SecretRequirement> RequiredSecret(
-        IReadOnlyDictionary<string, string?> values)
-        => GenericResult<SecretRequirement>.Success(SecretRequirement.None);
+    [ReturnsResultCodes]
+    public override Result<SecretRequirement> RequiredSecret(
+        IReadOnlyDictionary<string, string?> values,
+        ILogger logger)
+        => Result<SecretRequirement>.Succeeded(SecretRequirement.None);
 
     /// <inheritdoc />
     /// <remarks>Carries no stored credential.</remarks>

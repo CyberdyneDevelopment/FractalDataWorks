@@ -28,14 +28,16 @@ public static class RecordRowValidator
     /// Validates that every row carries a non-null value for every field the container declares as
     /// non-nullable.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="rows">The decoded rows, in source order.</param>
     /// <param name="container">The container whose declared fields are the schema.</param>
     /// <param name="logger">Logger for the structured validation failure.</param>
     /// <returns>Success when every row satisfies the declared schema; a fail-loud failure otherwise.</returns>
-    public static IGenericResult Validate(
+    [ReturnsResultCodes(21014)]
+    public static Result Validate<TOwner>(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IDataContainer container,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var fields = ContainerFields.Of(container);
 
@@ -46,16 +48,17 @@ public static class RecordRowValidator
                 return rowResult;
         }
 
-        RecordQueryLog.RowsValidated(logger, container.Name, rows.Count);
-        return GenericResult.Success();
+        RecordQueryLog<TOwner>.RowsValidated(logger, container.Name, rows.Count);
+        return Result.Succeeded();
     }
 
-    private static IGenericResult ValidateRow(
+    [ReturnsResultCodes(21014)]
+    private static Result ValidateRow<TOwner>(
         IReadOnlyDictionary<string, object?> row,
         int rowIndex,
         IReadOnlyList<IDataField> fields,
         string containerName,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         for (var i = 0; i < fields.Count; i++)
         {
@@ -63,10 +66,9 @@ public static class RecordRowValidator
                 continue;
 
             if (!row.TryGetValue(fields[i].Name, out var value) || value is null)
-                return GenericResult.Failure(
-                    RecordQueryLog.RequiredFieldMissingInRow(logger, containerName, fields[i].Name, rowIndex));
+                return Failure.From(RecordQueryLog<TOwner>.RequiredFieldMissingInRow(logger, containerName, fields[i].Name, rowIndex));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

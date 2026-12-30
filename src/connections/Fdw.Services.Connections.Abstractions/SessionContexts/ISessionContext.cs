@@ -76,10 +76,11 @@ public interface ISessionContext : ITypeOption<int, ISessionContext>
     /// that receive equal tokens may share cached results; two that do not, must not.
     /// </para>
     /// <para>
-    /// <b>A kind with no session-context concept returns a constant.</b> Such a connection never
-    /// describes the calling principal to its store, so the store cannot vary its answer by caller
-    /// and every caller shares one partition. That is a declared property of the scheme, not an
-    /// absence to be defaulted.
+    /// <b>A kind with no session-context concept returns one token per tenant.</b> Such a connection never
+    /// describes the calling principal to its store, so the store cannot vary its answer by user
+    /// and every user of one tenant shares one partition. The tenant is in it because a cached read is
+    /// keyed by a data store's name, which two tenants may both hold (FDW-9319). That is a declared property of
+    /// the scheme, not an absence to be defaulted.
     /// </para>
     /// </remarks>
     /// <param name="authenticationContext">
@@ -115,4 +116,18 @@ public interface ISessionContext : ITypeOption<int, ISessionContext>
     /// none has been established. This is the same input <see cref="Governs"/> selected on.
     /// </param>
     TimeSpan MaxCacheDuration(IAuthenticationContext? authenticationContext);
+
+    /// <summary>
+    /// Gets whether a read under this session context that found nothing may be kept by a result cache.
+    /// </summary>
+    /// <remarks>
+    /// A context whose caller is someone keeps an empty answer: it is the answer that caller gets until a write to what it read
+    /// drops it. A context that stands for no usable caller (one set before the request's own context is) answers false, because
+    /// what it saw says nothing about what the real caller will see.
+    /// </remarks>
+    /// <param name="authenticationContext">
+    /// The authentication context of the current logical call flow, or <see langword="null"/> when
+    /// none has been established. This is the same input <see cref="Governs"/> selected on.
+    /// </param>
+    bool KeepsEmptyReads(IAuthenticationContext? authenticationContext);
 }

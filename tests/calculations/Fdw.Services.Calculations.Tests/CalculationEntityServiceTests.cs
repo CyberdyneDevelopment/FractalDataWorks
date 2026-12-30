@@ -50,6 +50,11 @@ public class CalculationEntityServiceTests
         Steps = []
     };
 
+    // An output that states its result data type, as a calculation must; the default spec states none.
+    private static readonly CalculationOutputSpec Stated = new() { ResultDataTypeName = "Decimal" };
+
+    private static readonly IReadOnlyList<CalculationInput> OneInput = [CalculationInput.FromDataSet("Ds1", "A")];
+
     private static CalculationEntityService ServiceOver(
         CalculationStore store, ICalculationInputResolver? resolver = null)
         => new(store.Provider, resolver ?? Mock.Of<ICalculationInputResolver>(), null);
@@ -65,47 +70,33 @@ public class CalculationEntityServiceTests
 
         var result = await service.GetCalculation("Calc1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldBe(id);
-        result.Value.Name.ShouldBe("Calc1");
-        result.Value.Description.ShouldBe("desc");
-        result.Value.CalculationEntityType.ShouldBe("Windowed");
-        result.Value.Inputs.Count.ShouldBe(1);
-        result.Value.Inputs[0].InputAlias.ShouldBe("A");
-        result.Value.Inputs[0].Kind.ShouldBe(CalculationInputKinds.ByName("DataSet"));
-        result.Value.Output.OutputDataSetName.ShouldBe("OutDs");
-        result.Value.Output.ResultFieldName.ShouldBe("Result");
-        result.Value.IsEnabled.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Id.ShouldBe(id);
+        resultValue.Name.ShouldBe("Calc1");
+        resultValue.Description.ShouldBe("desc");
+        resultValue.CalculationEntityType.ShouldBe("Windowed");
+        resultValue.Inputs.Count.ShouldBe(1);
+        resultValue.Inputs[0].InputAlias.ShouldBe("A");
+        resultValue.Inputs[0].Kind.ShouldBe(CalculationInputKinds.ByName("DataSet"));
+        resultValue.Output.OutputDataSetName.ShouldBe("OutDs");
+        resultValue.Output.ResultFieldName.ShouldBe("Result");
+        resultValue.IsEnabled.ShouldBeTrue();
 
         // The record read back IS the typed configuration; there is no separate body to carry.
-        result.Value.TypedConfiguration.ShouldBeSameAs(config);
+        resultValue.TypedConfiguration.ShouldBeSameAs(config);
     }
 
     [Fact]
-    public async Task GetCalculationMapsScalarInputWithValueType()
+    public async Task GetCalculationMapsAStoredInputOfARemovedKindToNoOfferedKind()
     {
         var config = SampleConfig(Guid.NewGuid());
-        config.Inputs =
-        [
-            new WindowedCalculationInputConfiguration
-            {
-                InputAlias = "Lit",
-                InputKind = "Scalar",
-                ScalarValueTypeName = "Decimal",
-                ScalarValue = "3.14",
-                Ordinal = 0
-            }
-        ];
+        config.Inputs = [new WindowedCalculationInputConfiguration { InputAlias = "Lit", InputKind = "Scalar", Ordinal = 0 }];
         var service = ServiceOver(new CalculationStore().Holds(config));
 
         var result = await service.GetCalculation("Calc1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var input = result.Value!.Inputs[0];
-        input.Kind.ShouldBe(CalculationInputKinds.ByName("Scalar"));
-        input.ScalarValue.ShouldNotBeNull();
-        input.ScalarValue!.ValueType.ShouldBe(ScalarValueTypes.ByName("Decimal"));
-        input.ScalarValue.SerializedValue.ShouldBe("3.14");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Inputs[0].Kind.ShouldBe(CalculationInputKinds.NotFound);
     }
 
     [Fact]
@@ -151,8 +142,8 @@ public class CalculationEntityServiceTests
 
         var result = await service.GetCalculationById(id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldBe(id);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Id.ShouldBe(id);
     }
 
     [Fact]
@@ -200,10 +191,10 @@ public class CalculationEntityServiceTests
 
         var result = await service.ListCalculations(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
-        result.Value[0].Name.ShouldBe("Calc1");
-        result.Value[1].Name.ShouldBe("Calc2");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
+        resultValue[0].Name.ShouldBe("Calc1");
+        resultValue[1].Name.ShouldBe("Calc2");
     }
 
     [Fact]
@@ -227,8 +218,8 @@ public class CalculationEntityServiceTests
         // The list read composes the member; the full read of that member then fails.
         store.RecordInTurn(
             config.Id,
-            GenericResult<ICalculationEntityImplementationConfiguration>.Success(config),
-            GenericResult<ICalculationEntityImplementationConfiguration>.Failure(new GenericMessage("boom")));
+            Result<ICalculationEntityImplementationConfiguration>.Succeeded(config),
+            Failure.From(new GenericMessage("boom")));
 
         var result = await ServiceOver(store).ListCalculations(TestContext.Current.CancellationToken);
 
@@ -242,13 +233,13 @@ public class CalculationEntityServiceTests
         var store = new CalculationStore().Holds(config);
         store.RecordInTurn(
             config.Id,
-            GenericResult<ICalculationEntityImplementationConfiguration>.Success(config),
-            GenericResult<ICalculationEntityImplementationConfiguration>.Success(null!));
+            Result<ICalculationEntityImplementationConfiguration>.Succeeded(config),
+            Result<ICalculationEntityImplementationConfiguration>.NoValue());
 
         var result = await ServiceOver(store).ListCalculations(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -278,7 +269,6 @@ public class CalculationEntityServiceTests
     }
 
     [Theory]
-    [InlineData("Windowed")]
     [InlineData("Windowed")]
     public async Task ValidateCalculationKnownTypeReturnsSuccess(string entityType)
     {
@@ -347,6 +337,23 @@ public class CalculationEntityServiceTests
     }
 
     [Fact]
+    public async Task CreateCalculationThatStatesNoResultDataTypeIsRefusedWithItsOwnCodeAndNothingIsAssumed()
+    {
+        var store = new CalculationStore();
+        var typedConfig = SampleConfig(Guid.NewGuid());
+
+        var result = await ServiceOver(store).CreateCalculation(
+            "Name", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Messages[^1].Code.ShouldBe("CALCULATIONS-21028");
+        result.CurrentMessage.ShouldNotBeNull();
+        result.CurrentMessage.ShouldContain("states no result data type");
+        new CalculationOutputSpec().ResultDataTypeName.ShouldBe(string.Empty);
+        store.SavedTimes(Times.Never());
+    }
+
+    [Fact]
     public async Task CreateCalculationTypedConfigurationNotCalculationTypedReturnsFailure()
     {
         var store = new CalculationStore();
@@ -368,7 +375,7 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).CreateCalculation(
-            "Name", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig, TestContext.Current.CancellationToken);
+            "Name", null, "Windowed", OneInput, Stated, true, typedConfig, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldBe("save failed");
@@ -383,10 +390,10 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).CreateCalculation(
-            "Name", "desc", "Windowed", [], new CalculationOutputSpec(), true, typedConfig, TestContext.Current.CancellationToken);
+            "Name", "desc", "Windowed", OneInput, Stated, true, typedConfig, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldBe(saved.Id);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Id.ShouldBe(saved.Id);
 
         // The record handed in is the record written — not a copy, and not a body hung off one.
         written.ShouldBeSameAs(typedConfig);
@@ -401,10 +408,39 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).CreateCalculation(
-            "Name", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig, TestContext.Current.CancellationToken);
+            "Name", null, "Windowed", OneInput, Stated, true, typedConfig, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("CALCULATIONS-71011");
+    }
+
+    [Fact]
+    public async Task CreateCalculationWithoutAnyInputIsRefusedAndNothingIsSaved()
+    {
+        var store = new CalculationStore();
+        var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
+
+        var result = await ServiceOver(store).CreateCalculation(
+            "Name", null, "Windowed", [], Stated, true, typedConfig, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("CALCULATIONS-21029");
+        store.SavedTimes(Times.Never());
+    }
+
+    [Fact]
+    public async Task CreateCalculationWithAnInputOfAKindThatIsNotOfferedIsRefusedAndNothingIsSaved()
+    {
+        var store = new CalculationStore();
+        var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
+
+        var result = await ServiceOver(store).CreateCalculation(
+            "Name", null, "Windowed", [new CalculationInput { Kind = CalculationInputKinds.NotFound, InputAlias = "rate" }], Stated, true,
+            typedConfig, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[^1].Code.ShouldBe("CALCULATIONS-21022");
+        store.SavedTimes(Times.Never());
     }
 
     // ---- UpdateCalculation ----
@@ -415,7 +451,7 @@ public class CalculationEntityServiceTests
         var store = new CalculationStore();
 
         var result = await ServiceOver(store).UpdateCalculation(
-            Guid.NewGuid(), "Name", null, "Bogus", [], new CalculationOutputSpec(), true, null,
+            Guid.NewGuid(), "Name", null, "Bogus", [], Stated, true, null,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -436,7 +472,7 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).UpdateCalculation(
-            saved.Id, "Name", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig,
+            saved.Id, "Name", null, "Windowed", OneInput, Stated, true, typedConfig,
             TestContext.Current.CancellationToken);
 
         store.DeletedTimes(Times.Never());
@@ -452,7 +488,7 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).UpdateCalculation(
-            held.Id, "Name", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig,
+            held.Id, "Name", null, "Windowed", OneInput, Stated, true, typedConfig,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -466,7 +502,7 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).UpdateCalculation(
-            Guid.NewGuid(), "Name", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig,
+            Guid.NewGuid(), "Name", null, "Windowed", OneInput, Stated, true, typedConfig,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -482,11 +518,11 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).UpdateCalculation(
-            saved.Id, "Renamed", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig,
+            saved.Id, "Renamed", null, "Windowed", OneInput, Stated, true, typedConfig,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Name.ShouldBe("Renamed");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Name.ShouldBe("Renamed");
     }
 
     [Fact]
@@ -497,7 +533,7 @@ public class CalculationEntityServiceTests
         var typedConfig = new WindowedCalculationConfiguration { TargetField = "WeightLbs", WindowFunction = "Sum" };
 
         var result = await ServiceOver(store).UpdateCalculation(
-            held.Id, "Name", null, "Windowed", [], new CalculationOutputSpec(), true, typedConfig,
+            held.Id, "Name", null, "Windowed", OneInput, Stated, true, typedConfig,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -575,7 +611,7 @@ public class CalculationEntityServiceTests
         var resolver = new Mock<ICalculationInputResolver>();
         resolver
             .Setup(r => r.Resolve(It.IsAny<IReadOnlyList<CalculationInput>>(), It.IsAny<ICalculationContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ResolvedCalculationInput>>.Failure(new GenericMessage("resolve failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("resolve failed")));
         var service = ServiceOver(new CalculationStore().Holds(SampleConfig(Guid.NewGuid())), resolver.Object);
 
         var result = await service.ExecuteCalculation("Calc1", Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);
@@ -590,8 +626,7 @@ public class CalculationEntityServiceTests
         var resolver = new Mock<ICalculationInputResolver>();
         resolver
             .Setup(r => r.Resolve(It.IsAny<IReadOnlyList<CalculationInput>>(), It.IsAny<ICalculationContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ResolvedCalculationInput>>.Success(
-            [
+            .ReturnsAsync(Result<IReadOnlyList<ResolvedCalculationInput>>.Succeeded([
                 // A Windowed calculation runs over the rows its data set input resolved to, not over a scalar.
                 new ResolvedCalculationInput
                 {
@@ -604,9 +639,9 @@ public class CalculationEntityServiceTests
 
         var result = await service.ExecuteCalculation("Calc1", Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("\"RowCount\":1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("\"RowCount\":1");
     }
 
     [Fact]
@@ -615,7 +650,7 @@ public class CalculationEntityServiceTests
         var resolver = new Mock<ICalculationInputResolver>();
         resolver
             .Setup(r => r.Resolve(It.IsAny<IReadOnlyList<CalculationInput>>(), It.IsAny<ICalculationContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ResolvedCalculationInput>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<ResolvedCalculationInput>>.Succeeded([]));
         var service = ServiceOver(new CalculationStore().Holds(SampleConfig(Guid.NewGuid())), resolver.Object);
 
         var result = await service.ExecuteCalculation("Calc1", Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);

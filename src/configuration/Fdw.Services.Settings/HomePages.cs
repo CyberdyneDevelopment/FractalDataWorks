@@ -31,62 +31,64 @@ public sealed class HomePages : IHomePages
     /// <param name="logger">The logger.</param>
     public HomePages(IHomePageConfigurationProvider pages, ILogger<HomePages>? logger)
     {
-        _pages = pages ?? throw new ArgumentNullException(nameof(pages));
+        _pages = pages;
         _logger = logger ?? NullLogger<HomePages>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<HomePageSet>> Get(HomePageScope scope, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<HomePageSet>> Get(HomePageScope scope, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(scope);
-
         var published = await Read(scope, HomePageStates.Published, cancellationToken).ConfigureAwait(false);
-        if (published.IsFailure)
-            return published.ToNewResult<HomePageSet>();
+        if (!published.HasSucceeded(out var publishedValue))
+            return published.PassUp<HomePageSet>();
 
         var draft = await Read(scope, HomePageStates.Draft, cancellationToken).ConfigureAwait(false);
-        return draft.IsFailure
-            ? draft.ToNewResult<HomePageSet>()
-            : GenericResult<HomePageSet>.Success(new HomePageSet(published.Value?.Body, draft.Value?.Body));
+        return !draft.HasSucceeded(out var draftValue)
+            ? draft.PassUp<HomePageSet>()
+            : Result<HomePageSet>.Succeeded(new HomePageSet(publishedValue?.Body, draftValue?.Body));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> SaveDraft(HomePageScope scope, string body, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> SaveDraft(HomePageScope scope, string body, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(scope);
-
         var checkedBody = HomePageBody.Check(body, _logger);
-        if (checkedBody.IsFailure)
+        if (!checkedBody.IsSuccess)
             return checkedBody;
 
         var saved = await Write(scope, HomePageStates.Draft, body, cancellationToken).ConfigureAwait(false);
         if (saved.IsSuccess)
-            HomePagesLog.DraftSaved(_logger, scope.Kind, scope.Id.ToString("D", CultureInfo.InvariantCulture));
+            HomePagesLog<HomePages>.DraftSaved(_logger, scope.Kind, scope.Id.ToString("D", CultureInfo.InvariantCulture));
 
         return saved;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Publish(HomePageScope scope, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Publish(HomePageScope scope, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(scope);
-
         var draft = await Read(scope, HomePageStates.Draft, cancellationToken).ConfigureAwait(false);
-        if (draft.IsFailure)
-            return draft;
+        if (!draft.HasSucceeded(out var draftValue))
+            return draft.PassUp();
 
-        if (draft.Value is not { } held)
-            return GenericResult.Failure(HomePagesLog.NoDraft(_logger, scope.Kind, scope.Id.ToString("D", CultureInfo.InvariantCulture)));
+        if (draftValue is not { } held)
+            return Failure.From(HomePagesLog<HomePages>.NoDraft(_logger, scope.Kind, scope.Id.ToString("D", CultureInfo.InvariantCulture)));
 
         var published = await Write(scope, HomePageStates.Published, held.Body, cancellationToken).ConfigureAwait(false);
         if (published.IsSuccess)
-            HomePagesLog.Published(_logger, scope.Kind, scope.Id.ToString("D", CultureInfo.InvariantCulture));
+            HomePagesLog<HomePages>.Published(_logger, scope.Kind, scope.Id.ToString("D", CultureInfo.InvariantCulture));
 
         return published;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AppliedHomePage>> Applying(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AppliedHomePage>> Applying(
         Guid userId, Guid tenantId, Guid? organizationId, CancellationToken cancellationToken = default)
     {
         foreach (var kind in Order)
@@ -96,18 +98,18 @@ public sealed class HomePages : IHomePages
                 continue;
 
             var published = await Read(scope, HomePageStates.Published, cancellationToken).ConfigureAwait(false);
-            if (published.IsFailure)
-                return published.ToNewResult<AppliedHomePage>();
+            if (!published.HasSucceeded(out var publishedValue))
+                return published.PassUp<AppliedHomePage>();
 
-            if (published.Value is { } page)
+            if (publishedValue is { } page)
             {
-                HomePagesLog.Applied(_logger, userId.ToString("D", CultureInfo.InvariantCulture), kind);
-                return GenericResult<AppliedHomePage>.Success(new AppliedHomePage(kind, scope.Id, page.Body));
+                HomePagesLog<HomePages>.Applied(_logger, userId.ToString("D", CultureInfo.InvariantCulture), kind);
+                return Result<AppliedHomePage>.Succeeded(new AppliedHomePage(kind, scope.Id, page.Body));
             }
         }
 
-        HomePagesLog.Applied(_logger, userId.ToString("D", CultureInfo.InvariantCulture), HomePageKinds.None);
-        return GenericResult<AppliedHomePage>.Success(new AppliedHomePage(HomePageKinds.None, null, null));
+        HomePagesLog<HomePages>.Applied(_logger, userId.ToString("D", CultureInfo.InvariantCulture), HomePageKinds.None);
+        return Result<AppliedHomePage>.Succeeded(new AppliedHomePage(HomePageKinds.None, null, null));
     }
 
     // The scope of a kind for this person; none for an organization the person acts in none of.
@@ -122,18 +124,22 @@ public sealed class HomePages : IHomePages
     private static string NameOf(HomePageScope scope, string state)
         => string.Create(CultureInfo.InvariantCulture, $"{scope.Kind}:{scope.Id:D}:{state}");
 
-    private Task<IGenericResult<IHomePageImplementationConfiguration>> Read(HomePageScope scope, string state, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IHomePageImplementationConfiguration>> Read(HomePageScope scope, string state, CancellationToken cancellationToken)
         => _pages.Get(NameOf(scope, state), cancellationToken);
 
     // Writes the body as the page of a scope in a state: a new row for the first save, a new version of the row after that.
-    private async Task<IGenericResult> Write(HomePageScope scope, string state, string body, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Write(HomePageScope scope, string state, string body, CancellationToken cancellationToken)
     {
         var name = NameOf(scope, state);
         var existing = await _pages.Get(name, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure)
-            return existing;
+        if (!existing.HasSucceeded(out var existingValue))
+            return existing.PassUp();
 
-        var row = existing.Value;
+        var row = existingValue;
         if (row is null)
         {
             row = new HomePageImplementationConfiguration

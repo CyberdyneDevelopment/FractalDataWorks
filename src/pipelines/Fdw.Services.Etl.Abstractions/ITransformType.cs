@@ -11,6 +11,8 @@ namespace Fdw.Services.Etl.Abstractions;
 /// Interface for data transformation types in ETL pipelines.
 /// Extends ITypeOption for TypeCollection support.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITransformType : ITypeOption<int>
 {
     /// <summary>
@@ -66,7 +68,7 @@ public interface ITransformType : ITypeOption<int>
     /// <param name="context">Transform execution context.</param>
     /// <param name="cancellationToken">Token to observe for cancellation.</param>
     /// <returns>The transformed record or failure.</returns>
-    Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -80,7 +82,7 @@ public interface ITransformType : ITypeOption<int>
     /// <param name="context">Transform execution context.</param>
     /// <param name="cancellationToken">Token to observe for cancellation.</param>
     /// <returns>The transformed records or failure.</returns>
-    Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,

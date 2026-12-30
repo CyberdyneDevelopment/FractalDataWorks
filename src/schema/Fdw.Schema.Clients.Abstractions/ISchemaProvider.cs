@@ -12,6 +12,8 @@ namespace Fdw.Schema.Clients;
 /// Call <see cref="SetConnection"/> to establish the target connection
 /// before invoking connection-scoped operations.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISchemaProvider
 {
     /// <summary>
@@ -30,7 +32,7 @@ public interface ISchemaProvider
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the schema discovery response.</returns>
-    Task<IGenericResult<SchemaDiscoveryResponse>> DiscoverSchema(CancellationToken ct = default);
+    Task<Result<SchemaDiscoveryResponse>> DiscoverSchema(CancellationToken ct = default);
 
     /// <summary>
     /// Imports schema from the current connection into DataStore configuration.
@@ -38,7 +40,7 @@ public interface ISchemaProvider
     /// <param name="request">The import request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the import response.</returns>
-    Task<IGenericResult<ImportSchemaResponse>> ImportSchema(ImportSchemaRequestPayload request, CancellationToken ct = default);
+    Task<Result<ImportSchemaResponse>> ImportSchema(ImportSchemaRequestPayload request, CancellationToken ct = default);
 
     /// <summary>
     /// Synchronizes schema for the current connection, detecting drift.
@@ -46,7 +48,7 @@ public interface ISchemaProvider
     /// <param name="applyChanges">Whether to apply detected changes.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the sync response.</returns>
-    Task<IGenericResult<SyncSchemaResponse>> SyncSchema(bool applyChanges = false, CancellationToken ct = default);
+    Task<Result<SyncSchemaResponse>> SyncSchema(bool applyChanges = false, CancellationToken ct = default);
 
     /// <summary>
     /// Gets a list of connections that support schema discovery.
@@ -54,7 +56,7 @@ public interface ISchemaProvider
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of capable connections.</returns>
-    Task<IGenericResult<IReadOnlyList<SchemaCapableConnectionPayload>>> GetCapableConnections(CancellationToken ct = default);
+    Task<Result<IReadOnlyList<SchemaCapableConnectionPayload>>> GetCapableConnections(CancellationToken ct = default);
 
     /// <summary>
     /// Previews data from a table or DataSet.
@@ -62,13 +64,5 @@ public interface ISchemaProvider
     /// <param name="request">The preview request parameters.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the data preview result.</returns>
-    Task<IGenericResult<DataPreviewResponsePayload>> PreviewData(SchemaPreviewRequest request, CancellationToken ct = default);
-
-    /// <summary>
-    /// Executes DDL against the current connection.
-    /// </summary>
-    /// <param name="ddl">The DDL script to execute.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>A result containing the DDL execution result.</returns>
-    Task<IGenericResult<ExecuteDdlResponse>> ExecuteDdl(string ddl, CancellationToken ct = default);
+    Task<Result<DataPreviewResponsePayload>> PreviewData(SchemaPreviewRequest request, CancellationToken ct = default);
 }

@@ -1,5 +1,7 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Abstractions.Health;
 using Fdw.Services.HealthChecks.Monitoring;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,8 +36,8 @@ public class HealthMonitorUncheckedServiceTests
     {
         var result = await MonitorOf("Alpha").GetHealthHistory("Alpha", TimeSpan.FromHours(1), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -43,8 +45,8 @@ public class HealthMonitorUncheckedServiceTests
     {
         var result = await MonitorOf("Alpha").GetThroughput("alpha", TimeSpan.FromHours(1), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.DataPoints.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.DataPoints.ShouldBeEmpty();
     }
 
     [Fact]
@@ -61,5 +63,28 @@ public class HealthMonitorUncheckedServiceTests
         var result = await MonitorOf("Alpha").GetThroughput("Beta", TimeSpan.FromHours(1), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_cancelled_check_passes_up_as_cancelled_and_is_not_an_unhealthy_service()
+    {
+        // FDW-6830: a check that was cancelled did not find the service unhealthy; both reads answer cancelled.
+        var checkable = new Mock<IHealthCheckable>();
+        checkable.SetupGet(c => c.ServiceName).Returns("Alpha");
+        checkable.Setup(c => c.CheckHealth(It.IsAny<IServiceProvider>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IHealthCheckResult>());
+        var monitor = new HealthMonitorService(
+            new[] { checkable.Object },
+            new Mock<IServiceProvider>().Object,
+            new LocalHealthMonitorConfiguration { Name = "Local", CheckIntervalSeconds = 60, HistoryRetentionMinutes = 60, ThroughputWindowSeconds = 60 },
+            NullLogger<HealthMonitorService>.Instance);
+
+        var service = await monitor.GetServiceHealth("Alpha", TestContext.Current.CancellationToken);
+        var system = await monitor.GetSystemHealth(TestContext.Current.CancellationToken);
+
+        service.IsFailure.ShouldBeFalse();
+        service.ResultCode().ShouldBe(CancelledResult.ResultCode);
+        system.IsFailure.ShouldBeFalse();
+        system.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 }

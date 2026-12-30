@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
+using Fdw.Services.Abstractions;
 
 namespace Fdw.Web.RestEndpoints.Models;
 
@@ -33,6 +35,24 @@ public sealed class PaginatedResponse<T>
     /// Gets a value indicating whether there are more items beyond this page.
     /// </summary>
     public bool HasMore => Skip + Items.Count < TotalCount;
+
+    /// <summary>
+    /// Gets the members the list answered without (FDW-8360): one for each member the read selected and could not compose, whatever page is asked, with its code.
+    /// Empty when every member was composed.
+    /// </summary>
+    /// <remarks>
+    /// Why on every page and whatever the filters: a member that could not be composed has none of the fields a filter or the page order reads, so the answer states
+    /// it rather than leaving it out without a word. They are not counted in <see cref="TotalCount"/>.
+    /// </remarks>
+    public IReadOnlyList<LeftOutListMember> LeftOut { get; init; } = [];
+
+    /// <summary>
+    /// Gets a notice about the whole page, or null (FDW-10803): something true of this answer that is not a failure, which the endpoint sets and the client reads. Null, and
+    /// left out of the JSON, unless a route sets one, so a list that sets none reads as before. The server settings list sets it when a description could not be read and there
+    /// is no search; the search over descriptions, which cannot be done without the language, still fails.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Notice { get; init; }
 
     /// <summary>
     /// Creates a new <see cref="PaginatedResponse{T}"/> from the provided data.

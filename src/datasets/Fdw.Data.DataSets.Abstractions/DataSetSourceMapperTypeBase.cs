@@ -44,7 +44,10 @@ public abstract class DataSetSourceMapperTypeBase : TypeOptionBase<DataSetSource
     /// A result containing a list of dictionaries, each mapping logical field names to raw extracted values.
     /// Returns Failure if the payload cannot be parsed or the record selector is invalid.
     /// </returns>
-    public abstract Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> MapRecords(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Task<Result<IReadOnlyList<Dictionary<string, object?>>>> MapRecords(
         DataSetSourceMapperContext context,
         CancellationToken cancellationToken = default);
 }

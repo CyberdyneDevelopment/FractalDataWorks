@@ -48,7 +48,7 @@ public sealed class DistributedOrchestrationCache : IOrchestrationCache
     /// <param name="serializerOptions">Optional JSON serializer options.</param>
     public DistributedOrchestrationCache(IDistributedCache cache, JsonSerializerOptions? serializerOptions)
     {
-        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _cache = cache;
         _serializerOptions = serializerOptions ?? DefaultSerializerOptions;
         _localKeyTracker = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
     }
@@ -160,19 +160,19 @@ public sealed class DistributedOrchestrationCache : IOrchestrationCache
         if (string.Equals(pattern, "*", StringComparison.Ordinal))
             return true;
 
-        if (pattern.StartsWith('*') && pattern.EndsWith('*'))
+        if (pattern is ['*', ..] && pattern is [.., '*'])
         {
             var middle = pattern.Substring(1, pattern.Length - 2);
             return value.Contains(middle, StringComparison.Ordinal);
         }
 
-        if (pattern.StartsWith('*'))
+        if (pattern is ['*', ..])
         {
             var suffix = pattern.Substring(1);
             return value.EndsWith(suffix, StringComparison.Ordinal);
         }
 
-        if (pattern.EndsWith('*'))
+        if (pattern is [.., '*'])
         {
             var prefix = pattern.Substring(0, pattern.Length - 1);
             return value.StartsWith(prefix, StringComparison.Ordinal);

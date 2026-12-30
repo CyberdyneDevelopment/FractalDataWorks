@@ -20,30 +20,30 @@ public static class LoadFileSplit
     private static readonly char[] RefusedCharacters = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
     /// <summary>Splits the rows.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="owner">What the load is, for refusal messages.</param>
     /// <param name="extension">The extension of the declared file, with its dot, added to each value to make the file name.</param>
     /// <param name="splitField">The field whose value names the file.</param>
     /// <param name="rows">The rows of the run.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>The files with their rows, in the order their values first appear, or the failure naming the field, row or value.</returns>
-    public static IGenericResult<IReadOnlyList<LoadFileRows>> Group(
-        string owner, string extension, string splitField, IReadOnlyList<IDictionary<string, object?>> rows, ILogger logger)
+    [ReturnsResultCodeRange(20261, 20264)]
+    public static Result<IReadOnlyList<LoadFileRows>> Group<TOwner>(
+        string owner, string extension, string splitField, IReadOnlyList<IDictionary<string, object?>> rows, ILogger<TOwner> logger)
     {
-        ArgumentNullException.ThrowIfNull(rows);
         if (rows.Count == 0)
-            return GenericResult<IReadOnlyList<LoadFileRows>>.Success([]);
+            return Result<IReadOnlyList<LoadFileRows>>.Succeeded([]);
 
         var key = rows[0].Keys.FirstOrDefault(name => string.Equals(name, splitField, StringComparison.OrdinalIgnoreCase));
         if (key is null)
-            return GenericResult<IReadOnlyList<LoadFileRows>>.Failure(
-                PipelineRunLog.SplitFieldNotInRows(logger, owner, splitField, string.Join(", ", rows[0].Keys)));
+            return Failure.From(PipelineRunLog<TOwner>.SplitFieldNotInRows(logger, owner, splitField, string.Join(", ", rows[0].Keys)));
 
         var groups = new Dictionary<string, List<IDictionary<string, object?>>>(StringComparer.Ordinal);
         for (var index = 0; index < rows.Count; index++)
         {
             var value = rows[index].TryGetValue(key, out var held) ? Convert.ToString(held, CultureInfo.InvariantCulture) : null;
             if (string.IsNullOrWhiteSpace(value))
-                return GenericResult<IReadOnlyList<LoadFileRows>>.Failure(PipelineRunLog.SplitValueBlank(logger, owner, key, index + 1));
+                return Failure.From(PipelineRunLog<TOwner>.SplitValueBlank(logger, owner, key, index + 1));
 
             if (!groups.TryGetValue(value, out var group))
                 groups[value] = group = [];
@@ -53,21 +53,22 @@ public static class LoadFileSplit
 
         var refused = Refused(owner, groups.Keys, logger);
         return refused is not null
-            ? GenericResult<IReadOnlyList<LoadFileRows>>.Failure(refused)
-            : GenericResult<IReadOnlyList<LoadFileRows>>.Success([.. groups.Select(group => new LoadFileRows(string.Concat(group.Key, extension), group.Value))]);
+            ? Failure.From(refused)
+            : Result<IReadOnlyList<LoadFileRows>>.Succeeded([.. groups.Select(group => new LoadFileRows(string.Concat(group.Key, extension), group.Value))]);
     }
 
     // The first value that cannot name a file, or the first two that name the same one on a store that ignores case.
-    private static IGenericMessage? Refused(string owner, IEnumerable<string> values, ILogger logger)
+    [ReturnsResultCodeRange(20263, 20264)]
+    private static IGenericMessage? Refused<TOwner>(string owner, IEnumerable<string> values, ILogger<TOwner> logger)
     {
         foreach (var value in values)
         {
             if (Reason(value) is { } reason)
-                return PipelineRunLog.SplitValueInvalid(logger, owner, value, reason);
+                return PipelineRunLog<TOwner>.SplitValueInvalid(logger, owner, value, reason);
         }
 
         var same = values.GroupBy(value => value, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
-        return same is null ? null : PipelineRunLog.SplitValuesCollide(logger, owner, same.First(), same.Skip(1).First());
+        return same is null ? null : PipelineRunLog<TOwner>.SplitValuesCollide(logger, owner, same.First(), same.Skip(1).First());
     }
 
     // Why a value cannot name a file; nothing reaches outside the folder the file is written in.
@@ -76,7 +77,7 @@ public static class LoadFileSplit
         if (!string.Equals(value, value.Trim(), StringComparison.Ordinal))
             return "it starts or ends with a space";
 
-        if (value.StartsWith('.') || value.EndsWith('.'))
+        if (value.AsSpan().StartsWith('.') || value.AsSpan().EndsWith('.'))
             return "it starts or ends with a dot";
 
         if (value.Contains("..", StringComparison.Ordinal))

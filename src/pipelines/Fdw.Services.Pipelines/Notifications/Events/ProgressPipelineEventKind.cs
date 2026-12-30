@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -14,11 +15,11 @@ public sealed class ProgressPipelineEventKind : PipelineEventKindBase
     }
 
     /// <inheritdoc />
-    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request)
+    public override async Task<bool> Relay(IPipelineStatusBroadcaster broadcaster, PipelineEventRequest request, CancellationToken cancellationToken = default)
     {
         if (request.Progress is { } update)
         {
-            await broadcaster.BroadcastProgress(update.PipelineName, update.ExecutionId, update.RecordsExtracted, update.RecordsTransformed, update.RecordsLoaded, update.RecordsFailed, update.ProgressPercentage, request.OrgId).ConfigureAwait(false);
+            await broadcaster.BroadcastProgress(update.PipelineName, update.ExecutionId, update.RecordsExtracted, update.RecordsTransformed, update.RecordsLoaded, update.RecordsFailed, update.ProgressPercentage, request.OrgId, cancellationToken).ConfigureAwait(false);
             return true;
         }
 

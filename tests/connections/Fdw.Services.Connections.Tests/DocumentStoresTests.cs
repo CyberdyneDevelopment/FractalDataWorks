@@ -43,18 +43,18 @@ public sealed class DocumentStoresTests
         {
             Assignments.Setup(a => a.Find(It.IsAny<Func<ConnectionAssignmentImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
                 .Returns((Func<ConnectionAssignmentImplementationConfiguration, bool> predicate, CancellationToken _) =>
-                    Task.FromResult(GenericResult<IReadOnlyList<ConnectionAssignmentImplementationConfiguration>>.Success([.. Assigned.Where(predicate)])));
+                    Task.FromResult(Result<IReadOnlyList<ConnectionAssignmentImplementationConfiguration>>.Succeeded([.. Assigned.Where(predicate)])));
             Grants.Setup(g => g.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .Returns((Guid id, CancellationToken _) =>
                     Task.FromResult(Granted.FirstOrDefault(grant => grant.Id == id) is { } found
-                        ? GenericResult<IConnectionGrantImplementationConfiguration>.Success(found)
-                        : GenericResult<IConnectionGrantImplementationConfiguration>.Failure(new GenericMessage("not found"))));
+                        ? Result<IConnectionGrantImplementationConfiguration>.Succeeded(found)
+                        : Result<IConnectionGrantImplementationConfiguration>.NoValue()));
             Assignments.Setup(a => a.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .Returns((Guid id, CancellationToken _) =>
                     Task.FromResult(Assigned.FirstOrDefault(assignment => assignment.Id == id) is { } found
-                        ? GenericResult<IConnectionAssignmentImplementationConfiguration>.Success(found)
-                        : GenericResult<IConnectionAssignmentImplementationConfiguration>.Failure(new GenericMessage("not found"))));
-            Connections.Setup(c => c.Get("rayburn-files", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDocumentConnection>.Success(Connection.Object));
+                        ? Result<IConnectionAssignmentImplementationConfiguration>.Succeeded(found)
+                        : Result<IConnectionAssignmentImplementationConfiguration>.NoValue()));
+            Connections.Setup(c => c.Get("rayburn-files", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDocumentConnection>.Succeeded(Connection.Object));
         }
 
         public Rig Assign(Guid organization, string purpose, string? baseFolder, Guid? grant = null)
@@ -89,7 +89,7 @@ public sealed class DocumentStoresTests
             DeleteCommand? sent = null;
             Connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<bool>>(), It.IsAny<CancellationToken>()))
                 .Callback((IDocumentCommand<bool> command, CancellationToken _) => sent = command as DeleteCommand)
-                .ReturnsAsync(GenericResult<bool>.Success(true));
+                .ReturnsAsync(Result<bool>.Succeeded(true));
             return () => sent;
         }
 
@@ -106,10 +106,10 @@ public sealed class DocumentStoresTests
         DeleteCommand? sent = null;
         rig.Connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<bool>>(), It.IsAny<CancellationToken>()))
             .Callback((IDocumentCommand<bool> command, CancellationToken _) => sent = command as DeleteCommand)
-            .ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<bool>.Succeeded(true));
 
         var store = await rig.Stores().For(Finance, "documents", TestContext.Current.CancellationToken);
-        await store.Value!.Execute(new DeleteCommand(DocumentPath.Parse("contracts/a.pdf").Value), TestContext.Current.CancellationToken);
+        await store.ShouldHaveSucceeded().Execute(new DeleteCommand(DocumentPath.Parse("contracts/a.pdf", NullLogger.Instance).ShouldHaveSucceeded()), TestContext.Current.CancellationToken);
 
         store.IsSuccess.ShouldBeTrue();
         sent.ShouldNotBeNull().Path.Value.ShouldBe("rayburn/finance/contracts/a.pdf");
@@ -124,11 +124,11 @@ public sealed class DocumentStoresTests
         GetInfoCommand? sent = null;
         rig.Connection.Setup(c => c.Execute(It.IsAny<IDocumentCommand<Fdw.Documents.Abstractions.DocumentInfo>>(), It.IsAny<CancellationToken>()))
             .Callback((IDocumentCommand<Fdw.Documents.Abstractions.DocumentInfo> command, CancellationToken _) => sent = command as GetInfoCommand)
-            .ReturnsAsync(GenericResult<Fdw.Documents.Abstractions.DocumentInfo>.Success(new Fdw.Documents.Abstractions.DocumentInfo(
-                DocumentPath.Parse("a.pdf").Value, 1, null, DateTimeOffset.UnixEpoch, null, null, new Dictionary<string, string>())));
+            .ReturnsAsync(Result<Fdw.Documents.Abstractions.DocumentInfo>.Succeeded(new Fdw.Documents.Abstractions.DocumentInfo(
+                DocumentPath.Parse("a.pdf", NullLogger.Instance).ShouldHaveSucceeded(), 1, null, DateTimeOffset.UnixEpoch, null, null, new Dictionary<string, string>())));
 
         var store = await rig.Stores().For(Finance, "Documents", TestContext.Current.CancellationToken);
-        await store.Value!.Execute(new GetInfoCommand(DocumentPath.Parse("a.pdf").Value), TestContext.Current.CancellationToken);
+        await store.ShouldHaveSucceeded().Execute(new GetInfoCommand(DocumentPath.Parse("a.pdf", NullLogger.Instance).ShouldHaveSucceeded()), TestContext.Current.CancellationToken);
 
         sent.ShouldNotBeNull().Path.Value.ShouldBe("a.pdf");
     }
@@ -180,7 +180,7 @@ public sealed class DocumentStoresTests
     public async Task AConnectionThatCannotBeOpenedAndAMissingPurposeAreRefused()
     {
         var rig = new Rig().Grant("rayburn", connection: "gone").Assign(Finance, "Documents", null);
-        rig.Connections.Setup(c => c.Get("gone", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDocumentConnection>.Failure(new GenericMessage("no such connection")));
+        rig.Connections.Setup(c => c.Get("gone", It.IsAny<CancellationToken>())).ReturnsAsync((Result<IDocumentConnection>)Failure.From(new GenericMessage("no such connection")));
 
         var closed = await rig.Stores().For(Finance, "Documents", TestContext.Current.CancellationToken);
         var blank = await rig.Stores().For(Finance, "  ", TestContext.Current.CancellationToken);
@@ -196,12 +196,12 @@ public sealed class DocumentStoresTests
     {
         var rig = new Rig().Moved();
         var sent = rig.CaptureDeletes();
-        var file = DocumentPath.Parse("contracts/a.pdf").Value;
+        var file = DocumentPath.Parse("contracts/a.pdf", NullLogger.Instance).ShouldHaveSucceeded();
 
         var stored = await rig.Stores().Stored(Finance, OldAssignment, TestContext.Current.CancellationToken);
-        await stored.Value!.Execute(new DeleteCommand(file), TestContext.Current.CancellationToken);
+        await stored.ShouldHaveSucceeded().Execute(new DeleteCommand(file), TestContext.Current.CancellationToken);
 
-        stored.Value.StoredUnder.ShouldBe(OldAssignment);
+        stored.ShouldHaveSucceeded().StoredUnder.ShouldBe(OldAssignment);
         sent().ShouldNotBeNull().Path.Value.ShouldBe("rayburn/finance/contracts/a.pdf");
     }
 
@@ -214,9 +214,9 @@ public sealed class DocumentStoresTests
         var sent = rig.CaptureDeletes();
 
         var current = await rig.Stores().For(Finance, "Documents", TestContext.Current.CancellationToken);
-        await current.Value!.Execute(new DeleteCommand(DocumentPath.Parse("contracts/b.pdf").Value), TestContext.Current.CancellationToken);
+        await current.ShouldHaveSucceeded().Execute(new DeleteCommand(DocumentPath.Parse("contracts/b.pdf", NullLogger.Instance).ShouldHaveSucceeded()), TestContext.Current.CancellationToken);
 
-        current.Value.StoredUnder.ShouldBe(NewAssignment);
+        current.ShouldHaveSucceeded().StoredUnder.ShouldBe(NewAssignment);
         sent().ShouldNotBeNull().Path.Value.ShouldBe("archive/finance/contracts/b.pdf");
     }
 
@@ -244,6 +244,41 @@ public sealed class DocumentStoresTests
 
         result.IsSuccess.ShouldBeFalse();
         rig.Connections.Verify(c => c.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnAssignmentWhoseReadFailsIsRefusedWithTheReadsOwnCodeAndNotAsNotFound()
+    {
+        var rig = new Rig().Moved();
+        rig.Assignments.Setup(a => a.Get(OldAssignment, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<IConnectionAssignmentImplementationConfiguration>)Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        var result = await rig.Stores().Stored(Finance, OldAssignment, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        rig.Connections.Verify(c => c.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AGrantWhoseReadFailsIsRefusedWithTheReadsOwnCodeAndAGrantThatIsNotThereKeepsItsOwnRefusal()
+    {
+        var failing = new Rig().Grant("rayburn").Assign(Finance, "Documents", "finance");
+        failing.Grants.Setup(g => g.Get(GrantId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<IConnectionGrantImplementationConfiguration>)Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        var absent = new Rig().Assign(Finance, "Documents", "finance");
+
+        var failed = await failing.Stores().For(Finance, "documents", TestContext.Current.CancellationToken);
+        var missing = await absent.Stores().For(Finance, "documents", TestContext.Current.CancellationToken);
+
+        failed.IsFailure.ShouldBeTrue();
+        failed.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        missing.IsFailure.ShouldBeTrue();
+        missing.FirstFailureMessage().ShouldNotBeNull().Code.ShouldNotBe("FDW-90021");
     }
 
     [Fact]

@@ -50,6 +50,8 @@ public static class ConnectionRequestBody
         if (request.UseMtls is { } useMtls)
             body["useMtls"] = useMtls;
         SetText(body, "defaultValuePolicy", request.DefaultValuePolicy);
+        // The name a refusal reads: a configuration refused before it is saved has no stored name yet, so a refusal that names the connection takes it from here (FDW-5562).
+        SetText(body, "name", request.Name);
 
         return Overlay(body, request.Configuration);
     }
@@ -84,6 +86,24 @@ public static class ConnectionRequestBody
     }
 
     // Why the typed configuration wins: a caller that sends both is sending the new shape on purpose.
+    /// <summary>Tells whether a request body names any of the given properties, at any depth, whatever their values.</summary>
+    /// <param name="body">The JSON an update merges from (<see cref="ForUpdate"/>).</param>
+    /// <param name="names">The property names to look for; the match ignores case.</param>
+    /// <returns><see langword="true"/> when the body names one: the caller states it, even to give it the value it already had (FDW-9302).</returns>
+    public static bool Names(JsonElement body, IReadOnlyCollection<string> names)
+    {
+        switch (body.ValueKind)
+        {
+            case JsonValueKind.Object:
+                return body.EnumerateObject().Any(member =>
+                    names.Contains(member.Name, System.StringComparer.OrdinalIgnoreCase) || Names(member.Value, names));
+            case JsonValueKind.Array:
+                return body.EnumerateArray().Any(item => Names(item, names));
+            default:
+                return false;
+        }
+    }
+
     private static JsonElement Overlay(JsonObject flat, JsonElement? configuration)
     {
         if (configuration is { ValueKind: JsonValueKind.Object } typed)

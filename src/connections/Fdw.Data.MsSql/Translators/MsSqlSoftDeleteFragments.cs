@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fdw.Commands.Data.SoftDeletes;
+using Fdw.Messages;
 using Microsoft.Data.SqlClient;
 
 namespace Fdw.Data.MsSql.Translators;
@@ -19,7 +20,7 @@ internal sealed class MsSqlSoftDeleteFragments
         Parameters = [];
     }
 
-    internal MsSqlSoftDeleteFragments(string problem)
+    internal MsSqlSoftDeleteFragments(IGenericMessage problem)
     {
         Problem = problem;
         Parameters = [];
@@ -39,8 +40,8 @@ internal sealed class MsSqlSoftDeleteFragments
         Parameters = parameters;
     }
 
-    /// <summary>Gets why the options cannot be used, or <see langword="null"/>.</summary>
-    internal string? Problem { get; }
+    /// <summary>Gets the coded message that says why the options cannot be used, or <see langword="null"/> (FDW-6952).</summary>
+    internal IGenericMessage? Problem { get; }
 
     /// <summary>Gets the options, or <see langword="null"/> when the command asked for no soft delete.</summary>
     internal SoftDeleteOptions? Options { get; }
@@ -76,6 +77,18 @@ internal sealed class MsSqlSoftDeleteFragments
         onlyWhenMarked && _markerQuoted is not null
             ? $"{column} = CASE WHEN {prefix}{_markerQuoted} = @fdw_sd_marker THEN {value} ELSE {column} END"
             : $"{column} = {value}";
+
+    /// <summary>
+    /// Gets the table hint of the UPDATE's target: <c>WITH (FORCESEEK)</c> when the mode finds its rows by a seek (<c>KeyMatches</c>, every configuration write,
+    /// FDW-9487), so the UPDATE never scans and locks only the rows its key selects; empty otherwise. A key with no index to seek on fails the write (Msg 8622, answered 500 MSSQL-61007 by IndexHintUnsatisfiableHandler).
+    /// </summary>
+    internal string TargetHint => SeeksRows ? MsSqlForcedSeek.TableHint : string.Empty;
+
+    /// <summary>
+    /// Gets a value indicating whether the mode finds its rows by a seek. The UPDATE then leaves only the filter's key open to the seek: <see cref="MsSqlForcedSeek"/>
+    /// writes every true/false condition, <see cref="NotYetFlagged"/> included, as a row check (FDW-10108).
+    /// </summary>
+    internal bool SeeksRows => Options is { Mode.SeeksRows: true };
 
     /// <summary>Returns the predicate that skips rows already flagged, using <paramref name="alias"/> as the row's alias.</summary>
     internal string NotYetFlagged(string alias) =>

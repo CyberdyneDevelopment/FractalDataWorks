@@ -16,7 +16,7 @@ public abstract class ResolveUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReque
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ResolveUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected ResolveUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger<ResolveUiFeedbackEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -26,7 +26,7 @@ public abstract class ResolveUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReque
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ResolveUiFeedbackEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -47,12 +47,12 @@ public abstract class ResolveUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReque
     /// <inheritdoc/>
     public override async Task HandleAsync(UiFeedbackIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "resolve");
+        MessagingEndpointLog<ResolveUiFeedbackEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "resolve");
 
         var moved = await Feedback.Resolve(req.Id, ct).ConfigureAwait(false);
-        if (!moved.IsSuccess || moved.Value is not { } comment)
+        if (!moved.HasSucceeded(out var movedValue) || movedValue is not { } comment)
         {
-            await Send.ResultAsync(MessagingFailures.Of(moved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(moved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

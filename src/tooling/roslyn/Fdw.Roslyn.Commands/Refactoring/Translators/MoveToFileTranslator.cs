@@ -33,28 +33,26 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21027, 31001, 31013, 40001, 91003)]
+    [ReturnsResultCodeRange(91008, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         MoveToFileCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        MoveToFileTranslatorLog.Moving(Logger, command.FilePath, command.Line, command.Column);
+        MoveToFileTranslatorLog<RoslynCommandTranslatorBase>.Moving(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            MoveToFileTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            MoveToFileTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +61,7 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            MoveToFileTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -78,17 +74,13 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
 
         if (typeDecl is null)
         {
-            MoveToFileTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+            return Failure.From(RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         var typeSymbol = semanticModel.GetDeclaredSymbol(typeDecl, cancellationToken);
         if (typeSymbol is null)
         {
-            MoveToFileTranslatorLog.FailedToGetTypeSymbol(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
         }
 
         var typeName = typeSymbol.Name;
@@ -97,7 +89,7 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
         // Why required: a file name made up from the type name is a computed fallback (FDW-3580); the caller names the file.
         if (string.IsNullOrWhiteSpace(command.TargetFileName))
         {
-            return GenericResult<MutationResult>.Failure(RoslynResultCodes.ByName("TargetFileNameRequired"));
+            return Failure.From(RoslynResultCodes.ByName("TargetFileNameRequired"), Logger);
         }
 
         var newFileName = command.TargetFileName;
@@ -110,9 +102,7 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
 
         if (allTypes.Count == 1)
         {
-            MoveToFileTranslatorLog.TypeAlreadyOnlyTypeInFile(Logger, command.FilePath, typeName);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("TypeAlreadyOnlyTypeInFile"));
+            return Failure.From(RoslynResultCodes.ByName("TypeAlreadyOnlyTypeInFile"), Logger);
         }
 
         // Get namespace and using directives
@@ -183,10 +173,9 @@ public sealed class MoveToFileTranslator : RoslynCommandTranslatorBase<MoveToFil
                 NamespaceLayout.RelativePosition(document.Project, newFilePath))
         };
 
-        MoveToFileTranslatorLog.Moved(Logger, typeName, newFileName);
+        MoveToFileTranslatorLog<RoslynCommandTranslatorBase>.Moved(Logger, typeName, newFileName);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Moved type '{typeName}' to '{newFileName}'",
                 newSolution,
                 fileChanges,

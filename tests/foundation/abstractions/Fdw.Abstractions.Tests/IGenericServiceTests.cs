@@ -94,7 +94,7 @@ public class IGenericServiceTests
             m.GetParameters().Length == 2);
 
         executeMethod.ShouldNotBeNull();
-        executeMethod!.ReturnType.ShouldBe(typeof(Task<IGenericResult>));
+        executeMethod!.ReturnType.ShouldBe(typeof(Task<Result>));
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class IGenericServiceTests
         // Arrange
         var mockService = new Mock<IGenericService>();
         var mockCommand = Mock.Of<IGenericCommand>();
-        var expectedResult = Mock.Of<IGenericResult<string>>();
+        var expectedResult = Result<string>.Succeeded("done");
 
         mockService
             .Setup(s => s.Execute<string>(It.IsAny<IGenericCommand>(), It.IsAny<CancellationToken>()))
@@ -127,7 +127,7 @@ public class IGenericServiceTests
         // Arrange
         var mockService = new Mock<IGenericService>();
         var mockCommand = Mock.Of<IGenericCommand>();
-        var expectedResult = Mock.Of<IGenericResult>();
+        var expectedResult = Result.Succeeded();
 
         mockService
             .Setup(s => s.Execute(It.IsAny<IGenericCommand>(), It.IsAny<CancellationToken>()))

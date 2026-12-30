@@ -23,5 +23,7 @@ public abstract class SqlProcedureBase : TypeOptionBase<SqlProcedureBase>, ISqlP
     public string SqlName { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default);
 }

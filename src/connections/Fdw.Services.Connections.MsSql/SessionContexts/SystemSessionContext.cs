@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Data.SqlClient;
@@ -59,6 +60,10 @@ public sealed class SystemSessionContext() : MsSqlSessionContextBase("SystemCont
         => TimeSpan.MaxValue;
 
     /// <inheritdoc />
+    /// <remarks>The system sees every row, so an empty answer is the store's own until a write to what it read drops it.</remarks>
+    public override bool KeepsEmptyReads(IAuthenticationContext? authenticationContext) => true;
+
+    /// <inheritdoc />
     public override SessionContextStatement Statement(SessionContextPlan plan, string parameterPrefix)
     {
         var sql = "EXEC sp_set_session_context @key = N'System', @value = N'1', @read_only = 1;";
@@ -79,11 +84,11 @@ public sealed class SystemSessionContext() : MsSqlSessionContextBase("SystemCont
     {
         if (plan.TenantId.HasValue)
         {
-            MsSqlConnectionLogger.TraceSystemContextSetForTenant(logger, plan.TenantId.Value.ToString());
+            MsSqlConnectionLogger<SystemSessionContext>.TraceSystemContextSetForTenant(logger.ForOwner<SystemSessionContext>(), plan.TenantId.Value.ToString());
         }
         else
         {
-            MsSqlConnectionLogger.TraceSystemContextSet(logger);
+            MsSqlConnectionLogger<SystemSessionContext>.TraceSystemContextSet(logger.ForOwner<SystemSessionContext>());
         }
     }
 }

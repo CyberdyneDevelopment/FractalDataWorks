@@ -19,6 +19,7 @@ A module initializer collects every `[TypeOption]` in every referenced assembly 
 | `ContainerTypeRequiredCode` | class | Container type is required. |
 | `DatasetDuplicateFieldsCode` | class | Dataset has duplicate field names. |
 | `DatasetInvalidKeyFieldsCode` | class | Dataset has key fields that don't exist in the field list. |
+| `DatasetKeyTypeNotAllowedCode` | class | A key was given no key type, or one a data set key may not have. |
 | `DatasetMissingFieldsCode` | class | Dataset must have at least one field. |
 | `DatasetMissingKeyFieldsCode` | class | Dataset must have at least one key field. |
 | `DatasetNameRequiredCode` | class | Dataset name is required. |

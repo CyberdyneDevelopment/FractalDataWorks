@@ -39,7 +39,6 @@ public sealed class InProcMcpToolSource : IMcpToolSource
         ILogger<InProcMcpToolSource>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(serverName);
-        ArgumentNullException.ThrowIfNull(handler);
         ServerName = serverName;
         _handler = handler;
         _logger = logger ?? NullLogger<InProcMcpToolSource>.Instance;
@@ -48,7 +47,6 @@ public sealed class InProcMcpToolSource : IMcpToolSource
     /// <inheritdoc />
     public Task Start(IMcpEventBus bus, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(bus);
         if (_pump is not null) return Task.CompletedTask;
 
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -66,7 +64,7 @@ public sealed class InProcMcpToolSource : IMcpToolSource
         if (_pump is not null)
         {
 #pragma warning disable VSTHRD003
-            try { await _pump.ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
+            try { await _pump.WaitAsync(cancellationToken).ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
 #pragma warning restore VSTHRD003
         }
     }
@@ -94,7 +92,7 @@ public sealed class InProcMcpToolSource : IMcpToolSource
             catch (OperationCanceledException ex) when (ct.IsCancellationRequested && ex.CancellationToken.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
-                McpBusLog.InProcToolSourceThrew(_logger, ServerName, toolName, ex);
+                McpBusLog<InProcMcpToolSource>.InProcToolSourceThrew(_logger, ServerName, toolName, ex);
                 try
                 {
                     await bus.PublishToolError(ServerName, toolName, ex.Message, evt.CorrelationId, evt.EventId, ct).ConfigureAwait(false);

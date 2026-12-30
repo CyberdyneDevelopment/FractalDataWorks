@@ -9,15 +9,16 @@ namespace Fdw.Intelligence.Logging;
 /// MessageLogging for Intelligence Service operations.
 /// EventId range: 7060-7079
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("INTELLIGENCE")]
-public static partial class IntelligenceLog
+public static partial class IntelligenceLog<T>
 {
     [MessageLogging(
         EventId = 11000,
         Level = LogLevel.Trace,
         Message = "Memory entry recorded: {entryId}")]
     public static partial IGenericMessage MemoryRecorded(
-        ILogger logger,
+        ILogger<T> logger,
         Guid entryId);
 
     [MessageLogging(
@@ -25,7 +26,7 @@ public static partial class IntelligenceLog
         Level = LogLevel.Trace,
         Message = "Memory recall for query '{query}' returned {count} results")]
     public static partial IGenericMessage MemoryRecalled(
-        ILogger logger,
+        ILogger<T> logger,
         string query,
         int count);
 
@@ -34,7 +35,7 @@ public static partial class IntelligenceLog
         Level = LogLevel.Information,
         Message = "Sidecar trigger detected in stream: '{content}'")]
     public static partial IGenericMessage TriggerDetected(
-        ILogger logger,
+        ILogger<T> logger,
         string content);
 
     [MessageLogging(
@@ -42,7 +43,7 @@ public static partial class IntelligenceLog
         Level = LogLevel.Information,
         Message = "Sidecar injected {count} recalled memories into stream")]
     public static partial IGenericMessage RecallInjected(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     [MessageLogging(
@@ -50,6 +51,6 @@ public static partial class IntelligenceLog
         Level = LogLevel.Error,
         Message = "Intelligence operation failed: {errorMessage}")]
     public static partial IGenericMessage OperationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string errorMessage);
 }

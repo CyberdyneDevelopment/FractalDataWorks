@@ -44,7 +44,7 @@ namespace Fdw.Commands.Data;
 /// </remarks>
 [ExcludeFromCodeCoverage]
 [TypeOption(typeof(DataCommands), "Insert", RestrictToCurrentCompilation = true)]
-public sealed class InsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, IReturningCommand, IBatchableDataCommand
+public sealed class InsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, IReturningCommand, IBatchableDataCommand, IRowInputCommand
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="InsertCommand{T}"/> class for one row.
@@ -53,7 +53,7 @@ public sealed class InsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, IRe
     public InsertCommand(T row)
         : base("Insert", [row])
     {
-        InsertCommandLog.CommandCreated(NullLogger<InsertCommand<T>>.Instance, typeof(T).Name);
+        InsertCommandLog<InsertCommand<T>>.CommandCreated(NullLogger<InsertCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>
@@ -63,11 +63,14 @@ public sealed class InsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, IRe
     public InsertCommand(IEnumerable<T> rows)
         : base("Insert", Rows(rows))
     {
-        InsertCommandLog.CommandCreated(NullLogger<InsertCommand<T>>.Instance, typeof(T).Name);
+        InsertCommandLog<InsertCommand<T>>.CommandCreated(NullLogger<InsertCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <inheritdoc />
     public IReadOnlyList<string>? ReturnColumns { get; init; }
+
+    /// <inheritdoc />
+    System.Collections.IEnumerable IRowInputCommand.InputRows => Data;
 
     /// <inheritdoc/>
     public IReadOnlyList<IDataCommand> InBatchesOf(int rows)

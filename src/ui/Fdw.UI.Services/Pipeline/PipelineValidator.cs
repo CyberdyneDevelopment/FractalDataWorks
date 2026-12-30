@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Conventions;
-using Fdw.Messages;
 using Fdw.Results;
 using Fdw.UI.Pipelines.Clients.Models;
+using Fdw.UI.Services.Logging;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.UI.Services.Pipeline;
 
@@ -13,9 +15,19 @@ namespace Fdw.UI.Services.Pipeline;
 /// </summary>
 public sealed class PipelineValidator : IPipelineValidator
 {
+    private readonly ILogger<PipelineValidator> _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="PipelineValidator"/> class.</summary>
+    /// <param name="logger">The logger.</param>
+    public PipelineValidator(ILogger<PipelineValidator>? logger = null)
+    {
+        _logger = logger ?? NullLogger<PipelineValidator>.Instance;
+    }
+
     /// <inheritdoc />
+    [ReturnsResultCodes(21000)]
     [ConventionOverride(MaxCyclomaticComplexity = 15)]  // Pipeline validation logic — independent checks for name, tasks, connections, cycles, duplicates
-    public IGenericResult ValidatePipeline(PipelineEditModel pipeline)
+    public Result ValidatePipeline(PipelineEditModel pipeline)
     {
         var errors = new List<string>();
 
@@ -78,10 +90,10 @@ public sealed class PipelineValidator : IPipelineValidator
 
         if (errors.Count > 0)
         {
-            return GenericResult.Failure(new ErrorMessage(string.Join(" ", errors)));
+            return Failure.From(PipelineValidatorLog<PipelineValidator>.DefinitionNotValid(_logger, string.Join(" ", errors)));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />

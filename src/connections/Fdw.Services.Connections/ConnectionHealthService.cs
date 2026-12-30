@@ -36,10 +36,18 @@ public sealed class ConnectionHealthService : IConnectionHealthService
 
     // The platform's own rows are read through the configuration gateway onto that store, never the request-facing
     // Main gateway (FDW-1068): Main runs whatever data store a request names, and these rows are not a request's to name.
-    private IDataGateway Gateway => _configurationGateways.Get(DataStoreName) is { IsSuccess: true, Value: { } gateway }
-        ? gateway
-        : throw new InvalidOperationException(
-            $"No configuration gateway is available for connection '{DataStoreName}'. It must be declared in the host's configurationSchema.json.");
+    private IDataGateway Gateway
+    {
+        get
+        {
+            var found = _configurationGateways.Get(DataStoreName);
+            return found.HasSucceeded(out var foundValue) && foundValue is { } gateway
+                ? gateway
+                : throw new InvalidOperationException(
+                    $"No configuration gateway is available for connection '{DataStoreName}'. It must be declared in the host's configurationSchema.json. Reason: {found.NoValueReason().Message}",
+                    new UnsuccessfulResultException(found.PassUp()));
+        }
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConnectionHealthService"/> class.
@@ -48,12 +56,14 @@ public sealed class ConnectionHealthService : IConnectionHealthService
     /// <param name="logger">Optional logger; falls back to <see cref="NullLogger{T}"/>.</param>
     public ConnectionHealthService(IConfigurationGatewayProvider configurationGateways, ILogger<ConnectionHealthService>? logger = null)
     {
-        _configurationGateways = configurationGateways ?? throw new ArgumentNullException(nameof(configurationGateways));
+        _configurationGateways = configurationGateways;
         _logger = logger ?? NullLogger<ConnectionHealthService>.Instance;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> RecordHealthCheck(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RecordHealthCheck(
         Guid connectionId,
         string connectionName,
         bool isHealthy,
@@ -61,7 +71,7 @@ public sealed class ConnectionHealthService : IConnectionHealthService
         string? errorMessage,
         CancellationToken cancellationToken = default)
     {
-        ConnectionHealthServiceLog.RecordingHealthCheck(_logger, connectionName, connectionId, isHealthy);
+        ConnectionHealthServiceLog<ConnectionHealthService>.RecordingHealthCheck(_logger, connectionName, connectionId, isHealthy);
 
         try
         {
@@ -83,31 +93,32 @@ public sealed class ConnectionHealthService : IConnectionHealthService
 
             if (!insertResult.IsSuccess)
             {
-                ConnectionHealthServiceLog.RecordHealthCheckCommandFailed(_logger, connectionName);
-                return insertResult;
+                ConnectionHealthServiceLog<ConnectionHealthService>.RecordHealthCheckCommandFailed(_logger, connectionName);
+                return insertResult.PassUp();
             }
 
             if (isHealthy)
-                ConnectionHealthServiceLog.HealthCheckRecorded(_logger, connectionName, isHealthy, responseTimeMs);
+                ConnectionHealthServiceLog<ConnectionHealthService>.HealthCheckRecorded(_logger, connectionName, isHealthy, responseTimeMs);
             else
-                ConnectionHealthServiceLog.HealthCheckRecordedUnhealthy(_logger, connectionName, isHealthy, responseTimeMs);
+                ConnectionHealthServiceLog<ConnectionHealthService>.HealthCheckRecordedUnhealthy(_logger, connectionName, isHealthy, responseTimeMs);
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ConnectionHealthServiceLog.RecordHealthCheckFailed(_logger, connectionName, ex.Message));
+            return Failure.From(ConnectionHealthServiceLog<ConnectionHealthService>.RecordHealthCheckFailed(_logger, connectionName, ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<ConnectionHealthCheckRecord>>> GetHistory(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ConnectionHealthCheckRecord>>> GetHistory(
         Guid connectionId,
         int count = 20,
         CancellationToken cancellationToken = default)
     {
-        ConnectionHealthServiceLog.QueryingHistory(_logger, connectionId, count);
+        ConnectionHealthServiceLog<ConnectionHealthService>.QueryingHistory(_logger, connectionId, count);
 
         try
         {
@@ -118,32 +129,33 @@ public sealed class ConnectionHealthService : IConnectionHealthService
             var result = await Gateway.Execute<IEnumerable<ConnectionHealthCheckRecord>>(command, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue) || resultValue is null)
             {
-                ConnectionHealthServiceLog.QueryHistoryCommandFailed(_logger, connectionId);
-                return result.ToNewResult<IReadOnlyList<ConnectionHealthCheckRecord>>();
+                ConnectionHealthServiceLog<ConnectionHealthService>.QueryHistoryCommandFailed(_logger, connectionId);
+                return result.PassUp<IReadOnlyList<ConnectionHealthCheckRecord>>();
             }
 
-            var history = (result.Value ?? [])
+            var history = resultValue
                 .OrderByDescending(r => r.CheckedAt)
                 .Take(count)
                 .ToList();
 
-            ConnectionHealthServiceLog.HistoryRetrieved(_logger, connectionId, history.Count);
-            return GenericResult<IReadOnlyList<ConnectionHealthCheckRecord>>.Success(history);
+            ConnectionHealthServiceLog<ConnectionHealthService>.HistoryRetrieved(_logger, connectionId, history.Count);
+            return Result<IReadOnlyList<ConnectionHealthCheckRecord>>.Succeeded(history);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<ConnectionHealthCheckRecord>>.Failure(
-                ConnectionHealthServiceLog.QueryHistoryFailed(_logger, connectionId, ex.Message));
+            return Failure.From(ConnectionHealthServiceLog<ConnectionHealthService>.QueryHistoryFailed(_logger, connectionId, ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<ConnectionHealthCurrentRecord>>> GetAllCurrent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ConnectionHealthCurrentRecord>>> GetAllCurrent(
         CancellationToken cancellationToken = default)
     {
-        ConnectionHealthServiceLog.QueryingAllCurrent(_logger);
+        ConnectionHealthServiceLog<ConnectionHealthService>.QueryingAllCurrent(_logger);
 
         try
         {
@@ -152,20 +164,19 @@ public sealed class ConnectionHealthService : IConnectionHealthService
             var result = await Gateway.Execute<IEnumerable<ConnectionHealthCurrentRecord>>(command, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue) || resultValue is null)
             {
-                ConnectionHealthServiceLog.QueryAllCurrentCommandFailed(_logger);
-                return result.ToNewResult<IReadOnlyList<ConnectionHealthCurrentRecord>>();
+                ConnectionHealthServiceLog<ConnectionHealthService>.QueryAllCurrentCommandFailed(_logger);
+                return result.PassUp<IReadOnlyList<ConnectionHealthCurrentRecord>>();
             }
 
-            var current = (result.Value ?? []).ToList();
-            ConnectionHealthServiceLog.AllCurrentRetrieved(_logger, current.Count);
-            return GenericResult<IReadOnlyList<ConnectionHealthCurrentRecord>>.Success(current);
+            var current = resultValue.ToList();
+            ConnectionHealthServiceLog<ConnectionHealthService>.AllCurrentRetrieved(_logger, current.Count);
+            return Result<IReadOnlyList<ConnectionHealthCurrentRecord>>.Succeeded(current);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<ConnectionHealthCurrentRecord>>.Failure(
-                ConnectionHealthServiceLog.QueryAllCurrentFailed(_logger, ex.Message));
+            return Failure.From(ConnectionHealthServiceLog<ConnectionHealthService>.QueryAllCurrentFailed(_logger, ex.Message));
         }
     }
 

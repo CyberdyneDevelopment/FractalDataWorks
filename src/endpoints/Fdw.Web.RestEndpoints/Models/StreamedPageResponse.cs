@@ -21,6 +21,11 @@ namespace Fdw.Web.RestEndpoints.Models;
 /// <see cref="Total"/> was asked for it, and the property is left out of the response otherwise: an
 /// absent total means not asked, where a zero would say the list is empty.
 /// </para>
+/// <para>
+/// A page that leaves a member out of its items says which in <see cref="LeftOut"/>, so a client can tell a member left out from a member that has none: because the
+/// request asked for it (<c>?description=false</c> on the data set list, FDW-6124), or because the caller may not read it (the descriptions of the list of all
+/// containers, which that list then does not search either, FDW-8144). The property is left out of the response when nothing was left out.
+/// </para>
 /// </remarks>
 public sealed class StreamedPageResponse<T>
 {
@@ -33,14 +38,17 @@ public sealed class StreamedPageResponse<T>
     /// <param name="items">The page's items, produced as they are written.</param>
     /// <param name="error">Reads how producing the items ended; asked only after they are written.</param>
     /// <param name="total">How many items the query selects in all, or <see langword="null"/> when the caller did not ask.</param>
-    public StreamedPageResponse(int skip, int take, bool hasMore, IAsyncEnumerable<T> items, Func<ProblemDetails?> error, int? total = null)
+    /// <param name="leftOut">The names of the members left out of each item, or <see langword="null"/> when none was.</param>
+    public StreamedPageResponse(
+        int skip, int take, bool hasMore, IAsyncEnumerable<T> items, Func<ProblemDetails?> error, int? total = null, IReadOnlyList<string>? leftOut = null)
     {
         Skip = skip;
         Take = take;
         HasMore = hasMore;
         Total = total;
-        Items = items ?? throw new ArgumentNullException(nameof(items));
-        _error = error ?? throw new ArgumentNullException(nameof(error));
+        LeftOut = leftOut;
+        Items = items;
+        _error = error;
     }
 
     /// <summary>Gets how many items precede this page.</summary>
@@ -60,11 +68,16 @@ public sealed class StreamedPageResponse<T>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Total { get; }
 
-    /// <summary>Gets the page's items.</summary>
+    /// <summary>Gets the names of the members left out of each item, or nothing when none was.</summary>
     [JsonPropertyOrder(4)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? LeftOut { get; }
+
+    /// <summary>Gets the page's items.</summary>
+    [JsonPropertyOrder(5)]
     public IAsyncEnumerable<T> Items { get; }
 
     /// <summary>Gets why the page ended before its last item, or nothing when every item was produced.</summary>
-    [JsonPropertyOrder(5)]
+    [JsonPropertyOrder(6)]
     public ProblemDetails? Error => _error();
 }

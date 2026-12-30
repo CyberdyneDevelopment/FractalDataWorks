@@ -30,15 +30,15 @@ public sealed class BuiltSetMapperTests
     private static OutputColumnPayload Copy(string name, string source) => new() { Name = name, Kind = "Copy", Source = source };
 
     private static Mapped Map(IList<DerivedValuePayload>? derived = null, params TableOutputPayload[] outputs) =>
-        new(BuiltSetMapper.ToDefinition("Set", Tables(), derived ?? [], outputs, 32, NullLogger.Instance));
+        new(BuiltSetMapper.ToDefinition("Set", Tables(), derived ?? [], outputs, 32, NullLogger<TransformationKindContext>.Instance));
 
-    private sealed record Mapped(Fdw.Results.IGenericResult<CalculationSetDefinition> Result)
+    private sealed record Mapped(Fdw.Results.Result<CalculationSetDefinition> Result)
     {
         public bool Ok => Result.IsSuccess;
 
         public string Message => Result.CurrentMessage ?? string.Empty;
 
-        public CalculationSetDefinition Definition => Result.Value!;
+        public CalculationSetDefinition Definition => Result.ShouldHaveSucceeded()!;
     }
 
     [Fact]

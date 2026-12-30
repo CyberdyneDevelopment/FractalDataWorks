@@ -20,7 +20,8 @@ public sealed class UserIdFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodes]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         // 1 to 4 are dbo, guest, INFORMATION_SCHEMA and sys; the caller is the first ordinary user.
         return SqlFunctionCall.Ok(call.Arguments.Count == 0 ? 5 : null);

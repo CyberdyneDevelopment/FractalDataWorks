@@ -16,8 +16,9 @@ public sealed class CurrentTimestampValueSourceFactory : ValueSourceFactoryBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
-        => GenericResult<ColumnValueSource>.Success(new CurrentTimestampValueSource());
+    [ReturnsResultCodes]
+    public override Result<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
+        => Result<ColumnValueSource>.Succeeded(new CurrentTimestampValueSource());
 
     /// <inheritdoc/>
     public override Func<object?> RowValueProducer(ColumnValueSource source, DateTimeOffset now) => () => now;

@@ -8,6 +8,8 @@ namespace Fdw.CodeBuilder.Abstractions;
 /// <summary>
 /// Defines a parser that can convert source code into a syntax tree.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICodeParser
 {
     /// <summary>
@@ -22,7 +24,7 @@ public interface ICodeParser
     /// <param name="filePath">Optional file path for context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the syntax tree or error information.</returns>
-    Task<IGenericResult<ISyntaxTree>> Parse(
+    Task<Result<ISyntaxTree>> Parse(
         string sourceCode,
         string? filePath = null,
         CancellationToken cancellationToken = default);
@@ -33,7 +35,7 @@ public interface ICodeParser
     /// <param name="sourceCode">The source code to validate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating whether the code is valid.</returns>
-    Task<IGenericResult> Validate(
+    Task<Result> Validate(
         string sourceCode,
         CancellationToken cancellationToken = default);
 }

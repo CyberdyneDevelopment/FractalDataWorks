@@ -171,7 +171,7 @@ public sealed class XlsxRowWriterTests
         format.WritesBinary.ShouldBeTrue();
         format.FileExtension.ShouldBe("xlsx");
         format.MediaType.ShouldBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        Should.Throw<NotSupportedException>(() => format.CreateWriter(new StringWriter(), format.CreateOptions(["a"], TestRowFormats.Choices, "test").Value!));
+        Should.Throw<NotSupportedException>(() => format.CreateWriter(new StringWriter(), format.CreateOptions(["a"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!));
         RecordWriterTypes.ByAcceptHeader(format.MediaType).ShouldBeSameAs(format);
     }
 
@@ -181,7 +181,7 @@ public sealed class XlsxRowWriterTests
         var format = RecordWriterTypes.ByName("Xlsx");
 
         var bytes = RecordWriterBytes.Write(
-            format, [], format.CreateOptions(["a"], TestRowFormats.Choices, "test").Value!,
+            format, [], format.CreateOptions(["a"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!,
             writer => ((IRowWriter)writer).Write(new Dictionary<string, object?> { ["a"] = "x" }));
 
         bytes.Take(2).ShouldBe(new[] { (byte)'P', (byte)'K' });
@@ -195,9 +195,9 @@ public sealed class XlsxRowWriterTests
         var delimited = RecordWriterTypes.ByName("Delimited");
         var xlsx = RecordWriterTypes.ByName("Xlsx");
 
-        Should.Throw<NotSupportedException>(() => delimited.Create(RecordWriterContext.ForBytes(new MemoryStream(), [], delimited.CreateOptions(["a"], TestRowFormats.Choices, "test").Value!)));
-        Should.Throw<NotSupportedException>(() => xlsx.Create(new RecordWriterContext(new StringWriter(), [], xlsx.CreateOptions(["a"], TestRowFormats.Choices, "test").Value!)));
-        Should.Throw<NotSupportedException>(() => RecordWriterBytes.Write(delimited, [], delimited.CreateOptions(["a"], TestRowFormats.Choices, "test").Value!, _ => { }));
+        Should.Throw<NotSupportedException>(() => delimited.Create(RecordWriterContext.ForBytes(new MemoryStream(), [], delimited.CreateOptions(["a"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!)));
+        Should.Throw<NotSupportedException>(() => xlsx.Create(new RecordWriterContext(new StringWriter(), [], xlsx.CreateOptions(["a"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!)));
+        Should.Throw<NotSupportedException>(() => RecordWriterBytes.Write(delimited, [], delimited.CreateOptions(["a"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!, _ => { }));
     }
 
     [Fact]
@@ -206,6 +206,6 @@ public sealed class XlsxRowWriterTests
         var delimited = RecordWriterTypes.ByName("Delimited");
 
         delimited.WritesBinary.ShouldBeFalse();
-        Should.Throw<NotSupportedException>(() => delimited.CreateBinaryWriter(new MemoryStream(), delimited.CreateOptions(["a"], TestRowFormats.Choices, "test").Value!));
+        Should.Throw<NotSupportedException>(() => delimited.CreateBinaryWriter(new MemoryStream(), delimited.CreateOptions(["a"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!));
     }
 }

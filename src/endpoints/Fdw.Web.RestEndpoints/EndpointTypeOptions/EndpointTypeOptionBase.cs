@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Fdw.Collections;
+using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Web.RestEndpoints.Security;
 using Fdw.WebMcp.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Web.RestEndpoints.EndpointTypeOptions;
 
@@ -19,7 +24,7 @@ namespace Fdw.Web.RestEndpoints.EndpointTypeOptions;
 /// constructor arguments. None of them passes an id; <c>TypeOptionBase&lt;TBase&gt;</c> derives it
 /// from the option's fully qualified type name.
 /// </remarks>
-public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOptionBase>, IEndpointTypeOption
+public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOptionBase>, IEndpointTypeOption, IServiceRequirements
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="EndpointTypeOptionBase"/> class.
@@ -35,7 +40,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         string? category = null)
         : base(name, name, name, description, category ?? EndpointPlaceholders.NoCategory)
     {
-        EndpointType = endpointType ?? throw new ArgumentNullException(nameof(endpointType));
+        EndpointType = endpointType;
     }
 
     /// <inheritdoc />
@@ -76,24 +81,44 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     //
     // Defaults are set in the declaration so a func is never null and the invokers never guard.
 
+    private readonly List<ServiceRequirement> _requirements = new();
+
+    /// <summary>Gets the services this endpoint needs registered (FDW-4657).</summary>
+    public IReadOnlyList<ServiceRequirement> Requirements => _requirements;
+
+    /// <summary>
+    /// Declares a service this endpoint needs registered, set from its constructor. The endpoint collection's Initialize fails, with <paramref name="message"/>, when the built host has no registration for it (FDW-4657).
+    /// </summary>
+    /// <typeparam name="TRequired">The service that must be registered.</typeparam>
+    /// <param name="message">The coded message for the service being absent: a <c>[MessageLogging]</c> method, passed as a method group or a closure over one.</param>
+    /// <remarks>
+    /// The same declaration a service type makes, with the same rule: the container is asked whether a registration exists and the service is never resolved. Why on the option: a host that
+    /// never referenced this endpoint never has the option, so it is not asked, and an option the collection does not route is not asked either. Why the collection checks and not the option:
+    /// it takes the requirements of every routed member at once, so a host missing several services learns of all of them in one boot, and a service two endpoints need is reported once.
+    /// </remarks>
+    protected void Requires<TRequired>(Func<ILogger<ServiceRequirement>, IGenericMessage> message)
+    {
+        _requirements.Add(new ServiceRequirement(typeof(TRequired), message));
+    }
+
     /// <summary>Gets the body run during Configure.</summary>
-    protected Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> ConfigurationMethod { get; private set; }
-        = static builder => GenericResult<IHostApplicationBuilder>.Success(builder);
+    protected Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> ConfigurationMethod { get; private set; }
+        = static builder => Result<IHostApplicationBuilder>.Succeeded(builder);
 
     /// <summary>Gets the body run during Register.</summary>
-    protected Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> RegistrationMethod { get; private set; }
-        = static (builder, loggerFactory) => GenericResult<IHostApplicationBuilder>.Success(builder);
+    protected Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> RegistrationMethod { get; private set; }
+        = static (builder, loggerFactory) => Result<IHostApplicationBuilder>.Succeeded(builder);
 
     /// <summary>Gets the body run during Initialize.</summary>
-    protected Func<IHost, ILoggerFactory?, IGenericResult<IHost>> InitializationMethod { get; private set; }
-        = static (host, loggerFactory) => GenericResult<IHost>.Success(host);
+    protected Func<IHost, ILoggerFactory?, Result<IHost>> InitializationMethod { get; private set; }
+        = static (host, loggerFactory) => Result<IHost>.Succeeded(host);
 
 
 
 
     /// <summary>Sets the body run during Configure.</summary>
     /// <param name="method">The body.</param>
-    public void Configuration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void Configuration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -107,7 +132,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <remarks>Prefer this to <see cref="Configuration"/>, which assigns and so discards anything
     /// another contributor already chained.</remarks>
     /// <param name="method">The body to run after.</param>
-    public void AppendConfiguration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void AppendConfiguration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -118,13 +143,13 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         ConfigurationMethod = (builder) =>
         {
             var result = existing(builder);
-            return result.IsFailure ? result : method(builder);
+            return !result.HasSucceeded(out _) ? result : method(builder);
         };
     }
 
     /// <summary>Runs <paramref name="method"/> before whatever is already chained.</summary>
     /// <param name="method">The body to run first.</param>
-    public void PrependConfiguration(Func<IHostApplicationBuilder, IGenericResult<IHostApplicationBuilder>> method)
+    public void PrependConfiguration(Func<IHostApplicationBuilder, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -135,13 +160,13 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         ConfigurationMethod = (builder) =>
         {
             var result = method(builder);
-            return result.IsFailure ? result : existing(builder);
+            return !result.HasSucceeded(out _) ? result : existing(builder);
         };
     }
 
     /// <summary>Sets the body run during Register.</summary>
     /// <param name="method">The body.</param>
-    public void Registration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
+    public void Registration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -155,7 +180,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <remarks>Prefer this to <see cref="Registration"/>, which assigns and so discards anything
     /// another contributor already chained.</remarks>
     /// <param name="method">The body to run after.</param>
-    public void AppendRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
+    public void AppendRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -166,13 +191,13 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         RegistrationMethod = (builder, loggerFactory) =>
         {
             var result = existing(builder, loggerFactory);
-            return result.IsFailure ? result : method(builder, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : method(builder, loggerFactory);
         };
     }
 
     /// <summary>Runs <paramref name="method"/> before whatever is already chained.</summary>
     /// <param name="method">The body to run first.</param>
-    public void PrependRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, IGenericResult<IHostApplicationBuilder>> method)
+    public void PrependRegistration(Func<IHostApplicationBuilder, ILoggerFactory?, Result<IHostApplicationBuilder>> method)
     {
         if (method is null)
         {
@@ -183,13 +208,13 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         RegistrationMethod = (builder, loggerFactory) =>
         {
             var result = method(builder, loggerFactory);
-            return result.IsFailure ? result : existing(builder, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : existing(builder, loggerFactory);
         };
     }
 
     /// <summary>Sets the body run during Initialize.</summary>
     /// <param name="method">The body.</param>
-    public void Initialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method)
+    public void Initialization(Func<IHost, ILoggerFactory?, Result<IHost>> method)
     {
         if (method is null)
         {
@@ -203,7 +228,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <remarks>Prefer this to <see cref="Initialization"/>, which assigns and so discards anything
     /// another contributor already chained.</remarks>
     /// <param name="method">The body to run after.</param>
-    public void AppendInitialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method)
+    public void AppendInitialization(Func<IHost, ILoggerFactory?, Result<IHost>> method)
     {
         if (method is null)
         {
@@ -214,13 +239,13 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         InitializationMethod = (host, loggerFactory) =>
         {
             var result = existing(host, loggerFactory);
-            return result.IsFailure ? result : method(host, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : method(host, loggerFactory);
         };
     }
 
     /// <summary>Runs <paramref name="method"/> before whatever is already chained.</summary>
     /// <param name="method">The body to run first.</param>
-    public void PrependInitialization(Func<IHost, ILoggerFactory?, IGenericResult<IHost>> method)
+    public void PrependInitialization(Func<IHost, ILoggerFactory?, Result<IHost>> method)
     {
         if (method is null)
         {
@@ -231,7 +256,7 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
         InitializationMethod = (host, loggerFactory) =>
         {
             var result = method(host, loggerFactory);
-            return result.IsFailure ? result : existing(host, loggerFactory);
+            return !result.HasSucceeded(out _) ? result : existing(host, loggerFactory);
         };
     }
 
@@ -239,15 +264,17 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <param name="builder">The host builder.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <returns>The builder, or a failure the caller decides what to do with.</returns>
-    public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, bool force = false)
     {
-        if (!force && (Configured || SkipConfiguration))
+        if (!force && ((Configured && !ServiceTypePhaseForce.IsForced) || SkipConfiguration))
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         var result = ConfigurationMethod(builder);
-        if (result.IsFailure)
+        if (!result.IsSuccess && !result.IsNone)
         {
             return result;
         }
@@ -266,14 +293,25 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// cycling, and burying it here would make a direct call silently do nothing.
     /// </remarks>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
-    public IGenericResult<IHostApplicationBuilder> Register(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHostApplicationBuilder> Register(
         IHostApplicationBuilder builder,
         ILoggerFactory? loggerFactory = null,
         bool force = false)
     {
-        if (!force && (Registered || SkipRegistration))
+        if (!force && ((Registered && !ServiceTypePhaseForce.IsForced) || SkipRegistration))
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
+        }
+
+        // The targets its request declares for the authorization_details check (FDW-9650) are checked before the endpoint is routed: a type that is
+        // not an authorization detail type, or a property that cannot be read, would refuse every call or check nothing, so it stops the host here.
+        var targets = AuthorizationTargets.CheckEndpoint(
+            EndpointType, loggerFactory?.CreateLogger<AuthorizationTargetPreProcessor>() ?? NullLogger<AuthorizationTargetPreProcessor>.Instance);
+        if (!targets.IsSuccess)
+        {
+            return targets.PassUp<IHostApplicationBuilder>();
         }
 
         Registered = true;
@@ -297,15 +335,17 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <returns>The host, or a failure the caller decides what to do with.</returns>
-    public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false)
     {
-        if (!force && (Initialized || SkipInitialization))
+        if (!force && ((Initialized && !ServiceTypePhaseForce.IsForced) || SkipInitialization))
         {
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
 
         var result = InitializationMethod(host, loggerFactory);
-        if (result.IsFailure)
+        if (!result.IsSuccess && !result.IsNone)
         {
             return result;
         }
@@ -362,11 +402,6 @@ public abstract class EndpointTypeOptionBase : TypeOptionBase<EndpointTypeOption
     /// <returns>The option name for that endpoint.</returns>
     protected static string DeriveName(Type endpointType)
     {
-        if (endpointType is null)
-        {
-            throw new ArgumentNullException(nameof(endpointType));
-        }
-
         var name = endpointType.Name;
         return name.EndsWith("Endpoint", StringComparison.Ordinal) && name.Length > "Endpoint".Length
             ? name.Substring(0, name.Length - "Endpoint".Length)

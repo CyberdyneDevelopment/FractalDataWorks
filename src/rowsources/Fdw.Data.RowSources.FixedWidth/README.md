@@ -9,6 +9,13 @@ A row source for fixed-width records.
 | `FixedWidthRowSourceType` | class | TypeOption for fixed-width (fixed-length) stream row sources, backed by RecordParser. |
 | `FixedWidthRowWriterType` | class | TypeOption for fixed-width (fixed-length) row writers, backed by RecordParser. The write-side mirror of . |
 
+## Readers and writers (2)
+
+| Type | Kind | Purpose |
+|---|---|---|
+| `FixedWidthStreamRowSource` | class | Streaming fixed-width row source backed by RecordParser's fixed-length raw reader. |
+| `FixedWidthStreamRowWriter` | class | Writes flat name/value rows as fixed-width text. |
+
 ## Installation
 
 ```bash

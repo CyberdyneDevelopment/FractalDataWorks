@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections;
 using Fdw.Services.Connections.RoslynWorkspace.Abstractions;
@@ -64,7 +65,7 @@ public sealed class RoslynWorkspaceConnection
         SolutionPath = configuration.SolutionPath;
         Mode = mode;
         _client = new RoslynWorkspaceClient(workspace, connectionName, logger);
-        RoslynWorkspaceConnectionLog.Created(_logger, connectionName, mode.Name, configuration.SolutionPath);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.Created(_logger, connectionName, mode.Name, configuration.SolutionPath);
     }
 
     /// <inheritdoc />
@@ -74,35 +75,36 @@ public sealed class RoslynWorkspaceConnection
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodes(21000)]
+    protected override Task<Result<T>> Execute<T>(
         IRoslynWorkspaceCommand command,
         IStorageContainer container,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult(
-            GenericResult<T>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+        return Task.FromResult<Result<T>>(
+            Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FactoryValidationFailed(
                     _logger, Name,
                     "DataGateway commands are not supported by RoslynWorkspaceConnection in 1.1.1; use IRoslynWorkspaceClient")));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> Execute(
+    [ReturnsResultCodes(21000)]
+    protected override Task<Result> Execute(
         IRoslynWorkspaceCommand command,
         IStorageContainer container,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult<IGenericResult>(
-            GenericResult.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+        return Task.FromResult<Result>(
+            Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FactoryValidationFailed(
                     _logger, Name,
                     "DataGateway commands are not supported by RoslynWorkspaceConnection in 1.1.1; use IRoslynWorkspaceClient")));
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult> TestConnection(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public override Task<Result> TestConnection(CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 
     // ── Private sentinel translator ────────────────────────────────────────────
@@ -114,15 +116,16 @@ public sealed class RoslynWorkspaceConnection
         public string Category => "RoslynWorkspace";
         public string DomainName => "RoslynWorkspace";
 
-        public Task<IGenericResult<IRoslynWorkspaceCommand>> Translate(
+        [ReturnsResultCodes(21000)]
+        public Task<Result<IRoslynWorkspaceCommand>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(
-                GenericResult<IRoslynWorkspaceCommand>.Failure(
-                    RoslynWorkspaceConnectionLog.FactoryValidationFailed(
-                        NullLogger<RoslynWorkspaceConnection>.Instance,
+            return Task.FromResult<Result<IRoslynWorkspaceCommand>>(
+                Failure.From(RoslynWorkspaceConnectionLog<NullRoslynWorkspaceTranslator>.FactoryValidationFailed(
+                        logger.ForOwner<NullRoslynWorkspaceTranslator>(),
                         "RoslynWorkspace",
                         "DataGateway commands are not supported in 1.1.1 — use IRoslynWorkspaceClient")));
         }

@@ -21,7 +21,8 @@ public sealed class ConditionalSplitFlowComponentBuilder : FlowComponentBuilderB
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20911, 20956, 20960, 21800, 91010, 21000)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.Routing is not { } routingName)
         {
@@ -31,23 +32,21 @@ public sealed class ConditionalSplitFlowComponentBuilder : FlowComponentBuilderB
         var routing = SplitRoutings.ByName(routingName);
         if (ReferenceEquals(routing, SplitRoutings.NotFound))
         {
-            return GenericResult<IFlowComponent>.Failure(
-                GraphLog.ChoiceUnknown(context.Logger, component.Name, "routing", routingName, nameof(SplitRoutings)));
+            return Failure.From(GraphLog<FlowBuildContext>.ChoiceUnknown(context.Logger, component.Name, "routing", routingName, nameof(SplitRoutings)));
         }
 
         var outputs = new List<FlowSplitOutput>();
         foreach (var output in component.SplitOutputs.OrderBy(o => o.Ordinal))
         {
             var filter = FlowPredicate.FromExpression(output.FilterExpression, context.Logger);
-            if (filter.IsFailure || filter.Value is null)
+            if (!filter.HasSucceeded(out var filterValue) || filterValue is null)
             {
-                return filter.ToNewResult<IFlowComponent>();
+                return filter.PassUp<IFlowComponent>();
             }
 
-            outputs.Add(new FlowSplitOutput(output.OutputName, filter.Value));
+            outputs.Add(new FlowSplitOutput(output.OutputName, filterValue));
         }
 
-        return GenericResult<IFlowComponent>.Success(
-            new FlowConditionalSplit(component.Name, outputs, routing, Unmatched(component), context.Logger));
+        return Result<IFlowComponent>.Succeeded(new FlowConditionalSplit(component.Name, outputs, routing, Unmatched(component), context.Logger));
     }
 }

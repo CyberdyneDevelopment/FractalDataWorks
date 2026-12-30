@@ -1,3 +1,4 @@
+using Fdw.Results;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -57,19 +58,22 @@ public sealed class UpsertOptions
     /// consistent. Names are checked against the target's schema by the translator, not here.
     /// </summary>
     /// <returns>The reason, as a message, or <see langword="null"/>.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public IGenericMessage? FirstProblem()
     {
         if (KeyColumns.Count == 0)
-            return Problem("an upsert names at least one key column");
+            return UpsertOptionsLog<UpsertOptions>.KeyColumnsMissing(NullLogger<UpsertOptions>.Instance);
         if (WriteColumns.Count == 0)
-            return Problem("an upsert names at least one write column");
+            return UpsertOptionsLog<UpsertOptions>.WriteColumnsMissing(NullLogger<UpsertOptions>.Instance);
         if (HasDuplicate(KeyColumns) || HasDuplicate(CompareColumns) || HasDuplicate(WriteColumns))
-            return Problem("a column is listed twice in the key, compare or write columns");
+            return UpsertOptionsLog<UpsertOptions>.ColumnListedTwice(NullLogger<UpsertOptions>.Instance);
 
         var missing = KeyColumns.Concat(CompareColumns)
             .FirstOrDefault(c => !WriteColumns.Contains(c, StringComparer.OrdinalIgnoreCase));
         if (missing is not null)
-            return Problem($"key and compare column '{missing}' is not in the write columns");
+            return UpsertOptionsLog<UpsertOptions>.MatchColumnNotWritten(NullLogger<UpsertOptions>.Instance, missing);
 
         return VersioningProblem() ?? ValueSourcesProblem();
     }
@@ -77,6 +81,7 @@ public sealed class UpsertOptions
     private static bool HasDuplicate(IReadOnlyCollection<string> columns) =>
         columns.Distinct(StringComparer.OrdinalIgnoreCase).Count() != columns.Count;
 
+    [ReturnsResultCodeRange(22054, 22057)]
     private IGenericMessage? VersioningProblem()
     {
         if (Versioning is null)
@@ -85,35 +90,32 @@ public sealed class UpsertOptions
         if (Versioning.CurrentFlagColumn is not null)
             named.Add(Versioning.CurrentFlagColumn);
         if (named.Any(string.IsNullOrWhiteSpace))
-            return Problem("versioning names an effective-from column, an effective-to column and, when given, a current-flag column");
+            return UpsertOptionsLog<UpsertOptions>.VersioningColumnUnnamed(NullLogger<UpsertOptions>.Instance);
         if (HasDuplicate(named))
-            return Problem("versioning needs different effective-from, effective-to and current-flag columns");
-        if (WriteColumns.Any(c => named.Contains(c, StringComparer.OrdinalIgnoreCase)))
-            return Problem("the effective-from, effective-to and current-flag columns belong to versioning, not to the write columns");
+            return UpsertOptionsLog<UpsertOptions>.VersioningColumnsNotDistinct(NullLogger<UpsertOptions>.Instance);
+        var written = WriteColumns.FirstOrDefault(c => named.Contains(c, StringComparer.OrdinalIgnoreCase));
+        if (written is not null)
+            return UpsertOptionsLog<UpsertOptions>.VersioningColumnWritten(NullLogger<UpsertOptions>.Instance, written);
         return InsertOnlyProblem(Versioning.InsertOnlyRule);
     }
 
+    [ReturnsResultCodes(22057)]
     private static IGenericMessage? InsertOnlyProblem(InsertOnlyRule? rule) =>
         rule is not null && (string.IsNullOrWhiteSpace(rule.Column) || rule.Value is null)
-            ? Problem("the insert-only rule names a marker column and a marker value")
+            ? UpsertOptionsLog<UpsertOptions>.InsertOnlyRuleIncomplete(NullLogger<UpsertOptions>.Instance)
             : null;
 
+    [ReturnsResultCodeRange(22058, 22059)]
     private IGenericMessage? ValueSourcesProblem()
     {
         if (ValueSources is null)
             return null;
         var both = ValueSources.Select(v => v.Column).FirstOrDefault(c => WriteColumns.Contains(c, StringComparer.OrdinalIgnoreCase));
         if (both is not null)
-            return Problem($"column '{both}' is both a write column and a value-source column");
+            return UpsertOptionsLog<UpsertOptions>.ValueSourceColumnWritten(NullLogger<UpsertOptions>.Instance, both);
         var twice = ValueSources.GroupBy(v => v.Column, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
-        if (twice is not null)
-            return Problem($"column '{twice.Key}' has more than one value source");
-        var row = ValueSources.FirstOrDefault(v => v.Source is ColumnReferenceValueSource);
-        return row is null
+        return twice is null
             ? null
-            : Problem($"column '{row.Column}' reads a source field; an upsert is handed rows already keyed by destination column, so map the field before the load");
+            : UpsertOptionsLog<UpsertOptions>.ValueSourceRepeated(NullLogger<UpsertOptions>.Instance, twice.Key);
     }
-
-    private static IGenericMessage Problem(string reason)
-        => CommandOptionsLog.UpsertOptionsInconsistent(NullLogger.Instance, reason);
 }

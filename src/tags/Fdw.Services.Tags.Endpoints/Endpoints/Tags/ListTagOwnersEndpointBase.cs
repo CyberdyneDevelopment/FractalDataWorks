@@ -37,11 +37,13 @@ public abstract class ListTagOwnersEndpointBase : CrudListEndpointBase<TagOwnerR
     protected override string EndpointSummary => "List the owners a tag can be given to";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<TagOwnerResponse>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<TagOwnerResponse>>> LoadItems(CancellationToken ct)
     {
         var owners = await _owners.List(ct).ConfigureAwait(false);
-        return owners.IsSuccess && owners.Value is { } all
-            ? GenericResult<List<TagOwnerResponse>>.Success([.. all.Select(owner => new TagOwnerResponse { Kind = owner.Kind, Id = owner.Id, Name = owner.Name })])
-            : owners.ToNewResult<List<TagOwnerResponse>>();
+        return owners.HasSucceeded(out var ownersValue) && ownersValue is { } all
+            ? Result<List<TagOwnerResponse>>.Succeeded([.. all.Select(owner => new TagOwnerResponse { Kind = owner.Kind, Id = owner.Id, Name = owner.Name })])
+            : owners.PassUp<List<TagOwnerResponse>>();
     }
 }

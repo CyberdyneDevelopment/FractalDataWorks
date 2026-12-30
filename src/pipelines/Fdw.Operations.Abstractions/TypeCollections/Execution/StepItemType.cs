@@ -20,7 +20,10 @@ public sealed class StepItemType : ExecutionItemTypeBase
             hierarchyLevel: 3,
             canHaveChildren: true,
             canHaveParent: true,
-            canContainSelf: false)
+            canContainSelf: false,
+            subjectKind: ExecutionSubjectKinds.None,
+            handsWorkOn: false,
+            changePermission: "pipelines:execute")
     {
     }
 }

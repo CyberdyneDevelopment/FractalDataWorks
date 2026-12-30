@@ -26,8 +26,9 @@ public sealed class DevSessionHosting
     /// <param name="force">Whether to run again.</param>
     /// <param name="defer">Whether the host runs this phase at a position it chooses.</param>
     /// <returns>The builder.</returns>
-    public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-        => GenericResult<IHostApplicationBuilder>.Success(builder);
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+        => Result<IHostApplicationBuilder>.Succeeded(builder);
 
     /// <summary>Register phase: the session domain, its event bus, and the stdio MCP server with the session tools.</summary>
     /// <param name="builder">The host builder.</param>
@@ -35,23 +36,23 @@ public sealed class DevSessionHosting
     /// <param name="force">Whether to run again.</param>
     /// <param name="defer">Whether the host runs this phase at a position it chooses.</param>
     /// <returns>The builder.</returns>
-    public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
-        ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddDevSessions(bus => bus.RingCapacity = DefaultRingCapacity);
         builder.Services
             .AddMcpServer()
             .WithStdioServerTransport()
             .WithTools<DevSessionToolService>();
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>Initialize phase: nothing to start; the MCP server runs as a hosted service.</summary>
@@ -60,6 +61,7 @@ public sealed class DevSessionHosting
     /// <param name="force">Whether to run again.</param>
     /// <param name="defer">Whether the host runs this phase at a position it chooses.</param>
     /// <returns>The host.</returns>
-    public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-        => GenericResult<IHost>.Success(host);
+    [ReturnsResultCodes]
+    public static Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+        => Result<IHost>.Succeeded(host);
 }

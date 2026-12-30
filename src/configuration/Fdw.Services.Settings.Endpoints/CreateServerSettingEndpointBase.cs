@@ -18,7 +18,7 @@ public abstract class CreateServerSettingEndpointBase : CrudCreateEndpointBase<C
 {
     private readonly IServerSettingConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="CreateServerSettingEndpointBase"/> class.</summary>
     protected CreateServerSettingEndpointBase(ILogger<CreateServerSettingEndpointBase> logger, IServerSettingConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -34,16 +34,20 @@ public abstract class CreateServerSettingEndpointBase : CrudCreateEndpointBase<C
     protected override string GetResourceName(CreateServerSettingRequest request) => request.SettingName;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateServerSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateServerSettingRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.SettingName, ct).ConfigureAwait(false);
-        if (!existingResult.IsSuccess)
-            return existingResult.ToNewResult<bool>();
-        return GenericResult<bool>.Success(existingResult.Value is not null);
+        if (!existingResult.HasSucceeded(out var existing))
+            return existingResult.PassUp<bool>();
+        return Result<bool>.Succeeded(existing is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ServerSettingDetailDto>> Create(CreateServerSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ServerSettingDetailDto>> Create(CreateServerSettingRequest request, CancellationToken ct)
     {
         var config = new ServerSettingImplementationConfiguration
         {
@@ -56,13 +60,13 @@ public abstract class CreateServerSettingEndpointBase : CrudCreateEndpointBase<C
             IsActive = true
         };
 
-        var saveResult = await _provider.Save(config, "ServerSetting", "ServerSetting", config.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        var saveResult = await _provider.Create(config, "ServerSetting", "ServerSetting", config.Name, ct).ConfigureAwait(false);
+        if (!saveResult.IsSuccess)
         {
-            return saveResult.ToNewResult<ServerSettingDetailDto>();
+            return saveResult.PassUp<ServerSettingDetailDto>();
         }
 
-        SettingsEndpointLog.CreatedServerSetting(Logger, request.SettingName);
+        SettingsEndpointLog<CrudCreateEndpointBase<CreateServerSettingRequest, ServerSettingDetailDto>>.CreatedServerSetting(Logger, request.SettingName);
 
         var detail = new ServerSettingDetailDto
         {
@@ -76,13 +80,13 @@ public abstract class CreateServerSettingEndpointBase : CrudCreateEndpointBase<C
             IsActive = config.IsActive
         };
 
-        return GenericResult<ServerSettingDetailDto>.Success(detail);
+        return Result<ServerSettingDetailDto>.Succeeded(detail);
     }
 
     /// <inheritdoc />
     protected override void OnAlreadyExists(string resourceName)
     {
-        SettingsEndpointLog.ServerSettingAlreadyExists(Logger, resourceName);
+        SettingsEndpointLog<CrudCreateEndpointBase<CreateServerSettingRequest, ServerSettingDetailDto>>.ServerSettingAlreadyExists(Logger, resourceName);
     }
 
     /// <inheritdoc />

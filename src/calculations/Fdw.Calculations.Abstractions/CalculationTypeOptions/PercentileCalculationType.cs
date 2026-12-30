@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Conventions;
 
@@ -28,6 +29,7 @@ public sealed class PercentileCalculationType : CalculationTypeBase
     public PercentileCalculationType() : base(
         name: "Percentile",
         category: "Aggregation",
+        description: "Returns the value at the requested percentile of all values",
         calculate: (rows, col, parameter) =>
         {
             var values = new List<decimal>();
@@ -42,7 +44,7 @@ public sealed class PercentileCalculationType : CalculationTypeBase
             var index = p * (values.Count - 1);
             var lower = (int)index;
             var upper = lower + 1;
-            var fraction = (decimal)(index - lower);
+            var fraction = DecimalValues.FromDouble(index - lower);
 
             if (upper >= values.Count)
                 return values[lower];

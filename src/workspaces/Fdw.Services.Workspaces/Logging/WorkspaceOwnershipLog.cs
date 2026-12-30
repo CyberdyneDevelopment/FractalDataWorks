@@ -8,8 +8,9 @@ namespace Fdw.Services.Workspaces.Logging;
 /// MessageLogging for <see cref="WorkspaceOwnershipReader"/>: which tenant owns a workspace, and which organization
 /// names it as its default.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("WORKSPACES")]
-public static partial class WorkspaceOwnershipLog
+public static partial class WorkspaceOwnershipLog<T>
 {
     /// <summary>Logs that a workspace was read with no owning tenant, which its table does not allow.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -17,7 +18,7 @@ public static partial class WorkspaceOwnershipLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 91061, Level = LogLevel.Error,
         Message = "Workspace '{workspaceName}' was read with no owning tenant; workspace.Workspace.TenantId is NOT NULL, so the read did not carry the column")]
-    public static partial IGenericMessage NoOwningTenant(ILogger logger, string workspaceName);
+    public static partial IGenericMessage NoOwningTenant(ILogger<T> logger, string workspaceName);
 
     /// <summary>Logs that a workspace was read with no organization, which every workspace has (FDW-3668).</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -25,7 +26,7 @@ public static partial class WorkspaceOwnershipLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 91063, Level = LogLevel.Error,
         Message = "Workspace '{workspaceName}' was read with no organization; every workspace names one, so the row has not been migrated")]
-    public static partial IGenericMessage NoOwningOrganization(ILogger logger, string workspaceName);
+    public static partial IGenericMessage NoOwningOrganization(ILogger<T> logger, string workspaceName);
 
     /// <summary>Logs who owns a workspace.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -35,5 +36,5 @@ public static partial class WorkspaceOwnershipLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11065, Level = LogLevel.Trace,
         Message = "Workspace '{workspaceName}' belongs to tenant {tenantId}; default for its organization: {isDefault}")]
-    public static partial IGenericMessage OwnershipRead(ILogger logger, string workspaceName, string tenantId, bool isDefault);
+    public static partial IGenericMessage OwnershipRead(ILogger<T> logger, string workspaceName, string tenantId, bool isDefault);
 }

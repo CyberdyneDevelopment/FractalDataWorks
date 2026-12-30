@@ -18,13 +18,13 @@ public abstract class DataflowLayerEndpointBase : EndpointWithoutRequest<Dataflo
 {
     private readonly DataflowGraphConfigurationProvider _provider;
     private readonly IPipelineConfigurationProvider _pipelineProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataflowLayerEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="DataflowLayerEndpointBase"/> class.</summary>
     private protected DataflowLayerEndpointBase(
         DataflowGraphConfigurationProvider provider,
         IPipelineConfigurationProvider pipelineProvider,
-        ILogger logger)
+        ILogger<DataflowLayerEndpointBase> logger)
     {
         _provider = provider;
         _pipelineProvider = pipelineProvider;
@@ -40,16 +40,16 @@ public abstract class DataflowLayerEndpointBase : EndpointWithoutRequest<Dataflo
     /// <summary>Builds and returns the layer, rooted at one pipeline when <c>pipelineName</c> is given.</summary>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        EndpointLog.ListingResources(_logger, "dataflow graph");
+        EndpointLog<DataflowLayerEndpointBase>.ListingResources(_logger, "dataflow graph");
 
         var loaded = await DataflowGraphInputsLoader.Load(_provider, _pipelineProvider, _logger, NamesCategories, ct).ConfigureAwait(false);
-        if (!loaded.IsSuccess)
+        if (!loaded.HasSucceeded(out var loadedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(loaded, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var inputs = loaded.Value!;
+        var inputs = loadedValue!;
         var pipelineFilter = Query<string>("pipelineName", isRequired: false);
         if (!string.IsNullOrWhiteSpace(pipelineFilter))
         {
@@ -63,14 +63,14 @@ public abstract class DataflowLayerEndpointBase : EndpointWithoutRequest<Dataflo
         }
 
         var response = BuildLayer(inputs);
-        DataflowGraphConfigurationProviderLog.Loaded(
+        DataflowGraphConfigurationProviderLog<DataflowLayerEndpointBase>.Loaded(
             _logger, response.Stats.DataSetCount, response.Stats.DataStoreCount, response.Stats.SourceCount);
         await Send.OkAsync(response, ct).ConfigureAwait(false);
     }
 
     private async Task WritePipelineNotFound(string pipelineName, CancellationToken ct)
     {
-        DataflowGraphConfigurationProviderLog.PipelineNotFound(_logger, pipelineName);
-        await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DataflowPipelineNotFound(_logger, pipelineName)), HttpContext)).ConfigureAwait(false);
+        DataflowGraphConfigurationProviderLog<DataflowLayerEndpointBase>.PipelineNotFound(_logger, pipelineName);
+        await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<DataflowLayerEndpointBase>.DataflowPipelineNotFound(_logger, pipelineName)), HttpContext)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

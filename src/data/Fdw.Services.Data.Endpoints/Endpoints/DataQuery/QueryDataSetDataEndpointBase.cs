@@ -46,7 +46,7 @@ public abstract class QueryDataSetDataEndpointBase : DataQueryEndpointBase<DataQ
         IFilterCalculations? calculations = null)
         : base(logger ?? NullLogger<QueryDataSetDataEndpointBase>.Instance, dataGateways, calculations)
     {
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _resolver = resolver;
     }
 
     /// <inheritdoc />
@@ -71,15 +71,17 @@ public abstract class QueryDataSetDataEndpointBase : DataQueryEndpointBase<DataQ
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<IDataSetImplementationConfiguration>> ResolveDataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<IDataSetImplementationConfiguration>> ResolveDataSet(
         DataQueryRequest req, CancellationToken ct)
     {
         // The name may be a data set or a view of one; a view reads the rows of the data set it varies (FDW-2391).
         var resolved = await _resolver.Resolve(req.DataSetName, ct).ConfigureAwait(false);
-        if (resolved.IsFailure) return resolved.ToNewResult<IDataSetImplementationConfiguration>();
+        if (!resolved.HasSucceeded(out var resolvedValue)) return resolved.PassUp<IDataSetImplementationConfiguration>();
 
-        return resolved.Value is { } named
-            ? GenericResult<IDataSetImplementationConfiguration>.Success(named.DataSet)
+        return resolvedValue is { } named
+            ? Result<IDataSetImplementationConfiguration>.Succeeded(named.DataSet)
             : NotFound<IDataSetImplementationConfiguration>(req.DataSetName);
     }
 
@@ -88,16 +90,37 @@ public abstract class QueryDataSetDataEndpointBase : DataQueryEndpointBase<DataQ
     /// When the name is a view, the stored filter of every view in its chain, parent first, ANDed with the caller's own. A data set
     /// has none. The name was resolved a moment ago for this same request, so this repeats what the first found, from the providers' cache.
     /// </remarks>
-    protected override async Task<IGenericResult<QueryFilterNode?>> ScopeFilter(DataQueryRequest req, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<QueryFilterNode?>> ScopeFilter(DataQueryRequest req, CancellationToken ct)
     {
         var resolved = await _resolver.Resolve(req.DataSetName, ct).ConfigureAwait(false);
-        if (resolved.IsFailure) return resolved.ToNewResult<QueryFilterNode?>();
+        if (!resolved.HasSucceeded(out var resolvedValue)) return resolved.PassUp<QueryFilterNode?>();
 
-        return resolved.Value is { } named
+        return resolvedValue is { } named
             ? StoredViewFilters.Of(named.ViewFilters, named.Name, Logger)
             : NotFound<QueryFilterNode?>(req.DataSetName);
     }
 
-    private IGenericResult<T> NotFound<T>(string dataSetName)
-        => GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetNotFound"), Logger, ResultDetails.Create("DataSetName", dataSetName));
+    /// <inheritdoc />
+    /// <remarks>
+    /// The name the caller asked for, which the resolver gave back as the name of what was resolved: a data set's own, or a variation's own (FDW-5446). The
+    /// data set that is read is the variation's root, and its name is not told to a person who holds only the variation. The name was resolved a moment ago
+    /// for this same request, so this repeats what the first found, from the providers' cache.
+    /// </remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<string>> AnswerName(DataQueryRequest req, IDataSetImplementationConfiguration dataSet, CancellationToken ct)
+    {
+        var resolved = await _resolver.Resolve(req.DataSetName, ct).ConfigureAwait(false);
+        if (!resolved.HasSucceeded(out var resolvedValue)) return resolved.PassUp<string>();
+
+        return resolvedValue is { } named
+            ? Result<string>.Succeeded(named.Name)
+            : NotFound<string>(req.DataSetName);
+    }
+
+    [ReturnsResultCodes(31005)]
+    private Result<T> NotFound<T>(string dataSetName)
+        => Failure.From(DataServiceResultCodes.ByName("DataSetNotFound"), Logger, ResultDetails.Create("DataSetName", dataSetName));
 }

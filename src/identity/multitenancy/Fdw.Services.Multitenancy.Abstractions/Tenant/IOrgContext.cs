@@ -12,7 +12,7 @@ public interface IOrgContext
     /// <summary>
     /// Gets the current organization configuration, or null if not resolved.
     /// </summary>
-    OrganizationConfiguration? CurrentOrg { get; }
+    IOrganizationImplementationConfiguration? CurrentOrg { get; }
 
     /// <summary>
     /// Gets the current organization identifier, or null if not resolved.

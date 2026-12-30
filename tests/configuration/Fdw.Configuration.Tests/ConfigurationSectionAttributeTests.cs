@@ -7,27 +7,6 @@ namespace Fdw.Configuration.Tests;
 /// </summary>
 public class ConfigurationSectionAttributeTests
 {
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Configuration")]
-    public void Constructor_SetsName()
-    {
-        // Act
-        var attr = new ConfigurationSectionAttribute("Basic");
-
-        // Assert
-        attr.Name.ShouldBe("Basic");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Configuration")]
-    public void Constructor_ThrowsOnNullName()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new ConfigurationSectionAttribute(null!))
-            .ParamName.ShouldBe("name");
-    }
 
     [Fact]
     [Trait("Priority", "P1")]

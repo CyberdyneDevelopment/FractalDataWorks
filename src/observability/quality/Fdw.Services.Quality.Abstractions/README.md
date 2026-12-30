@@ -26,7 +26,6 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 |---|---|---|
 | `ApprovedStatusType` | class | Approved status type indicating a promotion is approved and ready to execute. |
 | `CompletedStatusType` | class | Completed status type indicating a promotion has successfully completed. |
-| `CreateQualityRulePayload` | class | Create quality rule request. |
 | `CustomExpressionRuleType` | class | Rule type that validates a field using a custom C# expression. |
 | `DistinctCountInRangeRuleType` | class | Rule type that validates the distinct count (cardinality) of a field is within specified bounds. |
 | `ErrorSeverityType` | class | Error severity type indicating critical quality violations that block processing. |

@@ -13,21 +13,28 @@ namespace Fdw.Services.Etl.Flow;
 public static class FlowPredicate
 {
     /// <summary>Reads a filter expression.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="expression">The expression, for example <c>Amount &gt; 100 AND Region = 'ERCOT'</c>.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The filter, or the failure that says why the expression cannot be read.</returns>
-    public static IGenericResult<Func<IDictionary<string, object?>, bool>> FromExpression(string expression, ILogger logger)
+    [ReturnsResultCodes(20911, 21800, 21000, 91010)]
+    public static Result<Func<IDictionary<string, object?>, Result<bool>>> FromExpression<TOwner>(string expression, ILogger<TOwner> logger)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+        if (string.IsNullOrWhiteSpace(expression))
+            return Failure.From(FlowLog<TOwner>.FilterExpressionRequired(logger));
 
         var parsed = RecordPredicates.Parse(expression, logger);
-        if (parsed.IsFailure || parsed.Value is null)
+        if (parsed.IsCancelled)
         {
-            return GenericResult<Func<IDictionary<string, object?>, bool>>.Failure(
-                FlowLog.FilterInvalid(logger, expression, parsed.CurrentMessage));
+            return parsed.PassUp<Func<IDictionary<string, object?>, Result<bool>>>();
         }
 
-        var predicate = parsed.Value;
-        return GenericResult<Func<IDictionary<string, object?>, bool>>.Success(row => predicate.Evaluate(row));
+        if (!parsed.HasSucceeded(out var parsedValue) || parsedValue is null)
+        {
+            return parsed.Caused(FlowLog<TOwner>.FilterInvalid(logger, expression, parsed.CurrentMessage)).PassUp<Func<IDictionary<string, object?>, Result<bool>>>();
+        }
+
+        var predicate = parsedValue;
+        return Result<Func<IDictionary<string, object?>, Result<bool>>>.Succeeded(row => RecordPredicates.Judge(predicate, row, logger));
     }
 }

@@ -4,15 +4,16 @@
          lacks ExcludeAssets=runtime/PrivateAssets=all. Transitive pinning materializes exactly
          such a reference for Microsoft.Build.Framework, so this project opts out. -->
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
-    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <!-- Why: MSBuildWorkspace loading is inherently branchy (project/target conditional builds).
          Allow higher complexity in the workspace loading and snapshot paths. -->
     <FDW_MaxCyclomaticComplexity>20</FDW_MaxCyclomaticComplexity>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fdw.Services.Connections.RoslynWorkspace.Abstractions\Fdw.Services.Connections.RoslynWorkspace.Abstractions.csproj" />
@@ -39,10 +40,12 @@
     <InternalsVisibleTo Include="Fdw.Services.Connections.RoslynWorkspace.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
     <!-- Why: Roslyn/MSBuild packages are brought in transitively via the Workspace.Roslyn project ref.
          Listing them here directly triggers MSBL001 — MSBuild.Locator enforces that consumers
          don't re-declare Microsoft.Build.Framework without the correct asset exclusions. -->

@@ -21,6 +21,10 @@ namespace Fdw.Services.Etl.Projects.Abstractions;
 /// <item><term>ResiliencyPolicyId</term><description>Not ordered — any override is allowed</description></item>
 /// </list>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(40000, 49999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 109999)]
 public interface IPolicyElevationValidator
 {
     /// <summary>
@@ -30,7 +34,7 @@ public interface IPolicyElevationValidator
     /// <param name="stage">The stage configuration being validated.</param>
     /// <param name="parentEffective">The resolved effective policy of the parent project.</param>
     /// <returns>Success, or Failure with one message per violation.</returns>
-    IGenericResult Validate(StageConfiguration stage, ExecutionPolicySnapshot parentEffective);
+    Result Validate(StageConfiguration stage, ExecutionPolicySnapshot parentEffective);
 
     /// <summary>
     /// Validates that the step's explicit (non-null) policy fields are not less strict
@@ -39,5 +43,5 @@ public interface IPolicyElevationValidator
     /// <param name="step">The step configuration being validated.</param>
     /// <param name="parentEffective">The resolved effective policy of the parent stage.</param>
     /// <returns>Success, or Failure with one message per violation.</returns>
-    IGenericResult Validate(StepConfiguration step, ExecutionPolicySnapshot parentEffective);
+    Result Validate(StepConfiguration step, ExecutionPolicySnapshot parentEffective);
 }

@@ -9,7 +9,7 @@ This folder, `public/src/workspaces/`, holds the domain's fractaldataworks proje
 fractaldataworks:
 
 - `Fdw.Protocols.Tds`
-- `Fdw.Services.Workspaces`
+- `Fdw.Services.Workspaces`: the workspace domain. There is one kind of workspace; what it may hold, its roles and their rights are its rows, copied from a template when it is made.
 - `Fdw.Services.Workspaces.Abstractions`
 - `Fdw.Services.Workspaces.Endpoints`
 - `Fdw.Services.Workspaces.Tds`
@@ -23,11 +23,13 @@ reference-servicetypes:
 
 The public interfaces and abstract bases the domain's `.Abstractions` projects declare, most used across the repo first:
 
+- `IWorkspaceItemType` (Fdw.Services.Workspaces.Abstractions): a type of thing a workspace may hold. The package that has the thing adds the option.
+- `IWorkspaceItemSource` (Fdw.Services.Workspaces): lists the items of a type whose rows name their workspace themselves. A type with `WorkspaceItemListing.FromSource` needs exactly one.
 - `IWorkspaceMemberRole` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceMemberRoleBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceMemberStateBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceMembershipRequestStatusBase` (Fdw.Services.Workspaces.Abstractions)
-- `WorkspaceResourceKindBase` (Fdw.Services.Workspaces.Abstractions)
+- `WorkspaceItemTypeBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceStatusBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceVisibilityBase` (Fdw.Services.Workspaces.Abstractions)
 - `WorkspaceJoinPolicyBase` (Fdw.Services.Workspaces.Abstractions)
@@ -39,16 +41,16 @@ The public interfaces and abstract bases the domain's `.Abstractions` projects d
 - `IWorkspaceMemberState` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceMembershipRequestStatus` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceRelationshipCardinality` (Fdw.Services.Workspaces.Abstractions)
-- `IWorkspaceResourceKind` (Fdw.Services.Workspaces.Abstractions)
+- `IWorkspaceItemType` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceResourceRelationship` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceStatus` (Fdw.Services.Workspaces.Abstractions)
 - `IWorkspaceSubjectType` (Fdw.Services.Workspaces.Abstractions)
 
 ## Rules that matter here
 
-- No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member Mike approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.
+- No fallbacks: a `??` never falls back to a value that could be a real one, and a missing value fails with a MessageLogging error and a failed result. Allowed: a null logger, `?? string.Empty`, `?? []`, `??=` on a field or local, a chain of failure results or messages, a `[PlaceholderText]` constant, a `[PlatformDefault]` member, and a member approved with `[ApprovedFallback]`. Never a default message. FDW055 enforces it.
 - Log through MessageLogging (source-generated messages), never raw `ILogger` calls.
-- Return `IGenericResult` with a ResultCode; a failure never carries a plain string.
+- Return `Result` or `Result<T>`. A failure is made with `Failure.From` from a logged message or a result code; there is no factory that takes a plain string.
 - All data access goes through `IDataGateway.Execute()` with command objects. No `SqlConnection`, `SqlCommand` or connection string outside the connection projects.
 - The connection type is invisible above the connection layer: no `is`/`as`/`typeof` on a connection type, no switch on connection type names.
 - Services register only through the ServiceTypeCollection three-phase lifecycle; no `AddXxx` extension methods and no ad-hoc `services.Add*` in applications.

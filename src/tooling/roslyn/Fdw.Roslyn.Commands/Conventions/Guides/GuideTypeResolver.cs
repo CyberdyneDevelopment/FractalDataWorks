@@ -22,7 +22,7 @@ internal static class GuideTypeResolver
     /// <returns>The first type with that name, or null when none is declared or referenced.</returns>
     public static INamedTypeSymbol? Resolve(Microsoft.CodeAnalysis.Compilation compilation, string fullName)
     {
-        var split = fullName.LastIndexOf('.');
+        var split = fullName.AsSpan().LastIndexOf('.');
         if (split <= 0) return null;
 
         INamespaceSymbol? current = compilation.GlobalNamespace;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Data.DataSets.Results;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -36,76 +37,128 @@ public sealed class DataSetVariationConfigurationProvider : IDataSetVariationCon
         DataSetVariationListProvider list,
         ILogger<DataSetVariationConfigurationProvider>? logger)
     {
-        _dataSets = dataSets ?? throw new ArgumentNullException(nameof(dataSets));
-        _list = list ?? throw new ArgumentNullException(nameof(list));
+        _dataSets = dataSets;
+        _list = list;
         _logger = logger ?? NullLogger<DataSetVariationConfigurationProvider>.Instance;
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IDataSetVariationImplementationConfiguration?>> Get(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IDataSetVariationImplementationConfiguration?>> Get(string name, CancellationToken ct = default)
         => Get(name, ConfigurationLevels.WholeAggregate, ct);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataSetVariationImplementationConfiguration?>> Get(string name, int levels, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataSetVariationImplementationConfiguration?>> Get(string name, int levels, CancellationToken ct = default)
         => Narrow(await _dataSets.Get(name, levels, ct).ConfigureAwait(false), name);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IDataSetVariationImplementationConfiguration?>> Get(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IDataSetVariationImplementationConfiguration?>> Get(Guid id, CancellationToken ct = default)
         => Get(id, ConfigurationLevels.WholeAggregate, ct);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataSetVariationImplementationConfiguration?>> Get(Guid id, int levels, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataSetVariationImplementationConfiguration?>> Get(Guid id, int levels, CancellationToken ct = default)
         => Narrow(await _dataSets.Get(id, levels, ct).ConfigureAwait(false), id.ToString("D"));
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>> Get(DomainQuery query, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ConfigurationPage<DataSetVariationDomainConfiguration>>> Get(DomainQuery query, CancellationToken ct = default)
         => _list.Get(query, ct);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> Get(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<DataSetVariationDomainConfiguration>>> Get(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
         => _list.Get(ids, ct);
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Save(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Save(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default)
     {
-        DataSetVariationProviderLog.Saving(_logger, name);
-        return _dataSets.Save(variation, DomainName, VariationDataSetConfiguration.ImplementationName, name, ct);
+        DataSetVariationProviderLog<DataSetVariationConfigurationProvider>.Saving(_logger, name);
+        var based = await RequireBase(variation, name, ct).ConfigureAwait(false);
+        return !based.IsSuccess
+            ? based
+            : await _dataSets.Save(variation, DomainName, VariationDataSetConfiguration.ImplementationName, name, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Update(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Create(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default)
     {
-        DataSetVariationProviderLog.Saving(_logger, name);
-        return _dataSets.Update(variation, DomainName, VariationDataSetConfiguration.ImplementationName, name, ct);
+        DataSetVariationProviderLog<DataSetVariationConfigurationProvider>.Saving(_logger, name);
+        var based = await RequireBase(variation, name, ct).ConfigureAwait(false);
+        return !based.IsSuccess
+            ? based
+            : await _dataSets.Create(variation, DomainName, VariationDataSetConfiguration.ImplementationName, name, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Delete(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Update(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct = default)
+    {
+        DataSetVariationProviderLog<DataSetVariationConfigurationProvider>.Saving(_logger, name);
+        var based = await RequireBase(variation, name, ct).ConfigureAwait(false);
+        return !based.IsSuccess
+            ? based
+            : await _dataSets.Update(variation, DomainName, VariationDataSetConfiguration.ImplementationName, name, ct).ConfigureAwait(false);
+    }
+
+    // The variation cites the data set it varies by its durable Id with no foreign key (the data set's row is versioned on write, so the Id repeats
+    // across versions): the check the key made is made here, before anything is written (FDW-6129).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RequireBase(IDataSetVariationImplementationConfiguration variation, string name, CancellationToken ct)
+    {
+        var found = await _dataSets.Get(variation.BaseDataSetId, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
+        return !found.HasSucceeded(out var foundValue)
+            ? found.PassUp()
+            : foundValue is null
+                ? Failure.From(DataSetsResultCodes.CitedDataSetNotFound, _logger, ResultDetails.Create("name", name, "dataSetId", variation.BaseDataSetId.ToString("D"), "citation", "base data set"))
+                : Result.Succeeded();
+    }
+
+    /// <inheritdoc/>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Delete(Guid id, CancellationToken ct = default)
     {
         var found = await Get(id, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found;
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp();
 
-        if (found.Value is null)
-            return GenericResult.Failure(DataSetVariationProviderLog.DeleteRefused(_logger, id));
+        if (foundValue is null)
+            return Failure.From(DataSetVariationProviderLog<DataSetVariationConfigurationProvider>.DeleteRefused(_logger, id));
 
-        DataSetVariationProviderLog.Retiring(_logger, id);
+        DataSetVariationProviderLog<DataSetVariationConfigurationProvider>.Retiring(_logger, id);
         return await _dataSets.Delete(id, ct).ConfigureAwait(false);
     }
 
     // A data set of another kind is not a variation, which is an answer and not a failure: the same as no data set with that name.
-    private IGenericResult<IDataSetVariationImplementationConfiguration?> Narrow(IGenericResult<IDataSetImplementationConfiguration> read, string key)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    private Result<IDataSetVariationImplementationConfiguration?> Narrow(Result<IDataSetImplementationConfiguration> read, string key)
     {
-        if (read.IsFailure)
-            return read.ToNewResult<IDataSetVariationImplementationConfiguration?>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IDataSetVariationImplementationConfiguration?>();
 
-        if (read.Value is null)
-            return GenericResult<IDataSetVariationImplementationConfiguration?>.Success(null);
+        if (readValue is null)
+            return Result<IDataSetVariationImplementationConfiguration?>.NoValue();
 
-        if (read.Value is IDataSetVariationImplementationConfiguration variation)
-            return GenericResult<IDataSetVariationImplementationConfiguration?>.Success(variation);
+        if (readValue is IDataSetVariationImplementationConfiguration variation)
+            return Result<IDataSetVariationImplementationConfiguration?>.Succeeded(variation);
 
-        DataSetVariationProviderLog.NotAVariation(_logger, key, read.Value.Implementation);
-        return GenericResult<IDataSetVariationImplementationConfiguration?>.Success(null);
+        DataSetVariationProviderLog<DataSetVariationConfigurationProvider>.NotAVariation(_logger, key, readValue.Implementation);
+        return Result<IDataSetVariationImplementationConfiguration?>.NoValue();
     }
 }

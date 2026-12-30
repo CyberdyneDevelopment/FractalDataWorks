@@ -10,10 +10,10 @@ All async methods in FDW must accept and propagate `CancellationToken` so that c
 
 ```csharp
 // CORRECT
-Task<IGenericResult> TestConnection(CancellationToken cancellationToken = default);
+Task<Result> TestConnection(CancellationToken cancellationToken = default);
 
 // WRONG - missing CancellationToken
-Task<IGenericResult> TestConnection();
+Task<Result> TestConnection();
 ```
 
 Always include `/// <param name="cancellationToken">Cancellation token.</param>` in the XML docs.
@@ -22,21 +22,21 @@ Always include `/// <param name="cancellationToken">Cancellation token.</param>`
 
 ```csharp
 // Public/interface implementations: use default parameter
-public async Task<IGenericResult> TestConnection(CancellationToken cancellationToken = default)
+public async Task<Result> TestConnection(CancellationToken cancellationToken = default)
 {
     await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
     // ...
 }
 
 // Private helpers: no default (caller must provide)
-private async Task<IGenericResult> ExecuteInternal(CancellationToken cancellationToken)
+private async Task<Result> ExecuteInternal(CancellationToken cancellationToken)
 {
     using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
     // ...
 }
 
 // Protected abstract/virtual: use default (subclass may call directly)
-protected abstract Task<IGenericResult> PerformConnectionTest(CancellationToken cancellationToken = default);
+protected abstract Task<Result> PerformConnectionTest(CancellationToken cancellationToken = default);
 ```
 
 ## Propagation
@@ -45,7 +45,7 @@ Pass the token to **every** async callee:
 
 ```csharp
 // CORRECT - propagated to all callees
-public async Task<IGenericResult> Execute(CancellationToken cancellationToken = default)
+public async Task<Result> Execute(CancellationToken cancellationToken = default)
 {
     var connectResult = await Connect(cancellationToken).ConfigureAwait(false);
     using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -57,7 +57,7 @@ public async Task<IGenericResult> Execute(CancellationToken cancellationToken = 
 }
 
 // WRONG - token available but not passed
-public async Task<IGenericResult> Execute(CancellationToken cancellationToken = default)
+public async Task<Result> Execute(CancellationToken cancellationToken = default)
 {
     var connectResult = await Connect().ConfigureAwait(false);  // Missing CT!
     using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);  // Missing CT!

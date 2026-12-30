@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
+using Fdw.Data.DataSets;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
@@ -33,7 +34,7 @@ internal sealed class OverviewMapStream : MapStream
     private readonly IReadOnlyDictionary<Guid, MapWorkspaceRef>? _dataSetWorkspaces;
     private readonly IExecutionTracker? _runs;
     private readonly IPipelineProjectMemberships? _projects;
-    private readonly ILogger _logger;
+    private readonly ILogger<OverviewMapStream> _logger;
 
     /// <summary>Initializes the stream of a scope.</summary>
     /// <param name="selection">Which members the scope reads.</param>
@@ -65,7 +66,7 @@ internal sealed class OverviewMapStream : MapStream
         MapSelection selection,
         MapSources sources,
         MapEditing editing,
-        ILogger logger,
+        ILogger<OverviewMapStream> logger,
         bool readVariations = true,
         bool readCategories = true,
         IReadOnlyDictionary<Guid, MapWorkspaceRef>? dataSetWorkspaces = null,
@@ -86,58 +87,58 @@ internal sealed class OverviewMapStream : MapStream
     /// <inheritdoc />
     public override async IAsyncEnumerable<MapNodeDto> Nodes([EnumeratorCancellation] CancellationToken ct = default)
     {
-        WorkspaceMapLog.MapStarted(_logger, Scope.Kind);
+        WorkspaceMapLog<OverviewMapStream>.MapStarted(_logger, Scope.Kind);
 
         var variations = await ReadVariations(ct).ConfigureAwait(false);
-        if (variations.IsFailure)
+        if (!variations.HasSucceeded(out var variationsValue))
         {
-            State.Fail(variations);
+            State.Fail(variations.PassUp());
             yield break;
         }
 
-        var counts = variations.Value!;
+        var counts = variationsValue!;
 
         var pipelines = await ReadPipelines(ct).ConfigureAwait(false);
-        if (pipelines.IsFailure)
+        if (!pipelines.HasSucceeded(out var pipelinesValue))
         {
-            State.Fail(pipelines);
+            State.Fail(pipelines.PassUp());
             yield break;
         }
 
         // The latest run of every pipeline of the map, read once, so no pipeline node costs a read of its own.
-        var latest = await LatestRuns(pipelines.Value!, ct).ConfigureAwait(false);
-        if (latest.IsFailure)
+        var latest = await LatestRuns(pipelinesValue!, ct).ConfigureAwait(false);
+        if (!latest.HasSucceeded(out var latestValue))
         {
-            State.Fail(latest);
+            State.Fail(latest.PassUp());
             yield break;
         }
 
         // The projects that run each pipeline, read once, so no pipeline node costs a read of its own (FDW-4449).
         var projects = await ReadProjects(ct).ConfigureAwait(false);
-        if (projects.IsFailure)
+        if (!projects.HasSucceeded(out var projectsValue))
         {
-            State.Fail(projects);
+            State.Fail(projects.PassUp());
             yield break;
         }
 
-        foreach (var node in PipelineNodes(pipelines.Value!, latest.Value!, projects.Value))
+        foreach (var node in PipelineNodes(pipelinesValue!, latestValue!, projectsValue))
             yield return node;
 
         // The DataSet category tree is read once for the whole map, so each data set node names its category path without a read of its own.
         var categories = await ReadCategories(ct).ConfigureAwait(false);
-        if (categories.IsFailure)
+        if (!categories.HasSucceeded(out var categoriesValue))
         {
-            State.Fail(categories);
+            State.Fail(categories.PassUp());
             yield break;
         }
 
         await foreach (var dataSet in _selection.DataSets(_sources, State, ct).WithCancellation(ct).ConfigureAwait(false))
         {
             // The node is built before the id is claimed: a data set that fails here is not left in the state as a node that was never sent.
-            var node = DataSetNode(dataSet, counts, categories.Value);
-            if (node.IsFailure)
+            var node = DataSetNode(dataSet, counts, categoriesValue);
+            if (!node.HasSucceeded(out var nodeValue))
             {
-                State.Fail(node);
+                State.Fail(node.PassUp());
                 yield break;
             }
 
@@ -145,7 +146,7 @@ internal sealed class OverviewMapStream : MapStream
 
             State.DataSetsByName[dataSet.Name] = dataSet.Id;
             State.DataSets.Add(LinksOf(dataSet));
-            yield return Editing.Apply(_selection.Place(node.Value!, dataSet.Id));
+            yield return Editing.Apply(_selection.Place(nodeValue!, dataSet.Id));
         }
 
         await foreach (var dataStore in _selection.DataStores(_sources, State, ct).WithCancellation(ct).ConfigureAwait(false))
@@ -153,6 +154,9 @@ internal sealed class OverviewMapStream : MapStream
             if (!State.AddNode(MapNodeIds.DataStore(dataStore.Id))) continue;
 
             State.DataStoresByName[dataStore.Name] = dataStore.Id;
+            if (dataStore.ConnectionId is { } connectionId)
+                State.DataStoreConnections[dataStore.Name] = connectionId;
+
             yield return Editing.Apply(_selection.Place(MapNodes.DataStore(dataStore), dataStore.Id));
         }
 
@@ -169,11 +173,13 @@ internal sealed class OverviewMapStream : MapStream
             if (State.HasNode(edge.Source) && State.HasNode(edge.Target) && State.AddEdge(edge.Id))
                 yield return Editing.Apply(edge);
 
-        WorkspaceMapLog.MapStreamed(_logger, State.NodeCount, State.EdgeCount, State.Unresolved);
+        WorkspaceMapLog<OverviewMapStream>.MapStreamed(_logger, State.NodeCount, State.EdgeCount, State.Unresolved);
     }
 
     // The pipelines of the scope that were not sent before, each claimed as a node and read whole (their links are kept for the edges).
-    private async Task<IGenericResult<List<IPipelineImplementationConfiguration>>> ReadPipelines(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<IPipelineImplementationConfiguration>>> ReadPipelines(CancellationToken ct)
     {
         var pipelines = new List<IPipelineImplementationConfiguration>();
         await foreach (var pipeline in _selection.Pipelines(_sources, State, ct).WithCancellation(ct).ConfigureAwait(false))
@@ -181,33 +187,39 @@ internal sealed class OverviewMapStream : MapStream
             if (!State.AddNode(MapNodeIds.Pipeline(pipeline.Id))) continue;
 
             // Why the pipeline is read whole here: a graph pipeline names its data sets in its steps, which the scope's record read leaves out.
-            var whole = await _sources.Whole(pipeline, ct).ConfigureAwait(false);
-            if (whole.IsFailure) return whole.ToNewResult<List<IPipelineImplementationConfiguration>>();
+            var whole = _selection.PipelinesAreWhole
+                ? Result<IPipelineImplementationConfiguration>.Succeeded(pipeline)
+                : await _sources.Whole(pipeline, ct).ConfigureAwait(false);
+            if (!whole.HasSucceeded(out var wholeValue)) return whole.PassUp<List<IPipelineImplementationConfiguration>>();
 
-            State.Pipelines.Add(LinksOf(whole.Value!));
+            State.Pipelines.Add(LinksOf(wholeValue!));
             pipelines.Add(pipeline);
         }
 
-        return GenericResult<List<IPipelineImplementationConfiguration>>.Success(pipelines);
+        return Result<List<IPipelineImplementationConfiguration>>.Succeeded(pipelines);
     }
 
     // No tracker stated (the lineage views): no run is read, and no node names one.
-    private async Task<IGenericResult<IReadOnlyDictionary<string, IExecutionItem>>> LatestRuns(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<string, IExecutionItem>>> LatestRuns(
         List<IPipelineImplementationConfiguration> pipelines, CancellationToken ct)
         => _runs is null || pipelines.Count == 0
-            ? GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Success(new Dictionary<string, IExecutionItem>(StringComparer.OrdinalIgnoreCase))
+            ? Result<IReadOnlyDictionary<string, IExecutionItem>>.Succeeded(new Dictionary<string, IExecutionItem>(StringComparer.OrdinalIgnoreCase))
             : await _runs.GetLatestRuns(pipelines.Select(p => p.Name).ToList(), ct).ConfigureAwait(false);
 
     // No reader stated (the lineage views): no project is read, and no node names one.
-    private async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>> ReadProjects(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>> ReadProjects(CancellationToken ct)
     {
         if (_projects is null)
-            return GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>.Success(null);
+            return Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>.NoValue();
 
         var read = await _projects.ByPipeline(ct).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>()
-            : GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>.Success(read.Value);
+        return !read.HasSucceeded(out var readValue)
+            ? read.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>()
+            : readValue is null ? Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>.NoValue() : Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>?>.Succeeded(readValue);
     }
 
     // Each pipeline's node, naming its latest run when it has one and its projects when the map reads them (none is an empty list).
@@ -223,36 +235,41 @@ internal sealed class OverviewMapStream : MapStream
     }
 
     // The variations of the data sets, or none when this stream is one that does not read them (the nodes then say "not read", not "has none").
-    private async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> ReadVariations(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> ReadVariations(CancellationToken ct)
         => _readVariations
             ? await _selection.VariationCounts(_sources, ct).ConfigureAwait(false)
-            : GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Success(NoVariations);
+            : Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Succeeded(NoVariations);
 
     // The DataSet category tree, or nothing when this stream is one that does not read it (the lineage views draw no category): the nodes then
     // carry no category, which means "not read", not "sits under none".
-    private async Task<IGenericResult<CategoryTree?>> ReadCategories(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<CategoryTree?>> ReadCategories(CancellationToken ct)
     {
         if (!_readCategories)
-            return GenericResult<CategoryTree?>.Success(null);
+            return Result<CategoryTree?>.NoValue();
 
         var tree = await _sources.DataSetCategories(_logger, ct).ConfigureAwait(false);
-        return tree.IsFailure ? tree.ToNewResult<CategoryTree?>() : GenericResult<CategoryTree?>.Success(tree.Value);
+        return !tree.HasSucceeded(out var treeValue) ? tree.PassUp<CategoryTree?>() : treeValue is null ? Result<CategoryTree?>.NoValue() : Result<CategoryTree?>.Succeeded(treeValue);
     }
 
     // A data set that cites a category that is not in the tree is a fault in the store, and the label reports it as one.
-    private IGenericResult<MapNodeDto> DataSetNode(
+    [ReturnsResultCodes(60002, 91010)]
+    private Result<MapNodeDto> DataSetNode(
         IDataSetImplementationConfiguration dataSet,
         IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>> counts,
         CategoryTree? categories)
     {
         var workspace = _dataSetWorkspaces is not null && _dataSetWorkspaces.TryGetValue(dataSet.Id, out var held) ? held : null;
         if (categories is null)
-            return GenericResult<MapNodeDto>.Success(MapNodes.DataSet(dataSet, VariationsOf(counts, dataSet.Id), null, workspace));
+            return Result<MapNodeDto>.Succeeded(MapNodes.DataSet(dataSet, VariationsOf(counts, dataSet.Id), null, workspace));
 
         var label = CategoryLinks.Label(categories, DataSetCategoryConfiguration.ImplementationName, dataSet.CategoryId, _logger);
-        return label.IsFailure || label.Value is null
-            ? label.ToNewResult<MapNodeDto>()
-            : GenericResult<MapNodeDto>.Success(MapNodes.DataSet(dataSet, VariationsOf(counts, dataSet.Id), label.Value.Path, workspace));
+        return !label.HasSucceeded(out var labelValue) || labelValue is null
+            ? label.PassUp<MapNodeDto>()
+            : Result<MapNodeDto>.Succeeded(MapNodes.DataSet(dataSet, VariationsOf(counts, dataSet.Id), labelValue.Path, workspace));
     }
 
     private static IReadOnlyList<WorkspaceMapVariationCountDto> VariationsOf(
@@ -261,7 +278,10 @@ internal sealed class OverviewMapStream : MapStream
 
     private static MapPipelineLinks LinksOf(IPipelineImplementationConfiguration pipeline)
         => new(
-        pipeline.Id, PipelineDataSets.Reads(pipeline), PipelineDataSets.Writes(pipeline), PipelineContainers.Reads(pipeline), PipelineContainers.Writes(pipeline));
+        pipeline.Id, PipelineDataSets.Reads(pipeline), PipelineDataSets.Writes(pipeline), PipelineContainers.Reads(pipeline), PipelineContainers.Writes(pipeline))
+        {
+            Scripts = PipelineContainers.Scripts(pipeline),
+        };
 
     // A variation reads the view it narrows, else the data set it varies (FDW-3638): that is its one source.
     private static IEnumerable<Guid> VariedFrom(IDataSetImplementationConfiguration dataSet)
@@ -270,24 +290,53 @@ internal sealed class OverviewMapStream : MapStream
             yield return variation.ParentVariationId is { } parent ? parent : variation.BaseDataSetId;
     }
 
-    private static MapDataSetLinks LinksOf(IDataSetImplementationConfiguration dataSet) => new(
-        dataSet.Id,
-        dataSet.Sources
-            .Select(source => source.DataStoreName)
+    // A Graph data set has no source list (its Sources are empty by design): what it reads is what its components name, and what it only intends to read are
+    // its intents (FDW-5296). Both come from the one reading of the graph, so the map, the lineage and the status agree.
+    private static IReadOnlyList<GraphDataSetRead> GraphReads(IDataSetImplementationConfiguration dataSet)
+        => dataSet is IGraphDataSetConfiguration graph ? GraphDataSetReads.Of(graph) : [];
+
+    // The data store a read sits in: a data store is its own name, a container's is the store it is under.
+    private static IEnumerable<string> GraphStores(IEnumerable<GraphDataSetRead> reads)
+        => reads.Select(read => read.DataStoreName)
             .Where(name => !string.IsNullOrEmpty(name))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList(),
-        dataSet.Sources
-            .Where(source => source.SourceDataSetId.HasValue)
-            .Select(source => source.SourceDataSetId!.Value)
-            .Concat(VariedFrom(dataSet))
-            .Distinct()
-            .ToList(),
-        dataSet.Sources
-            .Select(source => source.SourceDataSetName)
-            .Append(dataSet.SourceDataSetName)
-            .Where(name => !string.IsNullOrEmpty(name))
-            .Select(name => name!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList());
+            .Select(name => name!);
+
+    private static MapDataSetLinks LinksOf(IDataSetImplementationConfiguration dataSet)
+    {
+        var reads = GraphReads(dataSet);
+        var graphReads = reads.Where(read => !read.IsIntended).ToList();
+        var graphIntents = reads.Where(read => read.IsIntended).ToList();
+        return new(
+            dataSet.Id,
+            dataSet.Sources
+                .Select(source => source.DataStoreName)
+                .Concat(GraphStores(graphReads))
+                .Where(name => !string.IsNullOrEmpty(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            dataSet.Sources
+                .Where(source => source.SourceDataSetId.HasValue)
+                .Select(source => source.SourceDataSetId!.Value)
+                .Concat(VariedFrom(dataSet))
+                .Distinct()
+                .ToList(),
+            dataSet.Sources
+                .Select(source => source.SourceDataSetName)
+                .Append(dataSet.SourceDataSetName)
+                .Concat(graphReads.Where(read => string.Equals(read.Kind, GraphDataSetReadKinds.DataSet, StringComparison.Ordinal)).Select(read => read.Name))
+                .Where(name => !string.IsNullOrEmpty(name))
+                .Select(name => name!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList())
+        {
+            IsGraph = dataSet is IGraphDataSetConfiguration,
+            IntendedDataStoreNames = GraphStores(graphIntents).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            IntendedFromIds = graphIntents.Where(read => read.DataSetId.HasValue).Select(read => read.DataSetId!.Value).Distinct().ToList(),
+            IntendedFromNames = graphIntents
+                .Where(read => string.Equals(read.Kind, GraphDataSetReadKinds.DataSet, StringComparison.Ordinal))
+                .Select(read => read.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+        };
+    }
 }

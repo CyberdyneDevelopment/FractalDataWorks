@@ -42,34 +42,34 @@ public sealed class AuiMiddleware
 
         if (isAuiRequest)
         {
-            AuiLog.AgentDetected(_logger, path);
+            AuiLog<AuiMiddleware>.AgentDetected(_logger, path);
 
             var route = path.Replace(".aui", string.Empty, StringComparison.Ordinal);
 
             var caller = new ClaimsPrincipalAuthenticationContext(context.User);
             if (!caller.IsAuthenticated || !Guid.TryParse(caller.UserId, out var userId))
             {
-                await Answer(GenericResult.Failure(AuiLog.SignInRequired(_logger, path)), context).ConfigureAwait(false);
+                await Answer(Failure.From(AuiLog<AuiMiddleware>.SignInRequired(_logger, path)), context).ConfigureAwait(false);
                 return;
             }
 
             var result = await auiService.GetManifest(userId, route, context.RequestAborted).ConfigureAwait(false);
 
-            if (result.IsSuccess)
+            if (result.HasSucceeded(out var resultValue))
             {
                 context.Response.ContentType = "application/json";
-                await context.Response.WriteAsync(JsonSerializer.Serialize(result.Value), context.RequestAborted).ConfigureAwait(false);
+                await context.Response.WriteAsync(JsonSerializer.Serialize(resultValue), context.RequestAborted).ConfigureAwait(false);
                 return;
             }
 
-            await Answer(result, context).ConfigureAwait(false);
+            await Answer(result.WithoutValue(), context).ConfigureAwait(false);
             return;
         }
 
         await _next(context).ConfigureAwait(false);
     }
 
-    private static Task Answer(IGenericResult failure, HttpContext context)
+    private static Task Answer(Result failure, HttpContext context)
     {
         return ResultHttpStatusMapper.Answer(failure, context).ExecuteAsync(context);
     }

@@ -7,7 +7,7 @@ namespace Fdw.Services.Abstractions;
 /// interface (FDW060, FDW-4618 rule 1): audit, access policy, tenant context, authorization.
 /// </summary>
 /// <remarks>
-/// Which types get this mark is Mike's ruling (FDW-4618, "Needs a ruling from Mike"). Until then no type
+/// Which types get this mark is not yet ruled (FDW-4618). Until then no type
 /// carries it, and the types the sweep allows are named in the <c>fdw_endpoint_cross_cutting_types</c>
 /// .editorconfig key, which FDW060 reads.
 /// </remarks>

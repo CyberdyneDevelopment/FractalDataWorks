@@ -34,17 +34,18 @@ public sealed class ApplyWorkspaceChangesTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<IReadOnlyList<string>>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<IReadOnlyList<string>>>> Translate(
         ApplyWorkspaceChangesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ApplyWorkspaceChangesTranslatorLog.Applying(Logger);
+        ApplyWorkspaceChangesTranslatorLog<RoslynCommandTranslatorBase>.Applying(Logger);
 
         var placeholder = new QueryResult<IReadOnlyList<string>>(
             "Pending — applied by the command handler", System.Array.Empty<string>());
 
-        return Task.FromResult<IGenericResult<QueryResult<IReadOnlyList<string>>>>(
-            GenericResult<QueryResult<IReadOnlyList<string>>>.Success(placeholder));
+        return Task.FromResult<Result<QueryResult<IReadOnlyList<string>>>>(
+            Result<QueryResult<IReadOnlyList<string>>>.Succeeded(placeholder));
     }
 }

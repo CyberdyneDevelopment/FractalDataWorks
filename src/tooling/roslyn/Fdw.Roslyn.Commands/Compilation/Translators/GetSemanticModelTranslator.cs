@@ -34,28 +34,25 @@ public sealed class GetSemanticModelTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<SemanticModelData>>> Translate(
+    [ReturnsResultCodes(31001, 91005, 91009)]
+    public override async Task<Result<QueryResult<SemanticModelData>>> Translate(
         GetSemanticModelCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetSemanticModelTranslatorLog.Retrieving(Logger, command.FilePath);
+        GetSemanticModelTranslatorLog<RoslynCommandTranslatorBase>.Retrieving(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GetSemanticModelTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<SemanticModelData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GetSemanticModelTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<SemanticModelData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +60,7 @@ public sealed class GetSemanticModelTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GetSemanticModelTranslatorLog.FailedToGetSemanticModel(Logger, command.FilePath);
-            return GenericResult<QueryResult<SemanticModelData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSemanticModel"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSemanticModel"), Logger);
         }
 
         var declaredSymbols = new List<SymbolDeclaration>();
@@ -124,8 +119,8 @@ public sealed class GetSemanticModelTranslator
             $"Retrieved semantic model for {command.FilePath}",
             data);
 
-        GetSemanticModelTranslatorLog.Retrieved(Logger, command.FilePath, declaredSymbols.Count);
+        GetSemanticModelTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, command.FilePath, declaredSymbols.Count);
 
-        return GenericResult<QueryResult<SemanticModelData>>.Success(result);
+        return Result<QueryResult<SemanticModelData>>.Succeeded(result);
     }
 }

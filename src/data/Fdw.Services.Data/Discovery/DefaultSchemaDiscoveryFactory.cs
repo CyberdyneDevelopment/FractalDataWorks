@@ -4,6 +4,8 @@ using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Data.Abstractions.Discovery;
 using Fdw.Services.Data.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Data.Discovery;
 
@@ -15,6 +17,14 @@ namespace Fdw.Services.Data.Discovery;
 public sealed class DefaultSchemaDiscoveryFactory : ISchemaDiscoveryFactory
 {
     private readonly ConcurrentDictionary<Type, ISchemaDiscoverer> _byConnectionType = new();
+    private readonly ILogger<DefaultSchemaDiscoveryFactory> _logger;
+
+    /// <summary>Initializes the factory.</summary>
+    /// <param name="logger">The logger a lookup that finds no discoverer writes its line to.</param>
+    public DefaultSchemaDiscoveryFactory(ILogger<DefaultSchemaDiscoveryFactory>? logger = null)
+    {
+        _logger = logger ?? NullLogger<DefaultSchemaDiscoveryFactory>.Instance;
+    }
 
     /// <summary>
     /// Registers the schema discoverer for the supplied connection runtime type.
@@ -24,7 +34,6 @@ public sealed class DefaultSchemaDiscoveryFactory : ISchemaDiscoveryFactory
     public void Register<TConnection>(ISchemaDiscoverer discoverer)
         where TConnection : IGenericConnection
     {
-        if (discoverer is null) throw new ArgumentNullException(nameof(discoverer));
         _byConnectionType[typeof(TConnection)] = discoverer;
     }
 
@@ -34,35 +43,33 @@ public sealed class DefaultSchemaDiscoveryFactory : ISchemaDiscoveryFactory
     /// </summary>
     public void Register(Type connectionType, ISchemaDiscoverer discoverer)
     {
-        if (connectionType is null) throw new ArgumentNullException(nameof(connectionType));
-        if (discoverer is null) throw new ArgumentNullException(nameof(discoverer));
         _byConnectionType[connectionType] = discoverer;
     }
 
     /// <inheritdoc />
-    public IGenericResult<ISchemaDiscoverer> DiscovererFor(IGenericConnection connection)
+    [ReturnsResultCodes(60002)]
+    public Result<ISchemaDiscoverer> DiscovererFor(IGenericConnection connection)
     {
         if (connection is null)
-            return GenericResult<ISchemaDiscoverer>.Failure(
-                DataServiceResultCodes.ByName("DiscovererNotFound"));
+            return Failure.From(DataServiceResultCodes.ByName("DiscovererNotFound"),
+                _logger);
 
         // Walk the runtime type hierarchy so derived connection classes resolve
         // against a base-type registration if the derived itself isn't registered.
         for (var t = connection.GetType(); t is not null; t = t.BaseType)
         {
             if (_byConnectionType.TryGetValue(t, out var discoverer))
-                return GenericResult<ISchemaDiscoverer>.Success(discoverer);
+                return Result<ISchemaDiscoverer>.Succeeded(discoverer);
         }
 
         // Try interfaces too — supports registration against IDataConnection or similar.
         foreach (var iface in connection.GetType().GetInterfaces())
         {
             if (_byConnectionType.TryGetValue(iface, out var discoverer))
-                return GenericResult<ISchemaDiscoverer>.Success(discoverer);
+                return Result<ISchemaDiscoverer>.Succeeded(discoverer);
         }
 
-        return GenericResult<ISchemaDiscoverer>.Failure(
-            DataServiceResultCodes.ByName("DiscovererNotFound"),
-            ResultDetails.Create().With("ConnectionType", connection.GetType().Name));
+        return Failure.From(DataServiceResultCodes.ByName("DiscovererNotFound"),
+            _logger, ResultDetails.Create().With("ConnectionType", connection.GetType().Name));
     }
 }

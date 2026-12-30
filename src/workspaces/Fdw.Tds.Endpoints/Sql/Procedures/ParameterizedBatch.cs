@@ -35,46 +35,49 @@ public static class ParameterizedBatch
     /// <param name="firstValue">The position of the first argument that is a parameter's value.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>The OUTPUT values, or the refusal.</returns>
-    public static async Task<IGenericResult<SqlProcedureResult>> Run(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<SqlProcedureResult>> Run(
         SqlProcedureCall call, string declarations, string statement, int firstValue, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(call);
-        ArgumentNullException.ThrowIfNull(declarations);
         var parameters = Parameters(declarations, call);
-        if (parameters.IsFailure)
-            return parameters.ToNewResult<SqlProcedureResult>();
+        if (!parameters.HasSucceeded(out var parametersValue))
+            return parameters.PassUp<SqlProcedureResult>();
 
         var variables = new SqlVariables();
         var nested = call.Context.Nested(variables, inProcedure: true, call.Line);
-        if (nested.IsFailure)
-            return nested.ToNewResult<SqlProcedureResult>();
+        if (!nested.HasSucceeded(out var nestedValue))
+            return nested.PassUp<SqlProcedureResult>();
 
-        var bound = Bind(parameters.Value!, call, firstValue, nested.Value!, declarations);
-        if (bound.IsFailure)
-            return bound.ToNewResult<SqlProcedureResult>();
+        var bound = Bind(parametersValue!, call, firstValue, nestedValue!, declarations);
+        if (!bound.HasSucceeded(out var boundValue))
+            return bound.PassUp<SqlProcedureResult>();
 
-        var ran = await SqlBatchRunner.Run(statement, nested.Value!, cancellationToken).ConfigureAwait(false);
-        if (ran.IsFailure)
-            return ran.ToNewResult<SqlProcedureResult>();
+        var ran = await SqlBatchRunner.Run(statement, nestedValue!, cancellationToken).ConfigureAwait(false);
+        if (!ran.IsSuccess)
+            return ran.PassUp<SqlProcedureResult>();
 
-        return GenericResult<SqlProcedureResult>.Success(new SqlProcedureResult(Outputs(bound.Value!, variables)));
+        return Result<SqlProcedureResult>.Succeeded(new SqlProcedureResult(Outputs(boundValue!, variables)));
     }
 
     // The parameter list, read as a procedure's parameter list.
-    private static IGenericResult<IList<ProcedureParameter>> Parameters(string declarations, SqlProcedureCall call)
+    [ReturnsResultCodes(20001)]
+    private static Result<IList<ProcedureParameter>> Parameters(string declarations, SqlProcedureCall call)
     {
         if (string.IsNullOrWhiteSpace(declarations))
-            return GenericResult<IList<ProcedureParameter>>.Success([]);
+            return Result<IList<ProcedureParameter>>.Succeeded([]);
 
         using var reader = new StringReader($"CREATE PROCEDURE p {declarations} AS RETURN");
         var parsed = new TSql160Parser(true).Parse(reader, out var errors);
         if (errors.Count > 0 || parsed is not TSqlScript { Batches: [{ Statements: [CreateProcedureStatement procedure] }] })
             return SqlRefusal.Refuse<IList<ProcedureParameter>>(SqlServerErrors.Syntax($"Incorrect syntax in the parameter list '{declarations}'.", call.Line), call.Context.Logger);
 
-        return GenericResult<IList<ProcedureParameter>>.Success(procedure.Parameters);
+        return Result<IList<ProcedureParameter>>.Succeeded(procedure.Parameters);
     }
 
-    private static IGenericResult<IReadOnlyList<(ProcedureParameter Parameter, SqlProcedureArgument? Argument, SqlConversionTarget Type)>> Bind(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<(ProcedureParameter Parameter, SqlProcedureArgument? Argument, SqlConversionTarget Type)>> Bind(
         IList<ProcedureParameter> parameters, SqlProcedureCall call, int firstValue, SqlExecutionContext nested, string declarations)
     {
         var bound = new List<(ProcedureParameter, SqlProcedureArgument?, SqlConversionTarget)>();
@@ -82,28 +85,30 @@ public static class ParameterizedBatch
         {
             var parameter = parameters[i];
             var type = SqlConversions.Resolve(parameter.DataType, inCast: false, call.Line, call.Context.Logger);
-            if (type.IsFailure)
-                return type.ToNewResult<IReadOnlyList<(ProcedureParameter, SqlProcedureArgument?, SqlConversionTarget)>>();
+            if (!type.HasSucceeded(out var typeValue))
+                return type.PassUp<IReadOnlyList<(ProcedureParameter, SqlProcedureArgument?, SqlConversionTarget)>>();
 
             var name = parameter.VariableName.Value;
             call.TryArgument(name, firstValue + i, out var argument);
-            var value = Value(parameter, argument, type.Value!, call, nested, declarations);
-            if (value.IsFailure)
-                return value.ToNewResult<IReadOnlyList<(ProcedureParameter, SqlProcedureArgument?, SqlConversionTarget)>>();
+            var value = Value(parameter, argument, typeValue!, call, nested, declarations);
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<IReadOnlyList<(ProcedureParameter, SqlProcedureArgument?, SqlConversionTarget)>>();
 
-            nested.Variables.Declare(name, type.Value!, value.Value);
-            bound.Add((parameter, argument, type.Value!));
+            nested.Variables.Declare(name, typeValue!, valueValue);
+            bound.Add((parameter, argument, typeValue!));
         }
 
-        return GenericResult<IReadOnlyList<(ProcedureParameter, SqlProcedureArgument?, SqlConversionTarget)>>.Success(bound);
+        return Result<IReadOnlyList<(ProcedureParameter, SqlProcedureArgument?, SqlConversionTarget)>>.Succeeded(bound);
     }
 
-    private static IGenericResult<object?> Value(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<object?> Value(
         ProcedureParameter parameter, SqlProcedureArgument? argument, SqlConversionTarget type, SqlProcedureCall call, SqlExecutionContext nested, string declarations)
     {
-        IGenericResult<object?> raw;
+        Result<object?> raw;
         if (argument is not null)
-            raw = GenericResult<object?>.Success(argument.Value);
+            raw = (argument.Value) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue();
         else if (parameter.Value is not null)
             raw = SqlExpressions.Evaluate(parameter.Value, SqlScope.Of(nested));
         else
@@ -111,11 +116,11 @@ public static class ParameterizedBatch
                 $"The parameterized query '({declarations})' expects the parameter '{parameter.VariableName.Value}', which was not supplied.", call.Line),
                 call.Context.Logger);
 
-        if (raw.IsFailure)
+        if (!raw.HasSucceeded(out var rawValue))
             return raw;
 
-        return type.TryConvert(raw.Value, out var converted)
-            ? GenericResult<object?>.Success(converted)
+        return type.TryConvert(rawValue, out var converted)
+            ? converted is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(converted)
             : SqlRefusal.Refuse<object?>(SqlServerErrors.ConversionFailed(type.ToString(), call.Line), call.Context.Logger);
     }
 

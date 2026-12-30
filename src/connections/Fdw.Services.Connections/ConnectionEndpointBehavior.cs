@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Fdw.MessageLogging;
 using FluentValidation;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
@@ -50,7 +51,9 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
     private readonly Dictionary<string, string> _aliases = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Func<IConnectionImplementationConfiguration, IReadOnlyDictionary<string, string?>, IDictionary<string, string?>>> _entryMasks =
         new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<Func<IConnectionImplementationConfiguration, ILogger, IGenericResult>> _rules = [];
+    // Each rule reads the configuration being saved and, for a rule that refuses by who stated a value, whether the request states
+    // a key of a dictionary property (property, key).
+    private readonly List<Func<IConnectionImplementationConfiguration, Func<string, string, bool>, ILogger, Result>> _rules = [];
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionEndpointBehavior"/> class.</summary>
     /// <param name="configurationType">The connection type's configuration class.</param>
@@ -83,7 +86,8 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
 
     /// <summary>Adds a rule a bound or merged configuration must pass before it is saved.</summary>
     /// <param name="rule">Returns a failure, with its own logged message, to refuse the configuration.</param>
-    public void Validate(Func<IConnectionImplementationConfiguration, ILogger, IGenericResult> rule) => _rules.Add(rule);
+    public void Validate(Func<IConnectionImplementationConfiguration, ILogger, Result> rule)
+        => _rules.Add((configuration, _, logger) => rule(configuration, logger));
 
     /// <summary>
     /// Adds a configuration validator as a rule a bound or merged configuration must pass before it is saved: every rule it fails is named
@@ -92,20 +96,22 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
     /// <param name="validator">The validator of the connection type's configuration class.</param>
     /// <param name="connectionTypeName">The connection type's name, for the refusal.</param>
     public void ValidateWith(IValidator validator, string connectionTypeName)
-        => _rules.Add((configuration, logger) =>
+        => Validate((configuration, logger) =>
         {
             var validated = validator.Validate(new ValidationContext<object>(configuration));
             return validated.IsValid
-                ? GenericResult.Success()
-                : GenericResult.Failure(ConnectionEndpointBehaviorLog.ConfigurationRejected(
-                    logger, connectionTypeName, string.Join("; ", validated.Errors.Select(error => error.ErrorMessage))));
+                ? Result.Succeeded()
+                : Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ConfigurationRejected(
+                    logger.ForOwner<ConnectionEndpointBehavior>(), connectionTypeName, string.Join("; ", validated.Errors.Select(error => error.ErrorMessage))));
         });
 
     /// <summary>
     /// Declares which authentication method a connection's authentication dictionary belongs to, once, for both uses
     /// (FDW-4607): the method masks the dictionary's secret entries and every entry it does not expect when it is shown, and a
-    /// configuration holding a key the method does not expect is refused before it is saved, with its own message that names the
-    /// keys and never their values. A method no option answers to is left to the kind's own rule to refuse.
+    /// configuration holding a key the method does not expect is refused before it is saved, with a message that names the
+    /// keys and never their values. The refusal says whose keys they are: those the request states, or, when it states none of
+    /// them, those the stored connection holds, which sending each blank clears (FDW-8468). A method no option answers to is
+    /// left to the kind's own rule to refuse.
     /// </summary>
     /// <param name="dictionaryProperty">The configuration property holding the authentication dictionary.</param>
     /// <param name="connectionTypeName">The connection type's name, for the refusal.</param>
@@ -114,71 +120,123 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         string dictionaryProperty,
         string connectionTypeName,
         Func<IConnectionImplementationConfiguration, IConnectionAuthenticationType> authentication)
+        => Authentication(dictionaryProperty, connectionTypeName, authentication, sharedProperties: null);
+
+    /// <summary>
+    /// Declares which authentication method a connection's authentication dictionary belongs to, and the plain settings a second owner the
+    /// configuration names keeps in it (FDW-4938: an HTTP connection's paging style). A key the second owner expects is accepted and shown as
+    /// it is; a key neither expects is refused and masked as <see cref="Authentication(string, string, Func{IConnectionImplementationConfiguration, IConnectionAuthenticationType})"/>
+    /// does; a key the method expects stays the method's to mask.
+    /// </summary>
+    /// <param name="dictionaryProperty">The configuration property holding the authentication dictionary.</param>
+    /// <param name="connectionTypeName">The connection type's name, for the refusal.</param>
+    /// <param name="authentication">Answers the authentication method the configuration names.</param>
+    /// <param name="sharedProperties">Answers the names the second owner expects; <see langword="null"/> when there is none.</param>
+    public void Authentication(
+        string dictionaryProperty,
+        string connectionTypeName,
+        Func<IConnectionImplementationConfiguration, IConnectionAuthenticationType> authentication,
+        Func<IConnectionImplementationConfiguration, IReadOnlyList<string>>? sharedProperties)
     {
-        MaskEntries(dictionaryProperty, (configuration, entries) => authentication(configuration).MaskSecrets(entries, ConnectionSecretMask.Value));
-        Validate((configuration, logger) =>
+        MaskEntries(dictionaryProperty, (configuration, entries) =>
+        {
+            var method = authentication(configuration);
+            var masked = method.MaskSecrets(entries, ConnectionSecretMask.Value);
+            foreach (var shared in Shared(configuration))
+            {
+                if (entries.TryGetValue(shared, out var value) && !method.ExpectedProperties.Contains(shared, StringComparer.OrdinalIgnoreCase))
+                    masked[shared] = value;
+            }
+
+            return masked;
+        });
+        _rules.Add((configuration, requestStates, logger) =>
         {
             if (ConfigurationType.GetProperty(dictionaryProperty)?.GetValue(configuration) is not IEnumerable<KeyValuePair<string, string?>> entries)
-                return GenericResult.Failure(ConnectionEndpointBehaviorLog.ConfigurationInvalid(
-                    logger, connectionTypeName, $"'{dictionaryProperty}' is not a string dictionary of the configuration"));
+                return Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ConfigurationInvalid(
+                    logger.ForOwner<ConnectionEndpointBehavior>(), connectionTypeName, $"'{dictionaryProperty}' is not a string dictionary of the configuration"));
 
             var method = authentication(configuration);
             if (string.IsNullOrEmpty(method.Name))
-                return GenericResult.Success();
+                return Result.Succeeded();
 
-            var unexpected = method.UnexpectedProperties(entries.Select(entry => entry.Key));
-            return unexpected.Count == 0
-                ? GenericResult.Success()
-                : GenericResult.Failure(ConnectionEndpointBehaviorLog.AuthenticationPropertyNotExpected(
-                    logger, connectionTypeName, method.Name, string.Join(", ", unexpected)));
+            // Why a blank entry is not counted (FDW-5014): an entry with no value states nothing. A merge keeps every key it has seen, so a
+            // change of method or paging style clears the old one's settings by sending them blank, and those keys must not refuse the save.
+            var shared = Shared(configuration);
+            var unexpected = method.UnexpectedProperties(entries.Where(entry => !string.IsNullOrEmpty(entry.Value)).Select(entry => entry.Key))
+                .Where(key => !shared.Contains(key, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (unexpected.Count == 0)
+                return Result.Succeeded();
+
+            // The request's own keys are refused first: a key the caller only inherited from the stored row is not theirs to withdraw.
+            var requested = unexpected.Where(key => requestStates(dictionaryProperty, key)).ToList();
+            return requested.Count > 0
+                ? Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.AuthenticationPropertyNotExpected(
+                    logger.ForOwner<ConnectionEndpointBehavior>(), connectionTypeName, method.Name, string.Join(", ", requested)))
+                : Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.AuthenticationPropertyStored(
+                    logger.ForOwner<ConnectionEndpointBehavior>(), connectionTypeName, method.Name, string.Join(", ", unexpected)));
         });
+
+        IReadOnlyList<string> Shared(IConnectionImplementationConfiguration configuration)
+            => sharedProperties is null ? [] : sharedProperties(configuration);
     }
 
     /// <inheritdoc />
-    public IGenericResult<IConnectionImplementationConfiguration> Bind(JsonElement configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IConnectionImplementationConfiguration> Bind(JsonElement configuration, ILogger logger)
     {
-        var body = ReadObject(configuration, logger);
-        if (body.IsFailure)
-            return body.ToNewResult<IConnectionImplementationConfiguration>();
+        var body = ReadObject(configuration, logger.ForOwner<ConnectionEndpointBehavior>());
+        if (!body.HasSucceeded(out var bodyValue))
+            return body.PassUp<IConnectionImplementationConfiguration>();
 
         // Why nulls are dropped on create: a member left out and a member sent as null both mean "not
         // supplied", so the configuration's own default applies -- the flat request read null the same way.
-        var members = body.Value!;
+        var members = bodyValue!;
         foreach (var key in members.Where(member => member.Value is null).Select(member => member.Key).ToList())
             members.Remove(key);
 
-        return Read(members, logger);
+        // A create stores nothing yet, so every key it holds is one the request states.
+        return Read(members, static (_, _) => true, logger.ForOwner<ConnectionEndpointBehavior>());
     }
 
     /// <inheritdoc />
-    public IGenericResult<IConnectionImplementationConfiguration> Merge(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IConnectionImplementationConfiguration> Merge(
         JsonElement patch, IConnectionImplementationConfiguration existing, ILogger logger)
     {
-        var changes = ReadObject(patch, logger);
-        if (changes.IsFailure)
-            return changes.ToNewResult<IConnectionImplementationConfiguration>();
+        var changes = ReadObject(patch, logger.ForOwner<ConnectionEndpointBehavior>());
+        if (!changes.HasSucceeded(out var changesValue))
+            return changes.PassUp<IConnectionImplementationConfiguration>();
 
-        var stored = Write(existing, logger);
-        if (stored.IsFailure)
-            return stored.ToNewResult<IConnectionImplementationConfiguration>();
+        var stored = Write(existing, logger.ForOwner<ConnectionEndpointBehavior>());
+        if (!stored.HasSucceeded(out var storedValue))
+            return stored.PassUp<IConnectionImplementationConfiguration>();
 
-        MergeInto(stored.Value!, changes.Value!);
-        return Read(stored.Value!, logger);
+        // Read before the merge, which moves the request's values into the stored object.
+        var request = changesValue!.DeepClone().AsObject();
+        MergeInto(storedValue!, changesValue!);
+        return Read(storedValue!, (property, key) => States(request, property, key), logger.ForOwner<ConnectionEndpointBehavior>());
     }
 
     /// <inheritdoc />
-    public IGenericResult<JsonNode> Project(IConnectionImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(90002, 91010)]
+    public Result<JsonNode> Project(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
-        var shown = Write(configuration, logger);
-        if (shown.IsFailure)
-            return shown.ToNewResult<JsonNode>();
+        var shown = Write(configuration, logger.ForOwner<ConnectionEndpointBehavior>());
+        if (!shown.HasSucceeded(out var shownValue))
+            return shown.PassUp<JsonNode>();
 
-        var settings = shown.Value!;
+        var settings = shownValue!;
         foreach (var shared in settings.Select(member => member.Key).Where(SharedMembers.Contains).ToList())
             settings.Remove(shared);
 
         MaskSecrets(configuration, settings);
-        return GenericResult<JsonNode>.Success(settings);
+        return Result<JsonNode>.Succeeded(settings);
     }
 
     private bool IsBindable =>
@@ -186,19 +244,18 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         && !ConfigurationType.IsInterface
         && typeof(IConnectionImplementationConfiguration).IsAssignableFrom(ConfigurationType);
 
-    private IGenericResult<JsonObject> ReadObject(JsonElement json, ILogger logger)
+    [ReturnsResultCodes(20001, 60003)]
+    private Result<JsonObject> ReadObject(JsonElement json, ILogger<ConnectionEndpointBehavior> logger)
     {
         if (!IsBindable)
-            return GenericResult<JsonObject>.Failure(
-                ConnectionEndpointBehaviorLog.ConfigurationTypeNotBindable(logger, ConfigurationType.Name));
+            return Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ConfigurationTypeNotBindable(logger, ConfigurationType.Name));
 
         if (json.ValueKind != JsonValueKind.Object)
-            return GenericResult<JsonObject>.Failure(
-                ConnectionEndpointBehaviorLog.ConfigurationInvalid(logger, ConfigurationType.Name, "it must be a JSON object"));
+            return Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ConfigurationInvalid(logger, ConfigurationType.Name, "it must be a JSON object"));
 
         var body = JsonNode.Parse(json.GetRawText())!.AsObject();
         ApplyAliases(body);
-        return GenericResult<JsonObject>.Success(body);
+        return Result<JsonObject>.Succeeded(body);
     }
 
     private void ApplyAliases(JsonObject body)
@@ -220,7 +277,11 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         }
     }
 
-    private IGenericResult<IConnectionImplementationConfiguration> Read(JsonObject body, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IConnectionImplementationConfiguration> Read(
+        JsonObject body, Func<string, string, bool> requestStates, ILogger<ConnectionEndpointBehavior> logger)
     {
         IConnectionImplementationConfiguration? read;
         try
@@ -229,36 +290,35 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            return GenericResult<IConnectionImplementationConfiguration>.Failure(
-                ConnectionEndpointBehaviorLog.ConfigurationInvalid(logger, ConfigurationType.Name, ex.Message));
+            return Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ConfigurationInvalid(logger, ConfigurationType.Name, ex.Message));
         }
 
         if (read is null)
-            return GenericResult<IConnectionImplementationConfiguration>.Failure(
-                ConnectionEndpointBehaviorLog.ConfigurationInvalid(logger, ConfigurationType.Name, "the body produced no configuration"));
+            return Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ConfigurationInvalid(logger, ConfigurationType.Name, "the body produced no configuration"));
 
         foreach (var rule in _rules)
         {
-            var checkedRule = rule(read, logger);
-            if (checkedRule.IsFailure)
-                return checkedRule.ToNewResult<IConnectionImplementationConfiguration>();
+            var checkedRule = rule(read, requestStates, logger);
+            if (!checkedRule.IsSuccess)
+                return checkedRule.PassUp<IConnectionImplementationConfiguration>();
         }
 
-        return GenericResult<IConnectionImplementationConfiguration>.Success(read);
+        return Result<IConnectionImplementationConfiguration>.Succeeded(read);
     }
 
-    private static IGenericResult<JsonObject> Write(IConnectionImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(90002)]
+    private static Result<JsonObject> Write(IConnectionImplementationConfiguration configuration, ILogger<ConnectionEndpointBehavior> logger)
     {
         var name = configuration.GetType().Name;
         try
         {
             return JsonSerializer.SerializeToNode(configuration, configuration.GetType(), JsonOptions) is JsonObject written
-                ? GenericResult<JsonObject>.Success(written)
-                : GenericResult<JsonObject>.Failure(ConnectionEndpointBehaviorLog.ProjectionFailed(logger, name, "it is not a JSON object"));
+                ? Result<JsonObject>.Succeeded(written)
+                : Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ProjectionFailed(logger, name, "it is not a JSON object"));
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            return GenericResult<JsonObject>.Failure(ConnectionEndpointBehaviorLog.ProjectionFailed(logger, name, ex.Message));
+            return Failure.From(ConnectionEndpointBehaviorLog<ConnectionEndpointBehavior>.ProjectionFailed(logger, name, ex.Message));
         }
     }
 
@@ -322,6 +382,14 @@ public sealed class ConnectionEndpointBehavior : IConnectionEndpointBehavior<ICo
         if (shown[key] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrEmpty(text))
             shown[key] = ConnectionSecretMask.Value;
     }
+
+    // Whether an update's body states a key of a dictionary property. A masked value is the stored one sent back as it was shown,
+    // so the request states nothing by it.
+    private static bool States(JsonObject request, string property, string key)
+        => MatchingKey(request, property) is { } member
+           && request[member] is JsonObject entries
+           && MatchingKey(entries, key) is { } entry
+           && !IsMask(entries[entry]);
 
     private static bool IsMask(JsonNode? value) =>
         value is JsonValue text

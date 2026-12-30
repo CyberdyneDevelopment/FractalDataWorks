@@ -18,7 +18,8 @@ public sealed class NaturalKeyType : KeyTypeBase
             isPrimaryKey: true,
             hasConstraint: true,
             isReference: false,
-            isSystemGenerated: false)
+            isSystemGenerated: false,
+            allowsDataSetKey: true)
     {
     }
 

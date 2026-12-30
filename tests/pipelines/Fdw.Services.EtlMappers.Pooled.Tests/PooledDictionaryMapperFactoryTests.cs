@@ -29,9 +29,9 @@ public sealed class PooledDictionaryMapperFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeOfType<PooledDictionaryMapper>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeOfType<PooledDictionaryMapper>();
     }
 
     [Fact]
@@ -66,8 +66,8 @@ public sealed class PooledDictionaryMapperFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -82,8 +82,8 @@ public sealed class PooledDictionaryMapperFactoryTests
         var result = factory.Create(mockConfig);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class PooledDictionaryMapperFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.Value!.EstimatedAllocationsPerRow.ShouldBe(0);
+        result.ShouldHaveSucceeded()!.EstimatedAllocationsPerRow.ShouldBe(0);
     }
 
     [Fact]

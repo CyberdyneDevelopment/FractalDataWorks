@@ -16,11 +16,12 @@ public sealed class DetectAntiPatternsTranslator : SqlCommandTranslatorBase<Dete
 {
     public DetectAntiPatternsTranslator() : base("DetectAntiPatterns", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(DetectAntiPatternsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(DetectAntiPatternsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<DetectAntiPatternsTranslator>.Instance;
-        DetectAntiPatternsTranslatorLog.Translating(logger, nameof(DetectAntiPatternsCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(DetectAntiPatternsTranslatorLog.NotYetImplemented(logger, nameof(DetectAntiPatternsCommand))));
+        DetectAntiPatternsTranslatorLog<DetectAntiPatternsTranslator>.Translating(logger, nameof(DetectAntiPatternsCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(DetectAntiPatternsTranslatorLog<DetectAntiPatternsTranslator>.NotYetImplemented(logger, nameof(DetectAntiPatternsCommand))));
     }
 }

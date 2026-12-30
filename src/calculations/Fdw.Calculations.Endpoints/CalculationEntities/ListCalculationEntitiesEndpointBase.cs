@@ -64,11 +64,11 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
         : base(logger)
     {
         _tags = tags;
-        _provider = provider ?? throw new ArgumentNullException(nameof(provider));
-        _versions = versions ?? throw new ArgumentNullException(nameof(versions));
-        _ancestry = ancestry ?? throw new ArgumentNullException(nameof(ancestry));
-        _authority = authority ?? throw new ArgumentNullException(nameof(authority));
-        _authContext = authContext ?? throw new ArgumentNullException(nameof(authContext));
+        _provider = provider;
+        _versions = versions;
+        _ancestry = ancestry;
+        _authority = authority;
+        _authContext = authContext;
     }
 
     /// <inheritdoc/>
@@ -78,26 +78,30 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
     protected override string EndpointSummary => "List all calculation entities";
 
     /// <inheritdoc/>
-    protected override string EndpointDescription => "Streams one page of the configured calculation entities in name order.";
+    protected override bool Searchable => true;
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>> LoadPage(
+    protected override string EndpointDescription =>
+        "Streams one page of the configured calculation entities in name order. ?q= finds text in the name and the description, as far as the " +
+        "DescriptionSearchReach setting reaches; ?tag= keeps the calculations that carry every tag stated; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc/>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<CalculationEntityDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var selection = await TagSelection.Read(TaggedWith, _tags, "Calculation", Logger, ct).ConfigureAwait(false);
-        if (selection.IsFailure || selection.Value is null)
+        if (!selection.HasSucceeded(out var selectionValue) || selectionValue is null)
         {
-            return selection.ToNewResult<ConfigurationPage<CalculationEntityDomainConfiguration>>();
+            return selection.PassUp<ConfigurationPage<CalculationEntityDomainConfiguration>>();
         }
 
-        // ?tag= keeps the calculations that carry every tag named (FDW-3816).
-        var page = await selection.Value.Read(
-            (skip, take, token) => _provider.Get(new DomainQuery(null, null, skip, take, false), token),
-            calculation => calculation.Id,
-            paging.Skip,
-            paging.Take,
-            ct).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } read)
+        // ?tag= keeps the calculations that carry every tag stated (FDW-3816), in the query that searches, pages and counts them (FDW-8145).
+        var kept = selectionValue.Narrow(
+            Search.IdFilter(nameof(CalculationEntityDomainConfiguration.Id)), nameof(CalculationEntityDomainConfiguration.Id));
+        var page = await _provider.Get(new DomainQuery(kept, null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search), ct).ConfigureAwait(false);
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
         {
             return page;
         }
@@ -109,14 +113,14 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
             calculations.Add(calculation);
         }
 
-        if (read.Outcome.IsFailure)
+        if (!read.Outcome.IsSuccess)
         {
-            return read.Outcome.ToNewResult<ConfigurationPage<CalculationEntityDomainConfiguration>>();
+            return read.Outcome.PassUp<ConfigurationPage<CalculationEntityDomainConfiguration>>();
         }
 
         if (CallerPlaces.Of(_authContext, null) is not { } origin)
         {
-            return GenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>.Failure(PlaceAncestryLog.CallerHasNoPlace(Logger));
+            return Failure.From(PlaceAncestryLog<CrudPageEndpointBase<CalculationEntityDomainConfiguration, CalculationEntitySummaryDto>>.CallerHasNoPlace(Logger));
         }
 
         var counts = await PlaceVersions.Counts(
@@ -128,14 +132,13 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
             ReadPolicy,
             Logger,
             ct).ConfigureAwait(false);
-        if (counts.IsFailure || counts.Value is not { } counted)
+        if (!counts.HasSucceeded(out var countsValue) || countsValue is not { } counted)
         {
-            return counts.ToNewResult<ConfigurationPage<CalculationEntityDomainConfiguration>>();
+            return counts.PassUp<ConfigurationPage<CalculationEntityDomainConfiguration>>();
         }
 
         _versionCounts = counted;
-        return GenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>.Success(
-            new ConfigurationPage<CalculationEntityDomainConfiguration>(read.Skip, read.Take, read.HasMore, _ => calculations.ToAsyncEnumerable(), read.Total));
+        return Result<ConfigurationPage<CalculationEntityDomainConfiguration>>.Succeeded(new ConfigurationPage<CalculationEntityDomainConfiguration>(read.Skip, read.Take, read.HasMore, _ => calculations.ToAsyncEnumerable(), read.Total));
     }
 
     /// <summary>Produces the summary written for one calculation entity; one with no type fails the page.</summary>
@@ -147,17 +150,19 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
     /// with none is a fault in what was persisted: the page ends with that failure, as the previous list, which
     /// composed every entity, failed on it too. It is not dropped from the list and given no made-up type.
     /// </remarks>
-    protected override Task<IGenericResult<CalculationEntitySummaryDto>> ToSummary(CalculationEntityDomainConfiguration item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<CalculationEntitySummaryDto>> ToSummary(CalculationEntityDomainConfiguration item, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(item.Implementation))
         {
-            return Task.FromResult<IGenericResult<CalculationEntitySummaryDto>>(
-                GenericResult<CalculationEntitySummaryDto>.Failure(CalculationEndpointLog.CalculationEntityMissingType(Logger, item.Name)));
+            return Task.FromResult<Result<CalculationEntitySummaryDto>>(
+                Failure.From(CalculationEndpointLog<CrudPageEndpointBase<CalculationEntityDomainConfiguration, CalculationEntitySummaryDto>>.CalculationEntityMissingType(Logger, item.Name)));
         }
 
         var counts = _versionCounts ?? throw new InvalidOperationException("The versions of the page's calculations are counted before the page is loaded");
-        return Task.FromResult<IGenericResult<CalculationEntitySummaryDto>>(counts.TryGetValue(item.Id, out var count)
-            ? GenericResult<CalculationEntitySummaryDto>.Success(new CalculationEntitySummaryDto
+        return Task.FromResult<Result<CalculationEntitySummaryDto>>(counts.TryGetValue(item.Id, out var count)
+            ? Result<CalculationEntitySummaryDto>.Succeeded(new CalculationEntitySummaryDto
             {
                 Id = item.Id,
                 Name = item.Name,
@@ -166,6 +171,6 @@ public abstract class ListCalculationEntitiesEndpointBase : CrudPageEndpointBase
                 IsEnabled = item.IsEnabled,
                 VersionCount = count,
             })
-            : GenericResult<CalculationEntitySummaryDto>.Failure(CalculationVersionLog.CalculationNotFound(Logger, item.Id.ToString("D"))));
+            : Failure.From(CalculationVersionLog<CrudPageEndpointBase<CalculationEntityDomainConfiguration, CalculationEntitySummaryDto>>.CalculationNotFound(Logger, item.Id.ToString("D"))));
     }
 }

@@ -44,27 +44,29 @@ public sealed class ExternalIdentityBinding : IPrincipalBinding
         IAuthenticationContextAccessor authContextAccessor,
         ILogger<ExternalIdentityBinding>? logger = null)
     {
-        _identities = identities ?? throw new ArgumentNullException(nameof(identities));
-        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
+        _identities = identities;
+        _tenants = tenants;
+        _authContextAccessor = authContextAccessor;
         _logger = logger ?? NullLogger<ExternalIdentityBinding>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Principal?>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Principal?>> Resolve(
         string issuer, string subjectId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subjectId))
-            return GenericResult<Principal?>.Failure(BindingLog.LookupIncomplete(_logger));
+            return Failure.From(BindingLog<ExternalIdentityBinding>.LookupIncomplete(_logger));
 
         // This platform authentication lookup precedes the request authentication context.
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var all = await _identities.Get(cancellationToken).ConfigureAwait(false);
-        if (all.IsFailure)
-            return all.ToNewResult<Principal?>();
+        if (!all.HasSucceeded(out var allValue) || allValue is null)
+            return all.PassUp<Principal?>();
 
-        var matches = (all.Value ?? [])
+        var matches = allValue
             .Where(i => i.IsActive
                 && string.Equals(i.Issuer, issuer, StringComparison.Ordinal)
                 && string.Equals(i.ExternalSubject, subjectId, StringComparison.Ordinal))
@@ -72,45 +74,45 @@ public sealed class ExternalIdentityBinding : IPrincipalBinding
 
         if (matches.Count == 0)
         {
-            BindingLog.Unbound(_logger, issuer);
-            return GenericResult<Principal?>.Success(null);
+            BindingLog<ExternalIdentityBinding>.Unbound(_logger, issuer);
+            return Result<Principal?>.NoValue();
         }
 
         if (matches.Count > 1)
         {
-            return GenericResult<Principal?>.Failure(
-                BindingLog.Ambiguous(_logger, issuer, matches.Count));
+            return Failure.From(BindingLog<ExternalIdentityBinding>.Ambiguous(_logger, issuer, matches.Count));
         }
 
         var landing = await _tenants.LandingFor(matches[0].UserId, cancellationToken).ConfigureAwait(false);
-        if (landing.IsFailure)
-            return landing.ToNewResult<Principal?>();
+        if (!landing.HasSucceeded(out var landingValue))
+            return landing.PassUp<Principal?>();
 
-        BindingLog.Bound(_logger, issuer, matches[0].UserId);
+        BindingLog<ExternalIdentityBinding>.Bound(_logger, issuer, matches[0].UserId);
 
         await StampFirstUse(matches[0], cancellationToken).ConfigureAwait(false);
 
-        return GenericResult<Principal?>.Success(
-            new Principal { Id = matches[0].UserId, TenantId = landing.Value!.TenantId, OrganizationId = landing.Value.OrganizationId });
+        return Result<Principal?>.Succeeded(new Principal { Id = matches[0].UserId, TenantId = landingValue!.TenantId, OrganizationId = landingValue.OrganizationId });
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Principal?>> RedeemInvitation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Principal?>> RedeemInvitation(
         string issuer, string subjectId, string verifiedEmail, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subjectId) || string.IsNullOrWhiteSpace(verifiedEmail))
-            return GenericResult<Principal?>.Failure(BindingLog.LookupIncomplete(_logger));
+            return Failure.From(BindingLog<ExternalIdentityBinding>.LookupIncomplete(_logger));
 
         // This platform authentication lookup precedes the request authentication context.
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var all = await _identities.Get(cancellationToken).ConfigureAwait(false);
-        if (all.IsFailure)
-            return all.ToNewResult<Principal?>();
+        if (!all.HasSucceeded(out var allValue) || allValue is null)
+            return all.PassUp<Principal?>();
 
         // Open invitations only: a row that already names its subject was redeemed, and matching it
         // again by address would let a second person's account take the first one's place.
-        var invitations = (all.Value ?? [])
+        var invitations = allValue
             .OfType<ExternalIdentityConfiguration>()
             .Where(i => i.IsActive
                 && i.ExternalSubject is null
@@ -120,17 +122,17 @@ public sealed class ExternalIdentityBinding : IPrincipalBinding
 
         if (invitations.Count == 0)
         {
-            BindingLog.NoInvitation(_logger, issuer);
-            return GenericResult<Principal?>.Success(null);
+            BindingLog<ExternalIdentityBinding>.NoInvitation(_logger, issuer);
+            return Result<Principal?>.NoValue();
         }
 
         if (invitations.Count > 1)
-            return GenericResult<Principal?>.Failure(BindingLog.Ambiguous(_logger, issuer, invitations.Count));
+            return Failure.From(BindingLog<ExternalIdentityBinding>.Ambiguous(_logger, issuer, invitations.Count));
 
         var invitation = invitations[0];
         var landing = await _tenants.LandingFor(invitation.UserId, cancellationToken).ConfigureAwait(false);
-        if (landing.IsFailure)
-            return landing.ToNewResult<Principal?>();
+        if (!landing.HasSucceeded(out var landingValue))
+            return landing.PassUp<Principal?>();
 
         // Redeemed in the same write that proves it: the subject is stated, so every later sign-in
         // resolves through Resolve by the pair and the address is never consulted again. A failed
@@ -139,11 +141,15 @@ public sealed class ExternalIdentityBinding : IPrincipalBinding
         invitation.BoundAt = DateTimeOffset.UtcNow;
         var saved = await _identities.Update(
             invitation, ExternalIdentityDomain, ExternalIdentityDomain, invitation.Name, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
-            return GenericResult<Principal?>.Failure(BindingLog.InvitationNotRedeemed(_logger, issuer, invitation.UserId));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (saved.IsCancelled)
+            return saved.PassUp<Principal?>();
 
-        BindingLog.InvitationRedeemed(_logger, issuer, invitation.UserId);
-        return GenericResult<Principal?>.Success(new Principal { Id = invitation.UserId, TenantId = landing.Value!.TenantId, OrganizationId = landing.Value.OrganizationId });
+        if (saved.IsFailure)
+            return saved.Caused(BindingLog<ExternalIdentityBinding>.InvitationNotRedeemed(_logger, issuer, invitation.UserId)).PassUp<Principal?>();
+
+        BindingLog<ExternalIdentityBinding>.InvitationRedeemed(_logger, issuer, invitation.UserId);
+        return Result<Principal?>.Succeeded(new Principal { Id = invitation.UserId, TenantId = landingValue!.TenantId, OrganizationId = landingValue.OrganizationId });
     }
 
     /// <summary>
@@ -174,7 +180,7 @@ public sealed class ExternalIdentityBinding : IPrincipalBinding
             configuration.Name,
             cancellationToken).ConfigureAwait(false);
 
-        if (saved.IsFailure)
-            BindingLog.FirstUseNotRecorded(_logger, configuration.Issuer);
+        // The sign-in is proved by the binding itself; only the time of its first use is missing.
+        saved.LogAndEnd(reason => BindingLog<ExternalIdentityBinding>.FirstUseNotRecorded(_logger, configuration.Issuer, reason.Message));
     }
 }

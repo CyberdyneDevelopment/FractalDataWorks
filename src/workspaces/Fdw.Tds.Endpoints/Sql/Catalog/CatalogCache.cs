@@ -12,13 +12,13 @@ namespace Fdw.Tds.Endpoints.Sql.Catalog;
 public sealed class CatalogCache
 {
     private readonly TdsEndpointBase _endpoint;
-    private IGenericResult<CatalogSnapshot>? _read;
+    private Result<CatalogSnapshot>? _read;
 
     /// <summary>Initializes a new instance of the <see cref="CatalogCache"/> class.</summary>
     /// <param name="endpoint">The endpoint the catalog is read from, as the caller.</param>
     public CatalogCache(TdsEndpointBase endpoint)
     {
-        _endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
+        _endpoint = endpoint;
     }
 
     /// <summary>Gets the catalog once it has been read; null before.</summary>
@@ -26,21 +26,20 @@ public sealed class CatalogCache
     {
         get
         {
-            if (_read is null || _read.IsFailure)
+            if (_read is not { } read || !read.HasSucceeded(out var snapshot))
                 return null;
 
-            return _read.Value;
+            return snapshot;
         }
     }
 
     /// <summary>Reads the catalog the first time it is asked for, and answers the same read after.</summary>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The catalog, or the failure reading it.</returns>
-    public async Task<IGenericResult<CatalogSnapshot>> Load(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<CatalogSnapshot>> Load(CancellationToken cancellationToken = default)
     {
-        if (_read is null)
-            _read = await CatalogSnapshot.Load(_endpoint, cancellationToken).ConfigureAwait(false);
-
-        return _read;
+        return _read ??= await CatalogSnapshot.Load(_endpoint, cancellationToken).ConfigureAwait(false);
     }
 }

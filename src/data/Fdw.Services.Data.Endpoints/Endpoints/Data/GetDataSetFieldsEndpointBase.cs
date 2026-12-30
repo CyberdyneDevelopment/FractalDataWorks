@@ -17,16 +17,18 @@ namespace Fdw.Services.Data.Endpoints;
 /// Generic base endpoint for retrieving fields for a specific data set.
 /// Delegates reads to DataSetConfigurationProvider (which assembles field hierarchy on Get).
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class GetDataSetFieldsEndpointBase : CrudGetEndpointBase<DataSetNameRequest, List<DataSetFieldPayload>>
 {
     private readonly IDataSetConfigurationProvider _dataSetProvider;
     private readonly IDataSetResolver _resolver;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetDataSetFieldsEndpointBase"/> class.</summary>
     protected GetDataSetFieldsEndpointBase(ILogger<GetDataSetFieldsEndpointBase> logger, IDataSetConfigurationProvider dataSetProvider, IDataSetResolver resolver) : base(logger)
     {
         _dataSetProvider = dataSetProvider;
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _resolver = resolver;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -43,7 +45,7 @@ public abstract class GetDataSetFieldsEndpointBase : CrudGetEndpointBase<DataSet
     protected override string GetResourceIdentifier(DataSetNameRequest request) => request.Name;
 
     /// <summary>Finds a data set by name and returns its fields.</summary>
-    protected override Task<IGenericResult<List<DataSetFieldPayload>?>> FindByIdentifier(DataSetNameRequest request, CancellationToken ct)
+    protected override Task<Result<List<DataSetFieldPayload>?>> FindByIdentifier(DataSetNameRequest request, CancellationToken ct)
     {
         return LoadDataSetFields(request.Name, ct);
     }
@@ -55,29 +57,47 @@ public abstract class GetDataSetFieldsEndpointBase : CrudGetEndpointBase<DataSet
     /// Reads the data set as a record, for its Id, then its fields as records: its sources, joins and
     /// filters are not composed to answer a question about its fields (FDW-951).
     /// </remarks>
-    protected virtual async Task<IGenericResult<List<DataSetFieldPayload>?>> LoadDataSetFields(string dataSetName, CancellationToken ct)
+    protected virtual async Task<Result<List<DataSetFieldPayload>?>> LoadDataSetFields(string dataSetName, CancellationToken ct)
     {
-        DataSetEndpointLog.LoadingFields(Logger, dataSetName);
+        DataSetEndpointLog<CrudGetEndpointBase<DataSetNameRequest, List<DataSetFieldPayload>>>.LoadingFields(Logger, dataSetName);
 
         // A variation of a data set has the fields of the data set it varies (FDW-2390).
         var resolved = await _resolver.Resolve(dataSetName, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (resolved.IsFailure) return resolved.ToNewResult<List<DataSetFieldPayload>?>();
+        if (!resolved.HasSucceeded(out var resolvedValue)) return resolved.PassUp<List<DataSetFieldPayload>?>();
 
-        if (resolved.Value is not { } named)
+        if (resolvedValue is not { } named)
         {
-            DataSetEndpointLog.DataSetNotFound(Logger, dataSetName);
-            return GenericResult<List<DataSetFieldPayload>?>.Success((List<DataSetFieldPayload>?)null);
+            DataSetEndpointLog<CrudGetEndpointBase<DataSetNameRequest, List<DataSetFieldPayload>>>.DataSetNotFound(Logger, dataSetName);
+            return Result<List<DataSetFieldPayload>?>.NoValue();
         }
 
-        var read = await _dataSetProvider.Get<DataSetFieldConfiguration>(named.DataSet.Name, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<List<DataSetFieldPayload>?>();
+        var read = await ReadFields(named.DataSet, ct).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue)) return read.PassUp<List<DataSetFieldPayload>?>();
 
-        var fields = read.Value!
+        var fields = readValue!
             .OrderBy(f => f.Ordinal)
             .Select(f => DataSetQueryHelper.MapToFieldDto(named.DataSet.Id, f))
             .ToList();
 
-        return GenericResult<List<DataSetFieldPayload>?>.Success((List<DataSetFieldPayload>?)fields);
+        return ((List<DataSetFieldPayload>?)fields) is { } found ? Result<List<DataSetFieldPayload>?>.Succeeded(found) : Result<List<DataSetFieldPayload>?>.NoValue();
+    }
+
+    // The shared field table's child-collection read for a kind that keeps its fields there, and the kind's own for one that keeps them apart: the data set read with
+    // its children and asked for its fields (FDW-5505). The child read is by field type, which a kind with its own field table has no collection of.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataSetFieldConfiguration>>> ReadFields(IDataSetImplementationConfiguration dataSet, CancellationToken ct)
+    {
+        if (DataSetFieldAccess.Kept(dataSet.Implementation) is not { } keeping)
+        {
+            return await _dataSetProvider.Get<DataSetFieldConfiguration>(dataSet.Name, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
+        }
+
+        var whole = await _dataSetProvider.Get(dataSet.Name, ConfigurationLevels.Children, ct).ConfigureAwait(false);
+        if (!whole.HasSucceeded(out var wholeValue)) return whole.PassUp<IReadOnlyList<DataSetFieldConfiguration>>();
+        return wholeValue is { } found
+            ? Result<IReadOnlyList<DataSetFieldConfiguration>>.Succeeded(keeping.FieldsOf(found))
+            : Failure.From(DataSetEndpointLog<CrudGetEndpointBase<DataSetNameRequest, List<DataSetFieldPayload>>>.DataSetNotFound(Logger, dataSet.Name));
     }
 
     /// <summary>

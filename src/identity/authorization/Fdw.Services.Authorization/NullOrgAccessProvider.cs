@@ -17,20 +17,20 @@ public sealed class NullOrgAccessProvider : IOrgAccessProvider
     public static readonly NullOrgAccessProvider Instance = new();
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         Guid tenantId,
         Guid orgId,
         CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>>(
-            GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(
-                Array.Empty<TenantOrgAccessConfiguration>()));
+        => Task.FromResult<Result<IReadOnlyList<TenantOrgAccessConfiguration>>>(
+            Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded(Array.Empty<TenantOrgAccessConfiguration>()));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<TenantOrgAccessConfiguration>>> Get(
         Guid userId,
         CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>>(
-            GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(
-                Array.Empty<TenantOrgAccessConfiguration>()));
+        => Task.FromResult<Result<IReadOnlyList<TenantOrgAccessConfiguration>>>(
+            Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded(Array.Empty<TenantOrgAccessConfiguration>()));
 }

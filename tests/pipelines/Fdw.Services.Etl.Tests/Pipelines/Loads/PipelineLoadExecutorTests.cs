@@ -1,6 +1,5 @@
 using Fdw.Commands.Data;
 using Fdw.Results;
-using Fdw.Commands.Data.Loads;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Etl.Pipelines.Loads;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +14,6 @@ namespace Fdw.Services.Etl.Tests.Pipelines.Loads;
 public sealed class PipelineLoadExecutorTests
 {
     private static readonly DateTimeOffset Now = new(2026, 7, 8, 9, 10, 11, TimeSpan.Zero);
-    private static readonly IReadOnlyDictionary<string, object?> NoParameters = new Dictionary<string, object?>();
 
     private readonly Guid _warehouse = Guid.NewGuid();
     private readonly Guid _archive = Guid.NewGuid();
@@ -59,11 +57,11 @@ public sealed class PipelineLoadExecutorTests
             [_warehouse] = ConnectionType(warehouseCapabilities ?? AllCapabilities),
             [_archive] = ConnectionType(AllCapabilities),
         });
-        return (new PipelineLoadExecutor(new LoadTargetResolver(dataSets.Object, dataStores.Object), connections.Object, types, NullLogger.Instance), warehouse, archive);
+        return (new PipelineLoadExecutor(new LoadTargetResolver(dataSets.Object, dataStores.Object), connections.Object, types, NullLogger<PipelineLoadExecutor>.Instance), warehouse, archive);
     }
 
-    private static async Task<IGenericResult<int>> Run(PipelineLoadExecutor executor, LoadUnit[] units, List<IDictionary<string, object?>>? rows = null, IReadOnlyDictionary<string, object?>? parameters = null) =>
-        await executor.Run("copy", units, rows ?? Rows(), parameters ?? NoParameters, Now, TestContext.Current.CancellationToken);
+    private static async Task<Result<int>> Run(PipelineLoadExecutor executor, LoadUnit[] units, List<IDictionary<string, object?>>? rows = null) =>
+        await executor.Run("copy", units, rows ?? Rows(), Now, TestContext.Current.CancellationToken);
 
     // ---- one transaction, in order
 
@@ -79,8 +77,8 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Insert("load", 1), Truncate("clear", 2)));
 
         // Assert: one begin, both commands in step order, one commit
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(2);
         _events.ShouldBe(new[] { "begin:warehouse", "exec:warehouse:Insert", "exec:warehouse:Delete", "commit:warehouse" });
     }
 
@@ -96,7 +94,7 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Insert("load", 1), Truncate("clear", 2)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _events.ShouldBe(new[] { "begin:warehouse", "exec:warehouse:Insert", "exec:warehouse:Delete", "rollback:warehouse" });
     }
 
@@ -112,7 +110,7 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Insert("a", 1), Insert("b", 2), Truncate("c", 3)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _events.ShouldBe(new[]
         {
             "begin:warehouse", "exec:warehouse:Insert", "exec:warehouse:Insert", "exec:warehouse:Delete", "rollback:warehouse",
@@ -131,7 +129,7 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Insert("a", 1), Insert("b", 2, "Archive")));
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _events.ShouldBe(new[]
         {
             "begin:warehouse", "exec:warehouse:Insert", "commit:warehouse",
@@ -158,13 +156,13 @@ public sealed class PipelineLoadExecutorTests
             new LoadTargetResolver(dataSets.Object, dataStores.Object),
             ConnectionProviderOf((_warehouse, warehouse.Connection), (_archive, archive.Connection)).Object,
             types,
-            NullLogger.Instance);
+            NullLogger<PipelineLoadExecutor>.Instance);
 
         // Act
         var result = await Run(executor, Units(Insert("a", 1), Insert("b", 2, "Archive")));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _events.ShouldBe(new[]
         {
             "begin:warehouse", "exec:warehouse:Insert", "commit:warehouse",
@@ -184,7 +182,7 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Insert("a", 1), Insert("b", 2, "Archive"), Insert("c", 3)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("PIPELINERUN-20220");
         _events.ShouldBeEmpty();
     }
@@ -203,8 +201,8 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Truncate("clear", 1), Insert("load", 2)), rows: []);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(0);
         _events.ShouldBeEmpty();
     }
 
@@ -220,7 +218,7 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Truncate("clear", 1)), rows: []);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _events.ShouldBe(new[] { "begin:warehouse", "exec:warehouse:Delete", "commit:warehouse" });
     }
 
@@ -236,8 +234,8 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, []);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(0);
     }
 
     // ---- Execute resolves through the data store's metadata
@@ -256,7 +254,7 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Insert("load", 1)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("PIPELINERUN-20238");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("UnitOfWork");
         _events.ShouldBeEmpty();
@@ -274,7 +272,7 @@ public sealed class PipelineLoadExecutorTests
         var result = await Run(executor, Units(Insert("insert", 1)));
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _events.ShouldBe(new[] { "begin:warehouse", "exec:warehouse:Insert", "commit:warehouse" });
     }
 
@@ -291,13 +289,13 @@ public sealed class PipelineLoadExecutorTests
             new LoadTargetResolver(dataSets.Object, dataStores.Object),
             ConnectionProviderOf((_warehouse, plain.Object)).Object,
             new TypeResolver(new Dictionary<Guid, IConnectionType> { [_warehouse] = ConnectionType(AllCapabilities) }),
-            NullLogger.Instance);
+            NullLogger<PipelineLoadExecutor>.Instance);
 
         // Act
         var result = await Run(executor, Units(Insert("load", 1)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("PIPELINERUN-20219");
     }
 
@@ -314,13 +312,13 @@ public sealed class PipelineLoadExecutorTests
                 DataStoreProviderOf(("Main", "dbo", "Orders", Container("Orders", _warehouse))).Object),
             ConnectionProviderOf((_warehouse, warehouse.Connection)).Object,
             null,
-            NullLogger.Instance);
+            NullLogger<PipelineLoadExecutor>.Instance);
 
         // Act
         var result = await Run(executor, Units(Insert("load", 1)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("PIPELINERUN-20218");
         _events.ShouldBeEmpty();
     }
@@ -338,13 +336,13 @@ public sealed class PipelineLoadExecutorTests
             new LoadTargetResolver(dataSets.Object, DataStoreProviderOf(("Main", "dbo", "Orders", Container("Orders", _warehouse))).Object),
             ConnectionProviderOf().Object,
             new TypeResolver(new Dictionary<Guid, IConnectionType>()),
-            NullLogger.Instance);
+            NullLogger<PipelineLoadExecutor>.Instance);
 
         // Act
         var result = await Run(executor, Units(Insert("load", 1)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("PIPELINERUN-20217");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("exactly one source");
     }
@@ -355,13 +353,13 @@ public sealed class PipelineLoadExecutorTests
     public async Task ALoadWithNoProvidersIsRefusedLoudly()
     {
         // Arrange
-        var executor = new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger.Instance);
+        var executor = new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger<PipelineLoadExecutor>.Instance);
 
         // Act
         var result = await Run(executor, Units(Insert("load", 1)));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("PIPELINERUN-20218");
     }
 }

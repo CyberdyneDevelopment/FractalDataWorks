@@ -25,13 +25,13 @@ public abstract class GetRolePermissionsEndpointBase : Endpoint<GetRoleRequest, 
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetRolePermissionsEndpointBase> EndpointLogger { get; }
 
     private readonly ITenantContext? _tenantContext;
 
     /// <summary>Initializes a new instance of the <see cref="GetRolePermissionsEndpointBase"/> class.</summary>
     protected GetRolePermissionsEndpointBase(
-        ILogger logger,
+        ILogger<GetRolePermissionsEndpointBase> logger,
         IRoleConfigurationProvider roleProvider,
         IPermissionConfigurationProvider permissionProvider,
         IRolePermissionConfigurationProvider rolePermissionProvider,
@@ -67,61 +67,61 @@ public abstract class GetRolePermissionsEndpointBase : Endpoint<GetRoleRequest, 
     public override async Task HandleAsync(GetRoleRequest req, CancellationToken ct)
     {
         
-        AuthorizationEndpointLog.GettingRolePermissions(EndpointLogger, req.Name);
+        AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.GettingRolePermissions(EndpointLogger, req.Name);
 
         var roleResult = Guid.TryParse(req.Name, out var roleId)
             ? await _roleProvider.Get(roleId, ct).ConfigureAwait(false)
             : await _roleProvider.Get(req.Name, ct).ConfigureAwait(false);
-        if (!roleResult.IsSuccess)
+        if (!roleResult.HasSucceeded(out var roleResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.Name,
+            AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.Name,
                 roleResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(roleResult, HttpContext)).ConfigureAwait(false);
             return;
         }
-        if (roleResult.Value is null)
+        if (roleResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.GetRolePermissionsRoleNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.GetRolePermissionsRoleNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var role = roleResult.Value;
+        var role = roleResultValue;
 
         var rolePermissionsResult = await _rolePermissionProvider
             .Find<IRolePermissionImplementationConfiguration>(rp => rp.RoleId == role.Id, ct).ConfigureAwait(false);
-        if (rolePermissionsResult.IsFailure)
+        if (!rolePermissionsResult.HasSucceeded(out var rolePermissionsResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.Name,
+            AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.Name,
                 rolePermissionsResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(rolePermissionsResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (rolePermissionsResult.Value is null)
+        if (rolePermissionsResultValue is null)
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.Name,
+            AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.Name,
                 rolePermissionsResult.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.GetRolePermissionsRolePermissionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.GetRolePermissionsRolePermissionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var rolePermissions = rolePermissionsResult.Value;
+        var rolePermissions = rolePermissionsResultValue;
 
         var permissionsResult = await _permissionProvider.Get(ct).ConfigureAwait(false);
-        if (permissionsResult.IsFailure)
+        if (!permissionsResult.HasSucceeded(out var permissionsResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.Name,
+            AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.Name,
                 permissionsResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(permissionsResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (permissionsResult.Value is null)
+        if (permissionsResultValue is null)
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.Name,
+            AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.Name,
                 permissionsResult.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.GetRolePermissionsPermissionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<GetRolePermissionsEndpointBase>.GetRolePermissionsPermissionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var permissions = permissionsResult.Value;
+        var permissions = permissionsResultValue;
 
         var orgPrefix = _tenantContext?.CurrentTenant?.OrgPrefix;
         var prefix = string.IsNullOrEmpty(orgPrefix) ? null : orgPrefix + ":";

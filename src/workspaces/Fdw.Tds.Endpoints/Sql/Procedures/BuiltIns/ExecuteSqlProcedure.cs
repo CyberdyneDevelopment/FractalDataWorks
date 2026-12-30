@@ -21,16 +21,18 @@ public sealed class ExecuteSqlProcedure : SqlProcedureBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
     {
         var statement = ProcedureArguments.Text(call, "@stmt", 0, required: true);
-        if (statement.IsFailure)
-            return statement.ToNewResult<SqlProcedureResult>();
+        if (!statement.HasSucceeded(out var statementValue))
+            return statement.PassUp<SqlProcedureResult>();
 
         var declarations = ProcedureArguments.Text(call, "@params", 1, required: false);
-        if (declarations.IsFailure)
-            return declarations.ToNewResult<SqlProcedureResult>();
+        if (!declarations.HasSucceeded(out var declarationsValue))
+            return declarations.PassUp<SqlProcedureResult>();
 
-        return await ParameterizedBatch.Run(call, declarations.Value!, statement.Value!, firstValue: 2, cancellationToken).ConfigureAwait(false);
+        return await ParameterizedBatch.Run(call, declarationsValue!, statementValue!, firstValue: 2, cancellationToken).ConfigureAwait(false);
     }
 }

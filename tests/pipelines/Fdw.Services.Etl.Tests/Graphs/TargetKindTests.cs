@@ -103,7 +103,7 @@ public sealed class TargetKindTests
         var built = builder.Create(Source("Files", filesList: "Names"), Context(Etl(), ("Names", new List<string> { "a.csv", "b.csv" })));
         var plain = builder.Create(Source("Files", filesList: "Names"), Context(new Mock<IDataGateway>().Object, ("Names", new List<string> { "a.csv" })));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
         plain.IsFailure.ShouldBeTrue();
         plain.CurrentMessage.ShouldNotBeNull().ShouldContain("ETL");
     }
@@ -151,7 +151,7 @@ public sealed class TargetKindTests
     {
         var built = new ContainerSourceFlowComponentBuilder().Create(Source(null), Context(new Mock<IDataGateway>().Object));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class TargetKindTests
         var graph = Graph([Source("Files"), DataSetSource("other")], []);
         graph.Components[1].TargetKind = "File";
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance).Select(problem => string.Join("/", problem.Path)).ToList();
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<TargetKindTests>.Instance).Select(problem => string.Join("/", problem.Path)).ToList();
 
         problems.ShouldContain(path => path.EndsWith("filesList", StringComparison.Ordinal));
         problems.ShouldContain(path => path.EndsWith("targetKind", StringComparison.Ordinal));

@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Fdw.Abstractions;
 
 namespace Fdw.Tds.Endpoints.Sql;
 
@@ -33,9 +34,6 @@ public static class SqlValues
     /// <returns>True when the two can be compared; false when one does not convert to the other's type.</returns>
     public static bool TryCompare(object left, object right, out int order)
     {
-        ArgumentNullException.ThrowIfNull(left);
-        ArgumentNullException.ThrowIfNull(right);
-
         if (IsNumber(left) || IsNumber(right))
             return TryCompareNumbers(left, right, out order);
 
@@ -91,8 +89,6 @@ public static class SqlValues
     /// <returns>True when the text matches.</returns>
     public static bool Like(string text, string pattern, char? escape)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        ArgumentNullException.ThrowIfNull(pattern);
         return Regex.IsMatch(text.TrimEnd(' '), LikeToRegex(pattern.TrimEnd(' '), escape),
             RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant, PatternTimeout);
     }
@@ -125,7 +121,7 @@ public static class SqlValues
     private static bool TryFromFloating(double d, out decimal number)
     {
         var fits = !double.IsNaN(d) && !double.IsInfinity(d) && Math.Abs(d) < 7.9e28;
-        number = fits ? (decimal)d : 0m;
+        number = fits ? DecimalValues.FromDouble(d) : 0m;
         return fits;
     }
 
@@ -180,7 +176,7 @@ public static class SqlValues
         converted = text;
         if (type == typeof(DateTime) && DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var moment))
             converted = moment;
-        else if (type == typeof(DateTimeOffset) && DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var offset))
+        else if (type == typeof(DateTimeOffset) && DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var offset))
             converted = offset;
         else if (type == typeof(Guid) && Guid.TryParse(trimmed, out var id))
             converted = id;
@@ -213,8 +209,8 @@ public static class SqlValues
             regex.Append(".*");
         else if (c == '_')
             regex.Append('.');
-        else if (c == '[' && pattern.IndexOf(']', i + 1) is var close and > 0)
-            return AppendSet(regex, pattern, i, close);
+        else if (c == '[' && pattern.AsSpan(i + 1).IndexOf(']') is var found and >= 0)
+            return AppendSet(regex, pattern, i, i + 1 + found);
         else
             regex.Append(Regex.Escape(c.ToString()));
 
@@ -224,7 +220,7 @@ public static class SqlValues
     private static int AppendSet(StringBuilder regex, string pattern, int open, int close)
     {
         var body = pattern.Substring(open + 1, close - open - 1);
-        var negated = body.StartsWith('^');
+        var negated = body.AsSpan().StartsWith('^');
         regex.Append('[');
         if (negated)
             regex.Append('^');

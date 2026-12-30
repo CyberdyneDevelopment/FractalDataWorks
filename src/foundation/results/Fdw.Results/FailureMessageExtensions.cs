@@ -1,5 +1,5 @@
 using System;
-using System.Globalization;
+using System.Collections.Generic;
 
 namespace Fdw.Results;
 
@@ -8,8 +8,16 @@ namespace Fdw.Results;
 /// </summary>
 /// <remarks>
 /// Why one reader: a failure can carry several messages (progress logged on the way, the coded failure, the exception chain behind
-/// it). <see cref="IGenericResult.CurrentMessage"/> is the last of them; the HTTP answer is the first failure-category one. Two readers
+/// it). <see cref="Result.CurrentMessage"/> is the last of them; the HTTP answer is the first failure-category one. Two readers
 /// that pick different messages tell the API caller and the pipeline run different things about the same failure, so both read it here.
+/// <para>
+/// Why a cancel answers none (FDW-6060): a caller may add its own coded message to a cancel it passes up, and that message keeps its number;
+/// reading it as the cancel's failure would answer a failure the operation did not have.
+/// </para>
+/// <para>
+/// Why all of a failure's messages can be read: a refusal by a validator carries one message for each rule that failed, and the answer to the
+/// caller gives every one of them while taking its code and status from the first (FDW-4738).
+/// </para>
 /// </remarks>
 public static class FailureMessageExtensions
 {
@@ -17,96 +25,112 @@ public static class FailureMessageExtensions
     private const int FirstFailureNumber = 20000;
 
     /// <summary>
-    /// Gets the first message on <paramref name="result"/> whose code number is in a failure category (20000 and up), parsed from the
-    /// generator's "PREFIX-NNNNN" form.
+    /// Reads <paramref name="message"/> as a failure message: its code in the generator's "PREFIX-NNNNN" form with a number of 20000 or more.
     /// </summary>
-    /// <param name="result">The result to read.</param>
-    /// <returns>
-    /// The message, or <see langword="null"/> when the result carries none. Success and progress codes are skipped: a failure that
-    /// logged progress on its way must not be read as a success.
-    /// </returns>
-    public static FailureMessage? FirstFailureMessage(this IGenericResult result)
+    /// <param name="message">The message to read.</param>
+    /// <returns>The failure message, or <see langword="null"/> when the message has no code, a code of another form, or a success or progress number.</returns>
+    public static FailureMessage? AsFailureMessage(this Fdw.Messages.IGenericMessage message)
     {
-        if (result == null)
-        {
-            throw new ArgumentNullException(nameof(result));
-        }
-
-        foreach (var message in result.Messages)
-        {
-            if (message?.Code is not { Length: > 0 } text)
-            {
-                continue;
-            }
-
-            var dash = text.LastIndexOf('-');
-            if (dash < 0 || !int.TryParse(text.Substring(dash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
-            {
-                continue;
-            }
-
-            if (number >= FirstFailureNumber)
-            {
-                return new FailureMessage(text, number, message);
-            }
-        }
-
-        return null;
+        return message.Code is { } text && FailureNumbers.Of(message) is { } number && number >= FirstFailureNumber
+            ? new FailureMessage(text, number, message)
+            : null;
     }
 
     /// <summary>
-    /// Gets the message a failed result carries: its most recent one, the same message
-    /// <see cref="IGenericResult.CurrentMessage"/> names. A failed <c>GenericResult</c> always has one, so a reader never supplies
-    /// a default message (FDW-3580).
+    /// Gets the code that says why a result did not succeed: the downstream's own code when the failure relays one
+    /// (<see cref="ResultDetailKeys.UpstreamCode"/> in its details), otherwise the code of its <see cref="ResultReasons.FailureReason{T}(Result{T})"/>.
     /// </summary>
-    /// <param name="result">A failed result.</param>
-    /// <returns>The message; read <see cref="Fdw.Messages.IGenericMessage.Message"/> for its text and Code for its code.</returns>
+    /// <typeparam name="T">The type of the result's value.</typeparam>
+    /// <param name="result">A result that did not succeed: a None, a failure or a cancel.</param>
+    /// <returns>The code, or none when the failure states none.</returns>
     /// <exception cref="InvalidOperationException">The result succeeded.</exception>
     /// <remarks>
-    /// Why the most recent message: it is what every reader read through CurrentMessage before, so the text each one reports does
-    /// not change. <see cref="FirstFailureMessage"/> is the reader that picks the coded reason the HTTP answer reports.
+    /// Why the relayed code leads (FDW-9505): a client that relays a downstream's refusal answers its own code for how the call ended
+    /// (an <c>UpstreamResourceNotFound</c> for every 404) and keeps the downstream's code in its details. The downstream's code is the one
+    /// that says why, so a record of the failure (a schedule fire's execution item) keeps it, as the HTTP answer relays it beside its own.
     /// </remarks>
-    public static Fdw.Messages.IGenericMessage FailureReason(this IGenericResult result)
+    public static string? ReasonCode<T>(this Result<T> result)
     {
-        if (result == null)
-        {
-            throw new ArgumentNullException(nameof(result));
-        }
-
         if (result.IsSuccess)
         {
             throw new InvalidOperationException("A successful result has no failure reason.");
         }
 
-        // Why UnstatedFailure: GenericResult never fails without a message, but another IGenericResult implementer can, and a
-        // reader on a failure path must not throw (Mike, ee99604a).
-        return result.Messages.Count > 0
-            ? result.Messages[result.Messages.Count - 1]
-            : UnstatedFailure.Message();
+        return result.Details is { } details && details.Data.TryGetValue(ResultDetailKeys.UpstreamCode, out var relayed) && relayed is string { Length: > 0 } upstream
+            ? upstream
+            : result.FailureReason().Code;
     }
 
     /// <summary>
-    /// Gets why a result has no value to read: its failure reason when it failed, or the named <see cref="MissingValue"/> failure
-    /// when it succeeded with a null value. The reader for a guard of the form <c>!result.IsSuccess || result.Value is null</c>.
+    /// Gets the code that says why a result with no value did not succeed, read as <see cref="ReasonCode{T}(Result{T})"/> reads one.
     /// </summary>
-    /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="result">A result that failed or carries no value.</param>
-    /// <returns>The message; read <see cref="Fdw.Messages.IGenericMessage.Message"/> for its text and Code for its code.</returns>
-    /// <exception cref="InvalidOperationException">The result succeeded with a value.</exception>
-    public static Fdw.Messages.IGenericMessage NoValueReason<T>(this IGenericResult<T> result)
+    /// <param name="result">A failure or a cancel.</param>
+    /// <returns>The code, or none when the failure states none.</returns>
+    /// <exception cref="InvalidOperationException">The result succeeded.</exception>
+    public static string? ReasonCode(this Result result)
     {
-        if (result == null)
+        if (result.IsSuccess)
         {
-            throw new ArgumentNullException(nameof(result));
+            throw new InvalidOperationException("A successful result has no failure reason.");
         }
 
-        if (!result.IsSuccess)
-        {
-            return result.FailureReason();
-        }
-
-        return result.Value is null
-            ? MissingValue.Message(typeof(T).Name)
-            : throw new InvalidOperationException("The result succeeded with a value: it has no reason to give.");
+        return result.Details is { } details && details.Data.TryGetValue(ResultDetailKeys.UpstreamCode, out var relayed) && relayed is string { Length: > 0 } upstream
+            ? upstream
+            : result.FailureReason().Code;
     }
+
+    /// <summary>
+    /// Gets the messages of a failure whose code number is in a failure category (20000 and up), parsed from the generator's "PREFIX-NNNNN"
+    /// form. Success and progress codes are skipped. A cancel, a success and a None hold none.
+    /// </summary>
+    /// <param name="result">The result to read.</param>
+    /// <returns>The messages, in order; empty when the result is no failure or carries none.</returns>
+    public static IReadOnlyList<FailureMessage> FailureMessages(this Result result) => Numbered(result.Case.FailureMessages);
+
+    /// <summary>
+    /// Gets the messages of a failure whose code number is in a failure category (20000 and up), parsed from the generator's "PREFIX-NNNNN"
+    /// form. Success and progress codes are skipped. A cancel, a success and a None hold none.
+    /// </summary>
+    /// <typeparam name="T">The type of the result's value.</typeparam>
+    /// <param name="result">The result to read.</param>
+    /// <returns>The messages, in order; empty when the result is no failure or carries none.</returns>
+    public static IReadOnlyList<FailureMessage> FailureMessages<T>(this Result<T> result) => Numbered(result.Case.FailureMessages);
+
+    /// <summary>
+    /// Gets the messages of a failure held by an unsuccessful result whose code number is in a failure category (20000 and up). A cancel holds
+    /// none.
+    /// </summary>
+    /// <param name="result">The result to read.</param>
+    /// <returns>The messages, in order; empty for a cancel or a failure that carries none.</returns>
+    public static IReadOnlyList<FailureMessage> FailureMessages(this Unsuccessful result) => Numbered(result.Case.FailureMessages);
+
+    /// <summary>Gets the first of <see cref="FailureMessages(Result)"/>.</summary>
+    /// <param name="result">The result to read.</param>
+    /// <returns>The message, or <see langword="null"/> when there is none.</returns>
+    public static FailureMessage? FirstFailureMessage(this Result result) => First(result.FailureMessages());
+
+    /// <summary>Gets the first of <see cref="FailureMessages{T}(Result{T})"/>.</summary>
+    /// <typeparam name="T">The type of the result's value.</typeparam>
+    /// <param name="result">The result to read.</param>
+    /// <returns>The message, or <see langword="null"/> when there is none.</returns>
+    public static FailureMessage? FirstFailureMessage<T>(this Result<T> result) => First(result.FailureMessages());
+
+    /// <summary>Gets the first of <see cref="FailureMessages(Unsuccessful)"/>.</summary>
+    /// <param name="result">The result to read.</param>
+    /// <returns>The message, or <see langword="null"/> when there is none.</returns>
+    public static FailureMessage? FirstFailureMessage(this Unsuccessful result) => First(result.FailureMessages());
+
+    private static List<FailureMessage> Numbered(IReadOnlyList<Fdw.Messages.IGenericMessage> messages)
+    {
+        var failures = new List<FailureMessage>();
+        foreach (var message in messages)
+        {
+            if (message?.AsFailureMessage() is { } failure)
+                failures.Add(failure);
+        }
+
+        return failures;
+    }
+
+    private static FailureMessage? First(IReadOnlyList<FailureMessage> failures) => failures.Count > 0 ? failures[0] : null;
 }

@@ -37,6 +37,10 @@ public abstract class RecordSourceTypeBase : TypeOptionBase<RecordSourceTypeBase
     public abstract string Format { get; }
 
     /// <inheritdoc />
+    /// <remarks>Abstract: every format states it, and none is assumed.</remarks>
+    public abstract bool ParsesIncrementally { get; }
+
+    /// <inheritdoc />
     /// <remarks>False unless the format overrides it: the text formats (Json, Xml, Delimited, FixedWidth) are read as text.</remarks>
     public virtual bool ReadsBinary => false;
 
@@ -49,7 +53,10 @@ public abstract class RecordSourceTypeBase : TypeOptionBase<RecordSourceTypeBase
 
     /// <inheritdoc />
     /// <remarks>The base options, for a format with no options of its own; a format that has some overrides it.</remarks>
-    public virtual IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<RowSourceOptions> CreateOptions(IStorageContainer container)
     {
         var choices = Choices(container);
         return choices.Result(new RowSourceOptions { ContinueOnError = choices.Flag(ContinueOnErrorKey), BufferSize = BufferSize });
@@ -76,7 +83,7 @@ public abstract class RecordSourceTypeBase : TypeOptionBase<RecordSourceTypeBase
     /// <param name="context">The container configuration.</param>
     /// <param name="logger">Optional logger threaded to the created source for its construction-time diagnostic.</param>
     /// <returns>A row source over the content.</returns>
-    protected IRowSource CreateRowSource(RecordSourceContext context, ILogger? logger = null)
+    protected IRowSource CreateRowSource(RecordSourceContext context, ILogger<RecordSourceTypeBase>? logger = null)
         => new RowCursorRecordSource(CreateReader(context.Content, context.Options), context.Fields, logger);
 
     /// <summary>
@@ -87,6 +94,6 @@ public abstract class RecordSourceTypeBase : TypeOptionBase<RecordSourceTypeBase
     /// <param name="context">The container configuration.</param>
     /// <param name="logger">Optional logger threaded to the created source for its construction-time diagnostic.</param>
     /// <returns>An item record source over the content.</returns>
-    protected IRecordSource<DataRecord> CreateItemSource(RecordSourceContext context, ILogger? logger = null)
+    protected IRecordSource<DataRecord> CreateItemSource(RecordSourceContext context, ILogger<RecordSourceTypeBase>? logger = null)
         => new CursorRecordSource(CreateReader(context.Content, context.Options), context.Fields, logger);
 }

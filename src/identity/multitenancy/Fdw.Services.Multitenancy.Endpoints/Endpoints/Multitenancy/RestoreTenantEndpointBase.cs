@@ -22,10 +22,10 @@ public abstract class RestoreTenantEndpointBase : Endpoint<TenantKeyRequest>
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<RestoreTenantEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="RestoreTenantEndpointBase"/> class.</summary>
-    protected RestoreTenantEndpointBase(ILogger logger, ITenantWriter writer, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+    protected RestoreTenantEndpointBase(ILogger<RestoreTenantEndpointBase> logger, ITenantWriter writer, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _writer = writer;
@@ -48,27 +48,33 @@ public abstract class RestoreTenantEndpointBase : Endpoint<TenantKeyRequest>
     {
         if (!_systemRoles.IsPlatformAdmin(User))
         {
-            TenantEndpointLog.PlatformAdministratorRequired(EndpointLogger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.RestoreTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            TenantEndpointLog<RestoreTenantEndpointBase>.PlatformAdministratorRequired(EndpointLogger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<RestoreTenantEndpointBase>.RestoreTenantForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var written = await _writer.SetDeleted(req.Id, false, ct).ConfigureAwait(false);
+        if (written.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(written, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (written.IsFailure)
         {
             await Send.ResultAsync(TenantProblem.Of(written, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var audited = await TenantChangeAudit.Record(_audit, "TenantRestored", req.Id, "True", "False", ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+        var audited = await TenantChangeAudit.Record(_audit, "TenantRestored", req.Id, "True", "False").ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            TenantEndpointLog.ChangeNotAudited(EndpointLogger, req.Id, audited.CurrentMessage);
+            TenantEndpointLog<RestoreTenantEndpointBase>.ChangeNotAudited(EndpointLogger, req.Id, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        TenantEndpointLog.TenantChanged(EndpointLogger, req.Id, "TenantRestored");
+        TenantEndpointLog<RestoreTenantEndpointBase>.TenantChanged(EndpointLogger, req.Id, "TenantRestored");
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

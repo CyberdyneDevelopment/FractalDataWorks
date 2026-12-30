@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Organizations.Configuration;
 
 namespace Fdw.Services.Multitenancy.Endpoints.Tests;
 
@@ -30,20 +31,20 @@ public sealed class SwitchOrganizationEndpointTests
     private static readonly Guid Finance = new("44444444-0000-0000-0000-000000000001");
     private static readonly Guid User = new("55555555-0000-0000-0000-000000000001");
 
-    private sealed class Switch(IOrganizationProvider organizations, ITenantProvider tenants, IAdministrativeAudit audit, bool refuse)
-        : SwitchOrganizationEndpointBase(NullLogger.Instance, organizations, tenants, audit)
+    private sealed class Switch(IOrganizationConfigurationProvider organizations, ITenantAccess tenants, IAdministrativeAudit audit, bool refuse)
+        : SwitchOrganizationEndpointBase(NullLogger<SwitchOrganizationEndpointBase>.Instance, organizations, tenants, audit)
     {
         public int Issued { get; private set; }
 
         protected override void ConfigureEndpoint() => AllowAnonymous();
 
-        protected override Task<IGenericResult<(string AccessToken, DateTimeOffset ExpiresAt)>> GenerateNewToken(
-            Guid userId, Guid tenantId, OrganizationConfiguration organization, CancellationToken cancellationToken)
+        protected override Task<Result<(string AccessToken, DateTimeOffset ExpiresAt)>> GenerateNewToken(
+            Guid userId, Guid tenantId, IOrganizationImplementationConfiguration organization, CancellationToken cancellationToken)
         {
             Issued++;
-            return Task.FromResult<IGenericResult<(string AccessToken, DateTimeOffset ExpiresAt)>>(refuse
-                ? GenericResult<(string, DateTimeOffset)>.Failure(new GenericMessage("the person holds no access in the department"))
-                : GenericResult<(string, DateTimeOffset)>.Success(("token-for-finance", DateTimeOffset.UtcNow.AddHours(1))));
+            return Task.FromResult<Result<(string AccessToken, DateTimeOffset ExpiresAt)>>(refuse
+                ? Failure.From(new GenericMessage("the person holds no access in the department"))
+                : Result<(string, DateTimeOffset)>.Succeeded(("token-for-finance", DateTimeOffset.UtcNow.AddHours(1))));
         }
     }
 
@@ -56,23 +57,23 @@ public sealed class SwitchOrganizationEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
-    private static Mock<IOrganizationProvider> Organizations(Guid tenantId)
+    private static Mock<IOrganizationConfigurationProvider> Organizations(Guid tenantId)
     {
-        var organizations = new Mock<IOrganizationProvider>();
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(
-            GenericResult<OrganizationConfiguration>.Success(new OrganizationConfiguration { Id = Finance, TenantId = tenantId, Name = "Finance", Slug = "finance", IsActive = true }));
+            Result<IOrganizationImplementationConfiguration>.Succeeded(new OrganizationImplementationConfiguration { Id = Finance, TenantId = tenantId, Name = "Finance", Slug = "finance", IsActive = true }));
         return organizations;
     }
 
-    private static Mock<ITenantProvider> Tenants(bool mayActInDepartment)
+    private static Mock<ITenantAccess> Tenants(bool mayActInDepartment)
     {
-        var tenants = new Mock<ITenantProvider>();
+        var tenants = new Mock<ITenantAccess>();
         tenants.Setup(t => t.ValidateOrganizationAccess(Tenant, Finance, User.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(mayActInDepartment));
+            .ReturnsAsync(Result<bool>.Succeeded(mayActInDepartment));
         return tenants;
     }
 
@@ -92,6 +93,20 @@ public sealed class SwitchOrganizationEndpointTests
         entry.ChangeKind.ShouldBe("OrganizationSwitched");
         entry.Level.Name.ShouldBe("Organization");
         entry.OrganizationId.ShouldBe(Finance);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ADepartmentThatIsNotThereIsAnswered404AndNoTokenIsIssued()
+    {
+        var organizations = new Mock<IOrganizationConfigurationProvider>();
+        organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
+        var endpoint = Factory.Create<Switch>(Acting(Tenant), organizations.Object, Tenants(true).Object, Audit().Object, false);
+
+        await endpoint.HandleAsync(new SwitchOrganizationRequest { OrganizationId = Finance }, CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(404);
+        endpoint.Issued.ShouldBe(0);
     }
 
     [Fact]

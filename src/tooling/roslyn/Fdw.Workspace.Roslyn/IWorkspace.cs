@@ -54,7 +54,9 @@ public interface IWorkspace<T>
     /// </summary>
     /// <param name="snapshotId">The identifier of the snapshot to restore.</param>
     /// <returns>A result containing the restored state or an error if the snapshot was not found.</returns>
-    IGenericResult<T> RestoreSnapshot(string snapshotId);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<T> RestoreSnapshot(string snapshotId);
 
     /// <summary>
     /// Lists all snapshots in the workspace.

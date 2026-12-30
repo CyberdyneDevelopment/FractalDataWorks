@@ -21,14 +21,14 @@ public sealed class CrossApplyFlowComponentBuilder : FlowComponentBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20956)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.FieldName is not { } field || component.TargetName is not { } target || component.KeepsEmpty is not { } keepsEmpty)
         {
             return MissingSettings.Of(component, context);
         }
 
-        return GenericResult<IFlowComponent>.Success(
-            new FlowCrossApply(component.Name, field, target, component.Delimiter, keepsEmpty, context.Logger));
+        return Result<IFlowComponent>.Succeeded(new FlowCrossApply(component.Name, field, target, component.Delimiter, keepsEmpty, context.Logger));
     }
 }

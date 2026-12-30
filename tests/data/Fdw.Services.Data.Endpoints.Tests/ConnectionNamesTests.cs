@@ -4,7 +4,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
-using Fdw.Configuration;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
@@ -13,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Connections.Configuration;
 
 namespace Fdw.Services.Data.Endpoints.Tests;
 
@@ -28,7 +28,7 @@ public class ConnectionNamesTests
 
     private static readonly ClaimsPrincipal Caller = new();
 
-    private static DomainConfiguration Connection(string name)
+    private static ConnectionDomainConfiguration Connection(string name)
         => new() { Id = Guid.NewGuid(), Name = name, Domain = "Connection", Implementation = "MsSql" };
 
     private static Mock<IAuthorizationService> Authorization(bool allowed)
@@ -41,13 +41,13 @@ public class ConnectionNamesTests
     }
 
     // The connections the store holds; a read by ids answers those of them the caller names.
-    private static Mock<IDomainRecordProvider<DomainConfiguration>> Connections(params DomainConfiguration[] held)
+    private static Mock<IDomainRecordProvider<ConnectionDomainConfiguration>> Connections(params ConnectionDomainConfiguration[] held)
     {
-        var connections = new Mock<IDomainRecordProvider<DomainConfiguration>>();
+        var connections = new Mock<IDomainRecordProvider<ConnectionDomainConfiguration>>();
         connections
             .Setup(c => c.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
-                GenericResult<IReadOnlyList<DomainConfiguration>>.Success(held.Where(connection => ids.Contains(connection.Id)).ToList()));
+                Result<IReadOnlyList<ConnectionDomainConfiguration>>.Succeeded(held.Where(connection => ids.Contains(connection.Id)).ToList()));
         return connections;
     }
 
@@ -58,14 +58,14 @@ public class ConnectionNamesTests
         var authentication = Connection("AuthDb");
         var connections = Connections(operations, authentication, Connection("Unrelated"));
         var authorization = Authorization(true);
-        var sut = new ConnectionNames(connections.Object, authorization.Object, NullLogger.Instance);
+        var sut = new ConnectionNames(connections.Object, authorization.Object, NullLogger<ConnectionNames>.Instance);
 
         var read = await sut.Read(new[] { operations.Id, authentication.Id, operations.Id }, Caller, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Of(operations.Id, "OpsStore").ShouldBe("OpsDb");
-        read.Value.Of(authentication.Id, "AuthStore").ShouldBe("AuthDb");
-        read.Value.Of(operations.Id, "SecondOpsStore").ShouldBe("OpsDb");
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Of(operations.Id, "OpsStore").ShouldBe("OpsDb");
+        readValue.Of(authentication.Id, "AuthStore").ShouldBe("AuthDb");
+        readValue.Of(operations.Id, "SecondOpsStore").ShouldBe("OpsDb");
 
         // Naming a row asks nothing more of either: the policy was one check and the read one query.
         authorization.Verify(a => a.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object?>(), ReadPolicy), Times.Once);
@@ -77,12 +77,12 @@ public class ConnectionNamesTests
     {
         var operations = Connection("OpsDb");
         var connections = Connections(operations);
-        var sut = new ConnectionNames(connections.Object, Authorization(false).Object, NullLogger.Instance);
+        var sut = new ConnectionNames(connections.Object, Authorization(false).Object, NullLogger<ConnectionNames>.Instance);
 
         var read = await sut.Read(new[] { operations.Id }, Caller, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Of(operations.Id, "OpsStore").ShouldBeNull();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Of(operations.Id, "OpsStore").ShouldBeNull();
         connections.Verify(c => c.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -93,13 +93,13 @@ public class ConnectionNamesTests
         // response declares (no connection name), not a failure.
         var visible = Connection("OpsDb");
         var hidden = Guid.NewGuid();
-        var sut = new ConnectionNames(Connections(visible).Object, Authorization(true).Object, NullLogger.Instance);
+        var sut = new ConnectionNames(Connections(visible).Object, Authorization(true).Object, NullLogger<ConnectionNames>.Instance);
 
         var read = await sut.Read(new[] { visible.Id, hidden }, Caller, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Of(visible.Id, "OpsStore").ShouldBe("OpsDb");
-        read.Value.Of(hidden, "HiddenStore").ShouldBeNull();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Of(visible.Id, "OpsStore").ShouldBe("OpsDb");
+        readValue.Of(hidden, "HiddenStore").ShouldBeNull();
     }
 
     [Fact]
@@ -107,14 +107,14 @@ public class ConnectionNamesTests
     {
         // Why: "the caller may not see it" and "the connections could not be read" are different facts, and an
         // empty name reported for the second would be a silent outage.
-        var connections = new Mock<IDomainRecordProvider<DomainConfiguration>>();
+        var connections = new Mock<IDomainRecordProvider<ConnectionDomainConfiguration>>();
         connections
             .Setup(c => c.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DomainConfiguration>>.Failure(new GenericMessage("connection store unavailable")));
-        var sut = new ConnectionNames(connections.Object, Authorization(true).Object, NullLogger.Instance);
+            .ReturnsAsync(Failure.From(new GenericMessage("connection store unavailable")));
+        var sut = new ConnectionNames(connections.Object, Authorization(true).Object, NullLogger<ConnectionNames>.Instance);
 
         var read = await sut.Read(new[] { Guid.NewGuid() }, Caller, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeFalse();
+        read.HasSucceeded(out _).ShouldBeFalse();
     }
 }

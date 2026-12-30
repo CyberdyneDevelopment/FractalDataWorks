@@ -7,6 +7,7 @@ namespace Fdw.Services.Tags;
 /// <summary>Supplies the configured tags: a member whole, or a page of them as domain records.</summary>
 public interface ITagConfigurationProvider
     : IDomainConfigurationProvider<ITagImplementationConfiguration>,
-      IDomainRecordProvider<TagDomainConfiguration>
+      IDomainRecordProvider<TagDomainConfiguration>,
+      IDomainMemberPageProvider<ITagImplementationConfiguration>
 {
 }

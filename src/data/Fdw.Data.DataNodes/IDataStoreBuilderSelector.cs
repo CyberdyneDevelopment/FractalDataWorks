@@ -18,6 +18,8 @@ namespace Fdw.Services.Data;
 /// implementation while the pure, gateway-free <see cref="ConfiguredDataStoreProvider"/> only depends on
 /// the abstraction.
 /// </remarks>
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataStoreBuilderSelector
 {
     /// <summary>
@@ -29,5 +31,5 @@ public interface IDataStoreBuilderSelector
     /// Success with the resolved builder, or Failure (with MessageLogging) when no builder is registered
     /// for the configuration's transport.
     /// </returns>
-    IGenericResult<IDataStoreBuilder> Select(IDataStoreImplementationConfiguration configuration, ILogger? logger = null);
+    Result<IDataStoreBuilder> Select(IDataStoreImplementationConfiguration configuration, ILogger? logger = null);
 }

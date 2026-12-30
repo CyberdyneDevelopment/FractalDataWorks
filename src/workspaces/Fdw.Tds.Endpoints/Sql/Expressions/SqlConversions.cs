@@ -65,9 +65,9 @@ public static class SqlConversions
     /// <param name="line">The line it was written on.</param>
     /// <param name="logger">The logger a refusal is recorded through.</param>
     /// <returns>The conversion target, or the refusal.</returns>
-    public static IGenericResult<SqlConversionTarget> Resolve(DataTypeReference reference, bool inCast, int line, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<SqlConversionTarget> Resolve(DataTypeReference reference, bool inCast, int line, ILogger logger)
     {
-        ArgumentNullException.ThrowIfNull(reference);
         var name = reference is SqlDataTypeReference sql
             ? sql.SqlDataTypeOption.ToString()
             : reference.Name.BaseIdentifier.Value;
@@ -77,7 +77,7 @@ public static class SqlConversions
 
         IList<Literal> parameters = reference is ParameterizedDataTypeReference parameterized ? parameterized.Parameters : [];
         return SqlTypeFacets.TryRead(parameters, inCast ? CastDefaultLength : DeclareDefaultLength, out var facets)
-            ? GenericResult<SqlConversionTarget>.Success(target(facets))
+            ? Result<SqlConversionTarget>.Succeeded(target(facets))
             : SqlRefusal.Refuse<SqlConversionTarget>(SqlServerErrors.NotSupported($"the length or precision given to {name}", line), logger);
     }
 
@@ -165,11 +165,12 @@ public static class SqlConversions
         _ => null,
     };
 
+    // T-SQL gives a value without an offset the offset +00:00, whatever the time zone of the server.
     private static object? ToOffset(object value) => value switch
     {
         DateTimeOffset offset => offset,
         DateTime moment => new DateTimeOffset(DateTime.SpecifyKind(moment, DateTimeKind.Unspecified), TimeSpan.Zero),
-        string text when DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) => parsed,
+        string text when DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed) => parsed,
         _ => null,
     };
 

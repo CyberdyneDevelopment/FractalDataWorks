@@ -65,8 +65,7 @@ public class ChildrenMapStreamTests
 
         code.Severity.IsSuccess.ShouldBeFalse();
         code.Id.ShouldBe(100008);
-        var result = GenericResult<MapStream>.Failure(
-            code, NullLogger.Instance, ResultDetails.Create("node", "n", "children", "DataSetField", "reason", "the data sets permission"));
+        Result result = Failure.From(code, NullLogger.Instance, ResultDetails.Create("node", "n", "children", "DataSetField", "reason", "the data sets permission"));
         result.IsFailure.ShouldBeTrue();
     }
 
@@ -81,13 +80,14 @@ public class ChildrenMapStreamTests
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider
             .Setup(p => p.Get(OrdersId, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(dataSet.Object));
-        var sources = new MapSources(provider.Object, null!, new Mock<Fdw.Services.Pipelines.Abstractions.IPipelineConfigurationProvider>().Object, new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
-        var editing = (await MapEditing.Resolve(MapEditingTests.Authorization().Object, MapEditingTests.Caller, false, CancellationToken.None)).Value!;
-        var query = MapChildrenQuery.Parse(request, MapKinds.DataSet, NullLogger.Instance).Value!;
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(dataSet.Object));
+        var sources = new MapSources(provider.Object, null!, new Mock<Fdw.Services.Pipelines.Abstractions.IPipelineConfigurationProvider>().Object,
+            new Mock<Fdw.Services.Data.Abstractions.IDomainRecordProvider<Fdw.Configuration.DomainConfiguration>>(MockBehavior.Strict).Object, new Mock<IDataSetVariationConfigurationProvider>().Object, CategoryProviders.Empty());
+        var editing = (await MapEditing.Resolve(MapEditingTests.Authorization().Object, MapEditingTests.Caller, false, CancellationToken.None)).ShouldHaveSucceeded()!;
+        var query = MapChildrenQuery.Parse(request, MapKinds.DataSet, NullLogger.Instance).ShouldHaveSucceeded()!;
 
-        var opened = await ChildrenMapStream.Open(request.NodeId, MapKinds.DataSet, OrdersId, sources, editing, query, NullLogger.Instance, CancellationToken.None);
-        var stream = opened.Value!;
+        var opened = await ChildrenMapStream.Open(request.NodeId, MapKinds.DataSet, OrdersId, sources, editing, query, NullLogger<ChildrenMapStreamTests>.Instance, CancellationToken.None);
+        var stream = opened.ShouldHaveSucceeded()!;
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(CancellationToken.None))
             nodes.Add(node);

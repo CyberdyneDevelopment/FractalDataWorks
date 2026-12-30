@@ -16,7 +16,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Fdw.Roslyn.Commands.Conventions.Translators;
 
 /// <summary>
-/// Translator for finding IGenericResult usage patterns.
+/// Translator for finding the methods that return a result.
 /// </summary>
 [TypeOption(typeof(RoslynCommandTranslators), "FindResultUsages")]
 public sealed class FindResultUsagesTranslator
@@ -31,12 +31,13 @@ public sealed class FindResultUsagesTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ResultUsagesData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<ResultUsagesData>>> Translate(
         FindResultUsagesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindResultUsagesTranslatorLog.Scanning(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
+        FindResultUsagesTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
 
         var resultUsages = new List<ResultUsageInfo>();
 
@@ -58,16 +59,11 @@ public sealed class FindResultUsagesTranslator
 
                 var semanticModel = compilation.GetSemanticModel(syntaxRoot.SyntaxTree);
 
-                // Find methods returning IGenericResult
                 var methodDeclarations = syntaxRoot.DescendantNodes().OfType<MethodDeclarationSyntax>();
                 foreach (var methodDecl in methodDeclarations)
                 {
-                    var returnType = methodDecl.ReturnType.ToString();
-                    if (!returnType.Contains("IGenericResult", StringComparison.Ordinal) &&
-                        !returnType.Contains("GenericResult", StringComparison.Ordinal))
-                        continue;
-
-                    if (semanticModel.GetDeclaredSymbol(methodDecl, cancellationToken) is not IMethodSymbol methodSymbol)
+                    if (semanticModel.GetDeclaredSymbol(methodDecl, cancellationToken) is not IMethodSymbol methodSymbol ||
+                        !ResultUnionReturns.AnswersResult(methodSymbol))
                         continue;
 
                     var containingType = methodSymbol.ContainingType?.Name ?? RoslynReportPlaceholders.Unknown;
@@ -75,15 +71,15 @@ public sealed class FindResultUsagesTranslator
                     // Analyze return statements
                     var returnStatements = methodDecl.DescendantNodes().OfType<ReturnStatementSyntax>().ToList();
                     var successCount = returnStatements.Count(r =>
-                        r.Expression?.ToString().Contains("Success", StringComparison.Ordinal) == true);
+                        r.Expression?.ToString().Contains(".Succeeded(", StringComparison.Ordinal) == true);
                     var failureCount = returnStatements.Count(r =>
-                        r.Expression?.ToString().Contains("Failure", StringComparison.Ordinal) == true);
+                        r.Expression?.ToString().Contains("Failure.", StringComparison.Ordinal) == true);
 
                     resultUsages.Add(new ResultUsageInfo
                     {
                         MethodName = methodSymbol.Name,
                         ContainingType = containingType,
-                        ReturnType = returnType,
+                        ReturnType = methodDecl.ReturnType.ToString(),
                         Project = project.Name,
                         FilePath = documentPath,
                         Line = methodDecl.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
@@ -103,11 +99,11 @@ public sealed class FindResultUsagesTranslator
         };
 
         var result = new QueryResult<ResultUsagesData>(
-            $"Found {resultUsages.Count} methods returning IGenericResult",
+            $"Found {resultUsages.Count} methods returning a result",
             data);
 
-        FindResultUsagesTranslatorLog.Found(Logger, resultUsages.Count);
+        FindResultUsagesTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, resultUsages.Count);
 
-        return GenericResult<QueryResult<ResultUsagesData>>.Success(result);
+        return Result<QueryResult<ResultUsagesData>>.Succeeded(result);
     }
 }

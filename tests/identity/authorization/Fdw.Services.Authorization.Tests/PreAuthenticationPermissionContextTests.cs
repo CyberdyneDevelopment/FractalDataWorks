@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Configuration;
@@ -23,7 +24,8 @@ public sealed class PreAuthenticationPermissionContextTests
         var previous = Mock.Of<IAuthenticationContext>();
         var accessor = new AuthenticationContextAccessor { Current = previous };
         var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(p => p.Get(It.IsAny<CancellationToken>())).Returns(async (CancellationToken _) =>
+        // RoleGrants reads the roles lean (WithoutFilledMembers, FDW-7341): no description is shown and nothing it reads is saved.
+        roles.Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).Returns(async (int _, ConfigurationReadOptions _, CancellationToken _) =>
         {
             await Task.Yield();
             accessor.Current.ShouldNotBeNull().IsSystemContext.ShouldBeTrue();
@@ -54,17 +56,17 @@ public sealed class PreAuthenticationPermissionContextTests
                 IReadOnlyList<UserPermissionGrant> rows = asked == userId
                     ? [new UserPermissionGrant(tenantId, null, roleId, "Admin", false, tenantId, "connections:write")]
                     : [];
-                return GenericResult<IReadOnlyList<UserPermissionGrant>>.Success(rows);
+                return Result<IReadOnlyList<UserPermissionGrant>>.Succeeded(rows);
             });
         var userPermissions = new UserPermissions(grants.Object, accessor, NullLogger<UserPermissions>.Instance, NullOrgAccessProvider.Instance);
 
         var assigned = await userPermissions.Get(userId.ToString(), tenantId, null, TestContext.Current.CancellationToken);
         var stranger = await userPermissions.Get(Guid.NewGuid().ToString(), tenantId, null, TestContext.Current.CancellationToken);
 
-        assigned.IsSuccess.ShouldBeTrue();
-        assigned.Value!.Permissions.ShouldHaveSingleItem().ShouldBe("connections:write");
-        stranger.IsSuccess.ShouldBeTrue();
-        stranger.Value!.Permissions.ShouldBeEmpty();
+        assigned.HasSucceeded(out var assignedValue).ShouldBeTrue();
+        assignedValue!.Permissions.ShouldHaveSingleItem().ShouldBe("connections:write");
+        stranger.HasSucceeded(out var strangerValue).ShouldBeTrue();
+        strangerValue!.Permissions.ShouldBeEmpty();
         accessor.Current.ShouldBeSameAs(previous);
     }
 
@@ -94,11 +96,11 @@ public sealed class PreAuthenticationPermissionContextTests
     {
         var grants = new Mock<IUserPermissionGrants>();
         grants.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<UserPermissionGrant>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<UserPermissionGrant>>.Succeeded([]));
         var orgAccess = new Mock<IOrgAccessProvider>();
         orgAccess.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(nullRows ? GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(null!)
-                : GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(Mock.Of<Fdw.Messages.IGenericMessage>()));
+            .ReturnsAsync(nullRows ? Result<IReadOnlyList<TenantOrgAccessConfiguration>>.NoValue()
+                : Failure.From(Mock.Of<Fdw.Messages.IGenericMessage>()));
         var accessor = new AuthenticationContextAccessor();
         var userPermissions = new UserPermissions(grants.Object, accessor, NullLogger<UserPermissions>.Instance, orgAccess.Object);
 

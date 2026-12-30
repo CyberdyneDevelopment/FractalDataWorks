@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -11,6 +10,7 @@
     <ProjectReference Include="..\..\..\..\src\foundation\collections\Fdw.Collections\Fdw.Collections.csproj" />
     <ProjectReference Include="..\..\..\..\src\tooling\roslyn\Fdw.CodeBuilder.Analysis.CSharp\Fdw.CodeBuilder.Analysis.CSharp.csproj" />
     <ProjectReference Include="..\..\..\..\src\foundation\services\Fdw.Services.Abstractions\Fdw.Services.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\..\src\foundation\collections\Fdw.Collections.Analyzers\Fdw.Collections.Analyzers.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />

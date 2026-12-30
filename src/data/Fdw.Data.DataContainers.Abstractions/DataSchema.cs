@@ -24,10 +24,10 @@ public class DataSchema : IDataSchema
     /// <param name="fields">The field definitions.</param>
     public DataSchema(string id, string name, string version, IReadOnlyList<ISchemaField> fields)
     {
-        Id = id ?? throw new ArgumentNullException(nameof(id));
-        Name = name ?? throw new ArgumentNullException(nameof(name));
-        Version = version ?? throw new ArgumentNullException(nameof(version));
-        _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+        Id = id;
+        Name = name;
+        Version = version;
+        _fields = fields;
 
         // Build ordinal map for fast lookups
         _ordinalMap = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -74,24 +74,27 @@ public class DataSchema : IDataSchema
     }
 
     /// <inheritdoc/>
-    public IGenericResult ValidateRecord(IReadOnlyDictionary<string, object> record)
+    [ReturnsResultCodes]
+    public Result ValidateRecord(IReadOnlyDictionary<string, object> record)
     {
         // Basic validation - can be expanded
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public IGenericResult ValidateRecord<T>(T record) where T : class
+    [ReturnsResultCodes]
+    public Result ValidateRecord<T>(T record) where T : class
     {
         // Basic validation - can be expanded
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
-    public IGenericResult CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode)
+    [ReturnsResultCodes]
+    public Result CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode)
     {
         // Basic compatibility check - can be expanded
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>

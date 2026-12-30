@@ -4,6 +4,7 @@ using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Logging;
+using Fdw.Services.Connections.RowQuery.FilterNodes;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.RowQuery;
@@ -30,20 +31,22 @@ public static class RecordColumnValidator
     /// <paramref name="primaryContainer"/>; the parent-side field must be declared on
     /// <paramref name="joinedContainer"/>.
     /// </summary>
-    public static IGenericResult ValidateJoinColumns(
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodes(21016)]
+    public static Result ValidateJoinColumns<TOwner>(
         string leftField,
         string rightField,
         IDataContainer primaryContainer,
         IDataContainer joinedContainer,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (!ContainerFields.Declares(primaryContainer, leftField))
-            return GenericResult.Failure(RecordQueryLog.JoinColumnNotDeclared(logger, leftField, primaryContainer.Name));
+            return Failure.From(RecordQueryLog<TOwner>.JoinColumnNotDeclared(logger, leftField, primaryContainer.Name));
 
         if (!ContainerFields.Declares(joinedContainer, rightField))
-            return GenericResult.Failure(RecordQueryLog.JoinColumnNotDeclared(logger, rightField, joinedContainer.Name));
+            return Failure.From(RecordQueryLog<TOwner>.JoinColumnNotDeclared(logger, rightField, joinedContainer.Name));
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -52,12 +55,15 @@ public static class RecordColumnValidator
     /// against <paramref name="primaryContainer"/>, a <c>"{parentContainerName}.Column"</c>-qualified
     /// one against <paramref name="joinedContainer"/>.
     /// </summary>
-    public static IGenericResult ValidateFilterColumns(
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result ValidateFilterColumns<TOwner>(
         IFilterNode? node,
         IDataContainer primaryContainer,
         IDataContainer? joinedContainer,
         string? parentContainerName,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var joined = new Dictionary<string, IDataContainer>(StringComparer.Ordinal);
         if (joinedContainer is not null && parentContainerName is not null)
@@ -70,47 +76,56 @@ public static class RecordColumnValidator
     /// column against <paramref name="primaryContainer"/>, a <c>"{container}.Column"</c>-qualified one
     /// against the joined container of that name.
     /// </summary>
-    public static IGenericResult ValidateFilterColumns(
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result ValidateFilterColumns<TOwner>(
         IFilterNode? node,
         IDataContainer primaryContainer,
         IReadOnlyDictionary<string, IDataContainer> joinedContainers,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
-        switch (node)
-        {
-            case null:
-                return GenericResult.Success();
+        if (node is null)
+            return Result.Succeeded();
 
-            case FilterCondition condition:
-                return ValidateCondition(condition, primaryContainer, joinedContainers, logger);
-
-            case FilterGroup group:
-                foreach (var child in group.Nodes)
-                {
-                    var childResult = ValidateFilterColumns(child, primaryContainer, joinedContainers, logger);
-                    if (!childResult.IsSuccess)
-                        return childResult;
-                }
-                return GenericResult.Success();
-
-            default:
-                return GenericResult.Failure(RecordQueryLog.UnsupportedFilterNodeType(logger, node.GetType().Name));
-        }
+        var handler = RowQueryNodes.HandlerFor(node);
+        return ReferenceEquals(handler, RowQueryNodeHandlers.NotFound)
+            ? RecordQueryValidator.UnsupportedNode(node, logger)
+            : handler.ValidateColumns(node, primaryContainer, joinedContainers, logger);
     }
 
-    private static IGenericResult ValidateCondition(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result ValidateGroupColumns<TOwner>(
+        FilterGroup group,
+        IDataContainer primaryContainer,
+        IReadOnlyDictionary<string, IDataContainer> joinedContainers,
+        ILogger<TOwner> logger)
+    {
+        foreach (var child in group.Nodes)
+        {
+            var childResult = ValidateFilterColumns(child, primaryContainer, joinedContainers, logger);
+            if (!childResult.IsSuccess)
+                return childResult;
+        }
+
+        return Result.Succeeded();
+    }
+
+    [ReturnsResultCodes(21015, 21018)]
+    internal static Result ValidateCondition<TOwner>(
         FilterCondition condition,
         IDataContainer primaryContainer,
         IReadOnlyDictionary<string, IDataContainer> joinedContainers,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var (qualifier, column) = QualifiedColumn.Split(condition.PropertyName);
 
         if (qualifier is null)
         {
             return ContainerFields.Declares(primaryContainer, column)
-                ? GenericResult.Success()
-                : GenericResult.Failure(RecordQueryLog.FilterColumnNotDeclared(logger, column, primaryContainer.Name));
+                ? Result.Succeeded()
+                : Failure.From(RecordQueryLog<TOwner>.FilterColumnNotDeclared(logger, column, primaryContainer.Name));
         }
 
         // A condition may qualify with the queried container's own name. SQL accepts that form, so
@@ -118,17 +133,17 @@ public static class RecordColumnValidator
         if (string.Equals(qualifier, primaryContainer.Name, StringComparison.Ordinal))
         {
             return ContainerFields.Declares(primaryContainer, column)
-                ? GenericResult.Success()
-                : GenericResult.Failure(RecordQueryLog.FilterColumnNotDeclared(logger, column, primaryContainer.Name));
+                ? Result.Succeeded()
+                : Failure.From(RecordQueryLog<TOwner>.FilterColumnNotDeclared(logger, column, primaryContainer.Name));
         }
 
         if (joinedContainers.TryGetValue(qualifier, out var joinedContainer))
         {
             return ContainerFields.Declares(joinedContainer, column)
-                ? GenericResult.Success()
-                : GenericResult.Failure(RecordQueryLog.FilterColumnNotDeclared(logger, column, joinedContainer.Name));
+                ? Result.Succeeded()
+                : Failure.From(RecordQueryLog<TOwner>.FilterColumnNotDeclared(logger, column, joinedContainer.Name));
         }
 
-        return GenericResult.Failure(RecordQueryLog.UnknownFilterQualifier(logger, qualifier, condition.PropertyName));
+        return Failure.From(RecordQueryLog<TOwner>.UnknownFilterQualifier(logger, qualifier, condition.PropertyName));
     }
 }

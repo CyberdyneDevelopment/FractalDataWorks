@@ -8,8 +8,9 @@ namespace Fdw.Services.Calculations.Abstractions.Logging;
 /// MessageLogging for CalculationEntityTypeBase contract-violation guards.
 /// EventId range: 4067-4068 (within the shared 4058-4099 block).
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("CALC")]
-internal static partial class CalculationEntityTypeBaseLog
+internal static partial class CalculationEntityTypeBaseLog<T>
 {
     /// <summary>
     /// Logs that the entity type declares no typed configuration, so LoadTypedConfiguration must not be called for it.
@@ -20,8 +21,8 @@ internal static partial class CalculationEntityTypeBaseLog
     [MessageLogging(
         EventId = 61000,
         Level = LogLevel.Error,
-        Message = "Entity type '{typeName}' declares no typed configuration (TypedContainerName is null) — LoadTypedConfiguration must not be called for this type")]
-    public static partial IGenericMessage LoadTypedConfigurationNotSupported(ILogger logger, string typeName);
+        Message = "Entity type '{typeName}' declares no typed configuration (TypedContainerName is null) — LoadTypedConfiguration must not be called for this type", ClientMessage = "Entity type '{typeName}' declares no typed configuration (TypedContainerName is null) — LoadTypedConfiguration must not be called for this type")]
+    public static partial IGenericMessage LoadTypedConfigurationNotSupported(ILogger<T> logger, string typeName);
 
     /// <summary>
     /// Logs that the entity type declares no typed configuration, so SaveTypedConfiguration must not be called for it.
@@ -32,6 +33,6 @@ internal static partial class CalculationEntityTypeBaseLog
     [MessageLogging(
         EventId = 61001,
         Level = LogLevel.Error,
-        Message = "Entity type '{typeName}' declares no typed configuration (TypedContainerName is null) — SaveTypedConfiguration must not be called for this type")]
-    public static partial IGenericMessage SaveTypedConfigurationNotSupported(ILogger logger, string typeName);
+        Message = "Entity type '{typeName}' declares no typed configuration (TypedContainerName is null) — SaveTypedConfiguration must not be called for this type", ClientMessage = "Entity type '{typeName}' declares no typed configuration (TypedContainerName is null) — SaveTypedConfiguration must not be called for this type")]
+    public static partial IGenericMessage SaveTypedConfigurationNotSupported(ILogger<T> logger, string typeName);
 }

@@ -21,7 +21,8 @@ public sealed class MergeJoinFlowComponentBuilder : FlowComponentBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20956, 20960)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.JoinKind is not { } joinKindName || component.RightPrefix is not { } rightPrefix || component.BatchSize is not { } batchSize)
         {
@@ -31,11 +32,16 @@ public sealed class MergeJoinFlowComponentBuilder : FlowComponentBuilderBase
         var kind = JoinKinds.ByName(joinKindName);
         if (ReferenceEquals(kind, JoinKinds.NotFound))
         {
-            return GenericResult<IFlowComponent>.Failure(
-                GraphLog.ChoiceUnknown(context.Logger, component.Name, "joinKind", joinKindName, nameof(JoinKinds)));
+            return Failure.From(GraphLog<FlowBuildContext>.ChoiceUnknown(context.Logger, component.Name, "joinKind", joinKindName, nameof(JoinKinds)));
         }
 
-        return GenericResult<IFlowComponent>.Success(new FlowMergeJoin(
-            component.Name, Columns(component, "leftKeys"), Columns(component, "rightKeys"), kind, rightPrefix, batchSize, context.Logger));
+        var joinIgnoresCase = context.JoinIgnoresCase;
+        if (!joinIgnoresCase.HasSucceeded(out var joinIgnoresCaseValue))
+        {
+            return joinIgnoresCase.PassUp<IFlowComponent>();
+        }
+
+        return Result<IFlowComponent>.Succeeded(new FlowMergeJoin(
+            component.Name, Columns(component, "leftKeys"), Columns(component, "rightKeys"), kind, rightPrefix, batchSize, joinIgnoresCaseValue, context.Logger));
     }
 }

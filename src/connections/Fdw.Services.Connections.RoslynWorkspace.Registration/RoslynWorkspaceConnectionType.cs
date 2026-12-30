@@ -1,4 +1,6 @@
+using Fdw.Abstractions;
 using Fdw.ServiceTypes;
+using Fdw.Services.SecretManagers.Abstractions;
 using System;
 using Fdw.Services.Results;
 using System.Collections.Generic;
@@ -40,7 +42,7 @@ public sealed class RoslynWorkspaceConnectionType
 {
 
     /// <summary>
-    /// Gets the tuning defaults this type carries (FDW-3823, Mike: "the thing you select carries it"), ModeName Snapshot: a configuration that states its own
+    /// Gets the tuning defaults this type carries (FDW-3823), ModeName Snapshot: a configuration that states its own
     /// value uses it, and a host can change one at registration with ServiceTypeDefaults.Override. What the caller chooses (where it connects,
     /// which schema, how it authenticates, whether it trusts a certificate) has no default.
     /// </summary>
@@ -70,9 +72,10 @@ public sealed class RoslynWorkspaceConnectionType
         Initialization((host, loggerFactory) =>
         {
             var services = host.Services;
-            services.GetRequiredService<IConnectionConfigurationProvider>()
+            var configurationRegistered = services.GetRequiredService<IConnectionConfigurationProvider>()
                 .Register(
                     Name, services.GetRequiredService<IRoslynWorkspaceConnectionConfigurationProvider>());
+            if (!configurationRegistered.IsSuccess) return configurationRegistered.PassUp<IHost>();
 
             // The line above tells the connection domain how to READ this option's rows; this hands the
             // runtime connection provider what it BUILDS a workspace connection with. Without it
@@ -80,16 +83,16 @@ public sealed class RoslynWorkspaceConnectionType
             // connection fails with "no factory for service option".
             var implementationRegistered = services.GetRequiredService<IConnectionProvider>()
                 .Register(Name, () => services.GetRequiredService<IRoslynWorkspaceConnectionProvider>());
-            if (!implementationRegistered.IsSuccess) return implementationRegistered.ToNewResult<IHost>();
+            if (!implementationRegistered.IsSuccess) return implementationRegistered.PassUp<IHost>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         Configuration(builder =>
         {
 
     
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -100,7 +103,7 @@ public sealed class RoslynWorkspaceConnectionType
             builder.Services.TryAdd(new ServiceDescriptor(
                 typeof(IRoslynWorkspaceConnectionProvider), typeof(RoslynWorkspaceConnectionProvider), ServiceLifetime.Singleton));
             builder.Services.AddSingleton<IRoslynWorkspaceConnectionConfigurationProvider, RoslynWorkspaceConnectionConfigurationProvider>(sp => new RoslynWorkspaceConnectionConfigurationProvider(sp.GetRequiredService<ILogger<RoslynWorkspaceConnectionConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), ConnectionTypes.ConfigurationConnection, PathName, Container));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }
@@ -126,20 +129,47 @@ public sealed class RoslynWorkspaceConnectionType
 
     /// <inheritdoc/>
     /// <remarks>A workspace connection opens a solution from the host's disk with the host process's own file-system access, so every such connection acts as the host.</remarks>
-    protected override IGenericResult<bool> DecideHostIdentity(RoslynWorkspaceConnectionConfiguration configuration)
-        => GenericResult<bool>.Success(true);
+    [ReturnsResultCodes]
+    protected override Result<bool> DecideHostIdentity(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<bool>.Succeeded(true);
+
+    /// <inheritdoc/>
+    /// <remarks>This kind calls no address that the platform administrator's list of allowed addresses governs: it opens what its configuration states (a server, a file, a path), not an http or https address.</remarks>
+    [ReturnsResultCodes]
+    protected override Result<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<System.Collections.Generic.IReadOnlyList<System.Uri>>.Succeeded([]);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The provider of a workspace connection opens its solution through a workspace factory. A workspace factory states no setting and reads no secret, so one
+    /// is made here, and a connection of this kind reads no secret from the managers it is handed.
+    /// </remarks>
+    [ReturnsResultCodes]
+    protected override Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
+        IRoslynWorkspaceConnectionFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory)
+        => Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Succeeded(new RoslynWorkspaceConnectionProvider(
+                factory,
+                new RoslynWorkspaceFactory(loggerFactory?.CreateLogger<RoslynWorkspaceFactory>()),
+                loggerFactory?.CreateLogger<RoslynWorkspaceConnectionProvider>()));
 
     /// <inheritdoc/>
     /// <remarks>A workspace connection opens files with the host process's own access; it carries no stored credential.</remarks>
-    protected override IGenericResult<ConnectionCredentialSlots> DescribeCredentials(RoslynWorkspaceConnectionConfiguration configuration)
-        => GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.None);
+    [ReturnsResultCodes]
+    protected override Result<ConnectionCredentialSlots> DescribeCredentials(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<ConnectionCredentialSlots>.Succeeded(ConnectionCredentialSlots.None);
 
     /// <inheritdoc/>
-    protected override IGenericResult BindCredentialReferences(
+    /// <remarks>A workspace connection carries no stored credential, so it reads no secret.</remarks>
+    [ReturnsResultCodes]
+    protected override Result<bool> DecideReadsStoredSecret(RoslynWorkspaceConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<bool>.Succeeded(false);
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes(20004)]
+    protected override Result BindCredentialReferences(
         RoslynWorkspaceConnectionConfiguration configuration,
         string secretManagerName,
-        IReadOnlyDictionary<string, string> secretKeyByField)
-        => GenericResult.Failure(
-            ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-            ResultDetails.Create("name", configuration.Name, "reason", "this kind of connection carries no stored credential"));
+        IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
+        => Failure.From(ConnectionsResultCodes.ByName("CredentialsUndetermined"),
+            logger, ResultDetails.Create("name", configuration.Name, "reason", "this kind of connection carries no stored credential"));
 }

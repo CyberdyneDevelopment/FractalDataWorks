@@ -39,10 +39,10 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
     /// <param name="logger">The logger.</param>
     /// <param name="userProvider">Reads the page of users.</param>
     /// <param name="signIns">Reads when each user last signed in.</param>
-    protected ListUsersEndpointBase(ILogger logger, IUserConfigurationProvider userProvider, ISignInLog signIns) : base(logger)
+    protected ListUsersEndpointBase(ILogger<ListUsersEndpointBase> logger, IUserConfigurationProvider userProvider, ISignInLog signIns) : base(logger)
     {
-        _userProvider = userProvider ?? throw new ArgumentNullException(nameof(userProvider));
-        _signIns = signIns ?? throw new ArgumentNullException(nameof(signIns));
+        _userProvider = userProvider;
+        _signIns = signIns;
     }
 
     /// <summary>Gets the user provider.</summary>
@@ -52,22 +52,36 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
     protected override string ResourceName => "users";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<UserDomainConfiguration>>> LoadPage(
-        PaginatedListRequest paging, CancellationToken ct)
-        => _userProvider.Get(new DomainQuery(null, null, paging.Skip, paging.Take, false), ct);
+    protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<UserResponse>> ToSummary(UserDomainConfiguration item, CancellationToken ct)
+    protected override string EndpointDescription =>
+        "Streams one page of users in name order. ?q= finds text in the username and the email; ?match= says how the text is compared; " +
+        "?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<UserDomainConfiguration>>> LoadPage(
+        PaginatedListRequest paging, CancellationToken ct)
+        => _userProvider.Get(
+            new DomainQuery(Search.IdFilter(nameof(UserDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ct);
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<UserResponse>> ToSummary(UserDomainConfiguration item, CancellationToken ct)
     {
         var signedIn = await _signIns.LastSignIns([item.Id], ct).ConfigureAwait(false);
-        if (signedIn.IsFailure)
-            return signedIn.ToNewResult<UserResponse>();
+        if (!signedIn.HasSucceeded(out var signedInValue))
+            return signedIn.PassUp<UserResponse>();
 
         var response = MapToResponse(item);
 
         // Absent from the log is "never signed in": the response carries no time, which a screen reads as never.
-        response.LastLoginAt = signedIn.Value!.TryGetValue(item.Id, out var at) ? at : null;
-        return GenericResult<UserResponse>.Success(response);
+        response.LastLoginAt = signedInValue!.TryGetValue(item.Id, out var at) ? at : null;
+        return Result<UserResponse>.Succeeded(response);
     }
 
     /// <summary>Maps a user, as the users domain table holds it, to its response.</summary>

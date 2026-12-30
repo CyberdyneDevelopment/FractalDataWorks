@@ -3,16 +3,10 @@ using Fdw.Collections;
 namespace Fdw.Services.Etl.Abstractions.OptionTypes;
 
 /// <summary>
-/// Where a loaded column gets its value: a column of the source row, the next value of a sequence, the current time, a constant (FDW-1108) or a new UUIDv7 (FDW-3400).
+/// Where a loaded column gets its value: the next value of a sequence, the current time, a constant (FDW-1108) or a new UUIDv7 (FDW-3400).
 /// </summary>
 public interface IValueSourceKind : ITypeOption<int, IValueSourceKind>
 {
-    /// <summary>Gets whether the kind maps a differently named source column onto the target column, which only a load that takes a source data set can do.</summary>
-    bool MapsSourceColumn { get; }
-
-    /// <summary>Gets whether the kind names the source field it reads.</summary>
-    bool RequiresSourceField { get; }
-
     /// <summary>Gets whether the kind names a sequence (with an optional schema and database).</summary>
     bool RequiresSequenceName { get; }
 

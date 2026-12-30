@@ -18,14 +18,18 @@ internal sealed class ConnectionLinkTargets : ILinkTargets
     /// <param name="runner">Sends the commands for the store's organization.</param>
     public ConnectionLinkTargets(DocumentRecordCommandRunner runner)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _runner = runner;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<string>>> Kinds(Guid organizationId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListLinkTargetKindsCommand(organizationId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<bool>> Exists(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new LinkTargetExistsCommand(organizationId, targetKind, targetId), cancellationToken);
 }

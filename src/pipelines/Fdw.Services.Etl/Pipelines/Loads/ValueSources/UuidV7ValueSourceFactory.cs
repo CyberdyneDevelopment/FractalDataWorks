@@ -19,8 +19,9 @@ public sealed class UuidV7ValueSourceFactory : ValueSourceFactoryBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
-        => GenericResult<ColumnValueSource>.Success(new UuidV7ValueSource());
+    [ReturnsResultCodes]
+    public override Result<ColumnValueSource> Create(PipelineLoadValueSourceConfiguration source, string owner, ILogger logger)
+        => Result<ColumnValueSource>.Succeeded(new UuidV7ValueSource());
 
     /// <inheritdoc/>
     public override Func<object?> RowValueProducer(ColumnValueSource source, DateTimeOffset now) => () => Guid.CreateVersion7();

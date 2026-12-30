@@ -9,6 +9,7 @@ using Fdw.Data.Sqlite.Results;
 using Fdw.Services.SecretManagers.Abstractions;
 using Fdw.Services.SecretManagers.Commands;
 using Fdw.Services.Connections.Abstractions.Authentication;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Connections.Sqlite.Authentication.Types;
 
@@ -33,7 +34,8 @@ public sealed class EncryptionKeySqliteAuthentication : SqliteAuthenticationConf
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values)
+    [ReturnsResultCodes(21041)]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
     {
         var errors = new List<string>();
         values.TryGetValue("SecretKeyName", out var secretKeyName);
@@ -44,10 +46,8 @@ public sealed class EncryptionKeySqliteAuthentication : SqliteAuthenticationConf
             errors.Add("SecretManagerName is required for EncryptionKey authentication");
 
         return errors.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                SqliteDataResultCodes.ByName("AuthenticationValidationFailed"),
-                ResultDetails.Create("ValidationErrors", string.Join("; ", errors)));
+            ? Result.Succeeded()
+            : Failure.From(SqliteDataResultCodes.ByName("AuthenticationValidationFailed"), logger, ResultDetails.Create("ValidationErrors", string.Join("; ", errors)));
     }
 
     /// <inheritdoc/>
@@ -56,12 +56,14 @@ public sealed class EncryptionKeySqliteAuthentication : SqliteAuthenticationConf
     /// and the key belongs here. Naming the manager rather than accepting one is what makes a
     /// silent credential substitution impossible.
     /// </remarks>
-    public override IGenericResult<SecretRequirement> RequiredSecret(
-        IReadOnlyDictionary<string, string?> values)
+    [ReturnsResultCodes(21041, 91010)]
+    public override Result<SecretRequirement> RequiredSecret(
+        IReadOnlyDictionary<string, string?> values,
+        ILogger logger)
     {
-        var validation = Validate(values);
+        var validation = Validate(values, logger);
         if (!validation.IsSuccess)
-            return validation.ToNewResult<SecretRequirement>();
+            return validation.PassUp<SecretRequirement>();
 
         values.TryGetValue("SecretManagerName", out var secretManagerName);
         values.TryGetValue("SecretKeyName", out var secretKeyName);
@@ -69,13 +71,10 @@ public sealed class EncryptionKeySqliteAuthentication : SqliteAuthenticationConf
         // Validate has already established both are present for this method; a missing one here is
         // a defect in Validate, not something to paper over with a default.
         return string.IsNullOrEmpty(secretManagerName) || string.IsNullOrEmpty(secretKeyName)
-            ? GenericResult<SecretRequirement>.Failure(
-                SqliteDataResultCodes.ByName("AuthenticationValidationFailed"),
-                ResultDetails.Create(
+            ? Failure.From(SqliteDataResultCodes.ByName("AuthenticationValidationFailed"), logger, ResultDetails.Create(
                     "ValidationErrors",
                     "EncryptionKey authentication requires both SecretManagerName and SecretKeyName."))
-            : GenericResult<SecretRequirement>.Success(
-                new SecretRequirement(secretManagerName!, secretKeyName!));
+            : Result<SecretRequirement>.Succeeded(new SecretRequirement(secretManagerName!, secretKeyName!));
     }
 
     /// <inheritdoc />

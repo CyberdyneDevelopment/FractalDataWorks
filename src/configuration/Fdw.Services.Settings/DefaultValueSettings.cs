@@ -7,7 +7,7 @@ namespace Fdw.Services.Settings;
 /// The settings that hold the defaults of values a caller may leave out (FDW-3580).
 /// </summary>
 /// <remarks>
-/// Mike, 2026-11-04: "I don't care what you set the default to as long as it is in configuration and not hardcoded". Each is read through
+/// A default is in configuration, never hardcoded. Each is read through
 /// <see cref="InstanceDefault"/> for the caller's tenant, so the scope chain applies; one that is missing is a failure naming it, never a
 /// number in code. The values are rows in the baseline runtime seed.
 /// </remarks>

@@ -19,7 +19,7 @@ namespace Fdw.Orchestration.TypeCollections.ErrorHandlingModes;
 /// Use this mode when any error should halt the entire orchestration.
 /// No retry attempts are made and the error is propagated immediately.
 /// </remarks>
-[TypeOption(typeof(ErrorHandlingModesCollection), "StopOnError", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(ErrorHandlingModesCollection), "StopOnError")]
 public sealed class StopOnErrorMode : ErrorHandlingModeBase
 {
     /// <summary>
@@ -35,13 +35,14 @@ public sealed class StopOnErrorMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes(91000)]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(
-            GenericResult.Failure(ErrorHandlingLogger.StepFailedStopOnError(
-                NullLogger.Instance, context.StepId, error.Message)));
+        return Task.FromResult<Result>(
+            Failure.From(ErrorHandlingLogger<StopOnErrorMode>.StepFailedStopOnError(
+                NullLogger<StopOnErrorMode>.Instance, context.StepId, error.Message)));
     }
 }

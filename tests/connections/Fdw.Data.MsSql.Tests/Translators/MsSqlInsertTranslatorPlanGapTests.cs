@@ -10,6 +10,7 @@ using Moq;
 using Shouldly;
 using Xunit;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -55,7 +56,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -80,11 +81,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert - succeeds with empty DataTable
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Rows.Count.ShouldBe(0);
     }
 
@@ -110,7 +111,7 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         // depending on TypeCollection initialization order
         try
         {
-            var result = await _sut.Translate(command.Object, container.Object, TestContext.Current.CancellationToken);
+            var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
             result.IsSuccess.ShouldBeFalse();
         }
         catch (NullReferenceException)
@@ -137,11 +138,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["Age"]!.DataType.ShouldBe(typeof(int));
     }
 
@@ -163,11 +164,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["BigVal"]!.DataType.ShouldBe(typeof(long));
     }
 
@@ -189,11 +190,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["Name"]!.DataType.ShouldBe(typeof(string));
     }
 
@@ -215,11 +216,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["Created"]!.DataType.ShouldBe(typeof(DateTime));
     }
 
@@ -241,11 +242,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["IsActive"]!.DataType.ShouldBe(typeof(bool));
     }
 
@@ -267,11 +268,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["Price"]!.DataType.ShouldBe(typeof(decimal));
     }
 
@@ -293,11 +294,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["Weight"]!.DataType.ShouldBe(typeof(double));
     }
 
@@ -319,11 +320,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["ExternalId"]!.DataType.ShouldBe(typeof(Guid));
     }
 
@@ -345,11 +346,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["Data"]!.DataType.ShouldBe(typeof(object));
     }
 
@@ -371,11 +372,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Rows[0]["Score"].ShouldBe(DBNull.Value);
     }
 
@@ -397,11 +398,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         // String is already a reference type, so IsNullable doesn't change column type
         dataTable.Columns["Name"]!.DataType.ShouldBe(typeof(string));
     }
@@ -430,11 +431,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Rows.Count.ShouldBe(3);
         dataTable.Rows[0]["Name"].ShouldBe("Alice");
         dataTable.Rows[1]["Name"].ShouldBe("Bob");
@@ -456,11 +457,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Destination.ShouldBe("[dbo].[Customers]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Destination.ShouldBe("[dbo].[Customers]");
     }
 
     [Fact]
@@ -481,11 +482,11 @@ public sealed class MsSqlInsertTranslatorPlanGapTests
         command.Setup(c => c.InputData).Returns(entities);
 
         // Act
-        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object);
+        var result = MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataTable = result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataTable = resultValue!.Rows;
         dataTable.Columns["Price"]!.DataType.ShouldBe(typeof(decimal));
     }
 }

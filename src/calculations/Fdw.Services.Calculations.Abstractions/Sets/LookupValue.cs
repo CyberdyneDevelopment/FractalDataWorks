@@ -38,26 +38,28 @@ public sealed class LookupValue : DerivedValueDefinition
     public string ValueColumn { get; }
 
     /// <inheritdoc />
-    public override IGenericResult<object?> Compute(string output, DriverRow driver, SetRunScope scope)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(22021, 22025)]
+    public override Result<object?> Compute(string output, DriverRow driver, SetRunScope scope)
     {
         if (!driver.Values.TryGetValue(_matchField, out var key))
         {
-            return SetFailure.Of<object?>("SetColumnMissing", output, $"the row has no value '{_matchField}' to look up in '{Table}'");
+            return SetFailure.Of<object?>("SetColumnMissing", scope.Logger, output, $"the row has no value '{_matchField}' to look up in '{Table}'");
         }
 
         var index = scope.Index(output, Table, _keyColumn);
-        if (index.IsFailure)
+        if (!index.HasSucceeded(out var indexValue))
         {
-            return index.ToNewResult<object?>();
+            return index.PassUp<object?>();
         }
 
-        if (!index.Value!.TryGetValue(SetRunScope.KeyText(key), out var found))
+        if (!indexValue!.TryGetValue(SetRunScope.KeyText(key), out var found))
         {
-            return SetFailure.Of<object?>("SetLookupKeyNotFound", output, $"'{Table}' has no row with {_keyColumn} '{SetRunScope.KeyText(key)}'");
+            return SetFailure.Of<object?>("SetLookupKeyNotFound", scope.Logger, output, $"'{Table}' has no row with {_keyColumn} '{SetRunScope.KeyText(key)}'");
         }
 
         return found.TryGetValue(ValueColumn, out var value)
-            ? GenericResult<object?>.Success(value)
-            : SetFailure.Of<object?>("SetColumnMissing", output, $"'{Table}' has a row without column '{ValueColumn}'");
+            ? value is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(value)
+            : SetFailure.Of<object?>("SetColumnMissing", scope.Logger, output, $"'{Table}' has a row without column '{ValueColumn}'");
     }
 }

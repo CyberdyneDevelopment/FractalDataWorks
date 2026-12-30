@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
@@ -37,14 +38,14 @@ public abstract class GetPersonHomePageEndpointBase : EndpointWithoutRequest<Hom
     {
         if (PersonHomePageAccess.Of(_authContext) is not { } held)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SettingsAnswerLog.GetPersonHomePageNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SettingsAnswerLog<GetPersonHomePageEndpointBase>.GetPersonHomePageNotSignedIn(Logger.ForOwner<GetPersonHomePageEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await HomePageChange.Read(_pages, held, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } response)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } response)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(read, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(read.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

@@ -75,7 +75,7 @@ public abstract class SyncSchemaEndpointBase : Endpoint<SyncSchemaRequest, SyncS
     /// </summary>
     public override async Task HandleAsync(SyncSchemaRequest req, CancellationToken ct)
     {
-        SchemaEndpointLog.SyncingSchema(_logger, req.ConnectionName);
+        SchemaEndpointLog<SyncSchemaEndpointBase>.SyncingSchema(_logger, req.ConnectionName);
 
         try
         {
@@ -83,21 +83,21 @@ public abstract class SyncSchemaEndpointBase : Endpoint<SyncSchemaRequest, SyncS
 
             var result = await SyncSchema(req, ct).ConfigureAwait(false);
 
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out var resultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (result.Value == null)
+            if (resultValue == null)
             {
-                SchemaEndpointLog.SchemaConnectionNotFound(_logger, req.ConnectionName, "sync");
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.SyncSchemaConnectionNotFound(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
+                SchemaEndpointLog<SyncSchemaEndpointBase>.SchemaConnectionNotFound(_logger, req.ConnectionName, "sync");
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<SyncSchemaEndpointBase>.SyncSchemaConnectionNotFound(_logger, req.ConnectionName)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var response = result.Value;
-            SchemaEndpointLog.SchemaSynced(
+            var response = resultValue;
+            SchemaEndpointLog<SyncSchemaEndpointBase>.SchemaSynced(
                 _logger,
                 req.ConnectionName,
                 response.AddedTables.Count,
@@ -109,8 +109,8 @@ public abstract class SyncSchemaEndpointBase : Endpoint<SyncSchemaRequest, SyncS
         }
         catch (Exception ex)
         {
-            SchemaEndpointLog.SchemaOperationFailed(_logger, ex, "sync", req.ConnectionName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaEndpointLog.SyncSchemaFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            SchemaEndpointLog<SyncSchemaEndpointBase>.SchemaOperationFailed(_logger, ex, "sync", req.ConnectionName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaEndpointLog<SyncSchemaEndpointBase>.SyncSchemaFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -122,7 +122,9 @@ public abstract class SyncSchemaEndpointBase : Endpoint<SyncSchemaRequest, SyncS
     /// <param name="request">The sync request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the sync response, or failure information.</returns>
-    protected abstract Task<IGenericResult<SyncSchemaResponse>> SyncSchema(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<SyncSchemaResponse>> SyncSchema(
         SyncSchemaRequest request,
         CancellationToken ct);
 

@@ -26,7 +26,10 @@ public interface IConfiguredAuthenticationStep : IAuthenticationStep
     /// <summary>Checks the settings a flow gives this step.</summary>
     /// <param name="configuration">The step row's Configuration column; null when the row carries none.</param>
     /// <returns>Success when the step can run with these settings; a failure naming what is wrong otherwise.</returns>
-    IGenericResult ValidateConfiguration(string? configuration);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result ValidateConfiguration(string? configuration);
 
     /// <summary>Runs the step with the settings of the flow being run.</summary>
     /// <param name="context">What the flow has established so far.</param>
@@ -35,11 +38,15 @@ public interface IConfiguredAuthenticationStep : IAuthenticationStep
     /// <see cref="ValidateConfiguration"/> when the flow loaded.
     /// </param>
     /// <param name="tenants">This request's tenant provider; see <see cref="IAuthenticationStep.Execute"/>.</param>
+    /// <param name="access">This request's tenant access; see <see cref="IAuthenticationStep.Execute"/>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The step's outcome.</returns>
-    Task<IGenericResult<StepOutcome>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<StepOutcome>> Execute(
         AuthenticationContext context,
         string? configuration,
         ITenantProvider tenants,
+        ITenantAccess access,
         CancellationToken cancellationToken = default);
 }

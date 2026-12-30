@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Workspace.Roslyn.Results;
 
 namespace Fdw.Workspace.Management;
@@ -16,30 +18,42 @@ namespace Fdw.Workspace.Management;
 public sealed class InMemorySessionStore : IWorkspaceSessionStore
 {
     private readonly ConcurrentDictionary<Guid, WorkspaceSession> _sessions = new();
+    private readonly ILogger<InMemorySessionStore> _logger;
 
-    /// <inheritdoc/>
-    public Task<IGenericResult<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Initializes a new instance of the <see cref="InMemorySessionStore"/> class.
+    /// </summary>
+    /// <param name="logger">Optional logger the failure of a lookup is written to.</param>
+    public InMemorySessionStore(ILogger<InMemorySessionStore>? logger = null)
     {
-        _sessions[session.Id] = session;
-        return Task.FromResult(GenericResult<bool>.Success(true));
+        _logger = logger ?? NullLogger<InMemorySessionStore>.Instance;
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default)
+    {
+        _sessions[session.Id] = session;
+        return Task.FromResult(Result<bool>.Succeeded(true));
+    }
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes(31003)]
+    public Task<Result<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default)
     {
         if (_sessions.TryGetValue(sessionId, out var session))
-            return Task.FromResult(GenericResult<WorkspaceSession>.Success(session));
+            return Task.FromResult(Result<WorkspaceSession>.Succeeded(session));
 
-        return Task.FromResult(GenericResult<WorkspaceSession>.Failure(
-            WorkspaceResultCodes.ByName("SessionNotFound"),
+        return Task.FromResult<Result<WorkspaceSession>>(Failure.From(WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
             ResultDetails.Create("SessionId", sessionId)));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default)
     {
         _sessions.TryRemove(sessionId, out _);
-        return Task.FromResult(GenericResult<bool>.Success(true));
+        return Task.FromResult(Result<bool>.Succeeded(true));
     }
 
     /// <inheritdoc/>

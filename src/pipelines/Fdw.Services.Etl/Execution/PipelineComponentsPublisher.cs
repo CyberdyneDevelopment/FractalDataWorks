@@ -28,7 +28,7 @@ public sealed class PipelineComponentsPublisher : BackgroundService
     private readonly RunningFlows _running;
     private readonly IEffectiveSettingsProvider _settings;
     private readonly IServiceScopeFactory _scopes;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineComponentsPublisher> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineComponentsPublisher"/> class.</summary>
     public PipelineComponentsPublisher(
@@ -48,9 +48,17 @@ public sealed class PipelineComponentsPublisher : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_settings.TryGetEffectiveValue<int>(SettingDefinitions.PipelineComponentsPublishSeconds, out var seconds) || seconds <= 0)
+        var read = await _settings.Read<int>(SettingDefinitions.PipelineComponentsPublishSeconds, null, null, stoppingToken).ConfigureAwait(false);
+        if (read.IsFailure || read.IsCancelled)
         {
-            PipelineComponentsPublisherLog.IntervalNotSet(_logger, SettingDefinitions.PipelineComponentsPublishSeconds);
+            // The timer has no caller; without an interval it does not start.
+            read.LogAndEnd(reason => PipelineComponentsPublisherLog<PipelineComponentsPublisher>.IntervalUnreadable(_logger, SettingDefinitions.PipelineComponentsPublishSeconds, reason.Message));
+            return;
+        }
+
+        if (!read.HasSucceeded(out var stated) || stated is null || !stated.TryGetValue(out var seconds) || seconds <= 0)
+        {
+            PipelineComponentsPublisherLog<PipelineComponentsPublisher>.IntervalNotSet(_logger, SettingDefinitions.PipelineComponentsPublishSeconds);
             return;
         }
 
@@ -58,13 +66,14 @@ public sealed class PipelineComponentsPublisher : BackgroundService
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(seconds));
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
-            await PublishOnce(sent).ConfigureAwait(false);
+            await PublishOnce(sent, stoppingToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>Reads the runs in flight once and broadcasts the lists that changed.</summary>
     /// <param name="sent">The fingerprint last sent for each run; a run that is no longer in flight is dropped from it.</param>
-    internal async Task PublishOnce(Dictionary<Guid, string> sent)
+    /// <param name="cancellationToken">Ends the reads of a tick when the host stops (FDW-7430).</param>
+    internal async Task PublishOnce(Dictionary<Guid, string> sent, CancellationToken cancellationToken = default)
     {
         var inFlight = _scheduler.Snapshot().Running.Where(entry => entry.Waiting is null).ToList();
         foreach (var gone in sent.Keys.Except(inFlight.Select(entry => entry.Run.ExecutionId)).ToList())
@@ -76,11 +85,12 @@ public sealed class PipelineComponentsPublisher : BackgroundService
         var broadcaster = scope.ServiceProvider.GetRequiredService<IPipelineStatusBroadcaster>();
         foreach (var entry in inFlight)
         {
-            await PublishRun(scope.ServiceProvider, broadcaster, entry, sent).ConfigureAwait(false);
+            await PublishRun(scope.ServiceProvider, broadcaster, entry, sent, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task PublishRun(IServiceProvider services, IPipelineStatusBroadcaster broadcaster, PipelineRunQueueEntry entry, Dictionary<Guid, string> sent)
+    private async Task PublishRun(
+        IServiceProvider services, IPipelineStatusBroadcaster broadcaster, PipelineRunQueueEntry entry, Dictionary<Guid, string> sent, CancellationToken cancellationToken)
     {
         var executionId = entry.Run.ExecutionId;
         if (_running.Components(executionId) is not { } components || _running.Links(executionId) is not { } links)
@@ -88,12 +98,19 @@ public sealed class PipelineComponentsPublisher : BackgroundService
             return;
         }
 
+        // The figures are read once, at one time, so the run's totals and its components and links agree (FDW-5232).
+        var memory = FlowLiveResponses.Memory(components, links);
         var update = new PipelineComponentsUpdate
         {
             PipelineName = entry.Run.PipelineName,
             ExecutionId = executionId,
-            Components = FlowLiveResponses.Components(components),
+            Components = FlowLiveResponses.Components(components, links),
             Links = FlowLiveResponses.Links(links),
+            SampledAt = DateTimeOffset.UtcNow,
+            QueuedBytes = memory.QueuedBytes,
+            HeldBytes = memory.HeldBytes,
+            TotalBytes = memory.TotalBytes,
+            BytesMeasure = FlowLiveResponses.EstimatedValueBytes,
         };
         var fingerprint = JsonSerializer.Serialize(new { update.Components, update.Links });
         if (sent.TryGetValue(executionId, out var last) && string.Equals(last, fingerprint, StringComparison.Ordinal))
@@ -102,22 +119,23 @@ public sealed class PipelineComponentsPublisher : BackgroundService
         }
 
         // The group a run's events go to is its pipeline's organization, never its tenant (FDW-4276). A read that failed skips this run this tick and records no
-        // fingerprint, so the next tick tries again.
-        var owner = await OwningOrg.Of(services, entry.Run.PipelineId, CancellationToken.None).ConfigureAwait(false);
-        if (owner.IsFailure)
+        // fingerprint, so the next tick tries again; a host that stops ends the read, because the broadcast is repeated every tick and nothing waits for this one.
+        var owner = await OwningOrg.Of(services, entry.Run.PipelineId, cancellationToken).ConfigureAwait(false);
+        if (!owner.HasSucceeded(out var ownerValue))
         {
-            PipelineComponentsPublisherLog.OwnerNotRead(_logger, executionId, owner.CurrentMessage);
+            // A tick has no caller; the next tick reads the owner again.
+            owner.LogAndEnd(reason => PipelineComponentsPublisherLog<PipelineComponentsPublisher>.OwnerNotRead(_logger, executionId, reason.Message));
             return;
         }
 
         try
         {
-            await broadcaster.BroadcastComponents(update, owner.Value).ConfigureAwait(false);
+            await broadcaster.BroadcastComponents(update, ownerValue, cancellationToken).ConfigureAwait(false);
             sent[executionId] = fingerprint;
         }
         catch (Exception exception)
         {
-            PipelineComponentsPublisherLog.PublishFailed(_logger, exception, executionId);
+            PipelineComponentsPublisherLog<PipelineComponentsPublisher>.PublishFailed(_logger, exception, executionId);
         }
     }
 }

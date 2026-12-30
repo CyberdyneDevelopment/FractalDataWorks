@@ -39,7 +39,7 @@ public sealed class NotificationSettingsTests
     {
         var configuration = new SystemNotificationConfiguration();
 
-        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, Given("DefaultSeverity", "\"Warning\""), creating: false, NullLogger.Instance);
+        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, Given("DefaultSeverity", "\"Warning\""), creating: false, NullLogger<NotificationSettingsTests>.Instance);
 
         applied.IsSuccess.ShouldBeTrue();
         configuration.DefaultSeverity.ShouldBe("Warning");
@@ -51,7 +51,7 @@ public sealed class NotificationSettingsTests
     public void ASettingTheTypeDoesNotHaveIsRefusedNamingIt()
     {
         var applied = NotificationSettings.Apply(
-            TypeOf(Severity), new SystemNotificationConfiguration(), Given("Nonsense", "\"x\""), creating: false, NullLogger.Instance);
+            TypeOf(Severity), new SystemNotificationConfiguration(), Given("Nonsense", "\"x\""), creating: false, NullLogger<NotificationSettingsTests>.Instance);
 
         applied.IsFailure.ShouldBeTrue();
         applied.Messages.ShouldContain(message => message.Code == "NOTIFICATION-21030");
@@ -64,7 +64,7 @@ public sealed class NotificationSettingsTests
     {
         var configuration = new SystemNotificationConfiguration();
 
-        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, Given("DefaultSeverity", "5"), creating: false, NullLogger.Instance);
+        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, Given("DefaultSeverity", "5"), creating: false, NullLogger<NotificationSettingsTests>.Instance);
 
         applied.IsFailure.ShouldBeTrue();
         applied.Messages.ShouldContain(message => message.Code == "NOTIFICATION-21031");
@@ -77,7 +77,7 @@ public sealed class NotificationSettingsTests
     public void ASecretSettingGivenAsAValueIsRefused()
     {
         var applied = NotificationSettings.Apply(
-            TypeOf(Token), new SystemNotificationConfiguration(), Given("Token", "\"hunter2\""), creating: false, NullLogger.Instance);
+            TypeOf(Token), new SystemNotificationConfiguration(), Given("Token", "\"hunter2\""), creating: false, NullLogger<NotificationSettingsTests>.Instance);
 
         applied.IsFailure.ShouldBeTrue();
         applied.Messages.ShouldContain(message => message.Code == "NOTIFICATION-21032");
@@ -89,7 +89,7 @@ public sealed class NotificationSettingsTests
     public void ACreateWithoutARequiredSettingIsRefusedNamingIt()
     {
         var applied = NotificationSettings.Apply(
-            TypeOf(MessageType), new SystemNotificationConfiguration(), new Dictionary<string, JsonElement>(), creating: true, NullLogger.Instance);
+            TypeOf(MessageType), new SystemNotificationConfiguration(), new Dictionary<string, JsonElement>(), creating: true, NullLogger<NotificationSettingsTests>.Instance);
 
         applied.IsFailure.ShouldBeTrue();
         applied.Messages.ShouldContain(message => message.Code == "NOTIFICATION-21033");
@@ -101,7 +101,7 @@ public sealed class NotificationSettingsTests
     public void ASettingsUpdateDoesNotRequireTheSettingsItLeavesOut()
     {
         var applied = NotificationSettings.Apply(
-            TypeOf(MessageType), new SystemNotificationConfiguration(), new Dictionary<string, JsonElement>(), creating: false, NullLogger.Instance);
+            TypeOf(MessageType), new SystemNotificationConfiguration(), new Dictionary<string, JsonElement>(), creating: false, NullLogger<NotificationSettingsTests>.Instance);
 
         applied.IsSuccess.ShouldBeTrue();
     }
@@ -112,13 +112,13 @@ public sealed class NotificationSettingsTests
     public void ARequiredSecretMustBeNamedByTheNotificationOnCreate()
     {
         var unnamed = NotificationSettings.Apply(
-            TypeOf(Token), new SystemNotificationConfiguration(), new Dictionary<string, JsonElement>(), creating: true, NullLogger.Instance);
+            TypeOf(Token), new SystemNotificationConfiguration(), new Dictionary<string, JsonElement>(), creating: true, NullLogger<NotificationSettingsTests>.Instance);
         var named = NotificationSettings.Apply(
             TypeOf(Token),
             new SystemNotificationConfiguration { SecretManagerName = "EnvSecrets", SecretKeyName = "TOKEN" },
             new Dictionary<string, JsonElement>(),
             creating: true,
-            NullLogger.Instance);
+            NullLogger<NotificationSettingsTests>.Instance);
 
         unnamed.IsFailure.ShouldBeTrue();
         unnamed.Messages.ShouldContain(message => message.Code == "NOTIFICATION-21034");

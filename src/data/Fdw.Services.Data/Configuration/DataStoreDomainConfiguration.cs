@@ -21,10 +21,13 @@ namespace Fdw.Services.Data.Configuration;
 [GenerateMapper]
 public partial class DataStoreDomainConfiguration : DomainConfiguration
 {
-    /// <summary>Gets or sets the connection this data store is reached through.</summary>
-    public Guid ConnectionId { get; set; }
+    /// <summary>Gets or sets the connection this data store is reached through; null for an abstract data store (FDW-8723).</summary>
+    public Guid? ConnectionId { get; set; }
 
     /// <summary>Gets or sets the human-readable description.</summary>
+    // Why [NotStored]: the description is kept in the descriptions table in the language of the caller's tenant (FDW-6208), which the domain table
+    // cannot hold, so the column is gone; the provider fills the member for every page it reads. Off the mapper, it is no list field either.
+    [NotStored]
     public string? Description { get; set; }
 
     /// <summary>Gets or sets when this data store's schema was last discovered.</summary>
@@ -35,6 +38,12 @@ public partial class DataStoreDomainConfiguration : DomainConfiguration
     /// level. <c>NotYetClassified</c> until someone picks one; never empty.
     /// </summary>
     public int ClassificationId { get; set; } = DataClassifications.NotYetClassified.Id;
+
+    /// <summary>Gets or sets a value indicating whether lineage maps draw this data store; false for a store such as a log sink or a scratch area.</summary>
+    public bool ShowInLineage { get; set; } = true;
+
+    /// <summary>Gets or sets the visibility group the store is narrowed to (<c>security.VisibilityGroup</c>); null when every member of its tenant may see it. Carried across versions of the row.</summary>
+    public Guid? VisibilityGroupId { get; set; }
 
     /// <summary>Gets or sets when the data store was created: carried across versions of the row.</summary>
     public DateTimeOffset CreatedAt { get; set; }

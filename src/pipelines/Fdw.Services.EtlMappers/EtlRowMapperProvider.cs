@@ -33,20 +33,20 @@ public sealed class EtlRowMapperProvider : IEtlRowMapperProvider
     {
         if (string.IsNullOrWhiteSpace(implementation))
             throw new ArgumentNullException(nameof(implementation));
-        if (factory == null)
-            throw new ArgumentNullException(nameof(factory));
 
         _factories[implementation] = factory;
-        EtlRowMapperLog.MapperTypeRegistered(_logger, implementation, factory.GetType().Name);
+        EtlRowMapperLog<EtlRowMapperProvider>.MapperTypeRegistered(_logger, implementation, factory.GetType().Name);
     }
 
     /// <inheritdoc />
-    public IGenericResult<IEtlRowMapper> Create(EtlRowMapperConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IEtlRowMapper> Create(EtlRowMapperConfiguration configuration)
     {
         if (configuration == null)
         {
-            return GenericResult<IEtlRowMapper>.Failure(
-                EtlRowMapperLog.MapperCreationFailed(_logger, "null", "Configuration is null"));
+            return Failure.From(EtlRowMapperLog<EtlRowMapperProvider>.MapperCreationFailed(_logger, "null", "Configuration is null"));
         }
 
         var mapperType = string.IsNullOrWhiteSpace(configuration.MapperType)
@@ -55,8 +55,7 @@ public sealed class EtlRowMapperProvider : IEtlRowMapperProvider
 
         if (!_factories.TryGetValue(mapperType, out var factory))
         {
-            return GenericResult<IEtlRowMapper>.Failure(
-                EtlRowMapperLog.MapperCreationFailed(_logger, mapperType, $"Unknown mapper type: {mapperType}"));
+            return Failure.From(EtlRowMapperLog<EtlRowMapperProvider>.MapperCreationFailed(_logger, mapperType, $"Unknown mapper type: {mapperType}"));
         }
 
         return factory.Create(configuration);
@@ -72,6 +71,6 @@ public sealed class EtlRowMapperProvider : IEtlRowMapperProvider
     /// </summary>
     public void CompleteInitialization()
     {
-        EtlRowMapperLog.ProviderInitialized(_logger, _factories.Count);
+        EtlRowMapperLog<EtlRowMapperProvider>.ProviderInitialized(_logger, _factories.Count);
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Results;
 
 namespace Fdw.Services.Etl.Flow;
 
@@ -10,17 +11,17 @@ public sealed class FlowSplitOutput
 {
     /// <summary>Initializes a new instance of the <see cref="FlowSplitOutput"/> class.</summary>
     /// <param name="name">The output node's name.</param>
-    /// <param name="filter">The filter; true sends the row through this output.</param>
-    public FlowSplitOutput(string name, Func<IDictionary<string, object?>, bool> filter)
+    /// <param name="filter">The filter; true sends the row through this output, and a failure fails the run.</param>
+    public FlowSplitOutput(string name, Func<IDictionary<string, object?>, Result<bool>> filter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
-        Filter = filter ?? throw new ArgumentNullException(nameof(filter));
+        Filter = filter;
     }
 
     /// <summary>Gets the output node's name.</summary>
     public string Name { get; }
 
     /// <summary>Gets the filter.</summary>
-    public Func<IDictionary<string, object?>, bool> Filter { get; }
+    public Func<IDictionary<string, object?>, Result<bool>> Filter { get; }
 }

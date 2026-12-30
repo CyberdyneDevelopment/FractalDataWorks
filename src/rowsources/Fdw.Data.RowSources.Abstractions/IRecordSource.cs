@@ -23,7 +23,7 @@ namespace Fdw.Data.RowSources.Abstractions;
 /// <item><description>Delimited/FixedWidth/Tabular/DataReader sources are row-oriented and implement the
 /// child <see cref="IRowSource"/> (which is itself an <c>IRecordSource&lt;DataRecord&gt;</c>).</description></item>
 /// </list>
-/// Records are produced lazily. Each enumerated element is an <see cref="IGenericResult{T}"/> so a
+/// Records are produced lazily. Each enumerated element is a <see cref="Result{T}"/> so a
 /// per-record parse/convert failure surfaces as a failed result WITHOUT stopping enumeration or
 /// throwing (callers MUST check <c>IsSuccess</c> before <c>.Value</c>). The <see cref="Schema"/> is the
 /// shared flyweight — described once, never per record.
@@ -37,7 +37,7 @@ public interface IRecordSource<T> : IDisposable, IAsyncDisposable
     RecordSchema Schema { get; }
 
     /// <summary>
-    /// Enumerates the records synchronously, yielding each as an <see cref="IGenericResult{T}"/>.
+    /// Enumerates the records synchronously, yielding each as a <see cref="Result{T}"/>.
     /// </summary>
     /// <returns>
     /// A lazy sequence of per-record results. A successful element carries the record; a failed element
@@ -48,10 +48,10 @@ public interface IRecordSource<T> : IDisposable, IAsyncDisposable
     /// async <see cref="Read(CancellationToken)"/> overload and fail loud from this method rather than
     /// block on async work.
     /// </remarks>
-    IEnumerable<IGenericResult<T>> Read();
+    IEnumerable<Result<T>> Read();
 
     /// <summary>
-    /// Enumerates the records asynchronously, yielding each as an <see cref="IGenericResult{T}"/>.
+    /// Enumerates the records asynchronously, yielding each as a <see cref="Result{T}"/>.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token for aborting enumeration.</param>
     /// <returns>
@@ -62,5 +62,5 @@ public interface IRecordSource<T> : IDisposable, IAsyncDisposable
     /// Why: distinguished from the synchronous <see cref="Read()"/> by OVERLOAD (the
     /// <see cref="CancellationToken"/> parameter), never by an <c>Async</c> name suffix (FDW001).
     /// </remarks>
-    IAsyncEnumerable<IGenericResult<T>> Read(CancellationToken cancellationToken = default);
+    IAsyncEnumerable<Result<T>> Read(CancellationToken cancellationToken = default);
 }

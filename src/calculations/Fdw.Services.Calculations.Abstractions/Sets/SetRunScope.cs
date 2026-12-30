@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Sets;
 
@@ -18,14 +19,17 @@ public sealed class SetRunScope
     /// <param name="scalars">The single values the calculation reads by name.</param>
     /// <param name="tables">The rows of each table input, by the table's name.</param>
     /// <param name="limits">The limits on rows.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     public SetRunScope(
         IReadOnlyDictionary<string, object?> scalars,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> tables,
-        SetLimits limits)
+        SetLimits limits,
+        ILogger logger)
     {
         Scalars = scalars;
         _tables = tables;
         Limits = limits;
+        Logger = logger;
     }
 
     /// <summary>Gets the single values the calculation reads by name.</summary>
@@ -37,6 +41,9 @@ public sealed class SetRunScope
     /// <summary>Gets the limits on rows.</summary>
     public SetLimits Limits { get; }
 
+    /// <summary>Gets the logger a refusal of this run is written to.</summary>
+    public ILogger Logger { get; }
+
     /// <summary>Turns a value into the text two rows are compared by: the same value written the same way.</summary>
     /// <param name="value">The key value.</param>
     /// <returns>The key text.</returns>
@@ -46,46 +53,50 @@ public sealed class SetRunScope
     /// <param name="output">The output asking, for a refusal.</param>
     /// <param name="name">The table's name.</param>
     /// <returns>The rows, or a refusal when the run supplied no such table.</returns>
-    public IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Table(string output, string name) =>
+    [ReturnsResultCodes(22022)]
+    public Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Table(string output, string name) =>
         _tables.TryGetValue(name, out var rows)
-            ? GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows)
-            : SetFailure.Of<IReadOnlyList<IReadOnlyDictionary<string, object?>>>("SetTableMissing", output, $"table '{name}' was not supplied");
+            ? Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(rows)
+            : SetFailure.Of<IReadOnlyList<IReadOnlyDictionary<string, object?>>>("SetTableMissing", Logger, output, $"table '{name}' was not supplied");
 
     /// <summary>Gets a table indexed by one column, building the index the first time.</summary>
     /// <param name="output">The output asking, for a refusal.</param>
     /// <param name="table">The table's name.</param>
     /// <param name="keyColumn">The column the rows are found by.</param>
     /// <returns>The index, or a refusal when the table is missing, too large, lacks the column, or has two rows for one key.</returns>
-    public IGenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>> Index(string output, string table, string keyColumn)
+    [ReturnsResultCodes(22025, 91010)]
+    [ReturnsResultCodeRange(22021, 22023)]
+    public Result<Dictionary<string, IReadOnlyDictionary<string, object?>>> Index(string output, string table, string keyColumn)
     {
         var cacheKey = string.Concat(table, "\u001f", keyColumn);
         if (_indexes.TryGetValue(cacheKey, out var cached))
         {
-            return GenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Success(cached);
+            return Result<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Succeeded(cached);
         }
 
         var rows = Table(output, table);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>();
+            return rows.PassUp<Dictionary<string, IReadOnlyDictionary<string, object?>>>();
         }
 
-        var built = Build(output, table, keyColumn, rows.Value!);
-        if (built.IsSuccess)
+        var built = Build(output, table, keyColumn, rowsValue!);
+        if (built.HasSucceeded(out var builtValue))
         {
-            _indexes[cacheKey] = built.Value!;
+            _indexes[cacheKey] = builtValue!;
         }
 
         return built;
     }
 
-    private IGenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>> Build(
+    [ReturnsResultCodes(22021, 22023, 22025)]
+    private Result<Dictionary<string, IReadOnlyDictionary<string, object?>>> Build(
         string output, string table, string keyColumn, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
     {
         if (rows.Count > Limits.MaxLookupRows)
         {
             return SetFailure.Of<Dictionary<string, IReadOnlyDictionary<string, object?>>>(
-                "SetRowLimitExceeded", output, $"lookup table '{table}' has {rows.Count} rows; the limit is {Limits.MaxLookupRows}");
+                "SetRowLimitExceeded", Logger, output, $"lookup table '{table}' has {rows.Count} rows; the limit is {Limits.MaxLookupRows}");
         }
 
         var index = new Dictionary<string, IReadOnlyDictionary<string, object?>>(rows.Count, StringComparer.Ordinal);
@@ -94,19 +105,19 @@ public sealed class SetRunScope
             if (!row.TryGetValue(keyColumn, out var key))
             {
                 return SetFailure.Of<Dictionary<string, IReadOnlyDictionary<string, object?>>>(
-                    "SetColumnMissing", output, $"lookup table '{table}' has a row without column '{keyColumn}'");
+                    "SetColumnMissing", Logger, output, $"lookup table '{table}' has a row without column '{keyColumn}'");
             }
 
             var text = KeyText(key);
             if (index.ContainsKey(text))
             {
                 return SetFailure.Of<Dictionary<string, IReadOnlyDictionary<string, object?>>>(
-                    "SetLookupKeyAmbiguous", output, $"lookup table '{table}' has two rows with {keyColumn} '{text}'");
+                    "SetLookupKeyAmbiguous", Logger, output, $"lookup table '{table}' has two rows with {keyColumn} '{text}'");
             }
 
             index[text] = row;
         }
 
-        return GenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Success(index);
+        return Result<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Succeeded(index);
     }
 }

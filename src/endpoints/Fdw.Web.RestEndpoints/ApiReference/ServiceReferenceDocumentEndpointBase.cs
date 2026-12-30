@@ -36,15 +36,15 @@ public abstract class ServiceReferenceDocumentEndpointBase : ApiReferenceDocumen
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> Filter(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Filter(
         ApiReferenceDocument document,
         ApiReferenceCaller caller,
         EmptyRequest request,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(document);
-
         var admitted = document.KeepAdmitted(caller, Logger);
-        return Task.FromResult<IGenericResult>(admitted);
+        return Task.FromResult<Result>(admitted.WithoutValue());
     }
 }

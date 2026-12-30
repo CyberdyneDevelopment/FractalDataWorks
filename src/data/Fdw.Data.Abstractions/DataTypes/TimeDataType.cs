@@ -29,4 +29,7 @@ public sealed class TimeDataType : DataTypeBase
 
     /// <inheritdoc />
     public override string Format(object value) => ((TimeSpan)value).ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

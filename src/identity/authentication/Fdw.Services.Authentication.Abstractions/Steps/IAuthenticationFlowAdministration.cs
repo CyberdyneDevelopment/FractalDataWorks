@@ -28,11 +28,13 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// administrator making it no enabled flow that proves how they signed in and admits them.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthenticationFlowAdministration
 {
     /// <summary>Returns every configured flow, switched on or not, loaded or not.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<AuthenticationFlowState>>> Get(CancellationToken cancellationToken = default);
 
     /// <summary>Switches a flow on or off.</summary>
     /// <param name="flowName">The flow.</param>
@@ -43,7 +45,7 @@ public interface IAuthenticationFlowAdministration
     /// The flow as it now stands. Failures are coded: <c>FlowNotFound</c>, and <c>ChangeLocksOutAdministrator</c>
     /// when switching it off would leave the administrator no way to sign in the way they did.
     /// </returns>
-    Task<IGenericResult<AuthenticationFlowState>> SetEnabled(
+    Task<Result<AuthenticationFlowState>> SetEnabled(
         string flowName, bool isEnabled, AuthenticationFlowAdministrator administrator, CancellationToken cancellationToken = default);
 
     /// <summary>Limits a flow to principals holding <paramref name="permission"/>.</summary>
@@ -58,7 +60,7 @@ public interface IAuthenticationFlowAdministration
     /// requires several permissions, <c>FlowGateNotAdministrable</c> when its gate is one this host cannot
     /// configure, and <c>ChangeLocksOutAdministrator</c>.
     /// </returns>
-    Task<IGenericResult<AuthenticationFlowState>> RequirePermission(
+    Task<Result<AuthenticationFlowState>> RequirePermission(
         string flowName, string permission, AuthenticationFlowAdministrator administrator, CancellationToken cancellationToken = default);
 
     /// <summary>Opens a flow to every active user by removing its permission gate.</summary>
@@ -70,6 +72,6 @@ public interface IAuthenticationFlowAdministration
     /// <c>FlowGateAmbiguous</c>, when the flow requires several permissions, for the same reason setting one is.
     /// Opening only widens who may sign in, so it is never refused as a lock-out.
     /// </returns>
-    Task<IGenericResult<AuthenticationFlowState>> Open(
+    Task<Result<AuthenticationFlowState>> Open(
         string flowName, AuthenticationFlowAdministrator administrator, CancellationToken cancellationToken = default);
 }

@@ -21,10 +21,10 @@ public abstract class LiftTenantSettingLockEndpointBase : Endpoint<TenantInherit
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<LiftTenantSettingLockEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="LiftTenantSettingLockEndpointBase"/> class.</summary>
-    protected LiftTenantSettingLockEndpointBase(ILogger logger, IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+    protected LiftTenantSettingLockEndpointBase(ILogger<LiftTenantSettingLockEndpointBase> logger, IInheritedSettings settings, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _settings = settings;
@@ -47,29 +47,36 @@ public abstract class LiftTenantSettingLockEndpointBase : Endpoint<TenantInherit
     {
         if (!_systemRoles.IsPlatformAdmin(User))
         {
-            InheritedSettingsEndpointLog.PlatformAdministratorRequired(EndpointLogger, SettingScope.TenantLevel);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(InheritedSettingsEndpointLog.LiftTenantSettingLockForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            InheritedSettingsEndpointLog<LiftTenantSettingLockEndpointBase>.PlatformAdministratorRequired(EndpointLogger, SettingScope.TenantLevel);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(InheritedSettingsEndpointLog<LiftTenantSettingLockEndpointBase>.LiftTenantSettingLockForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var scope = SettingScope.ForTenant(req.TenantId);
         var before = await _settings.Get(scope, req.SettingName, ct).ConfigureAwait(false);
-        var lifted = await _settings.Lift(scope, req.SettingName, ct).ConfigureAwait(false);
-        if (lifted.IsFailure || lifted.Value is null)
+        // The setting as it stood is what the audit records as before, so a read that fails stops the change before anything is written (FDW-5189).
+        if (!before.HasSucceeded(out var beforeValue))
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(lifted, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(before.PassUp(), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        var lifted = await _settings.Lift(scope, req.SettingName, ct).ConfigureAwait(false);
+        if (!lifted.HasSucceeded(out var liftedValue) || liftedValue is null)
+        {
+            await Send.ResultAsync(InheritedSettingProblem.Of(lifted.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var audited = await InheritedSettingAudit.Record(_audit, "SettingLockLifted", SettingScope.PlatformLevel, InheritedSettingAudit.ItemOf(scope, req.SettingName), null,
-            before.Value, lifted.Value, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            beforeValue, liftedValue).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            InheritedSettingsEndpointLog.ChangeNotAudited(EndpointLogger, "lock lift", InheritedSettingAudit.ItemOf(scope, req.SettingName), audited.CurrentMessage);
+            InheritedSettingsEndpointLog<LiftTenantSettingLockEndpointBase>.ChangeNotAudited(EndpointLogger, "lock lift", InheritedSettingAudit.ItemOf(scope, req.SettingName), audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(InheritedSettingMap.Of(lifted.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(InheritedSettingMap.Of(liftedValue), ct).ConfigureAwait(false);
     }
 }

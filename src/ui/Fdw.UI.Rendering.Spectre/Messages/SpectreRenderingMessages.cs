@@ -7,8 +7,9 @@ namespace Fdw.UI.Rendering.Spectre.Messages;
 /// <summary>
 /// Log messages for Spectre.Console rendering operations.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SPECTRE")]
-public static partial class SpectreRenderingMessages
+public static partial class SpectreRenderingMessages<T>
 {
     /// <summary>
     /// Logs when rendering a component.
@@ -18,7 +19,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Debug,
         Message = "Rendering component {componentId} of type {componentType}")]
     public static partial IGenericMessage RenderingComponent(
-        ILogger logger,
+        ILogger<T> logger,
         string componentId,
         string componentType);
 
@@ -30,7 +31,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Information,
         Message = "Rendered page '{pageTitle}' with {sectionCount} sections")]
     public static partial IGenericMessage PageRendered(
-        ILogger logger,
+        ILogger<T> logger,
         string pageTitle,
         int sectionCount);
 
@@ -42,7 +43,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Warning,
         Message = "Validation failed for component '{componentId}': {validationMessage}")]
     public static partial IGenericMessage ValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string componentId,
         string validationMessage);
 
@@ -54,7 +55,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Error,
         Message = "Render error for component '{componentId}': {errorMessage}")]
     public static partial IGenericMessage RenderError(
-        ILogger logger,
+        ILogger<T> logger,
         string componentId,
         string errorMessage);
 
@@ -66,7 +67,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Debug,
         Message = "Prompting user for '{componentId}' ({componentType})")]
     public static partial IGenericMessage PromptingUser(
-        ILogger logger,
+        ILogger<T> logger,
         string componentId,
         string componentType);
 
@@ -78,7 +79,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Information,
         Message = "User cancelled prompt for '{componentId}'")]
     public static partial IGenericMessage UserCancelled(
-        ILogger logger,
+        ILogger<T> logger,
         string componentId);
 
     /// <summary>
@@ -89,7 +90,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Information,
         Message = "User saved configuration for page '{pageTitle}'")]
     public static partial IGenericMessage ConfigurationSaved(
-        ILogger logger,
+        ILogger<T> logger,
         string pageTitle);
 
     /// <summary>
@@ -100,7 +101,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Warning,
         Message = "User requested deletion for page '{pageTitle}'")]
     public static partial IGenericMessage DeletionRequested(
-        ILogger logger,
+        ILogger<T> logger,
         string pageTitle);
 
     /// <summary>
@@ -111,7 +112,7 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Warning,
         Message = "Unsupported component type '{componentType}' for component '{componentId}'")]
     public static partial IGenericMessage UnsupportedComponentType(
-        ILogger logger,
+        ILogger<T> logger,
         string componentType,
         string componentId);
 
@@ -123,7 +124,18 @@ public static partial class SpectreRenderingMessages
         Level = LogLevel.Debug,
         Message = "Applied theme '{themeName}' with color palette '{paletteName}'")]
     public static partial IGenericMessage ThemeApplied(
-        ILogger logger,
+        ILogger<T> logger,
         string themeName,
         string paletteName);
+
+    /// <summary>
+    /// Logs when a render call is given a context that is not a Spectre render context.
+    /// </summary>
+    [MessageLogging(
+        EventId = 91001,
+        Level = LogLevel.Error,
+        Message = "Invalid render context '{contextType}': expected SpectreRenderContext")]
+    public static partial IGenericMessage InvalidRenderContext(
+        ILogger<T> logger,
+        string contextType);
 }

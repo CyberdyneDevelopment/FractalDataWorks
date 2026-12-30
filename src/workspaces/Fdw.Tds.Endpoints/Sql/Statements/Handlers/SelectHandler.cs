@@ -27,7 +27,9 @@ public sealed class SelectHandler : SqlStatementHandlerBase<SelectStatement>
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<SqlStatementOutcome>> Run(SelectStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<SqlStatementOutcome>> Run(SelectStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (statement.Into is not null)
             return SqlRefusal.Refuse<SqlStatementOutcome>(SqlServerErrors.ReadOnly(context.Session.Database, statement.StartLine), context.Logger);
@@ -39,16 +41,16 @@ public sealed class SelectHandler : SqlStatementHandlerBase<SelectStatement>
         var output = query.FromClause is { TableReferences: [NamedTableReference named] } && !IsCatalog(named)
             ? await DataTableSelect.Run(query, named, scope, cancellationToken).ConfigureAwait(false)
             : InMemorySelect.Run(query, scope);
-        if (output.IsFailure)
-            return output.ToNewResult<SqlStatementOutcome>();
+        if (!output.HasSucceeded(out var outputValue))
+            return output.PassUp<SqlStatementOutcome>();
 
-        if (output.Value!.AssignedOnly)
-            return GenericResult<SqlStatementOutcome>.Success(SqlStatementOutcome.Ran());
+        if (outputValue!.AssignedOnly)
+            return Result<SqlStatementOutcome>.Succeeded(SqlStatementOutcome.Ran());
 
-        var written = await ResultSetWriter.Write(context, output.Value, statement.StartLine, cancellationToken).ConfigureAwait(false);
-        return written.IsFailure
-            ? written.ToNewResult<SqlStatementOutcome>()
-            : GenericResult<SqlStatementOutcome>.Success(SqlStatementOutcome.Selected(written.Value));
+        var written = await ResultSetWriter.Write(context, outputValue, statement.StartLine, cancellationToken).ConfigureAwait(false);
+        return !written.HasSucceeded(out var writtenValue)
+            ? written.PassUp<SqlStatementOutcome>()
+            : Result<SqlStatementOutcome>.Succeeded(SqlStatementOutcome.Selected(writtenValue));
     }
 
     private static bool IsCatalog(NamedTableReference named)

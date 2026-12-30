@@ -47,7 +47,7 @@ public class OAuth2TokenEndpointClientTests
     private static (OAuth2TokenEndpointClient Client, StubHandler Handler) Client(HttpStatusCode status, string body)
     {
         var handler = new StubHandler(status, body);
-        return (new OAuth2TokenEndpointClient(new HttpClient(handler), NullLogger.Instance), handler);
+        return (new OAuth2TokenEndpointClient(new HttpClient(handler), NullLogger<OAuth2TokenEndpointClient>.Instance), handler);
     }
 
     [Fact]
@@ -63,12 +63,12 @@ public class OAuth2TokenEndpointClientTests
             new Dictionary<string, string>(StringComparer.Ordinal) { ["client_id"] = "cid", ["client_secret"] = "shh" },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Value.ShouldBe("the-token");
-        result.Value.TokenType.ShouldBe("Bearer");
-        result.Value.Audience.ShouldBe("https://etl.example.dev");
-        result.Value.Scopes.ShouldBe(["read", "write"]);
-        result.Value.ExpiresAt.ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddSeconds(280));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Value.ShouldBe("the-token");
+        resultValue.TokenType.ShouldBe("Bearer");
+        resultValue.Audience.ShouldBe("https://etl.example.dev");
+        resultValue.Scopes.ShouldBe(["read", "write"]);
+        resultValue.ExpiresAt.ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddSeconds(280));
     }
 
     [Fact]

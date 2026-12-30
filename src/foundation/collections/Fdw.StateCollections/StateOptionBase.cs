@@ -35,16 +35,18 @@ public abstract class StateOptionBase<TSelf> : TypeOptionBase<TSelf>, IStateOpti
     public virtual bool IsTerminal => CanProgressTo.Count == 0;
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult> OnEnter(IStateContext<TSelf> context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> OnEnter(IStateContext<TSelf> context, CancellationToken cancellationToken)
     {
-        if (context is null) throw new ArgumentNullException(nameof(context));
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult> OnExit(IStateContext<TSelf> context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> OnExit(IStateContext<TSelf> context, CancellationToken cancellationToken)
     {
-        if (context is null) throw new ArgumentNullException(nameof(context));
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }

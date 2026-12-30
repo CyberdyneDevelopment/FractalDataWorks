@@ -33,7 +33,8 @@ public sealed class ValidateSyntaxTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ValidateSyntaxData>>> Translate(
+    [ReturnsResultCodes(21002, 31001, 91007, 91009)]
+    public override async Task<Result<QueryResult<ValidateSyntaxData>>> Translate(
         ValidateSyntaxCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
@@ -41,7 +42,7 @@ public sealed class ValidateSyntaxTranslator
         SyntaxTree syntaxTree;
         string? filePath = null;
 
-        ValidateSyntaxTranslatorLog.Validating(Logger, command.FilePath ?? string.Empty, !string.IsNullOrEmpty(command.Code));
+        ValidateSyntaxTranslatorLog<RoslynCommandTranslatorBase>.Validating(Logger, command.FilePath ?? string.Empty, !string.IsNullOrEmpty(command.Code));
 
         if (!string.IsNullOrEmpty(command.FilePath))
         {
@@ -50,26 +51,20 @@ public sealed class ValidateSyntaxTranslator
 
             if (documentId is null)
             {
-                ValidateSyntaxTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-                return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+                return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
             }
 
             var document = solution.GetDocument(documentId);
             if (document is null)
             {
-                ValidateSyntaxTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-                return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
             }
 
             var tree = await document.GetSyntaxTreeAsync(cancellationToken).ConfigureAwait(false);
             if (tree is null)
             {
-                ValidateSyntaxTranslatorLog.FailedToGetSyntaxTree(Logger, command.FilePath);
-                return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxTree"));
+                return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxTree"), Logger);
             }
 
             syntaxTree = tree;
@@ -80,9 +75,7 @@ public sealed class ValidateSyntaxTranslator
         }
         else
         {
-            ValidateSyntaxTranslatorLog.EitherFilePathOrCodeRequired(Logger);
-            return GenericResult<QueryResult<ValidateSyntaxData>>.Failure(
-                RoslynResultCodes.ByName("EitherFilePathOrCodeRequired"));
+            return Failure.From(RoslynResultCodes.ByName("EitherFilePathOrCodeRequired"), Logger);
         }
 
         var diagnostics = syntaxTree.GetDiagnostics(cancellationToken).ToList();
@@ -119,8 +112,8 @@ public sealed class ValidateSyntaxTranslator
 
         var result = new QueryResult<ValidateSyntaxData>(summary, data);
 
-        ValidateSyntaxTranslatorLog.Validated(Logger, isValid, errors.Count);
+        ValidateSyntaxTranslatorLog<RoslynCommandTranslatorBase>.Validated(Logger, isValid, errors.Count);
 
-        return GenericResult<QueryResult<ValidateSyntaxData>>.Success(result);
+        return Result<QueryResult<ValidateSyntaxData>>.Succeeded(result);
     }
 }

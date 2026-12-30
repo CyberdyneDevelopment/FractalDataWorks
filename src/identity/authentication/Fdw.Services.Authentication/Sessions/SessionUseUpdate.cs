@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Commands.Data.Abstractions;
 
 namespace Fdw.Services.Authentication.Sessions;
 
@@ -9,6 +10,7 @@ namespace Fdw.Services.Authentication.Sessions;
 /// nothing else on the row can be overwritten by it.
 /// </summary>
 [ExcludeFromCodeCoverage]
+[UpdateRecord]
 public sealed class SessionUseUpdate
 {
     /// <summary>Gets or sets when the session was used.</summary>

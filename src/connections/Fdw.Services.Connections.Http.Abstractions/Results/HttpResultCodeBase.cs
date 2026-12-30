@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Collections.Attributes;
 using Fdw.Results.Abstractions;
 
 namespace Fdw.Services.Connections.Http.Abstractions.Results;
@@ -20,7 +21,7 @@ public abstract class HttpResultCodeBase : ResultCodeBase
     /// Initializes a new instance of the <see cref="HttpResultCodeBase"/> class.
     /// </summary>
     protected HttpResultCodeBase(
-        int id,
+        [TypeOptionId] int id,
         string name,
         string code,
         int eventId,
@@ -35,7 +36,7 @@ public abstract class HttpResultCodeBase : ResultCodeBase
     /// Initializes a new instance of the <see cref="HttpResultCodeBase"/> class from a categorized number.
     /// </summary>
     protected HttpResultCodeBase(
-        int number,
+        [TypeOptionId] int number,
         string name,
         IResultSeverity severity,
         string messageTemplate,

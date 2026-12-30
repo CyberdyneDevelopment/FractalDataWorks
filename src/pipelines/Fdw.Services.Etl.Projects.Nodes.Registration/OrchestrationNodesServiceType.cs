@@ -31,10 +31,13 @@ public sealed class OrchestrationNodesServiceType : PipelineServiceTypeBase
             "Orchestration Nodes",
             "Orchestration node providers and the read of which projects run each pipeline, without the orchestrator")
     {
+        // The domain provider the read registration builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<OrchestrationNodeConfigurationProvider>();
+
         Registration((builder, loggerFactory) =>
         {
             OrchestrationNodeReadRegistration.Register(builder.Services);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Why resolved here: a host that has no registration for the read stops in its Initialize phase, with the missing service named, and not at the first request.
@@ -46,7 +49,7 @@ public sealed class OrchestrationNodesServiceType : PipelineServiceTypeBase
             using var scope = services.CreateScope();
             _ = scope.ServiceProvider.GetRequiredService<IPipelineProjectMemberships>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

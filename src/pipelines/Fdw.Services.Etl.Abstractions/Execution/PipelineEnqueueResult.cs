@@ -1,3 +1,5 @@
+using Fdw.Results;
+
 namespace Fdw.Services.Etl.Abstractions.Execution;
 
 /// <summary>
@@ -11,7 +13,7 @@ public sealed record PipelineEnqueueResult(bool IsAccepted, string Code, string 
     /// <summary>The result code of a run the queue could not hold because it is full.</summary>
     public const string QueueFullCode = "QueueFull";
 
-    /// <summary>The result code of a run a threshold on waiting runs stopped; the caller tells its own caller the server is busy.</summary>
+    /// <summary>The result code of a run an evaluation on waiting runs stopped; the caller tells its own caller the server is busy.</summary>
     public const string ServerBusyCode = "ServerBusy";
 
     /// <summary>Gets the result for a run that was taken.</summary>
@@ -30,11 +32,16 @@ public sealed record PipelineEnqueueResult(bool IsAccepted, string Code, string 
     /// <returns>The result.</returns>
     public static PipelineEnqueueResult NotForgotten(string reason) => new(false, RefusalNotRecordedCode, reason);
 
-    /// <summary>Gets the result for a run a threshold on waiting runs stopped.</summary>
-    /// <param name="reason">Why, naming the threshold.</param>
+    /// <summary>The full queue refused the request, and its stored request could not be forgotten.</summary>
+    /// <param name="refused">The failure of the forgetting.</param>
+    /// <returns>The answer, with the failure's message as its reason.</returns>
+    public static PipelineEnqueueResult NotForgotten(Result refused) => NotForgotten(string.Concat(refused.CurrentMessage));
+
+    /// <summary>Gets the result for a run an evaluation on waiting runs stopped.</summary>
+    /// <param name="reason">Why, naming the evaluation.</param>
     /// <returns>The result.</returns>
     public static PipelineEnqueueResult Stopped(string reason) => new(false, ServerBusyCode, reason);
 
-    /// <summary>Gets whether the run was not taken because the server is busy: the queue is full or a threshold stopped new runs.</summary>
+    /// <summary>Gets whether the run was not taken because the server is busy: the queue is full or an evaluation stopped new runs.</summary>
     public bool IsBusy => !IsAccepted;
 }

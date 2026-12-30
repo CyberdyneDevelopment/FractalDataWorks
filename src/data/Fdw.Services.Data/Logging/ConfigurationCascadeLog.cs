@@ -9,8 +9,9 @@ namespace Fdw.Services.Data.Logging;
 /// MessageLogging for configuration cascade save operations in DataGatewayService.
 /// EventId range: 5560-5566
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class ConfigurationCascadeLog
+public static partial class ConfigurationCascadeLog<T>
 {
     /// <summary>
     /// Logs the start of a cascade save operation.
@@ -20,7 +21,7 @@ public static partial class ConfigurationCascadeLog
         Level = LogLevel.Information,
         Message = "Cascade save beginning for '{rootTypeName}' — chain depth {chainDepth}")]
     public static partial IGenericMessage CascadeBegin(
-        ILogger logger,
+        ILogger<T> logger,
         string rootTypeName,
         int chainDepth);
 
@@ -32,7 +33,7 @@ public static partial class ConfigurationCascadeLog
         Level = LogLevel.Trace,
         Message = "Cascade save level {levelIndex} — schema='{schema}', table='{table}'")]
     public static partial IGenericMessage CascadeLevel(
-        ILogger logger,
+        ILogger<T> logger,
         int levelIndex,
         string schema,
         string table);
@@ -45,7 +46,7 @@ public static partial class ConfigurationCascadeLog
         Level = LogLevel.Information,
         Message = "Cascade save succeeded for '{rootTypeName}' — chain depth {chainDepth}, elapsed {durationMs}ms")]
     public static partial IGenericMessage CascadeSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string rootTypeName,
         int chainDepth,
         double durationMs);
@@ -58,7 +59,7 @@ public static partial class ConfigurationCascadeLog
         Level = LogLevel.Error,
         Message = "Cascade save failed at level {level} — transaction will roll back")]
     public static partial IGenericMessage CascadeLevelFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         int level);
 
@@ -70,7 +71,7 @@ public static partial class ConfigurationCascadeLog
         Level = LogLevel.Critical,
         Message = "Type '{typeName}' has no ConfigurationTypes entry — cannot execute cascade save. Ensure [ManagedConfiguration] is applied and the assembly is loaded.")]
     public static partial IGenericMessage ManagedConfigurationAttributeMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName);
 
     /// <summary>
@@ -81,7 +82,7 @@ public static partial class ConfigurationCascadeLog
         Level = LogLevel.Error,
         Message = "Cycle detected in cascade chain for type '{typeName}' — aborting save to prevent infinite loop")]
     public static partial IGenericMessage CascadeChainCycleDetected(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName);
 
     /// <summary>
@@ -92,7 +93,7 @@ public static partial class ConfigurationCascadeLog
         Level = LogLevel.Error,
         Message = "Cascade save cannot resolve container for level '{schema}.{table}' — transaction will roll back")]
     public static partial IGenericMessage CascadeContainerNotResolved(
-        ILogger logger,
+        ILogger<T> logger,
         string schema,
         string table);
 }

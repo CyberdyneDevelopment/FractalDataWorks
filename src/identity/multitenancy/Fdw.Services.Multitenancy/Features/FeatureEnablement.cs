@@ -13,6 +13,8 @@ using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Tenants;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Multitenancy;
 
@@ -47,132 +49,146 @@ public sealed class FeatureEnablement : IFeatureEnablement
         IConfigurationGatewayProvider gateways, FeatureTables tables, IOrganizationScope organizations, IScopeAuthority authority,
         ILogger<FeatureEnablement>? logger)
     {
-        _gateways = gateways ?? throw new ArgumentNullException(nameof(gateways));
-        _tables = tables ?? throw new ArgumentNullException(nameof(tables));
+        _gateways = gateways;
+        _tables = tables;
         _logger = logger ?? NullLogger<FeatureEnablement>.Instance;
-        _scope = organizations ?? throw new ArgumentNullException(nameof(organizations));
-        _authority = authority ?? throw new ArgumentNullException(nameof(authority));
+        _scope = organizations;
+        _authority = authority;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<FeatureState>>> ForTenant(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<FeatureState>>> ForTenant(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var may = await _authority.May(FeatureScope.TenantReadRight, new ThingScope(tenantId, null), cancellationToken).ConfigureAwait(false);
-        return may.IsFailure
-            ? may.ToNewResult<IReadOnlyList<FeatureState>>()
+        return !may.IsSuccess
+            ? may.PassUp<IReadOnlyList<FeatureState>>()
             : await TenantStates(tenantId, cancellationToken).ConfigureAwait(false);
     }
 
     // The features of a tenant, with the check already made.
-    private async Task<IGenericResult<IReadOnlyList<FeatureState>>> TenantStates(Guid tenantId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<FeatureState>>> TenantStates(Guid tenantId, CancellationToken cancellationToken)
     {
         var tenantRows = await TenantRows(tenantId, cancellationToken).ConfigureAwait(false);
-        return tenantRows.IsFailure || tenantRows.Value is not { } rows
-            ? tenantRows.ToNewResult<IReadOnlyList<FeatureState>>()
-            : GenericResult<IReadOnlyList<FeatureState>>.Success([.. Features.All().Select(feature => TenantState(feature, rows))]);
+        return !tenantRows.HasSucceeded(out var tenantRowsValue) || tenantRowsValue is not { } rows
+            ? tenantRows.PassUp<IReadOnlyList<FeatureState>>()
+            : Result<IReadOnlyList<FeatureState>>.Succeeded([.. Features.All().Select(feature => TenantState(feature, rows))]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<FeatureState>>> ForOrganization(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<FeatureState>>> ForOrganization(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(FeatureScope.ReadRight, organizationId, cancellationToken).ConfigureAwait(false);
-        return tenant.IsFailure
-            ? tenant.ToNewResult<IReadOnlyList<FeatureState>>()
-            : await StatesOf(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
+        return !tenant.HasSucceeded(out var tenantValue)
+            ? tenant.PassUp<IReadOnlyList<FeatureState>>()
+            : await StatesOf(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
     }
 
     // The features of an organization of a tenant, with the check already made.
-    private async Task<IGenericResult<IReadOnlyList<FeatureState>>> StatesOf(Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<FeatureState>>> StatesOf(Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
     {
         var tenantRows = await TenantRows(tenantId, cancellationToken).ConfigureAwait(false);
-        if (tenantRows.IsFailure || tenantRows.Value is not { } tenant)
+        if (!tenantRows.HasSucceeded(out var tenantRowsValue) || tenantRowsValue is not { } tenant)
         {
-            return tenantRows.ToNewResult<IReadOnlyList<FeatureState>>();
+            return tenantRows.PassUp<IReadOnlyList<FeatureState>>();
         }
 
         var organizationRows = await OrganizationRows(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        return organizationRows.IsFailure || organizationRows.Value is not { } organization
-            ? organizationRows.ToNewResult<IReadOnlyList<FeatureState>>()
-            : GenericResult<IReadOnlyList<FeatureState>>.Success([.. Features.All().Select(feature => OrganizationState(feature, tenant, organization))]);
+        return !organizationRows.HasSucceeded(out var organizationRowsValue) || organizationRowsValue is not { } organization
+            ? organizationRows.PassUp<IReadOnlyList<FeatureState>>()
+            : Result<IReadOnlyList<FeatureState>>.Succeeded([.. Features.All().Select(feature => OrganizationState(feature, tenant, organization))]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<FeatureState>> SetForTenant(Guid tenantId, string featureName, bool enabled, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<FeatureState>> SetForTenant(Guid tenantId, string featureName, bool enabled, CancellationToken cancellationToken = default)
     {
         var may = await _authority.May(FeatureScope.TenantWriteRight, new ThingScope(tenantId, null), cancellationToken).ConfigureAwait(false);
-        if (may.IsFailure)
+        if (!may.IsSuccess)
         {
-            return may.ToNewResult<FeatureState>();
+            return may.PassUp<FeatureState>();
         }
 
         var feature = Features.ByName(featureName);
         if (feature.IsEmpty)
         {
-            return GenericResult<FeatureState>.Failure(FeatureEnablementLog.FeatureNotFound(_logger, featureName));
+            return Failure.From(FeatureEnablementLog<FeatureEnablement>.FeatureNotFound(_logger, featureName));
         }
 
         var tenantRows = await TenantRows(tenantId, cancellationToken).ConfigureAwait(false);
-        if (tenantRows.IsFailure || tenantRows.Value is not { } rows)
+        if (!tenantRows.HasSucceeded(out var tenantRowsValue) || tenantRowsValue is not { } rows)
         {
-            return tenantRows.ToNewResult<FeatureState>();
+            return tenantRows.PassUp<FeatureState>();
         }
 
         var refused = await SwitchTenant(tenantId, feature.Name, enabled, rows, cancellationToken).ConfigureAwait(false);
-        if (refused is not null)
+        // A write that did not succeed passes up whole, so a cancel stays cancelled (FDW-6830).
+        if (!refused.IsSuccess)
         {
-            return GenericResult<FeatureState>.Failure(refused);
+            return refused.PassUp<FeatureState>();
         }
 
         var after = await TenantStates(tenantId, cancellationToken).ConfigureAwait(false);
-        return after.IsFailure || after.Value is not { } states
-            ? after.ToNewResult<FeatureState>()
-            : GenericResult<FeatureState>.Success(states.Single(state => Same(state.Name, feature.Name)));
+        return !after.HasSucceeded(out var afterValue) || afterValue is not { } states
+            ? after.PassUp<FeatureState>()
+            : Result<FeatureState>.Succeeded(states.Single(state => Same(state.Name, feature.Name)));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<FeatureState>> SetForOrganization(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<FeatureState>> SetForOrganization(
         Guid organizationId, string featureName, bool enabled, CancellationToken cancellationToken = default)
     {
         var scoped = await _scope.TenantOf(FeatureScope.WriteRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (scoped.IsFailure)
+        if (!scoped.HasSucceeded(out var scopedValue))
         {
-            return scoped.ToNewResult<FeatureState>();
+            return scoped.PassUp<FeatureState>();
         }
 
-        var tenantId = scoped.Value;
+        var tenantId = scopedValue;
         var feature = Features.ByName(featureName);
         if (feature.IsEmpty)
         {
-            return GenericResult<FeatureState>.Failure(FeatureEnablementLog.FeatureNotFound(_logger, featureName));
+            return Failure.From(FeatureEnablementLog<FeatureEnablement>.FeatureNotFound(_logger, featureName));
         }
 
         var tenantRows = await TenantRows(tenantId, cancellationToken).ConfigureAwait(false);
-        if (tenantRows.IsFailure || tenantRows.Value is not { } tenant)
+        if (!tenantRows.HasSucceeded(out var tenantRowsValue) || tenantRowsValue is not { } tenant)
         {
-            return tenantRows.ToNewResult<FeatureState>();
+            return tenantRows.PassUp<FeatureState>();
         }
 
         if (enabled && !tenant.Any(row => Same(row.Feature, feature.Name)))
         {
-            return GenericResult<FeatureState>.Failure(FeatureEnablementLog.NotEnabledForTenant(_logger, feature.Name, organizationId, tenantId));
+            return Failure.From(FeatureEnablementLog<FeatureEnablement>.NotEnabledForTenant(_logger, feature.Name, organizationId, tenantId));
         }
 
         var organizationRows = await OrganizationRows(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        if (organizationRows.IsFailure || organizationRows.Value is not { } organization)
+        if (!organizationRows.HasSucceeded(out var organizationRowsValue) || organizationRowsValue is not { } organization)
         {
-            return organizationRows.ToNewResult<FeatureState>();
+            return organizationRows.PassUp<FeatureState>();
         }
 
         var refused = await SwitchOrganization(tenantId, organizationId, feature.Name, enabled, organization, cancellationToken).ConfigureAwait(false);
-        if (refused is not null)
+        // A write that did not succeed passes up whole, so a cancel stays cancelled (FDW-6830).
+        if (!refused.IsSuccess)
         {
-            return GenericResult<FeatureState>.Failure(refused);
+            return refused.PassUp<FeatureState>();
         }
 
         var after = await StatesOf(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        return after.IsFailure || after.Value is not { } states
-            ? after.ToNewResult<FeatureState>()
-            : GenericResult<FeatureState>.Success(states.Single(state => Same(state.Name, feature.Name)));
+        return !after.HasSucceeded(out var afterValue) || afterValue is not { } states
+            ? after.PassUp<FeatureState>()
+            : Result<FeatureState>.Succeeded(states.Single(state => Same(state.Name, feature.Name)));
     }
 
     private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
@@ -195,19 +211,23 @@ public sealed class FeatureEnablement : IFeatureEnablement
     }
 
     // The refusal for a switch that could not be written, or null; a switch to the state a feature is already in writes nothing.
-    private async Task<IGenericMessage?> SwitchTenant(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SwitchTenant(
         Guid tenantId, string feature, bool enabled, IReadOnlyList<TenantFeatureRow> rows, CancellationToken cancellationToken)
     {
         var present = rows.Any(row => Same(row.Feature, feature));
         if (enabled == present)
         {
-            return null;
+            return Result.Succeeded();
         }
 
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
+        if (gateway.IsCancelled) return gateway.WithoutValue();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", gateway.CurrentMessage);
+            return gateway.Caused(FeatureEnablementLog<FeatureEnablement>.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", gateway.CurrentMessage)).PassUp();
         }
 
         var written = enabled
@@ -219,28 +239,34 @@ public sealed class FeatureEnablement : IFeatureEnablement
                 Delete.From(_tables.TenantTable).DataStore(_tables.DataStoreName).Path(_tables.PathName)
                     .Where("TenantId", tenantId).Where("Feature", feature).Build(),
                 cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
+        if (written.IsCancelled) return written.WithoutValue();
+
+        if (!written.HasSucceeded(out _))
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", written.CurrentMessage);
+            return written.Caused(FeatureEnablementLog<FeatureEnablement>.WriteFailed(_logger, $"The feature '{feature}' of tenant '{tenantId}'", written.CurrentMessage)).WithoutValue();
         }
 
         LogSwitched(enabled, feature, TenantLevel, tenantId);
-        return null;
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericMessage?> SwitchOrganization(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SwitchOrganization(
         Guid tenantId, Guid organizationId, string feature, bool enabled, IReadOnlyList<OrganizationFeatureRow> rows, CancellationToken cancellationToken)
     {
         var present = rows.Any(row => Same(row.Feature, feature));
         if (enabled == present)
         {
-            return null;
+            return Result.Succeeded();
         }
 
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
+        if (gateway.IsCancelled) return gateway.WithoutValue();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", gateway.CurrentMessage);
+            return gateway.Caused(FeatureEnablementLog<FeatureEnablement>.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", gateway.CurrentMessage)).PassUp();
         }
 
         var written = enabled
@@ -252,63 +278,83 @@ public sealed class FeatureEnablement : IFeatureEnablement
                 Delete.From(_tables.OrganizationTable).DataStore(_tables.DataStoreName).Path(_tables.PathName)
                     .Where("OrganizationId", organizationId).Where("Feature", feature).Build(),
                 cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
+        if (written.IsCancelled) return written.WithoutValue();
+
+        if (!written.HasSucceeded(out _))
         {
-            return FeatureEnablementLog.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", written.CurrentMessage);
+            return written.Caused(FeatureEnablementLog<FeatureEnablement>.WriteFailed(_logger, $"The feature '{feature}' of organization '{organizationId}'", written.CurrentMessage)).WithoutValue();
         }
 
         LogSwitched(enabled, feature, OrganizationLevel, organizationId);
-        return null;
+        return Result.Succeeded();
     }
 
     private void LogSwitched(bool enabled, string feature, string level, Guid id)
     {
         if (enabled)
         {
-            FeatureEnablementLog.Enabled(_logger, feature, level, id);
+            FeatureEnablementLog<FeatureEnablement>.Enabled(_logger, feature, level, id);
             return;
         }
 
-        FeatureEnablementLog.Disabled(_logger, feature, level, id);
+        FeatureEnablementLog<FeatureEnablement>.Disabled(_logger, feature, level, id);
     }
 
-    private IGenericResult<IConfigurationGateway> Gateway() => _gateways.Get(_tables.DataStoreName);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IConfigurationGateway> Gateway() => _gateways.Get(_tables.DataStoreName);
 
-    private async Task<IGenericResult<IReadOnlyList<TenantFeatureRow>>> TenantRows(Guid tenantId, CancellationToken cancellationToken)
+    // Why only current rows that are not deleted: a switch-off here deletes the row, but a row that a seed, a script or a configuration write marked deleted or
+    // replaced is still in the table, and every row read counts as the feature switched on.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<TenantFeatureRow>>> TenantRows(Guid tenantId, CancellationToken cancellationToken)
     {
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (gateway.IsCancelled)
+            return gateway.PassUp<IReadOnlyList<TenantFeatureRow>>();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
         {
-            return GenericResult<IReadOnlyList<TenantFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of tenant '{tenantId}'", gateway.CurrentMessage));
+            return gateway.Caused(FeatureEnablementLog<FeatureEnablement>.ReadFailed(_logger, $"The features of tenant '{tenantId}'", gateway.CurrentMessage)).PassUp<IReadOnlyList<TenantFeatureRow>>();
         }
 
         var read = await resolved.Execute<IEnumerable<TenantFeatureRow>>(
-            Query.From<TenantFeatureRow>(_tables.DataStoreName, _tables.PathName, _tables.TenantTable).Where("TenantId", tenantId).Build(),
+            Query.From<TenantFeatureRow>(_tables.DataStoreName, _tables.PathName, _tables.TenantTable)
+                .Where("TenantId", tenantId).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<IReadOnlyList<TenantFeatureRow>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<TenantFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of tenant '{tenantId}'", read.CurrentMessage));
+        if (read.IsCancelled) return read.PassUp<IReadOnlyList<TenantFeatureRow>>();
+
+        return read.HasSucceeded(out var readValue) && readValue is { } rows
+            ? Result<IReadOnlyList<TenantFeatureRow>>.Succeeded([.. rows])
+            : read.Caused(FeatureEnablementLog<FeatureEnablement>.ReadFailed(_logger, $"The features of tenant '{tenantId}'", read.CurrentMessage)).PassUp<IReadOnlyList<TenantFeatureRow>>();
     }
 
-    private async Task<IGenericResult<IReadOnlyList<OrganizationFeatureRow>>> OrganizationRows(
+    // Why only current rows that are not deleted: as for the rows of a tenant.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<OrganizationFeatureRow>>> OrganizationRows(
         Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
     {
         var gateway = Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (gateway.IsCancelled)
+            return gateway.PassUp<IReadOnlyList<OrganizationFeatureRow>>();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
         {
-            return GenericResult<IReadOnlyList<OrganizationFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of organization '{organizationId}'", gateway.CurrentMessage));
+            return gateway.Caused(FeatureEnablementLog<FeatureEnablement>.ReadFailed(_logger, $"The features of organization '{organizationId}'", gateway.CurrentMessage)).PassUp<IReadOnlyList<OrganizationFeatureRow>>();
         }
 
         var read = await resolved.Execute<IEnumerable<OrganizationFeatureRow>>(
             Query.From<OrganizationFeatureRow>(_tables.DataStoreName, _tables.PathName, _tables.OrganizationTable)
-                .Where("TenantId", tenantId).Where("OrganizationId", organizationId).Build(),
+                .Where("TenantId", tenantId).Where("OrganizationId", organizationId).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<IReadOnlyList<OrganizationFeatureRow>>.Success([.. rows])
-            : GenericResult<IReadOnlyList<OrganizationFeatureRow>>.Failure(
-                FeatureEnablementLog.ReadFailed(_logger, $"The features of organization '{organizationId}'", read.CurrentMessage));
+        if (read.IsCancelled) return read.PassUp<IReadOnlyList<OrganizationFeatureRow>>();
+
+        return read.HasSucceeded(out var readValue) && readValue is { } rows
+            ? Result<IReadOnlyList<OrganizationFeatureRow>>.Succeeded([.. rows])
+            : read.Caused(FeatureEnablementLog<FeatureEnablement>.ReadFailed(_logger, $"The features of organization '{organizationId}'", read.CurrentMessage)).PassUp<IReadOnlyList<OrganizationFeatureRow>>();
     }
 }

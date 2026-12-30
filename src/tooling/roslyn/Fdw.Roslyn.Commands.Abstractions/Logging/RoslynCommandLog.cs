@@ -8,8 +8,9 @@ namespace Fdw.Roslyn.Commands.Abstractions.Logging;
 /// MessageLogging methods for Roslyn command operations.
 /// EventId range: 9080-9083
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ROSLYN")]
-public static partial class RoslynCommandLog
+public static partial class RoslynCommandLog<T>
 {
     /// <summary>
     /// Logs when a command type mismatch occurs.
@@ -19,7 +20,7 @@ public static partial class RoslynCommandLog
         Level = LogLevel.Error,
         Message = "Expected command of type {expectedType} but got {actualType}")]
     public static partial IGenericMessage CommandTypeMismatch(
-        ILogger logger,
+        ILogger<T> logger,
         string expectedType,
         string actualType);
 
@@ -31,7 +32,7 @@ public static partial class RoslynCommandLog
         Level = LogLevel.Error,
         Message = "Command execution failed: {error}")]
     public static partial IGenericMessage CommandExecutionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string? error);
 
     /// <summary>
@@ -42,7 +43,7 @@ public static partial class RoslynCommandLog
         Level = LogLevel.Debug,
         Message = "Command {commandType} executed successfully")]
     public static partial IGenericMessage CommandExecuted(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>
@@ -53,7 +54,7 @@ public static partial class RoslynCommandLog
         Level = LogLevel.Error,
         Message = "No translator found for command type {commandType}")]
     public static partial IGenericMessage TranslatorNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>
@@ -74,7 +75,7 @@ public static partial class RoslynCommandLog
         Level = LogLevel.Trace,
         Message = "{translator} executing {commandType}")]
     public static partial IGenericMessage TranslatorExecuting(
-        ILogger logger,
+        ILogger<T> logger,
         string translator,
         string commandType);
 
@@ -97,7 +98,7 @@ public static partial class RoslynCommandLog
         Level = LogLevel.Debug,
         Message = "{translator} produced {kind} touching {changedFiles} document(s): {summary}")]
     public static partial IGenericMessage TranslatorProduced(
-        ILogger logger,
+        ILogger<T> logger,
         string translator,
         string kind,
         int changedFiles,

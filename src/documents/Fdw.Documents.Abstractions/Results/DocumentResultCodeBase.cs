@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Collections.Attributes;
 using Fdw.Results.Abstractions;
 
 namespace Fdw.Documents.Abstractions.Results;
@@ -18,7 +19,7 @@ public abstract class DocumentResultCodeBase : ResultCodeBase
     /// <param name="severity">How serious the failure is.</param>
     /// <param name="messageTemplate">The message, with <c>{Name}</c> placeholders the details fill.</param>
     /// <param name="isRetryable">Whether trying again can succeed.</param>
-    protected DocumentResultCodeBase(int number, string name, IResultSeverity severity, string messageTemplate, bool isRetryable = false)
+    protected DocumentResultCodeBase([TypeOptionId] int number, string name, IResultSeverity severity, string messageTemplate, bool isRetryable = false)
         : base(number, name, severity, messageTemplate, "DOCUMENTS", isRetryable)
     {
     }

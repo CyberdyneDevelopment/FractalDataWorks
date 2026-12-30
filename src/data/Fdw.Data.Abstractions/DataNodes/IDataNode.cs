@@ -20,6 +20,8 @@ namespace Fdw.Data.Abstractions;
 /// sync-over-async <c>Lazy.GetAwaiter().GetResult()</c> anywhere on the node tree.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(30000, 49999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataNode
 {
     /// <summary>
@@ -49,5 +51,5 @@ public interface IDataNode
     /// Success with the matching <see cref="IDataNode"/>, or Failure when no child with
     /// <paramref name="name"/> exists. Callers MUST check <c>IsSuccess</c> before using <c>.Value</c>.
     /// </returns>
-    IGenericResult<IDataNode> Node(string name);
+    Result<IDataNode> Node(string name);
 }

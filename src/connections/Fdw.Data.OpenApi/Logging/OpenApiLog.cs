@@ -9,8 +9,9 @@ namespace Fdw.Data.OpenApi.Logging;
 /// Message logging for OpenAPI schema-driven command translators.
 /// EventId range: 4350-4399
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("OPENAPI")]
-public static partial class OpenApiLog
+public static partial class OpenApiLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Trace (4350-4359) - Detailed schema processing steps
@@ -24,7 +25,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Trace,
         Message = "Processing OpenAPI operation '{operationId}' at '{path}'")]
     public static partial IGenericMessage ProcessingOperation(
-        ILogger logger,
+        ILogger<T> logger,
         string operationId,
         string path);
 
@@ -36,7 +37,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Trace,
         Message = "Parsing parameter '{parameterName}' (in: {location}, type: {parameterType})")]
     public static partial IGenericMessage ParsingParameter(
-        ILogger logger,
+        ILogger<T> logger,
         string parameterName,
         string location,
         string parameterType);
@@ -49,7 +50,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Trace,
         Message = "Processing request body schema: {contentType}")]
     public static partial IGenericMessage ProcessingRequestBody(
-        ILogger logger,
+        ILogger<T> logger,
         string contentType);
 
     /// <summary>
@@ -60,7 +61,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Trace,
         Message = "Processing response schema for status {statusCode}: {contentType}")]
     public static partial IGenericMessage ProcessingResponse(
-        ILogger logger,
+        ILogger<T> logger,
         string statusCode,
         string contentType);
 
@@ -72,7 +73,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Trace,
         Message = "Resolving schema reference: {reference}")]
     public static partial IGenericMessage ResolvingReference(
-        ILogger logger,
+        ILogger<T> logger,
         string reference);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -87,7 +88,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Debug,
         Message = "Building {httpMethod} request for '{operationId}'")]
     public static partial IGenericMessage BuildingRequest(
-        ILogger logger,
+        ILogger<T> logger,
         string httpMethod,
         string operationId);
 
@@ -99,7 +100,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Debug,
         Message = "Mapped field '{fieldName}' to OpenAPI parameter '{parameterName}'")]
     public static partial IGenericMessage FieldMappedToParameter(
-        ILogger logger,
+        ILogger<T> logger,
         string fieldName,
         string parameterName);
 
@@ -111,7 +112,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Debug,
         Message = "Generated URL: {url}")]
     public static partial IGenericMessage UrlGenerated(
-        ILogger logger,
+        ILogger<T> logger,
         string url);
 
     /// <summary>
@@ -122,7 +123,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Debug,
         Message = "Serializing request body as {contentType} ({byteCount} bytes)")]
     public static partial IGenericMessage SerializingBody(
-        ILogger logger,
+        ILogger<T> logger,
         string contentType,
         int byteCount);
 
@@ -138,7 +139,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Information,
         Message = "Loaded OpenAPI spec '{title}' v{version} with {operationCount} operations")]
     public static partial IGenericMessage SpecLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         string title,
         string version,
         int operationCount);
@@ -151,7 +152,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Information,
         Message = "Translated {commandType} to OpenAPI operation '{operationId}'")]
     public static partial IGenericMessage TranslationCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string operationId);
 
@@ -163,7 +164,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Information,
         Message = "Selected operation '{operationId}' for {commandType} on '{resourceName}'")]
     public static partial IGenericMessage OperationSelected(
-        ILogger logger,
+        ILogger<T> logger,
         string operationId,
         string commandType,
         string resourceName);
@@ -180,7 +181,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Warning,
         Message = "Required parameter '{parameterName}' not found in command - using default")]
     public static partial IGenericMessage MissingRequiredParameter(
-        ILogger logger,
+        ILogger<T> logger,
         string parameterName);
 
     /// <summary>
@@ -191,7 +192,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Warning,
         Message = "Schema validation warning for '{propertyName}': {warning}")]
     public static partial IGenericMessage SchemaValidationWarning(
-        ILogger logger,
+        ILogger<T> logger,
         string propertyName,
         string warning);
 
@@ -203,7 +204,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Warning,
         Message = "Using deprecated operation '{operationId}'")]
     public static partial IGenericMessage DeprecatedOperation(
-        ILogger logger,
+        ILogger<T> logger,
         string operationId);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -218,7 +219,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Error,
         Message = "Failed to parse OpenAPI specification: {reason}")]
     public static partial IGenericMessage SpecParsingFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string reason);
 
     /// <summary>
@@ -229,7 +230,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Error,
         Message = "No matching OpenAPI operation found for {commandType} on '{resourceName}'")]
     public static partial IGenericMessage NoMatchingOperation(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string resourceName);
 
@@ -241,7 +242,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Error,
         Message = "Schema validation failed for '{propertyName}': {error}")]
     public static partial IGenericMessage SchemaValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string propertyName,
         string error);
 
@@ -253,7 +254,7 @@ public static partial class OpenApiLog
         Level = LogLevel.Error,
         Message = "OpenAPI translation exception for operation '{operationId}'")]
     public static partial IGenericMessage TranslationException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string operationId);
 }

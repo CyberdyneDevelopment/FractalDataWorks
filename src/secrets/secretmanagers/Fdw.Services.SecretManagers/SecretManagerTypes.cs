@@ -15,6 +15,7 @@ using Microsoft.Extensions.Hosting;
 using Fdw.Configuration;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Descriptions;
 using Fdw.Services.SecretManagers.Commands;
 using Fdw.Services.SecretManagers.Logging;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -50,24 +51,6 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
     /// </summary>
     public static string ConfigurationConnection => PlatformConnection.Name;
 
-    /// <summary>
-    /// The connection this domain's identity rows live in. The host must set it; there is no default.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately without an initializer, unlike <see cref="ConfigurationConnection"/>. That one may
-    /// default because <c>PlatformConfiguration</c> is declared in <c>configurationSchema.json</c> and
-    /// is therefore known before any row is read. An identity store is a row INSIDE that store, so a
-    /// default here would name a store the application merely hopes exists — the absence the
-    /// no-fallbacks rule exists to catch, rather than the ConfigurationConnection case it resembles.
-    /// Unlike the other domains carrying this property, it is NOT proven in this collection's
-    /// Registration phase. Nothing this collection registers reads it: the only readers are the
-    /// credential handlers in the optional <c>ReferenceSecretManagers.MsSql</c> package, and a host
-    /// registering secret managers without that package has no operational store to name. Demanding
-    /// one here would fail hosts that are entirely correct. Those handlers return results, so each
-    /// guards at its own read.
-    /// </remarks>
-    public static string? OperationalConnection { get; set; }
-
     // Configure(), Register() and Initialize() are source-generated
 
     /// <summary>
@@ -81,28 +64,53 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static SecretManagerTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<ISecretManagerConfigurationProvider>();
+
+        // The secret manager provider writes each secret manager's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
+        // without the Descriptions service type is refused with a coded message, never given a provider that fails on its first save. Checked once at Initialize, after every registration.
+        Requires<IDescriptionWriter>(SecretManagerDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
+
         var collectOptions = RegisterFunc;
 
         var providerService = typeof(ISecretManagerProvider).ToString();
+
+        // The secret manager list is searched by the descriptions in its one query (FDW-8147): a store that holds the secret manager table and declares no descriptions is
+        // refused here, not at the first list. The collection's own initialization runs first.
+        var initializeOptions = InitializationFunc;
+        Initialization((host, loggerFactory) =>
+        {
+            var initialized = initializeOptions(host, loggerFactory);
+            if (!initialized.HasSucceeded(out _))
+                return initialized;
+
+            var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "SecretManager");
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
+        });
 
         Registration((builder, loggerFactory) =>
         {
             var log = loggerFactory?.CreateLogger<SecretManagerTypes>() ?? NullLogger<SecretManagerTypes>.Instance;
 
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
             // SecretManager configuration, registered once for the domain here rather
             // than by every caller that needs it.
 
-            builder.Services.AddSingleton<ISecretManagerConfigurationProvider, SecretManagerConfigurationProvider>(sp => new SecretManagerConfigurationProvider(sp.GetRequiredService<ILogger<SecretManagerConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), SecretManagerTypes.ConfigurationConnection, "sec", "SecretManager"));
+            builder.Services.TryAddSingleton<SecretManagerConfigurationProvider>(sp => new SecretManagerConfigurationProvider(sp.GetRequiredService<ILogger<SecretManagerConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), SecretManagerTypes.ConfigurationConnection, "sec", "SecretManager", sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionQueries>()));
+            builder.Services.AddSingleton<ISecretManagerConfigurationProvider>(sp => sp.GetRequiredService<SecretManagerConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<ISecretManagerImplementationConfiguration>>(
                 sp => sp.GetRequiredService<ISecretManagerConfigurationProvider>());
+            // The secret manager list reads every manager its search selects through the provider's one query (FDW-8147). The provider's interface cannot
+            // carry this contract: the data abstractions that declare it reference the secret manager abstractions.
+            builder.Services.TryAddSingleton<IDomainMemberPageProvider<ISecretManagerImplementationConfiguration>>(
+                sp => sp.GetRequiredService<SecretManagerConfigurationProvider>());
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(SecretManagerTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(SecretManagerTypes), providerService);
+            ServiceTypeLog<SecretManagerTypes>.DomainOptionsCollected(log, nameof(SecretManagerTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<SecretManagerTypes>.DomainProviderDeclared(log, nameof(SecretManagerTypes), providerService);
 
             // Published under the closed generic as well as the domain interface. SecretManagerProvider
             // is both, but a consumer resolving IDomainServiceProvider<ISecretManager, …> — which is
@@ -115,24 +123,29 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
             {
                 var provider = new SecretManagerProvider(
                     sp.GetService<ILoggerFactory>()?.CreateLogger<SecretManagerProvider>()
-                    ?? NullLogger<SecretManagerProvider>.Instance);
+                    ?? NullLogger<SecretManagerProvider>.Instance,
+                    // Absent where no configuration gateway is registered; a secret manager that states a slot placeholder is then refused (FDW-8433).
+                    sp.GetService<ISlotValues>());
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<SecretManagerTypes>()
                     ?? NullLogger<SecretManagerTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(SecretManagerTypes), provider.GetType().Name);
+                ServiceTypeLog<SecretManagerTypes>.DomainProviderConstructing(stLogger, nameof(SecretManagerTypes), provider.GetType().Name);
                 try
                 {
                     if (sp.GetService<ISecretManagerConfigurationProvider>() is { } cfgProvider)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(SecretManagerTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(SecretManagerTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            ServiceTypeLog<SecretManagerTypes>.DomainConfigurationSourceRejected(stLogger, nameof(SecretManagerTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<SecretManagerTypes>.DomainConfigurationSourceAttached(stLogger, nameof(SecretManagerTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<SecretManagerTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(SecretManagerTypes),
                             provider.GetType().Name,
@@ -141,18 +154,18 @@ public partial class SecretManagerTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(SecretManagerTypes));
+                    ServiceTypeLog<SecretManagerTypes>.FactoryRegistrationException(stLogger, ex, nameof(SecretManagerTypes));
                     throw;
                 }
                 return provider;
             });
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(SecretManagerTypes), providerService);
+                ServiceTypeLog<SecretManagerTypes>.DomainRegisteredWithNoOptions(log, nameof(SecretManagerTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(SecretManagerTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<SecretManagerTypes>.DomainRegistered(log, nameof(SecretManagerTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

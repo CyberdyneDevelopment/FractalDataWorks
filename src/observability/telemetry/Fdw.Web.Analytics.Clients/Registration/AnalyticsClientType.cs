@@ -29,7 +29,7 @@ public sealed class AnalyticsClientType : ApiClientTypeBase<AnalyticsApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -41,7 +41,7 @@ public sealed class AnalyticsClientType : ApiClientTypeBase<AnalyticsApiClient>
             });
 
             builder.Services.TryAddSingleton<IAnalyticsService, AnalyticsService>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

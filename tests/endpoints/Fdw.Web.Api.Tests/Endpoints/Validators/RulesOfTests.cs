@@ -1,3 +1,4 @@
+using Fdw.Results;
 using Fdw.Validation.FastEndpoints;
 
 namespace Fdw.Web.Api.Tests.Endpoints.Validators;
@@ -21,4 +22,10 @@ public sealed class RulesOfTests
     public void AConfigurationClassThatDeclaresNoValidatorIsAFailure() =>
         new Sut().Validate(new Request { Name = "x" }).Errors
             .ShouldContain(e => e.PropertyName == nameof(UndeclaredConfiguration));
+
+    [Fact]
+    public void ThatFailureCarriesTheWholeResult() =>
+        new Sut().Validate(new Request { Name = "x" }).Errors
+            .Single(e => e.PropertyName == nameof(UndeclaredConfiguration)).CustomState
+            .ShouldBeOfType<Result>().IsFailure.ShouldBeTrue();
 }

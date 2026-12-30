@@ -29,26 +29,24 @@ public sealed class SearchSymbolsTranslator : RoslynCommandTranslatorBase<Search
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<SymbolInfoResult>>>> Translate(
+    [ReturnsResultCodes(21009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<SymbolInfoResult>>>> Translate(
         SearchSymbolsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.Pattern))
         {
-            SearchSymbolsTranslatorLog.PatternRequired(Logger);
-            return GenericResult<QueryResult<IReadOnlyList<SymbolInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("PatternRequired"));
+            return Failure.From(RoslynResultCodes.ByName("PatternRequired"), Logger);
         }
 
-        SearchSymbolsTranslatorLog.Searching(Logger, command.Pattern, command.MaxResults);
+        SearchSymbolsTranslatorLog<RoslynCommandTranslatorBase>.Searching(Logger, command.Pattern, command.MaxResults);
 
         var matches = new List<SymbolInfoResult>();
 
         foreach (var project in solution.Projects)
         {
-            if (cancellationToken.IsCancellationRequested)
-                break;
+            cancellationToken.ThrowIfCancellationRequested();
 
             var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
             if (compilation is null)
@@ -81,8 +79,8 @@ public sealed class SearchSymbolsTranslator : RoslynCommandTranslatorBase<Search
             $"Found {matches.Count} symbols matching '{command.Pattern}'",
             matches);
 
-        SearchSymbolsTranslatorLog.Found(Logger, command.Pattern, matches.Count);
+        SearchSymbolsTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, command.Pattern, matches.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<SymbolInfoResult>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<SymbolInfoResult>>>.Succeeded(result);
     }
 }

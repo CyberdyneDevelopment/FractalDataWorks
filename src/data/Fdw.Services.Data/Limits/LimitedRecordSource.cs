@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.RowSources.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -32,7 +33,7 @@ internal sealed class LimitedRecordSource : IRecordSource<DataRecord>
     private readonly ConnectionLimitLease _lease;
     private readonly CancellationTokenSource? _timeout;
     private readonly int _timeoutSeconds;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataGatewayService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="LimitedRecordSource"/> class.</summary>
     /// <param name="inner">The connection's cursor.</param>
@@ -45,20 +46,20 @@ internal sealed class LimitedRecordSource : IRecordSource<DataRecord>
         ConnectionLimitLease lease,
         CancellationTokenSource? timeout,
         int timeoutSeconds,
-        ILogger logger)
+        ILogger<DataGatewayService> logger)
     {
-        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
-        _lease = lease ?? throw new ArgumentNullException(nameof(lease));
+        _inner = inner;
+        _lease = lease;
         _timeout = timeout;
         _timeoutSeconds = timeoutSeconds;
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _logger = logger;
     }
 
     /// <inheritdoc />
     public RecordSchema Schema => _inner.Schema;
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read()
+    public IEnumerable<Result<DataRecord>> Read()
     {
         foreach (var record in ReadSynchronously(_inner))
         {
@@ -76,11 +77,11 @@ internal sealed class LimitedRecordSource : IRecordSource<DataRecord>
     /// The inner source's synchronous sequence. The only Read overload that takes a token is the async one, so the
     /// synchronous path checks <c>_timeout</c> between records instead (FDW-3578).
     /// </summary>
-    private static IEnumerable<IGenericResult<DataRecord>> ReadSynchronously(IRecordSource<DataRecord> source) =>
+    private static IEnumerable<Result<DataRecord>> ReadSynchronously(IRecordSource<DataRecord> source) =>
         source.Read();
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read(
+    public async IAsyncEnumerable<Result<DataRecord>> Read(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         using var linked = _timeout is null
@@ -113,7 +114,7 @@ internal sealed class LimitedRecordSource : IRecordSource<DataRecord>
                 yield break;
             }
 
-            yield return enumerator.Current;
+            yield return QueryTimeLimit.Judge(enumerator.Current, _timeout, _timeoutSeconds, _logger, cancellationToken);
         }
     }
 
@@ -133,7 +134,7 @@ internal sealed class LimitedRecordSource : IRecordSource<DataRecord>
         _lease.Dispose();
     }
 
-    private IGenericResult<DataRecord> TimedOut()
-        => GenericResult<DataRecord>.Failure(
-            ConnectionLimitLog.QueryTimeoutExceeded(_logger, Guid.Empty, _timeoutSeconds));
+    [ReturnsResultCodes(111000)]
+    private Result<DataRecord> TimedOut()
+        => Failure.From(ConnectionLimitLog<DataGatewayService>.QueryTimeoutExceeded(_logger, Guid.Empty, _timeoutSeconds));
 }

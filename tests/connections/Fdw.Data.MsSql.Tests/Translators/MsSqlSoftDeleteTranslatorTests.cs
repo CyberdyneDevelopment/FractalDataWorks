@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.SoftDeletes;
+using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -14,11 +16,32 @@ public sealed class MsSqlSoftDeleteTranslatorTests
 
     private static readonly TestContainers.Column[] Columns = TestContainers.Columns("Code", "Status", "IsDeleted", "DeletedAt");
 
-    private async Task<Fdw.Results.IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Run(SoftDeleteOptions options)
+    private static Microsoft.Data.SqlClient.SqlCommand Command(Fdw.Results.Result<Microsoft.Data.SqlClient.SqlCommand> result)
+    {
+        Assert.True(result.HasSucceeded(out var command));
+        return Assert.IsType<Microsoft.Data.SqlClient.SqlCommand>(command);
+    }
+
+    private async Task<Fdw.Results.Result<Microsoft.Data.SqlClient.SqlCommand>> Run(SoftDeleteOptions options)
     {
         var container = TestContainers.Table("Customers", Columns);
-        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, TestContext.Current.CancellationToken);
+        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
     }
+
+    // The current row of one member that is not deleted, as a configuration delete selects it.
+    private static FilterExpression MemberIsCurrent(string code) => new()
+    {
+        Root = new FilterGroup
+        {
+            Operator = LogicalOperator.And,
+            Nodes =
+            [
+                new FilterCondition { PropertyName = "Code", Operator = FilterOperators.ByName("Equal"), Value = code },
+                new FilterCondition { PropertyName = "IsCurrent", Operator = FilterOperators.ByName("Equal"), Value = true },
+                new FilterCondition { PropertyName = "IsDeleted", Operator = FilterOperators.ByName("Equal"), Value = false },
+            ],
+        },
+    };
 
     [Fact]
     public async Task MarkerMatchesFlagsRatherThanDeletes()
@@ -32,14 +55,14 @@ public sealed class MsSqlSoftDeleteTranslatorTests
 
         var result = await Run(options);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldNotContain("DELETE FROM");
         sql.ShouldContain("UPDATE t SET t.[IsDeleted] = @fdw_sd_flag, t.[DeletedAt] = SYSDATETIMEOFFSET()");
         sql.ShouldContain("t.[Status] = @fdw_sd_marker");
         sql.ShouldContain("(t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag)");
-        result.Value.Parameters["@fdw_sd_marker"].Value.ShouldBe("gone");
-        result.Value.Parameters["@fdw_sd_flag"].Value.ShouldBe(true);
+        resultValue.Parameters["@fdw_sd_marker"].Value.ShouldBe("gone");
+        resultValue.Parameters["@fdw_sd_flag"].Value.ShouldBe(true);
     }
 
     [Fact]
@@ -49,13 +72,75 @@ public sealed class MsSqlSoftDeleteTranslatorTests
 
         var result = await Run(options);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldNotContain("DELETE FROM");
         sql.ShouldContain("UPDATE t SET t.[IsDeleted] = @fdw_sd_flag, t.[DeletedAt] = SYSDATETIMEOFFSET()");
         sql.ShouldNotContain("@fdw_sd_marker");
         sql.ShouldNotContain("OPENJSON");
         sql.ShouldContain("(t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag)");
+    }
+
+    [Fact]
+    public async Task KeyMatchesForcesTheUpdateToSeek()
+    {
+        var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.KeyMatches) { DeletedAtColumn = "DeletedAt", FlagValue = true };
+
+        var result = await Run(options);
+
+        Assert.True(result.IsSuccess);
+        Assert.Contains(" AS t WITH (FORCESEEK) WHERE ", Command(result).CommandText, System.StringComparison.Ordinal);
+        Assert.Contains("(t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag)", Command(result).CommandText, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task KeyMatchesLeavesOnlyTheKeyOpenToTheSeek()
+    {
+        var command = new DeleteCommand
+        {
+            Filter = MemberIsCurrent("M1"),
+            SoftDelete = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.KeyMatches) { FlagValue = true },
+        };
+
+        var result = await _sut.Translate(
+            command, TestContainers.Table("Customers", TestContainers.Columns("Code", "IsCurrent", "IsDeleted")).Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var sql).ShouldBeTrue(result.CurrentMessage);
+        sql!.CommandText.ShouldEndWith(
+            " AS t WITH (FORCESEEK) WHERE [t].[Code] = @p0 AND CASE WHEN [t].[IsCurrent] = 1 AND [t].[IsDeleted] = 0 AND (t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag) THEN 1 ELSE 0 END = 1;");
+        sql.Parameters["@p0"].Value.ShouldBe("M1");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Concurrency")]
+    public async Task FilterMatchesKeepsTheFilterAsItIs()
+    {
+        var command = new DeleteCommand
+        {
+            Filter = MemberIsCurrent("M1"),
+            SoftDelete = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true },
+        };
+
+        var result = await _sut.Translate(
+            command, TestContainers.Table("Customers", TestContainers.Columns("Code", "IsCurrent", "IsDeleted")).Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var sql).ShouldBeTrue(result.CurrentMessage);
+        sql!.CommandText.ShouldEndWith(
+            " AS t WHERE (([t].[Code] = @p0 AND [t].[IsCurrent] = 1 AND [t].[IsDeleted] = 0)) AND (t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag);");
+    }
+
+    [Fact]
+    public async Task FilterMatchesLeavesThePlanToTheOptimizer()
+    {
+        var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true };
+
+        var result = await Run(options);
+
+        Assert.True(result.IsSuccess);
+        Assert.DoesNotContain("FORCESEEK", Command(result).CommandText, System.StringComparison.Ordinal);
     }
 
     [Fact]
@@ -65,9 +150,9 @@ public sealed class MsSqlSoftDeleteTranslatorTests
 
         var result = await Run(options);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters["@fdw_sd_flag"].Value.ShouldBe(false);
-        result.Value.CommandText.ShouldContain("(t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters["@fdw_sd_flag"].Value.ShouldBe(false);
+        resultValue.CommandText.ShouldContain("(t.[IsDeleted] IS NULL OR t.[IsDeleted] <> @fdw_sd_flag)");
     }
 
     [Fact]
@@ -85,8 +170,8 @@ public sealed class MsSqlSoftDeleteTranslatorTests
 
         var result = await Run(options);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("OPENJSON(@fdw_rows)");
         sql.ShouldContain("NOT EXISTS (SELECT 1 FROM #fdw_");
         sql.ShouldNotContain("DELETE FROM");
@@ -104,8 +189,8 @@ public sealed class MsSqlSoftDeleteTranslatorTests
 
         var result = await Run(options);
 
-        result.IsSuccess.ShouldBeFalse();
-        result.Code!.Name.ShouldBe("InvalidSoftDeleteOptions");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22084");
     }
 
     [Fact]
@@ -119,8 +204,63 @@ public sealed class MsSqlSoftDeleteTranslatorTests
 
         var result = await Run(options);
 
-        result.IsSuccess.ShouldBeFalse();
-        result.Code!.Name.ShouldBe("InvalidSoftDeleteOptions");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22096");
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("NoSuchFlag");
+    }
+
+    // FDW-6952: each reason SQL Server refuses a soft delete answers its own code; before, every reason was the text of MSSQL-21007.
+    [Fact]
+    public async Task AComputedSoftDeleteColumnAnswersItsOwnCode()
+    {
+        var container = TestContainers.Table(
+            "Customers", new TestContainers.Column("Code"), new TestContainers.Column("IsDeleted"), new TestContainers.Column("DeletedAt", IsComputed: true));
+        var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { DeletedAtColumn = "DeletedAt", FlagValue = true };
+
+        var result = await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22097");
+    }
+
+    [Fact]
+    public async Task AnIdentityFlagColumnAnswersItsOwnCode()
+    {
+        var container = TestContainers.Table("Customers", new TestContainers.Column("Code"), new TestContainers.Column("IsDeleted", IsIdentity: true));
+        var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true };
+
+        var result = await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22098");
+    }
+
+    [Fact]
+    public async Task AFlagColumnNameThatIsNotSafeToQuoteAnswersItsOwnCode()
+    {
+        var container = TestContainers.Table("Customers", TestContainers.Columns("Code", "Is Deleted"));
+        var options = new SoftDeleteOptions("Is Deleted", SoftDeleteModes.FilterMatches) { FlagValue = true };
+
+        var result = await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22101");
+    }
+
+    [Fact]
+    public async Task ASourceKeyRowWithNoValueForAKeyColumnAnswersTheRowStagingCode()
+    {
+        var keys = new List<IReadOnlyDictionary<string, object?>> { new Dictionary<string, object?> { ["Status"] = "A" } };
+        var options = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.AbsentFromSource)
+        {
+            AbsentFromSource = new AbsentKeySet(["Code"], keys),
+            FlagValue = true,
+        };
+
+        var result = await Run(options);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("MSSQL-21040");
     }
 
     [Fact]
@@ -128,13 +268,13 @@ public sealed class MsSqlSoftDeleteTranslatorTests
     {
         var container = TestContainers.Table("Customers", Columns);
 
-        var refused = await _sut.Translate(new DeleteCommand(), container.Object, TestContext.Current.CancellationToken);
-        var result = await _sut.Translate(new DeleteCommand { AllRows = true }, container.Object, TestContext.Current.CancellationToken);
+        var refused = await _sut.Translate(new DeleteCommand(), container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(new DeleteCommand { AllRows = true }, container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        refused.IsSuccess.ShouldBeFalse();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldStartWith("DELETE FROM");
-        result.Value.CommandText.ShouldNotContain("WHERE");
+        refused.HasSucceeded(out _).ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldStartWith("DELETE FROM");
+        resultValue.CommandText.ShouldNotContain("WHERE");
     }
 
     [Fact]
@@ -144,7 +284,7 @@ public sealed class MsSqlSoftDeleteTranslatorTests
         var container = TestContainers.Table("Customers", Columns);
         var command = new DeleteCommand { SoftDelete = new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true } };
 
-        var result = await _sut.Translate(command, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.CurrentMessage?.ShouldNotContain("AllRows()");
     }

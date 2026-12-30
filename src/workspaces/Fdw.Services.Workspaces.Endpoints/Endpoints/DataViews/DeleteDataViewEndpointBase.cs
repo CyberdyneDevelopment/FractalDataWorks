@@ -22,14 +22,14 @@ public abstract class DeleteDataViewEndpointBase : CrudDeleteEndpointBase<DataVi
     private readonly IDataSetVariationConfigurationProvider _variations;
     private readonly IAuthenticationContextAccessor _authContext;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="DeleteDataViewEndpointBase"/> class.</summary>
     protected DeleteDataViewEndpointBase(
         ILogger<DeleteDataViewEndpointBase> logger,
         IDataSetVariationConfigurationProvider variations,
         IAuthenticationContextAccessor authContext) : base(logger)
     {
-        _variations = variations ?? throw new ArgumentNullException(nameof(variations));
-        _authContext = authContext ?? throw new ArgumentNullException(nameof(authContext));
+        _variations = variations;
+        _authContext = authContext;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -39,12 +39,14 @@ public abstract class DeleteDataViewEndpointBase : CrudDeleteEndpointBase<DataVi
     protected override string GetResourceIdentifier(DataViewNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(DataViewNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(DataViewNameRequest request, CancellationToken ct)
     {
         var found = await DataViewStore.Find(_variations, request.Name, ct).ConfigureAwait(false);
-        return found.IsFailure
-            ? found.ToNewResult<bool>()
-            : GenericResult<bool>.Success(found.Value is not null);
+        return !found.HasSucceeded(out var foundValue)
+            ? found.PassUp<bool>()
+            : Result<bool>.Succeeded(foundValue is not null);
     }
 
     /// <summary>Says whether the caller may delete the view (FDW-2328).</summary>
@@ -55,33 +57,33 @@ public abstract class DeleteDataViewEndpointBase : CrudDeleteEndpointBase<DataVi
     /// The framework's answer is the person who saved the view. Who else may is policy, so it is a rule a developer replaces by overriding
     /// this: the reference API also lets a holder of the right at the view's scope or above delete it, through <c>IScopeAuthority</c>.
     /// </remarks>
-    protected virtual Task<IGenericResult> MayChange(IDataSetVariationImplementationConfiguration view, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> MayChange(IDataSetVariationImplementationConfiguration view, CancellationToken cancellationToken)
         => Task.FromResult(DataViewStore.OwnedByCaller(_authContext, view, Logger));
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(DataViewNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(DataViewNameRequest request, CancellationToken ct)
     {
         var found = await DataViewStore.Find(_variations, request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found;
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp();
 
         // The base already established existence, so a null here is an inconsistency, not a 404.
-        if (found.Value is not { } view)
+        if (foundValue is not { } view)
         {
-            return GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
-                ResultDetails.Create("name", request.Name));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", request.Name));
         }
 
         var owned = await MayChange(view, ct).ConfigureAwait(false);
-        if (owned.IsFailure) return owned;
+        if (!owned.IsSuccess) return owned;
 
         var dependent = await DataViewStore.FirstDependent(_variations, view.Id, ct).ConfigureAwait(false);
-        if (dependent.IsFailure) return dependent;
-        if (dependent.Value is { } child)
+        if (!dependent.HasSucceeded(out var dependentValue)) return dependent.PassUp();
+        if (dependentValue is { } child)
         {
-            return GenericResult.Failure(
-                WorkspacesResultCodes.ByName("DataViewHasDependents"), Logger,
-                ResultDetails.Create("name", view.Name, "reason", $"the view '{child}' is built on it"));
+            return Failure.From(WorkspacesResultCodes.ByName("DataViewHasDependents"), Logger, ResultDetails.Create("name", view.Name, "reason", $"the view '{child}' is built on it"));
         }
 
         return await _variations.Delete(view.Id, ct).ConfigureAwait(false);

@@ -1,4 +1,5 @@
 using Fdw.Collections;
+using Fdw.Services.Abstractions;
 
 namespace Fdw.Services.Tags.Abstractions;
 
@@ -14,14 +15,14 @@ public abstract class TaggableKindBase : TypeOptionBase<TaggableKindBase>, ITagg
     /// <param name="pathName">The schema of the link table.</param>
     /// <param name="containerName">The link table.</param>
     /// <param name="thingIdColumn">The link table column that holds the thing's Id.</param>
-    /// <param name="workspaceResourceKind">The workspace resource kind of the thing, or an empty string for a tenant-wide thing.</param>
-    protected TaggableKindBase(string name, string pathName, string containerName, string thingIdColumn, string workspaceResourceKind)
+    /// <param name="workspaceItemType">The workspace item type of the thing, or an empty string for a tenant-wide thing.</param>
+    protected TaggableKindBase(string name, string pathName, string containerName, string thingIdColumn, string workspaceItemType)
         : base(name)
     {
         PathName = pathName;
         ContainerName = containerName;
         ThingIdColumn = thingIdColumn;
-        WorkspaceResourceKind = workspaceResourceKind;
+        WorkspaceItemType = workspaceItemType;
     }
 
     /// <inheritdoc />
@@ -34,5 +35,9 @@ public abstract class TaggableKindBase : TypeOptionBase<TaggableKindBase>, ITagg
     public string ThingIdColumn { get; }
 
     /// <inheritdoc />
-    public string WorkspaceResourceKind { get; }
+    public string WorkspaceItemType { get; }
+
+    /// <inheritdoc />
+    /// <remarks>Required of every option: an option that states none does not compile, so none is left unchecked by accident.</remarks>
+    public abstract Citation Cites { get; }
 }

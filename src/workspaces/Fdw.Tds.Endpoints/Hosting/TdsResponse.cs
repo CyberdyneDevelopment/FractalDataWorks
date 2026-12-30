@@ -18,7 +18,6 @@ public sealed class TdsResponse
 {
     private readonly TdsMessageWriter _writer;
     private readonly int _flushThreshold;
-    private readonly CancellationToken _connectionToken;
 
     /// <summary>Initializes a new instance of the <see cref="TdsResponse"/> class.</summary>
     /// <param name="writer">The connection's message writer.</param>
@@ -26,9 +25,9 @@ public sealed class TdsResponse
     /// <param name="connectionToken">The connection's token, which writes honour.</param>
     public TdsResponse(TdsMessageWriter writer, int flushThreshold, CancellationToken connectionToken)
     {
-        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+        _writer = writer;
         _flushThreshold = flushThreshold;
-        _connectionToken = connectionToken;
+        ConnectionToken = connectionToken;
         Payload = new TdsPayloadWriter(flushThreshold + writer.PacketSize);
     }
 
@@ -38,29 +37,36 @@ public sealed class TdsResponse
     /// <summary>Gets a value indicating whether part of the response has already been sent.</summary>
     public bool Started { get; private set; }
 
+    /// <summary>Gets the token of the connection, which every send of this response takes.</summary>
+    public CancellationToken ConnectionToken { get; }
+
     /// <summary>Sends the whole packets the buffered tokens fill, once there are enough of them.</summary>
+    /// <param name="cancellationToken">Cancels the send; pass <see cref="ConnectionToken"/>, a part sent in half breaks the stream.</param>
     /// <returns>Success, or the transport failure.</returns>
-    public async Task<IGenericResult> Flush()
+    [ReturnsResultCodes(70000, 90002, 91010)]
+    public async Task<Result> Flush(CancellationToken cancellationToken = default)
     {
         if (Payload.Length < _flushThreshold)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
-        var sent = await _writer.WritePart(TdsPacketTypes.TabularResult, Payload.Written, endOfMessage: false, _connectionToken).ConfigureAwait(false);
-        if (sent.IsFailure)
-            return sent;
+        var sent = await _writer.WritePart(TdsPacketTypes.TabularResult, Payload.Written, endOfMessage: false, cancellationToken).ConfigureAwait(false);
+        if (!sent.HasSucceeded(out var sentValue))
+            return sent.PassUp();
 
-        Payload.Discard(sent.Value);
+        Payload.Discard(sentValue);
         Started = true;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Sends everything still buffered and ends the message.</summary>
+    /// <param name="cancellationToken">Cancels the send; pass <see cref="ConnectionToken"/>, a part sent in half breaks the stream.</param>
     /// <returns>Success, or the transport failure.</returns>
-    public async Task<IGenericResult> Complete()
+    [ReturnsResultCodes(70000, 90002, 91010)]
+    public async Task<Result> Complete(CancellationToken cancellationToken = default)
     {
-        var sent = await _writer.WritePart(TdsPacketTypes.TabularResult, Payload.Written, endOfMessage: true, _connectionToken).ConfigureAwait(false);
+        var sent = await _writer.WritePart(TdsPacketTypes.TabularResult, Payload.Written, endOfMessage: true, cancellationToken).ConfigureAwait(false);
         Payload.Clear();
         Started = false;
-        return sent.IsFailure ? sent : GenericResult.Success();
+        return !sent.HasSucceeded(out _) ? sent.PassUp() : Result.Succeeded();
     }
 }

@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.Logging;
 using Fdw.Web.RestEndpoints.Models;
@@ -46,18 +48,20 @@ public sealed class DataQueryStream
     private readonly int _skip;
     private readonly int _batchSize;
     private readonly int _rowCap;
-    private readonly IGenericResult<QueryFilterNode?> _scoped;
-    private readonly ILogger _logger;
+    private readonly Result<QueryFilterNode?> _scoped;
+    private readonly ILogger<DataQueryStream> _logger;
     private readonly CancellationToken _cancellationToken;
 
     private DataQueryPage? _first;
+    private string _answerName;
 
     private DataQueryStream(
         DataSetQuery query, IDataSetImplementationConfiguration dataSet, DataQueryRequest request, List<QuerySort> order,
-        int batchSize, int rowCap, IGenericResult<QueryFilterNode?> scoped, ILogger logger, CancellationToken cancellationToken)
+        int batchSize, int rowCap, Result<QueryFilterNode?> scoped, ILogger<DataQueryStream> logger, CancellationToken cancellationToken)
     {
         _query = query;
         _dataSet = dataSet;
+        _answerName = dataSet.Name;
         _filter = request.Filter;
         _skip = request.Skip;
         _order = order;
@@ -69,13 +73,17 @@ public sealed class DataQueryStream
     }
 
     /// <summary>Gets the name of the data set read.</summary>
-    public string DataSetName => _dataSet.Name;
+    public string DataSetName => _answerName;
+
+    /// <summary>Sets the name the response is written under, which is the name the caller reached the data set by when that is not the data set's own (FDW-5446).</summary>
+    /// <param name="name">The name to answer under.</param>
+    internal void AnswerAs(string name) => _answerName = name;
 
     /// <summary>Gets the columns every row carries.</summary>
     public IReadOnlyList<DataQueryColumnDto> Columns { get; private set; } = [];
 
-    /// <summary>Gets the failed batch's result when the rows ended in a <see cref="DataQueryStreamException"/>, or null while they have not.</summary>
-    public IGenericResult? Failure { get; private set; }
+    /// <summary>Gets the failed batch's result when the rows ended in a <see cref="DataQueryStreamException"/>, or a success while they have not.</summary>
+    public Result Failure { get; private set; } = Result.Succeeded();
 
     /// <summary>Gets how many rows have been handed to the response so far; once the rows are written, how many it carries.</summary>
     public int RowCount { get; private set; }
@@ -87,7 +95,7 @@ public sealed class DataQueryStream
     public bool Complete { get; private set; }
 
     /// <summary>Gets the rows, each holding only the columns in <see cref="Columns"/>, read a batch at a time as they are enumerated.</summary>
-    public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Rows => Read();
+    public IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Rows => Read(_cancellationToken);
 
     /// <summary>Finds the stream's own failure in what was thrown while its rows were written.</summary>
     /// <param name="exception">What the writer of the response caught.</param>
@@ -95,12 +103,11 @@ public sealed class DataQueryStream
     /// <remarks>The serializer may carry an exception from the rows as the inner one of its own.</remarks>
     public static DataQueryStreamException? CausedBy(Exception exception)
     {
-        ArgumentNullException.ThrowIfNull(exception);
-
         return exception as DataQueryStreamException is { } direct ? direct : exception.InnerException as DataQueryStreamException;
     }
 
     /// <summary>Opens the stream by reading its first batch, or refuses a query that cannot be read whole.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="query">The read every batch goes through.</param>
     /// <param name="dataSet">The data set, already resolved as the caller.</param>
     /// <param name="request">The caller's filter, sort and offset; its filter and paging are not changed.</param>
@@ -110,24 +117,21 @@ public sealed class DataQueryStream
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation; it also ends the rows when the client goes away.</param>
     /// <returns>The stream, or the refusal the caller is answered with.</returns>
-    public static async Task<IGenericResult<DataQueryStream>> Open(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(scope))]
+    public static async Task<Result<DataQueryStream>> Open<TOwner>(
         DataSetQuery query,
         IDataSetImplementationConfiguration dataSet,
         DataQueryRequest request,
         int batchSize,
         int rowCap,
-        Func<CancellationToken, Task<IGenericResult<QueryFilterNode?>>> scope,
-        ILogger logger,
+        Func<CancellationToken, Task<Result<QueryFilterNode?>>> scope,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(dataSet);
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(logger);
-
         var scoped = await scope(cancellationToken).ConfigureAwait(false);
-        if (scoped.IsFailure) return scoped.ToNewResult<DataQueryStream>();
+        if (!scoped.HasSucceeded(out _)) return scoped.PassUp<DataQueryStream>();
 
         // Why the batch is every row when the data set declares no key: batches are cut by offset, which only reads each row
         // once when an order identifies it. Without one the single query is the only read that cannot repeat or drop a row,
@@ -135,14 +139,14 @@ public sealed class DataQueryStream
         var keys = KeyFields(dataSet);
         var batch = keys.Count == 0 ? PaginatedListRequest.NoLimitTake : batchSize;
 
-        var stream = new DataQueryStream(query, dataSet, request, Order(request, keys), batch, rowCap, scoped, logger, cancellationToken);
-        var first = await stream.ReadFirst().ConfigureAwait(false);
-        if (first.IsFailure) return first.ToNewResult<DataQueryStream>();
+        var stream = new DataQueryStream(query, dataSet, request, Order(request, keys), batch, rowCap, scoped, logger.ForOwner<DataQueryStream>(), cancellationToken);
+        var first = await stream.ReadFirst(cancellationToken).ConfigureAwait(false);
+        if (!first.HasSucceeded(out var firstValue)) return first.PassUp<DataQueryStream>();
 
-        stream._first = first.Value!;
-        stream.Columns = first.Value!.Columns;
-        EndpointLogger.DataQueryStreamOpened(logger, dataSet.Name, batch);
-        return GenericResult<DataQueryStream>.Success(stream);
+        stream._first = firstValue!;
+        stream.Columns = firstValue!.Columns;
+        EndpointLogger<TOwner>.DataQueryStreamOpened(logger, dataSet.Name, batch);
+        return Result<DataQueryStream>.Succeeded(stream);
     }
 
     /// <summary>The data set's key fields, in ordinal order: what identifies a row, and so what batches can be cut by.</summary>
@@ -165,26 +169,30 @@ public sealed class DataQueryStream
         return order;
     }
 
-    private async Task<IGenericResult<DataQueryPage>> ReadFirst()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataQueryPage>> ReadFirst(CancellationToken cancellationToken)
     {
-        var first = await Batch(_skip, _batchSize).ConfigureAwait(false);
-        if (first.IsFailure || first.Value is not { InMemory: true, HasMoreRows: true })
+        var first = await Batch(_skip, _batchSize, cancellationToken).ConfigureAwait(false);
+        if (!first.HasSucceeded(out var firstValue) || firstValue is not { InMemory: true, HasMoreRows: true })
             return first;
 
         // Already held in memory, up to the row cap: what is left is one read of the cap, not a read of the cap per batch.
-        return await Batch(_skip, _rowCap).ConfigureAwait(false);
+        return await Batch(_skip, _rowCap, cancellationToken).ConfigureAwait(false);
     }
 
-    private Task<IGenericResult<DataQueryPage>> Batch(int skip, int take)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<DataQueryPage>> Batch(int skip, int take, CancellationToken cancellationToken)
         => _query.Run(
             _dataSet,
             new DataQueryRequest { DataSetName = _dataSet.Name, Filter = _filter, Sort = _order, Skip = skip, Take = take },
             take,
             _rowCap,
             _ => Task.FromResult(_scoped),
-            _cancellationToken);
+            cancellationToken);
 
-    private async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Read()
+    private async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var page = _first;
         var skip = _skip;
@@ -201,20 +209,20 @@ public sealed class DataQueryStream
                 break;
 
             skip += page.Rows.Count;
-            var next = await Batch(skip, _batchSize).ConfigureAwait(false);
-            if (next.IsFailure)
+            var next = await Batch(skip, _batchSize, cancellationToken).ConfigureAwait(false);
+            if (!next.HasSucceeded(out var nextValue))
             {
                 // Why thrown and not an early end of the rows: ending them closes the array, and the response would read as a
                 // whole one with a 200 on it. The exception tears through the serializer, leaving the JSON unfinished.
-                Failure = next;
-                EndpointLogger.DataQueryStreamFailed(_logger, _dataSet.Name, RowCount);
-                throw new DataQueryStreamException(_dataSet.Name, RowCount, next);
+                Failure = next.PassUp();
+                EndpointLogger<DataQueryStream>.DataQueryStreamFailed(_logger, _dataSet.Name, RowCount);
+                throw new DataQueryStreamException(_dataSet.Name, RowCount, next.PassUp());
             }
 
-            page = next.Value;
+            page = nextValue;
         }
 
         Complete = true;
-        EndpointLogger.DataQueryStreamCompleted(_logger, _dataSet.Name, RowCount);
+        EndpointLogger<DataQueryStream>.DataQueryStreamCompleted(_logger, _dataSet.Name, RowCount);
     }
 }

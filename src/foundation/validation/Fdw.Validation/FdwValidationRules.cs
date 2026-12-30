@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using FluentValidation;
 using Fdw.Collections;
-using Fdw.Conventions;
 
 namespace Fdw.Validation;
 
@@ -46,21 +45,6 @@ public static class FdwValidationRules
     }
 
     /// <summary>
-    /// Validates a cron expression: 5 or 6 space-separated parts with valid cron characters.
-    /// </summary>
-    /// <typeparam name="T">The type being validated.</typeparam>
-    /// <param name="rule">The rule builder.</param>
-    /// <returns>The rule builder for further chaining.</returns>
-    public static IRuleBuilderOptions<T, string> IsValidCronExpression<T>(
-        this IRuleBuilder<T, string> rule)
-    {
-        return rule
-            .NotEmpty()
-            .Must(BeValidCronExpression)
-            .WithMessage("Invalid cron expression format. Expected: minute hour dayOfMonth month dayOfWeek");
-    }
-
-    /// <summary>
     /// Validates that a GUID is not <see cref="Guid.Empty"/>.
     /// </summary>
     /// <typeparam name="T">The type being validated.</typeparam>
@@ -75,6 +59,19 @@ public static class FdwValidationRules
     }
 
     /// <summary>
+    /// Validates that a string holds no control character other than a line feed, a carriage return or a tab. It limits no length.
+    /// </summary>
+    /// <typeparam name="T">The type being validated.</typeparam>
+    /// <param name="rule">The rule builder.</param>
+    /// <returns>The rule builder for further chaining.</returns>
+    public static IRuleBuilderOptions<T, string> HasNoControlCharacters<T>(this IRuleBuilder<T, string> rule)
+    {
+        return rule
+            .Must(value => string.IsNullOrEmpty(value) || !ContainsControlCharacters(value))
+            .WithMessage("Value contains invalid control characters");
+    }
+
+    /// <summary>
     /// Validates a string is safe: no control characters, reasonable length.
     /// </summary>
     /// <typeparam name="T">The type being validated.</typeparam>
@@ -86,8 +83,7 @@ public static class FdwValidationRules
     {
         return rule
             .MaximumLength(maxLength)
-            .Must(value => string.IsNullOrEmpty(value) || !ContainsControlCharacters(value))
-            .WithMessage("Value contains invalid control characters");
+            .HasNoControlCharacters();
     }
 
     /// <summary>
@@ -192,47 +188,5 @@ public static class FdwValidationRules
         }
 
         return false;
-    }
-
-    private static bool BeValidCronExpression(string? cronExpression)
-    {
-        if (string.IsNullOrWhiteSpace(cronExpression))
-        {
-            return false;
-        }
-
-        var parts = cronExpression.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-
-        // Standard cron has 5 parts, Quartz-style has 6 (with seconds)
-        if (parts.Length is < 5 or > 6)
-        {
-            return false;
-        }
-
-        foreach (var part in parts)
-        {
-            if (!IsValidCronPart(part))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    [ConventionOverride(MaxCyclomaticComplexity = 15)]  // Cron validation — independent character checks
-    private static bool IsValidCronPart(string part)
-    {
-        foreach (var c in part)
-        {
-            if (!char.IsDigit(c) &&
-                c != '*' && c != '-' && c != '/' && c != ',' &&
-                c != 'L' && c != 'W' && c != '#' && c != '?')
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

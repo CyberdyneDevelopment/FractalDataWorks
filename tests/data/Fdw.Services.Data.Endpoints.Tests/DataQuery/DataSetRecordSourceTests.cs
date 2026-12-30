@@ -25,9 +25,9 @@ public sealed class DataSetRecordSourceTests
     public async Task EachRecordCarriesOnlyTheDeclaredFields()
     {
         var gateway = DataSetQueryTests.Gateway([DataSetQueryTests.Row(("Name", "Ada"), ("Salary", 100m), ("SSN", "123-45-6789"))]);
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
 
-        using var source = DataSetRecordSource.Open(query, DataSetQueryTests.People(), 10, 100, NullLogger.Instance).Value.ShouldNotBeNull();
+        using var source = DataSetRecordSource.Open(query, DataSetQueryTests.People(), 10, 100, NullLogger.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
         var records = await Records(source);
 
         source.Schema.Fields.Select(f => f.Name).ShouldBe(new[] { "Name", "Salary" });
@@ -42,12 +42,11 @@ public sealed class DataSetRecordSourceTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .SetupSequence(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-                [DataSetQueryTests.Row(("Name", "Ada")), DataSetQueryTests.Row(("Name", "Grace")), DataSetQueryTests.Row(("Name", "Edsger"))]))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([DataSetQueryTests.Row(("Name", "Edsger"))]));
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([DataSetQueryTests.Row(("Name", "Ada")), DataSetQueryTests.Row(("Name", "Grace")), DataSetQueryTests.Row(("Name", "Edsger"))]))
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([DataSetQueryTests.Row(("Name", "Edsger"))]));
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
 
-        using var source = DataSetRecordSource.Open(query, DataSetQueryTests.People(), 2, 100, NullLogger.Instance).Value.ShouldNotBeNull();
+        using var source = DataSetRecordSource.Open(query, DataSetQueryTests.People(), 2, 100, NullLogger.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
         var records = await Records(source);
 
         records.Count.ShouldBe(3);
@@ -66,7 +65,7 @@ public sealed class DataSetRecordSourceTests
         var keyless = DataSetQueryTests.People();
         foreach (var field in keyless.Fields)
             field.IsKey = false;
-        var query = new DataSetQuery(DataSetQueryTests.Provider(DataSetQueryTests.Gateway([])), NullLogger.Instance);
+        var query = new DataSetQuery(DataSetQueryTests.Provider(DataSetQueryTests.Gateway([])), NullLogger<DataSetQuery>.Instance);
 
         var opened = DataSetRecordSource.Open(query, keyless, 10, 100, NullLogger.Instance);
 
@@ -79,8 +78,8 @@ public sealed class DataSetRecordSourceTests
         var records = new List<DataRecord>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
-            record.IsSuccess.ShouldBeTrue();
-            records.Add(record.Value);
+            record.HasSucceeded(out var recordValue).ShouldBeTrue();
+            records.Add(recordValue);
         }
 
         return records;

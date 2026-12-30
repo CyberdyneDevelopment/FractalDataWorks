@@ -26,9 +26,9 @@ public sealed class FlowForEachBatchTests
         return context;
     }
 
-    private static ScriptedStep Step(string name, Func<FlowStepContext, Task<IGenericResult>> run) => new(name, run);
+    private static ScriptedStep Step(string name, Func<FlowStepContext, Task<Result>> run) => new(name, run);
 
-    private static Task<IGenericResult> Success() => Task.FromResult<IGenericResult>(GenericResult.Success());
+    private static Task<Result> Success() => Task.FromResult<Result>(Result.Succeeded());
 
     // The step that writes down what the round's variable holds.
     private static ScriptedStep Record(List<string> seen) => Step("record", context =>
@@ -104,7 +104,7 @@ public sealed class FlowForEachBatchTests
             order.Add($"start {mine}");
             await Task.Delay(15, TestContext.Current.CancellationToken);
             order.Add($"end {mine}");
-            return mine == 2 ? GenericResult.Failure(new GenericMessage("round two failed")) : GenericResult.Success();
+            return mine == 2 ? Failure.From(new GenericMessage("round two failed")) : Result.Succeeded();
         });
 
         var result = await new FlowForEach("each", "Batch", "Names", [step], 2).Run(Context(), TestContext.Current.CancellationToken);

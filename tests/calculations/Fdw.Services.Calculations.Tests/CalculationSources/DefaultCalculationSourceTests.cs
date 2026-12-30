@@ -30,9 +30,9 @@ public class DefaultCalculationSourceTests
 
         var result = await sut.List(CreateContext(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeEmpty();
-        var sum = result.Value!.Single(i => i.Name == "Sum");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeEmpty();
+        var sum = resultValue!.Single(i => i.Name == "Sum");
         sum.CalculationSource.ShouldBe("Default");
         sum.OperatorId.ShouldNotBeNull();
         sum.CalculationEntityId.ShouldBeNull();
@@ -46,9 +46,9 @@ public class DefaultCalculationSourceTests
 
         var result = await sut.Resolve("Sum", CreateContext(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Name.ShouldBe("Sum");
-        result.Value!.CalculationSource.ShouldBe("Default");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Name.ShouldBe("Sum");
+        resultValue!.CalculationSource.ShouldBe("Default");
     }
 
     [Fact]

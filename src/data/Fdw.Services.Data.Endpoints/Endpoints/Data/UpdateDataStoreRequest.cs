@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fdw.Services.Data.Clients.Models;
 
@@ -30,6 +31,15 @@ public class UpdateDataStoreRequest
     /// </summary>
     public int? ClassificationId { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether lineage maps draw the store. Left out, it stays as it is.</summary>
+    public bool? ShowInLineage { get; set; }
+
+    /// <summary>
+    /// Gets or sets the organizations whose members may see the store, besides the global tenant's. Left out, they stay as they are; an empty list lets every member
+    /// of its tenant see it; organizations replace them. Each must be an organization of the store's tenant.
+    /// </summary>
+    public IList<Guid>? VisibleToOrganizations { get; set; }
+
     /// <summary>Gets or sets the updated write mode for ETL target operations.</summary>
     public string? WriteMode { get; set; }
 
@@ -51,4 +61,9 @@ public class UpdateDataStoreRequest
     /// them, so they were dropped before reaching the provider.
     /// </remarks>
     public IList<DataPathRequest>? Paths { get; set; }
+
+    /// <summary>
+    /// Gets or sets the store's working areas (FDW-6394). Null means the caller said nothing and the store keeps its own; an empty list clears them; names replace them.
+    /// </summary>
+    public IList<string>? WorkingPaths { get; set; }
 }

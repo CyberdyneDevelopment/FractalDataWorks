@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Linq;
@@ -10,6 +11,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Logging;
 using Fdw.Data.MsSql.Results;
 using Fdw.Data.MsSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
@@ -45,28 +47,36 @@ public sealed class MsSqlNearestTranslator : MsSqlVectorizedDataCommandTranslato
     {
     }
 
+    /// <inheritdoc />
+    /// <remarks>Read from what it emits: a SELECT ordered by VECTOR_DISTANCE.</remarks>
+    public override IReadOnlyList<string> Operations => ["Query"];
+
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqlCommand>> Translate(
+    [ReturnsResultCodes(21012, 91000, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    public override Task<Result<SqlCommand>> Translate(
         IVectorizedDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(TranslateNearest(command, container));
+        => Task.FromResult(TranslateNearest(command, container, logger.ForOwner<MsSqlNearestTranslator>()));
 
-    private static IGenericResult<SqlCommand> TranslateNearest(IVectorizedDataCommand command, IStorageContainer container)
+    [ReturnsResultCodes(21012, 91000, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    private static Result<SqlCommand> TranslateNearest(IVectorizedDataCommand command, IStorageContainer container, ILogger<MsSqlNearestTranslator> logger)
     {
-        var logger = NullLogger<MsSqlNearestTranslator>.Instance;
         if (command is not INearestCommand nearest)
         {
-            return GenericResult<SqlCommand>.Failure(MsSqlTranslatorLog.InvalidCommandType(
+            return Failure.From(MsSqlTranslatorLog<MsSqlNearestTranslator>.InvalidCommandType(
                 logger, nameof(MsSqlNearestTranslator), nameof(INearestCommand), command.GetType().Name));
         }
 
         if (container is null)
-            return GenericResult<SqlCommand>.Failure(MsSqlNearestTranslatorLog.ContainerNull(logger));
+            return Failure.From(MsSqlNearestTranslatorLog<MsSqlNearestTranslator>.ContainerNull(logger));
         if (container.Path is not IDatabasePath path)
-            return GenericResult<SqlCommand>.Failure(MsSqlNearestTranslatorLog.InvalidContainerPath(logger, container.Name));
+            return Failure.From(MsSqlNearestTranslatorLog<MsSqlNearestTranslator>.InvalidContainerPath(logger, container.Name));
 
-        MsSqlNearestTranslatorLog.Translating(logger, container.Name, nearest.VectorField);
+        MsSqlNearestTranslatorLog<MsSqlNearestTranslator>.Translating(logger, container.Name, nearest.VectorField);
         var field = container.Schema.Fields.FirstOrDefault(f => string.Equals(f.Name, nearest.VectorField, StringComparison.OrdinalIgnoreCase));
         if (field is null)
             return Refused(logger, container.Name, $"'{nearest.VectorField}' is not a field of '{container.Name}'");
@@ -77,20 +87,18 @@ public sealed class MsSqlNearestTranslator : MsSqlVectorizedDataCommandTranslato
 
         try
         {
-            return GenericResult<SqlCommand>.Success(Statement(nearest, field, container, path));
+            return Result<SqlCommand>.Succeeded(Statement(nearest, field, container, path));
         }
         catch (Exception ex)
         {
-            MsSqlNearestTranslatorLog.TranslationFailed(logger, ex, container.Name, ex.Message);
-            return GenericResult<SqlCommand>.Failure(
-                MsSqlDataResultCodes.ByName("NearestTranslationFailed"), ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(MsSqlNearestTranslatorLog<MsSqlNearestTranslator>.TranslationFailed(logger, ex, container.Name, ex.Message));
         }
     }
 
-    private static IGenericResult<SqlCommand> Refused(ILogger logger, string container, string reason)
+    [ReturnsResultCodes(21012)]
+    private static Result<SqlCommand> Refused(ILogger logger, string container, string reason)
     {
-        MsSqlNearestTranslatorLog.InvalidOptions(logger, container, reason);
-        return GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidNearestOptions"), ResultDetails.Create("Reason", reason));
+        return Failure.From(MsSqlDataResultCodes.ByName("InvalidNearestOptions"), logger, ResultDetails.Create("Container", container, "Reason", reason));
     }
 
     // Why the search cannot be built as asked, or none when it can.
@@ -114,7 +122,7 @@ public sealed class MsSqlNearestTranslator : MsSqlVectorizedDataCommandTranslato
         var dialect = path.Dialect;
         var vectorColumn = dialect.QuoteIdentifier(field.Name);
         var columns = container.Schema
-            .GetReturnedFields(includeMetadata: false, includeDescriptions: false, includeKeys: false)
+            .GetReturnedFields(returned: [], leftOut: [])
             .Where(f => !string.Equals(f.Name, field.Name, StringComparison.OrdinalIgnoreCase))
             .Select(f => dialect.QuoteIdentifier(f.Name))
             .ToList();
@@ -128,7 +136,7 @@ public sealed class MsSqlNearestTranslator : MsSqlVectorizedDataCommandTranslato
         command.Parameters.Add(new SqlParameter(take, SqlDbType.Int) { Value = nearest.Take });
         command.Parameters.Add(new SqlParameter(vector, SqlDbType.NVarChar, -1) { Value = DataTypes.Vector.Format(nearest.Vector.ToArray()) });
 
-        MsSqlNearestTranslatorLog.Translated(NullLogger<MsSqlNearestTranslator>.Instance, container.Name, nearest.Metric.Name, nearest.Take, columns.Count);
+        MsSqlNearestTranslatorLog<MsSqlNearestTranslator>.Translated(NullLogger<MsSqlNearestTranslator>.Instance, container.Name, nearest.Metric.Name, nearest.Take, columns.Count);
         return command;
     }
 }

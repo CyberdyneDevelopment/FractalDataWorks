@@ -16,7 +16,6 @@ Implementations live in the sibling packages; this one holds the interfaces, bas
 | `IGenericScheduleExecutionHistory` | interface | Represents the execution history of a scheduled process. |
 | `IGenericScheduledExecutionHandler` | interface | Handles the execution of processes when schedules trigger. This interface bridges the gap between… |
 | `IGenericScheduler` | interface | Core scheduling engine interface that manages WHEN to trigger process execution. |
-| `IGenericTrigger` | interface | Represents a trigger configuration that defines HOW a schedule determines WHEN to execute. |
 | `IScheduleClient` | interface | Defines the contract for interacting with the scheduling service. |
 | `IScheduleDefinition` | interface | Interface for schedule definition configurations that define WHEN a process should run. This is distinct… |
 | `IScheduleType` | interface | Represents a schedule type that defines how a schedule specifies its execution timing. |

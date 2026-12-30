@@ -33,4 +33,7 @@ public sealed class VectorDataType : DataTypeBase
 
     /// <inheritdoc />
     public override string Format(object value) => DataValueReader.VectorText((float[])value);
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => false;
 }

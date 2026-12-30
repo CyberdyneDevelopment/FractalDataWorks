@@ -1,6 +1,8 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
+using Fdw.Services.Etl.Execution.Claims;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -32,6 +34,9 @@ public sealed class PipelineRunPlace
     /// <summary>Gets when a held run joins the queue (FDW-3129), or <see langword="null"/> for a run that is not held.</summary>
     public DateTimeOffset? HeldUntil { get; internal set; }
 
+    /// <summary>Gets where the run's claim stands (FDW-8012), or <see langword="null"/> while it holds no claim and asks for none.</summary>
+    public IPipelineRunClaimState? ClaimState { get; internal set; }
+
     // Fires when a held run is due; null for a run that is not held.
     internal ITimer? HoldTimer { get; set; }
 
@@ -40,6 +45,7 @@ public sealed class PipelineRunPlace
 
     // The wait is for this place's own turn. It is answered by a call (WaitAsync), not by handing out the stored task, so a caller never awaits
     // or returns a task that some other part of the code completes.
+    [RunsToCompletion("Withdraw ends this wait; ending it here could leave the run place held.")]
     internal Task WaitForTurn() => Started.Task.WaitAsync(CancellationToken.None);
 
     internal static TaskCompletionSource NewStarted() => new(TaskCreationOptions.RunContinuationsAsynchronously);

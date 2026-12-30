@@ -160,4 +160,29 @@ public sealed class ServerSettingConfigurationValidatorTests
         // Assert
         result.ShouldNotHaveAnyValidationErrors();
     }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    [InlineData("MaxRows")]
+    [InlineData("Documents.PreviewMaxRows")]
+    [InlineData("Model.X.ContextTokens")]
+    [InlineData("Model.gpt-4o.Context_Tokens")]
+    public void ADottedSettingNamePassesValidation(string name)
+        => _validator.TestValidate(Row(name)).ShouldNotHaveValidationErrorFor(x => x.Name);
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Configuration")]
+    [InlineData(".Documents")]
+    [InlineData("Documents.")]
+    [InlineData("Documents..PreviewMaxRows")]
+    [InlineData("1Documents.PreviewMaxRows")]
+    [InlineData("Documents.Preview Max")]
+    [InlineData("Documents/PreviewMaxRows")]
+    public void ASettingNameOutsideTheRuleFailsValidation(string name)
+        => _validator.TestValidate(Row(name)).ShouldHaveValidationErrorFor(x => x.Name);
+
+    private static ServerSettingImplementationConfiguration Row(string name)
+        => new() { IsActive = true, Name = name, SettingValue = "1", DataType = "Int32" };
 }

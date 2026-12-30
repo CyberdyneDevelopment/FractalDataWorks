@@ -119,12 +119,12 @@ public sealed class ListNflTeamsEndpoint : CrudListEndpoint<NflTeamSummary>
 
     protected override string ResourceName => "nfl-teams";
 
-    protected override Task<IGenericResult<List<NflTeamSummary>>> LoadItems(CancellationToken ct)
+    protected override Task<Result<List<NflTeamSummary>>> LoadItems(CancellationToken ct)
     {
         var items = _teams.CurrentValue
             .Select(t => new NflTeamSummary { Name = t.Name, Division = t.Division })
             .ToList();
-        return Task.FromResult(GenericResult<List<NflTeamSummary>>.Success(items));
+        return Task.FromResult(Result<List<NflTeamSummary>>.Succeeded(items));
     }
 }
 ```
@@ -192,10 +192,10 @@ A .NET consumer (the terminal UI, or a host that calls another host's API) refer
 | `Services.Users.Clients` | `UserApiClient` | User management |
 | `Services.Authorization.Clients` | `RoleApiClient` | RBAC permissions |
 | `Services.Multitenancy.Clients` | `TenantApiClient` | Multi-tenancy |
-| `Services.Quality.Clients` | `QualityApiClient` | Data quality |
+| `Operations.Clients` | `EvaluationApiClient` | Evaluations, data quality among them |
 | `Services.Catalog.Clients` | `CatalogApiClient` | Catalog browsing |
 | `Operations.Clients` | `ConfigurationApiClient`, `DataflowApiClient`, `LineageApiClient` | Operations |
-| `Schema.Clients` | `SchemaApiClient`, `TableApiClient` | Schema introspection |
+| `Schema.Clients` | `SchemaApiClient` | Schema introspection |
 | `UI.Themes.Clients` | `ThemeApiClient` | Theme management |
 | `Web.Calculations.Clients` | `CalculationApiClient` | Calculations |
 | `Web.Analytics.Clients` | `AnalyticsApiClient`, `PromotionApiClient` | Analytics |

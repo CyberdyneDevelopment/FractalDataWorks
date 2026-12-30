@@ -2,7 +2,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
+using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
 
@@ -26,11 +30,21 @@ public abstract class ListTagsEndpointBase : CrudListEndpointBase<TagResponse>
     protected override string ResourceName => "tags";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<TagResponse>>> LoadItems(CancellationToken ct)
+    protected override bool Searchable => true;
+
+    /// <inheritdoc />
+    protected override string EndpointDescription =>
+        "Returns the tags in name order, paged. ?q= finds text in the name and the description, as far as the DescriptionSearchReach setting reaches, in the one " +
+        "query that reads the tags and their descriptions; ?match= says how the text is compared; ?id= keeps those ids.";
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<TagResponse>>> LoadItems(CancellationToken ct)
     {
-        var tags = await _tags.Get(ct).ConfigureAwait(false);
-        return tags.IsSuccess && tags.Value is { } all
-            ? GenericResult<List<TagResponse>>.Success([.. all.Select(TagResponseMapper.From).OrderBy(tag => tag.Name, System.StringComparer.OrdinalIgnoreCase)])
-            : tags.ToNewResult<List<TagResponse>>();
+        var tags = await _tags.ReadEvery(Search.Ids, Search.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);
+        return tags.HasSucceeded(out var tagsValue) && tagsValue is { } all
+            ? Result<List<TagResponse>>.Succeeded([.. all.Select(TagResponseMapper.From).OrderBy(tag => tag.Name, System.StringComparer.OrdinalIgnoreCase)])
+            : tags.PassUp<List<TagResponse>>();
     }
 }

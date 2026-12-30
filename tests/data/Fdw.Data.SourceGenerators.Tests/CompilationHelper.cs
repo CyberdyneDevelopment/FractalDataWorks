@@ -27,7 +27,7 @@ internal static class CompilationHelper
             MetadataReference.CreateFromFile(Assembly.Load("netstandard").Location),
 
             // FDW references
-            MetadataReference.CreateFromFile(typeof(Fdw.Results.GenericResult).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(Fdw.Results.FailureCategory).Assembly.Location),
             MetadataReference.CreateFromFile(typeof(Fdw.Collections.ITypeOption).Assembly.Location),
         };
 

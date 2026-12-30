@@ -42,34 +42,35 @@ public sealed class DefaultCalculationEntityProvider : ICalculationEntityProvide
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ICalculationEntity>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31000)]
+    public Task<Result<ICalculationEntity>> Get(string name, CancellationToken cancellationToken = default)
     {
         if (_byName.TryGetValue(name, out var entity))
         {
-            return Task.FromResult(GenericResult<ICalculationEntity>.Success(entity));
+            return Task.FromResult(Result<ICalculationEntity>.Succeeded(entity));
         }
 
-        return Task.FromResult(GenericResult<ICalculationEntity>.Failure(
-            CalculationEntityLog.CalculationNotFound(_logger, name)));
+        return Task.FromResult<Result<ICalculationEntity>>(Failure.From(CalculationEntityLog<DefaultCalculationEntityProvider>.CalculationNotFound(_logger, name)));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ICalculationEntity>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31000)]
+    public Task<Result<ICalculationEntity>> Get(Guid id, CancellationToken cancellationToken = default)
     {
         if (_byId.TryGetValue(id, out var entity))
         {
-            return Task.FromResult(GenericResult<ICalculationEntity>.Success(entity));
+            return Task.FromResult(Result<ICalculationEntity>.Succeeded(entity));
         }
 
-        return Task.FromResult(GenericResult<ICalculationEntity>.Failure(
-            CalculationEntityLog.CalculationNotFound(_logger, id.ToString())));
+        return Task.FromResult<Result<ICalculationEntity>>(Failure.From(CalculationEntityLog<DefaultCalculationEntityProvider>.CalculationNotFound(_logger, id.ToString())));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<ICalculationEntity>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<ICalculationEntity>>> Get(CancellationToken cancellationToken = default)
     {
         IReadOnlyList<ICalculationEntity> result = new List<ICalculationEntity>(_byName.Values);
-        return Task.FromResult(GenericResult<IReadOnlyList<ICalculationEntity>>.Success(result));
+        return Task.FromResult(Result<IReadOnlyList<ICalculationEntity>>.Succeeded(result));
     }
 
     /// <summary>Registers a calculation entity by name and ID.</summary>

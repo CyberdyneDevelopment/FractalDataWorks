@@ -36,19 +36,18 @@ public sealed class FindNamespaceMismatchesTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<NamespaceMismatchReport>>> Translate(
+    [ReturnsResultCodes(21000, 31019)]
+    public override async Task<Result<QueryResult<NamespaceMismatchReport>>> Translate(
         FindNamespaceMismatchesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (command is null)
         {
-            FindNamespaceMismatchesTranslatorLog.CommandCannotBeNull(Logger);
-            return GenericResult<QueryResult<NamespaceMismatchReport>>.Failure(
-                RoslynResultCodes.ByName("CommandCannotBeNull"));
+            return Failure.From(RoslynResultCodes.ByName("CommandCannotBeNull"), Logger);
         }
 
-        FindNamespaceMismatchesTranslatorLog.Scanning(Logger, command.Scope ?? RoslynReportPlaceholders.WholeSolution, command.IncludeTests);
+        FindNamespaceMismatchesTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.Scope ?? RoslynReportPlaceholders.WholeSolution, command.IncludeTests);
 
         var projects = SelectProjects(solution, command);
         var mismatches = new List<NamespaceMismatch>();
@@ -83,18 +82,15 @@ public sealed class FindNamespaceMismatchesTranslator
 
         if (kept.Count == 0)
         {
-            FindNamespaceMismatchesTranslatorLog.NamespaceMismatchesNotFound(Logger, command.Scope ?? RoslynReportPlaceholders.WholeSolution);
-            return GenericResult<QueryResult<NamespaceMismatchReport>>.Failure(
-                RoslynResultCodes.ByName("NamespaceMismatchesNotFound"),
-                ResultDetails.Create().With("Scope", command.Scope ?? RoslynReportPlaceholders.WholeSolution));
+            return Failure.From(RoslynResultCodes.ByName("NamespaceMismatchesNotFound"),
+                Logger, ResultDetails.Create().With("Scope", command.Scope ?? RoslynReportPlaceholders.WholeSolution));
         }
 
         var report = BuildReport(kept, typesScanned, command.IncludeTests, command.IncludeTypes, command.MaxTypesPerGroup);
 
-        FindNamespaceMismatchesTranslatorLog.Completed(Logger, typesScanned, report.TotalMismatches, report.GroupCount);
+        FindNamespaceMismatchesTranslatorLog<RoslynCommandTranslatorBase>.Completed(Logger, typesScanned, report.TotalMismatches, report.GroupCount);
 
-        return GenericResult<QueryResult<NamespaceMismatchReport>>.Success(
-            new QueryResult<NamespaceMismatchReport>(
+        return Result<QueryResult<NamespaceMismatchReport>>.Succeeded(new QueryResult<NamespaceMismatchReport>(
                 $"{report.TotalMismatches} mismatched type(s) in {report.GroupCount} group(s); {report.TypeOptionCount} carry a TypeOption",
                 report));
     }

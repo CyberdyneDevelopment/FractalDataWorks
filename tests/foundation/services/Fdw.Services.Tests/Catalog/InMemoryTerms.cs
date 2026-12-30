@@ -42,7 +42,7 @@ internal sealed class InMemoryTerms
     public static GlossaryTermDomainConfiguration Term(string name, string definition, string? standsFor = null, string owner = "Finance")
         => new() { Id = Guid.NewGuid(), Name = name, Definition = definition, StandsFor = standsFor, Owner = owner };
 
-    private IGenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>> Answer(DomainQuery query)
+    private Result<ConfigurationPage<GlossaryTermDomainConfiguration>> Answer(DomainQuery query)
     {
         Queries.Add(query);
         var selected = _terms
@@ -52,7 +52,7 @@ internal sealed class InMemoryTerms
             .ToList();
         var page = selected.Skip(query.Skip).Take(query.Take).ToList();
         TermsReturned += page.Count;
-        return GenericResult<ConfigurationPage<GlossaryTermDomainConfiguration>>.Success(new ConfigurationPage<GlossaryTermDomainConfiguration>(
+        return Result<ConfigurationPage<GlossaryTermDomainConfiguration>>.Succeeded(new ConfigurationPage<GlossaryTermDomainConfiguration>(
             query.Skip, query.Take, selected.Count > query.Skip + query.Take, _ => page.ToAsyncEnumerable(), query.IncludeTotal ? selected.Count : null));
     }
 

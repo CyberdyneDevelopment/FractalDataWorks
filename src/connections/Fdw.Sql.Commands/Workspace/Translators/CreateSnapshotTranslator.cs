@@ -23,20 +23,21 @@ public sealed class CreateSnapshotTranslator : SqlCommandTranslatorBase<CreateSn
 {
     public CreateSnapshotTranslator() : base("CreateSnapshot", "Captures a named snapshot.") { }
 
-    public override Task<IGenericResult<QueryResult<SnapshotInfo>>> Translate(
+    [ReturnsResultCodes(21004)]
+    public override Task<Result<QueryResult<SnapshotInfo>>> Translate(
         CreateSnapshotCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<CreateSnapshotTranslator>.Instance;
-        CreateSnapshotTranslatorLog.Translating(logger, command.SnapshotName ?? string.Empty);
+        CreateSnapshotTranslatorLog<CreateSnapshotTranslator>.Translating(logger, command.SnapshotName ?? string.Empty);
 
         if (string.IsNullOrWhiteSpace(command.SnapshotName))
-            return Task.FromResult<IGenericResult<QueryResult<SnapshotInfo>>>(
-                GenericResult<QueryResult<SnapshotInfo>>.Failure(CreateSnapshotTranslatorLog.SnapshotNameRequired(logger)));
+            return Task.FromResult<Result<QueryResult<SnapshotInfo>>>(
+                Failure.From(CreateSnapshotTranslatorLog<CreateSnapshotTranslator>.SnapshotNameRequired(logger)));
 
         var placeholderId = Guid.NewGuid().ToString("N");
         var info = new SnapshotInfo { SnapshotId = placeholderId, Name = command.SnapshotName, Description = command.SnapshotDescription, ScriptCount = workspace.ScriptPaths.Count };
-        CreateSnapshotTranslatorLog.SnapshotCreated(logger, command.SnapshotName, placeholderId);
-        return Task.FromResult<IGenericResult<QueryResult<SnapshotInfo>>>(
-            GenericResult<QueryResult<SnapshotInfo>>.Success(new QueryResult<SnapshotInfo>($"Created snapshot '{command.SnapshotName}'", info)));
+        CreateSnapshotTranslatorLog<CreateSnapshotTranslator>.SnapshotCreated(logger, command.SnapshotName, placeholderId);
+        return Task.FromResult<Result<QueryResult<SnapshotInfo>>>(
+            Result<QueryResult<SnapshotInfo>>.Succeeded(new QueryResult<SnapshotInfo>($"Created snapshot '{command.SnapshotName}'", info)));
     }
 }

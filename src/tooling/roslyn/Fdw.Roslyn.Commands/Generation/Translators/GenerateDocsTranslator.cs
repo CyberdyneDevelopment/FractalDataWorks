@@ -32,28 +32,25 @@ public sealed class GenerateDocsTranslator : RoslynCommandTranslatorBase<Generat
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 31014, 91003, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         GenerateDocsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GenerateDocsTranslatorLog.Generating(Logger, command.FilePath, command.IncludePrivate);
+        GenerateDocsTranslatorLog<RoslynCommandTranslatorBase>.Generating(Logger, command.FilePath, command.IncludePrivate);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GenerateDocsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GenerateDocsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +58,7 @@ public sealed class GenerateDocsTranslator : RoslynCommandTranslatorBase<Generat
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GenerateDocsTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var nodesToDocument = new List<SyntaxNode>();
@@ -129,9 +124,7 @@ public sealed class GenerateDocsTranslator : RoslynCommandTranslatorBase<Generat
 
         if (documentedCount == 0)
         {
-            GenerateDocsTranslatorLog.NoUndocumentedMembersFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoUndocumentedMembersFound"));
+            return Failure.From(RoslynResultCodes.ByName("NoUndocumentedMembersFound"), Logger);
         }
 
         var newRoot = syntaxRoot.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]);
@@ -147,10 +140,9 @@ public sealed class GenerateDocsTranslator : RoslynCommandTranslatorBase<Generat
             }
         };
 
-        GenerateDocsTranslatorLog.Generated(Logger, command.FilePath, documentedCount);
+        GenerateDocsTranslatorLog<RoslynCommandTranslatorBase>.Generated(Logger, command.FilePath, documentedCount);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Generated documentation for {documentedCount} members",
                 newSolution,
                 fileChanges));

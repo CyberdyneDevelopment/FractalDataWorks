@@ -1,4 +1,5 @@
 using System;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
@@ -23,20 +24,18 @@ namespace Fdw.Services.Data;
 public sealed class DataStoreTypesBuilderSelector : IDataStoreBuilderSelector
 {
     /// <inheritdoc/>
-    public IGenericResult<IDataStoreBuilder> Select(IDataStoreImplementationConfiguration configuration, ILogger? logger = null)
+    [ReturnsResultCodes(61017)]
+    public Result<IDataStoreBuilder> Select(IDataStoreImplementationConfiguration configuration, ILogger? logger = null)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-
         var option = DataStoreTypes.ByName(configuration.Implementation);
         if (option == DataStoreTypes.NotFound)
         {
-            return GenericResult<IDataStoreBuilder>.Failure(
-                DataStoreProviderLog.NoDataStoreTypeFoundAtStartup(
-                    logger ?? NullLogger.Instance,
+            return Failure.From(DataStoreProviderLog<DataStoreTypesBuilderSelector>.NoDataStoreTypeFoundAtStartup(
+                    (logger ?? NullLogger.Instance).ForOwner<DataStoreTypesBuilderSelector>(),
                     configuration.Implementation ?? LogPlaceholders.Null,
                     configuration.Name));
         }
 
-        return GenericResult<IDataStoreBuilder>.Success(option.SupplyBuilder(logger));
+        return Result<IDataStoreBuilder>.Succeeded(option.SupplyBuilder(logger));
     }
 }

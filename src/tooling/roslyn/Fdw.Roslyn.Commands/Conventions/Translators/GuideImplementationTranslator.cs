@@ -29,68 +29,67 @@ public sealed class GuideImplementationTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ImplementationGuideData>>> Translate(
+    [ReturnsResultCodes(31015, 90003, 91004, 91010)]
+    [ReturnsResultCodeRange(21024, 21025)]
+    [ReturnsResultCodeRange(31035, 31037)]
+    public override async Task<Result<QueryResult<ImplementationGuideData>>> Translate(
         GuideImplementationCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.GuidesPath))
         {
-            GuideImplementationTranslatorLog.GuidesPathRequired(Logger);
-            return GenericResult<QueryResult<ImplementationGuideData>>.Failure(
-                RoslynResultCodes.ByName("GuidesPathRequired"));
+            return Failure.From(RoslynResultCodes.ByName("GuidesPathRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.TypeName) && string.IsNullOrEmpty(command.ProjectName))
         {
-            GuideImplementationTranslatorLog.EitherTypeNameOrProjectNameRequired(Logger);
-            return GenericResult<QueryResult<ImplementationGuideData>>.Failure(
-                RoslynResultCodes.ByName("EitherTypeNameOrProjectNameRequired"));
+            return Failure.From(RoslynResultCodes.ByName("EitherTypeNameOrProjectNameRequired"), Logger);
         }
 
-        GuideImplementationTranslatorLog.Resolving(Logger, command.GuidesPath);
+        GuideImplementationTranslatorLog<RoslynCommandTranslatorBase>.Resolving(Logger, command.GuidesPath);
 
         var catalog = await ImplementationGuideLoader.Load(command.GuidesPath, Logger, cancellationToken).ConfigureAwait(false);
-        if (!catalog.IsSuccess)
-            return catalog.ToNewResult<QueryResult<ImplementationGuideData>>();
+        if (!catalog.HasSucceeded(out var catalogValue) || catalogValue is null)
+            return catalog.PassUp<QueryResult<ImplementationGuideData>>();
 
         var target = await GuideTargetResolver
             .Resolve(solution, command.TypeName, command.ProjectName, Logger, cancellationToken)
             .ConfigureAwait(false);
-        if (!target.IsSuccess)
-            return target.ToNewResult<QueryResult<ImplementationGuideData>>();
+        if (!target.HasSucceeded(out var targetValue) || targetValue is null)
+            return target.PassUp<QueryResult<ImplementationGuideData>>();
 
         var guides = new List<ImplementationGuideInfo>();
-        foreach (var page in catalog.Value!.Pages)
+        foreach (var page in catalogValue.Pages)
         {
-            var abstractions = target.Value!.Matches(page.Guide!);
+            var abstractions = targetValue.Matches(page.Guide!);
             if (abstractions.Count == 0) continue;
 
             guides.Add(await ImplementationGuideAssembler
-                .Assemble(page, catalog.Value.Provenance, target.Value, abstractions, solution, cancellationToken)
+                .Assemble(page, catalogValue.Provenance, targetValue, abstractions, solution, cancellationToken)
                 .ConfigureAwait(false));
         }
 
         if (guides.Count == 0)
         {
-            GuideImplementationTranslatorLog.NoImplementationGuide(Logger, target.Value!.Label);
-            return GenericResult<QueryResult<ImplementationGuideData>>.Failure(
+            return Failure.From(
                 RoslynResultCodes.ByName("NoImplementationGuide"),
-                ResultDetails.Create().With("Target", target.Value.Label));
+                Logger,
+                ResultDetails.Create().With("Target", targetValue.Label));
         }
 
-        GuideImplementationTranslatorLog.Resolved(Logger, guides.Count, target.Value!.Label);
+        GuideImplementationTranslatorLog<RoslynCommandTranslatorBase>.Resolved(Logger, guides.Count, targetValue.Label);
 
         var data = new ImplementationGuideData
         {
-            Target = target.Value.Label,
+            Target = targetValue.Label,
             Count = guides.Count,
             Guides = guides
         };
 
-        return GenericResult<QueryResult<ImplementationGuideData>>.Success(
+        return Result<QueryResult<ImplementationGuideData>>.Succeeded(
             new QueryResult<ImplementationGuideData>(
-                $"Found {guides.Count} implementation guide(s) for {target.Value.Label}",
+                $"Found {guides.Count} implementation guide(s) for {targetValue.Label}",
                 data));
     }
 }

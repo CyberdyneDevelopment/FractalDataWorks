@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Services.Data;
 using Fdw.Services.Quality;
 using Fdw.Services.Quality.Configuration;
@@ -47,32 +48,32 @@ public abstract class GetGlossaryTermEndpointBase : Endpoint<GlossaryTermIdReque
     {
         var result = await _provider.Get(req.Id, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (result.Value is null)
+        if (resultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.GetGlossaryTermGlossarytermNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<GetGlossaryTermEndpointBase>.GetGlossaryTermGlossarytermNotFound(Logger.ForOwner<GetGlossaryTermEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var tree = await CategoryTrees.Load(_categories, GlossaryCategoryConfiguration.ImplementationName, Logger, ct).ConfigureAwait(false);
-        if (tree.IsFailure || tree.Value is null)
+        var tree = await CategoryTrees.Load(_categories, GlossaryCategoryConfiguration.ImplementationName, Logger.ForOwner<GetGlossaryTermEndpointBase>(), ct).ConfigureAwait(false);
+        if (!tree.HasSucceeded(out var treeValue) || treeValue is null)
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(tree, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(tree.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var described = GlossaryCategoryLinks.Describe(result.Value, tree.Value, Logger);
-        if (described.IsFailure || described.Value is null)
+        var described = GlossaryCategoryLinks.Describe(resultValue, treeValue, Logger.ForOwner<GetGlossaryTermEndpointBase>());
+        if (!described.HasSucceeded(out var describedValue) || describedValue is null)
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(described, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(described.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(described.Value, ct).ConfigureAwait(false);
+        await Send.OkAsync(describedValue, ct).ConfigureAwait(false);
     }
 }

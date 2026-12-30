@@ -48,8 +48,8 @@ namespace Fdw.Data.{TypeSystem}.Importers;
 /// </summary>
 [TypeOption(typeof(SchemaImporters), "{Name}")]
 public sealed partial class {Name}SchemaImporter
-    : SchemaImporterBase<{Configuration}>,
-      ISchemaImporter<{Configuration}>
+    : SchemaImporterBase<{Configuration}, DataStoreImplementationConfiguration>,
+      ISchemaImporter<{Configuration}, DataStoreImplementationConfiguration>
 {
     private readonly ILogger<{Name}SchemaImporter> _logger;
 
@@ -63,7 +63,7 @@ public sealed partial class {Name}SchemaImporter
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public override async Task<IGenericResult<IDataStore<{Configuration}>>> Import(
+    public override async Task<Result<IDataStore<{Configuration}>>> Import(
         string source,
         SchemaImporterOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -75,8 +75,8 @@ public sealed partial class {Name}SchemaImporter
 
             // 2. Discover objects (tables, endpoints, files, etc.)
             var objectsResult = await DiscoverObjects(connection, options, cancellationToken);
-            if (!objectsResult.IsSuccess)
-                return GenericResult<IDataStore<{Configuration}>>.Failure(objectsResult.CurrentMessage);
+            if (!objectsResult.HasSucceeded(out var objects))
+                return objectsResult.PassUp<IDataStore<{Configuration}>>();
 
             // 3. Build DataStore
             var builder = new DataStoreBuilder<{Configuration}>()
@@ -88,12 +88,12 @@ public sealed partial class {Name}SchemaImporter
                 .WithConfiguration(new {Configuration} { /* ... */ });
 
             // 4. For each discovered object, create path + container
-            foreach (var obj in objectsResult.Value)
+            foreach (var obj in objects)
             {
                 var pathResult = await CreatePath(connection, obj, options, cancellationToken);
-                if (pathResult.IsSuccess && pathResult.Value != null)
+                if (pathResult.HasSucceeded(out var path))
                 {
-                    builder.AddPath(pathResult.Value);
+                    builder.AddPath(path);
                 }
             }
 
@@ -102,12 +102,11 @@ public sealed partial class {Name}SchemaImporter
         }
         catch (Exception ex)
         {
-            return GenericResult<IDataStore<{Configuration}>>.Failure(
-                $"Import failed: {ex.Message}");
+            return Failure.From({Name}SchemaImporterLog<{Name}SchemaImporter>.ImportFailed(_logger, source, ex));
         }
     }
 
-    private async Task<IGenericResult<IDataPath>> CreatePath(
+    private async Task<Result<IDataPath>> CreatePath(
         Connection connection,
         ObjectInfo obj,
         SchemaImporterOptions? options,
@@ -115,11 +114,11 @@ public sealed partial class {Name}SchemaImporter
     {
         // 1. Get columns/fields for this object
         var fieldsResult = await GetFields(connection, obj, cancellationToken);
-        if (!fieldsResult.IsSuccess)
-            return GenericResult<IDataPath>.Failure(fieldsResult.CurrentMessage);
+        if (!fieldsResult.HasSucceeded(out var fields))
+            return fieldsResult.PassUp<IDataPath>();
 
         // 2. Build schema from fields using CONVERTERS
-        var schema = BuildSchema(fieldsResult.Value);
+        var schema = BuildSchema(fields);
 
         // 3. Create path
         var path = new {PathType}(/* ... */);

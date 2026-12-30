@@ -16,6 +16,8 @@ namespace Fdw.Data.Abstractions;
 /// <see cref="IStorageContainer.Path"/>.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(30000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataNodePath : IDataNode
 {
     /// <summary>
@@ -39,5 +41,5 @@ public interface IDataNodePath : IDataNode
     /// Success with the matching <see cref="IDataContainer"/>, or Failure when no container with
     /// <paramref name="name"/> exists. Callers MUST check <c>IsSuccess</c> before using <c>.Value</c>.
     /// </returns>
-    IGenericResult<IDataContainer> Container(string name);
+    Result<IDataContainer> Container(string name);
 }

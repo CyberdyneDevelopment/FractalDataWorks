@@ -24,23 +24,31 @@ public static class RecordRowMaterializer
     /// element type. A no-mapper condition and a per-row mapping failure both fail loud with
     /// structured MessageLogging — never a silent default/empty materialization.
     /// </summary>
-    public static IGenericResult<T> Materialize<T>(
+    /// <typeparam name="T">The type the rows become.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<T> Materialize<T, TOwner>(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         IStorageContainer container,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var targetType = typeof(T);
         return IsCollectionType(targetType, out var itemType)
-            ? MaterializeCollection<T>(rows, itemType!, container, logger)
-            : MaterializeSingle<T>(rows, targetType, container, logger);
+            ? MaterializeCollection<T, TOwner>(rows, itemType!, container, logger)
+            : MaterializeSingle<T, TOwner>(rows, targetType, container, logger);
     }
 
-    private static IGenericResult<T> MaterializeCollection<T>(
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, Type itemType, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<T> MaterializeCollection<T, TOwner>(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, Type itemType, IStorageContainer container, ILogger<TOwner> logger)
     {
         var byType = MaterializeByType(rows, itemType, container, logger);
-        if (!byType.IsSuccess)
-            return byType.ToNewResult<T>();
+        if (!byType.HasSucceeded(out var byTypeValue))
+            return byType.PassUp<T>();
 
         // A raw Dictionary<string, object?> item has no generated mapper to build its list through --
         // byType.Value is already the exact Dictionary instances (see MaterializeByType), so wrap them
@@ -48,29 +56,33 @@ public static class RecordRowMaterializer
         // NotFound by design.
         if (itemType == typeof(Dictionary<string, object?>))
         {
-            var rawList = byType.Value!.Cast<Dictionary<string, object?>>().ToList();
-            return GenericResult<T>.Success((T)ConvertToCollectionType(rawList, typeof(T), itemType));
+            var rawList = byTypeValue!.Cast<Dictionary<string, object?>>().ToList();
+            return Result<T>.Succeeded((T)ConvertToCollectionType(rawList, typeof(T), itemType));
         }
 
         var list = PocoMapperCollection.ByName(itemType.Name).CreateList();
-        foreach (var item in byType.Value!)
+        foreach (var item in byTypeValue!)
             list.Add(item);
 
-        return GenericResult<T>.Success((T)ConvertToCollectionType(list, typeof(T), itemType));
+        return Result<T>.Succeeded((T)ConvertToCollectionType(list, typeof(T), itemType));
     }
 
     /// <summary>
     /// Materializes <paramref name="rows"/> into instances of <paramref name="itemType"/> via its
-    /// generated mapper, resolved by name -- the same mapper lookup <see cref="Materialize{T}"/> uses,
+    /// generated mapper, resolved by name -- the same mapper lookup <see cref="Materialize{T, TOwner}"/> uses,
     /// but for a runtime <see cref="Type"/> rather than a compile-time <c>T</c>. Used by
     /// <c>ConnectionBase.ExecuteRowsByType</c> overrides (e.g. a typed-list cascade child) that only
     /// have the element type at runtime, not as a generic parameter, and by
     /// <c>ConnectionBase.ExecuteRelationshipRead</c>'s default parent read
     /// (<c>Execute&lt;IEnumerable&lt;Dictionary&lt;string, object?&gt;&gt;&gt;</c>), which resolves to
-    /// this same method through <see cref="MaterializeCollection{T}"/>.
+    /// this same method through <see cref="MaterializeCollection{T, TOwner}"/>.
     /// </summary>
-    public static IGenericResult<IEnumerable<object>> MaterializeByType(
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, Type itemType, IStorageContainer container, ILogger logger)
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IEnumerable<object>> MaterializeByType<TOwner>(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, Type itemType, IStorageContainer container, ILogger<TOwner> logger)
     {
         // A caller asking for the raw Dictionary<string, object?> shape (ImplementationProviderBase's
         // owner-physical-key capture, and ConnectionBase.ExecuteRelationshipRead's default parent read)
@@ -80,45 +92,48 @@ public static class RecordRowMaterializer
         // IReadOnlyDictionary<string, object?>, so satisfying that request is a copy, not a lookup.
         if (itemType == typeof(Dictionary<string, object?>))
         {
-            return GenericResult<IEnumerable<object>>.Success(
-                rows.Select(row => (object)new Dictionary<string, object?>(row, StringComparer.Ordinal)).ToList());
+            return Result<IEnumerable<object>>.Succeeded(rows.Select(row => (object)new Dictionary<string, object?>(row, StringComparer.Ordinal)).ToList());
         }
 
         var mapper = PocoMapperCollection.ByName(itemType.Name);
         if (mapper == PocoMapperCollection.NotFound)
-            return GenericResult<IEnumerable<object>>.Failure(RecordQueryLog.NoMapperFound(logger, itemType.Name));
+            return Failure.From(RecordQueryLog<TOwner>.NoMapperFound(logger, itemType.Name));
 
         var results = new List<object>();
         using var reader = new RecordDictionaryReader(rows);
         while (reader.Read())
         {
-            var mapResult = mapper.MapFromReader(reader, container);
-            if (!mapResult.IsSuccess)
-                return GenericResult<IEnumerable<object>>.Failure(RecordQueryLog.MaterializationFailed(logger, itemType.Name, mapResult.CurrentMessage));
+            var mapResult = mapper.MapFromReader(reader, container, logger);
+            if (!mapResult.HasSucceeded(out var map))
+                return mapResult.Caused(RecordQueryLog<TOwner>.MaterializationFailed(logger, itemType.Name, mapResult.CurrentMessage)).WithoutValue().PassUp<IEnumerable<object>>();
 
-            results.Add(mapResult.Value!);
+            results.Add(map!);
         }
 
-        return GenericResult<IEnumerable<object>>.Success(results);
+        return Result<IEnumerable<object>>.Succeeded(results);
     }
 
-    private static IGenericResult<T> MaterializeSingle<T>(
-        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, Type targetType, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<T> MaterializeSingle<T, TOwner>(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, Type targetType, IStorageContainer container, ILogger<TOwner> logger)
     {
+        // Why a None (FDW-8212): no row is nothing found; Succeeded(default!) answers MissingValue for a reference type and a made-up value for a struct.
         if (rows.Count == 0)
-            return GenericResult<T>.Success(default!);
+            return Result<T>.NoValue();
 
         var mapper = PocoMapperCollection.ByName(targetType.Name);
         if (mapper == PocoMapperCollection.NotFound)
-            return GenericResult<T>.Failure(RecordQueryLog.NoMapperFound(logger, targetType.Name));
+            return Failure.From(RecordQueryLog<TOwner>.NoMapperFound(logger, targetType.Name));
 
         using var reader = new RecordDictionaryReader(rows);
         reader.Read();
-        var mapResult = mapper.MapFromReader(reader, container);
-        if (!mapResult.IsSuccess)
-            return GenericResult<T>.Failure(RecordQueryLog.MaterializationFailed(logger, targetType.Name, mapResult.CurrentMessage));
+        var mapResult = mapper.MapFromReader(reader, container, logger);
+        if (!mapResult.HasSucceeded(out var map))
+            return mapResult.Caused(RecordQueryLog<TOwner>.MaterializationFailed(logger, targetType.Name, mapResult.CurrentMessage)).WithoutValue().PassUp<T>();
 
-        return GenericResult<T>.Success((T)mapResult.Value!);
+        return Result<T>.Succeeded((T)map!);
     }
 
     private static bool IsCollectionType(Type type, out Type? itemType)

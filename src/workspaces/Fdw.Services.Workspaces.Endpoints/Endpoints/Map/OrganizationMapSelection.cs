@@ -26,14 +26,14 @@ namespace Fdw.Services.Workspaces.Endpoints;
 internal sealed class OrganizationMapSelection : MapSelection
 {
     private readonly Guid _organizationId;
-    private readonly ILogger _logger;
+    private readonly ILogger<MapScopeSelector> _logger;
     private readonly HashSet<string> _dataSetNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _dataStoreNames = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Initializes a selection of one organization.</summary>
     /// <param name="organizationId">The organization's id, as its pipelines carry it.</param>
     /// <param name="logger">Records what could not be resolved.</param>
-    public OrganizationMapSelection(Guid organizationId, ILogger logger)
+    public OrganizationMapSelection(Guid organizationId, ILogger<MapScopeSelector> logger)
     {
         _organizationId = organizationId;
         _logger = logger;
@@ -51,20 +51,20 @@ internal sealed class OrganizationMapSelection : MapSelection
 
         await foreach (var pipeline in all.WithCancellation(ct).ConfigureAwait(false))
         {
-            if (pipeline.OrgId != _organizationId) continue;
+            if (pipeline.OrganizationId != _organizationId) continue;
 
             // Why whole: the data sets that bring a graph pipeline's data sets into the scope are named in its steps.
             var whole = await sources.Whole(pipeline, ct).ConfigureAwait(false);
-            if (whole.IsFailure)
+            if (!whole.HasSucceeded(out var wholeValue))
             {
-                state.Fail(whole);
+                state.Fail(whole.PassUp());
                 yield break;
             }
 
-            foreach (var name in PipelineDataSets.Reads(whole.Value!).Concat(PipelineDataSets.Writes(whole.Value!)))
+            foreach (var name in PipelineDataSets.Reads(wholeValue!).Concat(PipelineDataSets.Writes(wholeValue!)))
                 NameDataSet(name);
 
-            yield return whole.Value!;
+            yield return wholeValue!;
         }
     }
 
@@ -78,7 +78,7 @@ internal sealed class OrganizationMapSelection : MapSelection
             var dataSet = MapSources.Resolve(read, MapKinds.DataSet, name, "a pipeline of the organization", state, _logger);
             if (dataSet is null)
             {
-                if (state.Outcome.IsFailure) yield break;
+                if (!state.Outcome.IsSuccess) yield break;
                 continue;
             }
 
@@ -99,7 +99,7 @@ internal sealed class OrganizationMapSelection : MapSelection
             var dataStore = MapSources.Resolve(read, MapKinds.DataStore, name, "a data set of the organization", state, _logger);
             if (dataStore is null)
             {
-                if (state.Outcome.IsFailure) yield break;
+                if (!state.Outcome.IsSuccess) yield break;
                 continue;
             }
 
@@ -108,13 +108,15 @@ internal sealed class OrganizationMapSelection : MapSelection
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
         MapSources sources, CancellationToken ct)
     {
         var all = await DataSetVariationQueries.All(sources.Variations, ct).ConfigureAwait(false);
-        return all.IsFailure
-            ? all.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
-            : GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Success(MapVariationCounts.Of(all.Value!));
+        return !all.HasSucceeded(out var allValue)
+            ? all.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
+            : Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Succeeded(MapVariationCounts.Of(allValue!));
     }
 
     private void NameDataSet(string? name)

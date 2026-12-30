@@ -20,6 +20,9 @@ namespace Fdw.Data.MsSql;
 /// </remarks>
 public sealed class MsSqlTableContainer : DataContainer
 {
+    // The Table option states the operations this container supports; the container does not choose them (FDW-6309).
+    private static readonly TableContainerType ContainerOption = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="MsSqlTableContainer"/> class.
     /// </summary>
@@ -39,11 +42,11 @@ public sealed class MsSqlTableContainer : DataContainer
         IDataNodePath parent,
         IReadOnlyList<IMsSqlDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
         DatabasePath physicalPath,
         IFormatType format,
         IReadOnlyDictionary<string, object> metadata,
-        ILogger? logger = null)
+        ILogger<MsSqlTableContainer>? logger = null)
         : base(
             name,
             description,
@@ -51,10 +54,10 @@ public sealed class MsSqlTableContainer : DataContainer
             fields,
             keys,
             referencingKeys,
-            new TableContainerType(),
+            ContainerOption,
             format,
             physicalPath,
-            ["Query", "Insert", "Update", "Delete"],
+            [.. ContainerOption.SupportedOperations],
             metadata,
             logger)
     {

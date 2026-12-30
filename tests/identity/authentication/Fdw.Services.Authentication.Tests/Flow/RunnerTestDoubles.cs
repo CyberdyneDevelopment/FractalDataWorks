@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Context;
 using Fdw.Services.Authentication.Abstractions.Execution;
+using Fdw.Services.Authentication.Abstractions.Recheck;
 using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Flow;
@@ -28,9 +29,9 @@ internal sealed class HostileStep : IAuthenticationStep
 
     public Func<AuthenticationContext, StepOutcome> Behaviour { get; init; } = _ => new StepOutcome.NotApplicable("nothing configured");
 
-    public Task<IGenericResult<StepOutcome>> Execute(
-        AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<StepOutcome>.Success(Behaviour(context)));
+    public Task<Result<StepOutcome>> Execute(
+        AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<StepOutcome>.Succeeded(Behaviour(context)));
 }
 
 /// <summary>
@@ -70,8 +71,8 @@ internal sealed class CountingAcrPolicy : IAcrPolicy
         _ => "strong",
     };
 
-    public IGenericResult<bool> Meets(string? achieved, string? required)
-        => GenericResult<bool>.Success(required is null
+    public Result<bool> Meets(string? achieved, string? required)
+        => Result<bool>.Succeeded(required is null
             || (required == "weak" && achieved is "weak" or "strong")
             || (required == "strong" && achieved == "strong"));
 }
@@ -103,11 +104,11 @@ internal sealed class RecordingIssuer : ITokenIssuer
 
     public int IssueCount { get; private set; }
 
-    public Task<IGenericResult<IssuedToken>> Issue(IssuanceRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<IssuedToken>> Issue(IssuanceRequest request, CancellationToken cancellationToken = default)
     {
         LastRequest = request;
         IssueCount++;
-        return Task.FromResult(GenericResult<IssuedToken>.Success(new IssuedToken
+        return Task.FromResult(Result<IssuedToken>.Succeeded(new IssuedToken
         {
             AccessToken = "test-token",
             TokenType = "Bearer",
@@ -123,16 +124,16 @@ internal sealed class StaticFlowProvider : IAuthenticationFlowProvider
 
     public StaticFlowProvider(AuthenticationFlow flow) => _flow = flow;
 
-    public Task<IGenericResult<AuthenticationFlow>> Get(string flowName, CancellationToken cancellationToken = default)
+    public Task<Result<AuthenticationFlow>> Get(string flowName, CancellationToken cancellationToken = default)
         => Task.FromResult(string.Equals(flowName, _flow.Name, StringComparison.Ordinal)
-            ? GenericResult<AuthenticationFlow>.Success(_flow)
-            : GenericResult<AuthenticationFlow>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound")));
+            ? Result<AuthenticationFlow>.Succeeded(_flow)
+            : Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound")));
 
-    public Task<IGenericResult<IReadOnlyList<AuthenticationFlow>>> Get(CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IReadOnlyList<AuthenticationFlow>>.Success([_flow]));
+    public Task<Result<IReadOnlyList<AuthenticationFlow>>> Get(CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<AuthenticationFlow>>.Succeeded([_flow]));
 
-    public Task<IGenericResult> LoadAndValidate(CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    public Task<Result> LoadAndValidate(CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Result.Succeeded());
 }
 
 /// <summary>Single-use by TryRemove, so consuming is atomic rather than check-then-act.</summary>
@@ -141,38 +142,52 @@ internal sealed class InMemoryExecutions : IAuthenticationExecutionStore
     private readonly ConcurrentDictionary<string, ExecutionRecord> _records = new(StringComparer.Ordinal);
     private int _next;
 
-    public Task<IGenericResult<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default)
+    public Task<Result<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default)
     {
         var token = $"resume-{Interlocked.Increment(ref _next)}";
         _records[token] = record;
-        return Task.FromResult(GenericResult<string>.Success(token));
+        return Task.FromResult(Result<string>.Succeeded(token));
     }
 
-    public Task<IGenericResult<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default)
+    public Task<Result<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default)
         => Task.FromResult(_records.TryRemove(resumeToken, out var r)
-            ? GenericResult<ExecutionRecord>.Success(r)
-            : GenericResult<ExecutionRecord>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound")));
+            ? Result<ExecutionRecord>.Succeeded(r)
+            : Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound")));
 }
 
-/// <summary>Records the sign-ins the runner reports, and can be told to fail them.</summary>
+/// <summary>
+/// The comparison with ended sign-ins, for tests that are about something else: it finds nothing ended, whatever moment it is given.
+/// The comparison itself is proved with the real store in SignInOvertaken.feature (FDW-8503).
+/// </summary>
+internal sealed class NothingEndedRecheck : IAccessRecheck
+{
+    public Task<Result> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Succeeded());
+}
+
+/// <summary>
+/// Records the sign-ins the runner reports. A log whose row cannot be written (<see cref="Fails"/>) says so in its own line and answers its caller nothing
+/// (FDW-9639), as the real log does, so a failing log records the attempt here and the caller goes on.
+/// </summary>
 internal sealed class RecordingSignIns : ISignInLog
 {
     public List<(Guid UserId, string? ServiceName, string FlowName, DateTimeOffset At)> Recorded { get; } = [];
 
     public bool Fails { get; init; }
 
-    public Task<IGenericResult> Record(Guid userId, string? serviceName, string flowName, DateTimeOffset at, CancellationToken cancellationToken = default)
+    public Task Record(SignInEntry entry, CancellationToken cancellationToken = default)
     {
-        Recorded.Add((userId, serviceName, flowName, at));
-        return Task.FromResult(Fails
-            ? GenericResult.Failure(new Fdw.Messages.GenericMessage("the sign-in could not be recorded"))
-            : GenericResult.Success());
+        Recorded.Add((entry.UserId, entry.ServiceName, entry.FlowName, entry.At));
+        return Task.CompletedTask;
     }
 
+    // The runner reads who is calling for the sign-in it records; a flow run in a test has no request.
+    public SignInCaller Caller() => SignInCaller.NotKnown;
+
     // The runner only records; reading the log is not part of a flow.
-    public Task<IGenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("a flow does not read the sign-in log");
 
-    public Task<IGenericResult<IReadOnlyList<SignInRecord>>> SignIns(Guid userId, int skip, int take, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<SignInRecord>>> SignIns(Guid userId, int skip, int take, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("a flow does not read the sign-in log");
 }

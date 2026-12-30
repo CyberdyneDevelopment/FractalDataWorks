@@ -1,0 +1,7 @@
+[
+  {
+    "hash": "2ee1a0855834f39a09277b6d55ddb2b5129b07bfeb496454b880b5dad68950e5",
+    "item": "FDW-8561",
+    "reason": "FDW-8804 makes the Azure Key Vault host suffixes configuration, a change made after 1.8.0; FDW-8561 is cited as the change that made every save run the rule"
+  }
+]

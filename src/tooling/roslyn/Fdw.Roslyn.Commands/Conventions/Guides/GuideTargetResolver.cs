@@ -24,17 +24,18 @@ internal static class GuideTargetResolver
     /// <param name="logger">The translator's logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The target, or a failure naming what was not found.</returns>
-    public static async Task<IGenericResult<GuideTarget>> Resolve(
+    [ReturnsResultCodes(31015, 31036, 91004)]
+    public static async Task<Result<GuideTarget>> Resolve(
         Solution solution,
         string? typeName,
         string? projectName,
-        ILogger logger,
+        ILogger<Abstractions.RoslynCommandTranslatorBase> logger,
         CancellationToken cancellationToken = default)
     {
         if (!string.IsNullOrEmpty(projectName))
             return await InProject(solution, typeName, projectName, logger, cancellationToken).ConfigureAwait(false);
 
-        GuideTargetResolverLog.ResolvingType(logger, typeName!);
+        GuideTargetResolverLog<Abstractions.RoslynCommandTranslatorBase>.ResolvingType(logger, typeName!);
         foreach (var project in solution.Projects)
         {
             var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
@@ -42,49 +43,46 @@ internal static class GuideTargetResolver
 
             var type = Find(compilation, typeName!, cancellationToken);
             if (type is not null)
-                return GenericResult<GuideTarget>.Success(GuideTarget.ForType(type, project));
+                return Result<GuideTarget>.Succeeded(GuideTarget.ForType(type, project));
         }
 
         return TypeNotFound(typeName!, logger);
     }
 
-    private static async Task<IGenericResult<GuideTarget>> InProject(
+    [ReturnsResultCodes(31015, 31036, 91004)]
+    private static async Task<Result<GuideTarget>> InProject(
         Solution solution,
         string? typeName,
         string projectName,
-        ILogger logger,
+        ILogger<Abstractions.RoslynCommandTranslatorBase> logger,
         CancellationToken cancellationToken)
     {
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
         if (project is null)
         {
-            GuideTargetResolverLog.ProjectNotFound(logger, projectName);
-            return GenericResult<GuideTarget>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), logger,
                 ResultDetails.Create().With("ProjectName", projectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            GuideTargetResolverLog.FailedToGetCompilation(logger, projectName);
-            return GenericResult<GuideTarget>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"),
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetCompilation"), logger,
                 ResultDetails.Create().With("ProjectName", projectName));
         }
 
         if (string.IsNullOrEmpty(typeName))
         {
-            GuideTargetResolverLog.ResolvingProject(logger, projectName);
-            return GenericResult<GuideTarget>.Success(GuideTarget.ForProject(project, compilation));
+            GuideTargetResolverLog<Abstractions.RoslynCommandTranslatorBase>.ResolvingProject(logger, projectName);
+            return Result<GuideTarget>.Succeeded(GuideTarget.ForProject(project, compilation));
         }
 
-        GuideTargetResolverLog.ResolvingTypeInProject(logger, typeName, projectName);
+        GuideTargetResolverLog<Abstractions.RoslynCommandTranslatorBase>.ResolvingTypeInProject(logger, typeName, projectName);
         var type = Find(compilation, typeName, cancellationToken);
         return type is null
             ? TypeNotFound(typeName, logger)
-            : GenericResult<GuideTarget>.Success(GuideTarget.ForType(type, project));
+            : Result<GuideTarget>.Succeeded(GuideTarget.ForType(type, project));
     }
 
     private static INamedTypeSymbol? Find(Microsoft.CodeAnalysis.Compilation compilation, string typeName, CancellationToken cancellationToken)
@@ -98,11 +96,10 @@ internal static class GuideTargetResolver
             .FirstOrDefault();
     }
 
-    private static IGenericResult<GuideTarget> TypeNotFound(string typeName, ILogger logger)
+    [ReturnsResultCodes(31036)]
+    private static Result<GuideTarget> TypeNotFound(string typeName, ILogger logger)
     {
-        GuideTargetResolverLog.TypeNotFound(logger, typeName);
-        return GenericResult<GuideTarget>.Failure(
-            RoslynResultCodes.ByName("TypeNotFound"),
+        return Failure.From(RoslynResultCodes.ByName("TypeNotFound"), logger,
             ResultDetails.Create().With("TypeName", typeName));
     }
 }

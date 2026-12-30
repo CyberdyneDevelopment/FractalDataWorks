@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Calculations.Abstractions.Fluency;
 using Fdw.Services.Calculations.Abstractions.Trees;
 using Fdw.Services.Calculations.Compilation;
@@ -23,10 +24,10 @@ public class CalculationTreeJsonTests
         var tree = When(Equal(Field("q"), 0), 0, Field("x").Divide(Field("q")).Round(2, "ToEven"));
 
         var json = CalculationTreeJson.Write(tree);
-        var read = CalculationTreeJson.Read(json);
+        var read = CalculationTreeJson.Read(json, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        CalculationTreeJson.Write(read.Value!).ShouldBe(json);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        CalculationTreeJson.Write(readValue!).ShouldBe(json);
     }
 
     [Fact]
@@ -51,34 +52,34 @@ public class CalculationTreeJsonTests
     [Fact]
     public void AnExactDecimalConstantKeepsEveryDigit()
     {
-        var read = CalculationTreeJson.Read(CalculationTreeJson.Write(Constant(0.1234567890123456789m)));
+        var read = CalculationTreeJson.Read(CalculationTreeJson.Write(Constant(0.1234567890123456789m)), NullLogger.Instance);
 
-        read.Value!.Value!.Value.ShouldBe(0.1234567890123456789m);
+        read.ShouldHaveSucceeded().Value!.Value.ShouldBe(0.1234567890123456789m);
     }
 
     [Fact]
     public void TheDocumentedExampleReadsAndCompilesToTheGuardedDivision()
     {
-        var read = CalculationTreeJson.Read(Example);
-        read.IsSuccess.ShouldBeTrue();
+        var read = CalculationTreeJson.Read(Example, NullLogger.Instance);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
 
-        var compiled = new CalculationCompiler().Compile(read.Value!, Limits);
-        compiled.IsSuccess.ShouldBeTrue();
+        var compiled = new CalculationCompiler().Compile(readValue!, Limits);
+        compiled.HasSucceeded(out var compiledValue).ShouldBeTrue();
         var results = new decimal[1];
 
-        compiled.Value!.Evaluate(Record(("q", 4m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
+        compiledValue!.Evaluate(Record(("q", 4m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
         results[0].ShouldBe(1m);
-        compiled.Value!.Evaluate(Record(("q", 0m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
+        compiledValue!.Evaluate(Record(("q", 0m), ("x", 1m), ("y", 1m), ("w", 2m)), results).IsSuccess.ShouldBeTrue();
         results[0].ShouldBe(0m);
     }
 
     [Fact]
     public void TextThatIsNotATreeIsRefused()
     {
-        RefusalOf(CalculationTreeJson.Read("{")).ShouldBe("TreeJsonInvalid");
-        RefusalOf(CalculationTreeJson.Read("[1]")).ShouldBe("TreeJsonInvalid");
-        RefusalOf(CalculationTreeJson.Read("{\"args\":[]}")).ShouldBe("TreeJsonInvalid");
-        RefusalOf(CalculationTreeJson.Read("{\"op\":\"Nope\"}")).ShouldBe("NodeOperatorUnknown");
-        RefusalOf(CalculationTreeJson.Read("{\"op\":\"When\",\"if\":{\"op\":\"Field\",\"name\":\"f\"}}")).ShouldBe("TreeJsonInvalid");
+        RefusalOf(CalculationTreeJson.Read("{", NullLogger.Instance)).ShouldBe("TreeJsonInvalid");
+        RefusalOf(CalculationTreeJson.Read("[1]", NullLogger.Instance)).ShouldBe("TreeJsonInvalid");
+        RefusalOf(CalculationTreeJson.Read("{\"args\":[]}", NullLogger.Instance)).ShouldBe("TreeJsonInvalid");
+        RefusalOf(CalculationTreeJson.Read("{\"op\":\"Nope\"}", NullLogger.Instance)).ShouldBe("NodeOperatorUnknown");
+        RefusalOf(CalculationTreeJson.Read("{\"op\":\"When\",\"if\":{\"op\":\"Field\",\"name\":\"f\"}}", NullLogger.Instance)).ShouldBe("TreeJsonInvalid");
     }
 }

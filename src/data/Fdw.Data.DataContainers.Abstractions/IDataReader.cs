@@ -17,6 +17,8 @@ namespace Fdw.Data.DataContainers.Abstractions;
 /// JSON documents, or any other supported format. The reader handles format-specific
 /// parsing and type conversion while presenting a uniform API.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataReader : IDisposable
 {
     /// <summary>
@@ -61,7 +63,7 @@ public interface IDataReader : IDisposable
     /// compile-time knowledge of the record structure. Field values are returned
     /// as objects and may need casting to their actual types.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyDictionary<string, object>?>> ReadRecord(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyDictionary<string, object>?>> ReadRecord(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Reads the next record and maps it to a strongly-typed object.
@@ -76,7 +78,7 @@ public interface IDataReader : IDisposable
     /// type conversion and mapping. The mapping is based on property names and
     /// the container's schema information.
     /// </remarks>
-    Task<IGenericResult<T?>> ReadRecord<T>(CancellationToken cancellationToken = default) where T : class;
+    Task<Result<T?>> ReadRecord<T>(CancellationToken cancellationToken = default) where T : class;
 
     /// <summary>
     /// Reads multiple records as dictionaries.
@@ -88,7 +90,7 @@ public interface IDataReader : IDisposable
     /// This method is optimized for bulk reading operations. It may be more
     /// efficient than calling ReadRecord repeatedly for large datasets.
     /// </remarks>
-    Task<IGenericResult<IEnumerable<IReadOnlyDictionary<string, object>>>> ReadRecords(
+    Task<Result<IEnumerable<IReadOnlyDictionary<string, object>>>> ReadRecords(
         int maxRecords,
         CancellationToken cancellationToken = default);
 
@@ -103,7 +105,7 @@ public interface IDataReader : IDisposable
     /// This method is optimized for bulk reading operations with type mapping.
     /// It provides better performance than individual record reading for large datasets.
     /// </remarks>
-    Task<IGenericResult<IEnumerable<T>>> ReadRecords<T>(
+    Task<Result<IEnumerable<T>>> ReadRecords<T>(
         int maxRecords,
         CancellationToken cancellationToken = default) where T : class;
 
@@ -116,7 +118,7 @@ public interface IDataReader : IDisposable
     /// Use this method with caution on large datasets as it loads all data into memory.
     /// Consider using ReadRecords with batching for better memory management.
     /// </remarks>
-    Task<IGenericResult<IEnumerable<IReadOnlyDictionary<string, object>>>> ReadAllRecords(
+    Task<Result<IEnumerable<IReadOnlyDictionary<string, object>>>> ReadAllRecords(
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -129,7 +131,7 @@ public interface IDataReader : IDisposable
     /// Use this method with caution on large datasets as it loads all data into memory.
     /// Consider using ReadRecords with batching for better memory management.
     /// </remarks>
-    Task<IGenericResult<IEnumerable<T>>> ReadAllRecords<T>(
+    Task<Result<IEnumerable<T>>> ReadAllRecords<T>(
         CancellationToken cancellationToken = default) where T : class;
 
     /// <summary>
@@ -142,7 +144,7 @@ public interface IDataReader : IDisposable
     /// This method is only supported if SupportsSeek returns true. The position
     /// is 0-based, where position 0 represents the first record.
     /// </remarks>
-    Task<IGenericResult> Seek(long position, CancellationToken cancellationToken = default);
+    Task<Result> Seek(long position, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resets the reader to the beginning of the data stream.
@@ -153,7 +155,7 @@ public interface IDataReader : IDisposable
     /// This method is equivalent to Seek(0) but may be more efficient for
     /// some container types. It's only supported if SupportsSeek returns true.
     /// </remarks>
-    Task<IGenericResult> Reset(CancellationToken cancellationToken = default);
+    Task<Result> Reset(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets statistics about the reading operation so far.

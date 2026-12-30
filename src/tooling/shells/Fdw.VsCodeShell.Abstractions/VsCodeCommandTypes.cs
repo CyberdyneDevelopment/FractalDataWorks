@@ -51,14 +51,13 @@ public partial class VsCodeCommandTypes
         Registration((builder, loggerFactory) =>
         {
             var collected = collectOptions(builder, loggerFactory);
-            if (collected.IsFailure)
+            if (!collected.HasSucceeded(out _))
                 return collected;
 
             foreach (var option in Options)
             {
                 if (option is not IVsCodeCommandType command)
-                    return GenericResult<IHostApplicationBuilder>.Failure(
-                        ServiceTypeLog.FactoryRegistrationFailed(
+                    return Failure.From(ServiceTypeLog<VsCodeCommandTypes>.FactoryRegistrationFailed(
                             loggerFactory?.CreateLogger<VsCodeCommandTypes>() ?? NullLogger<VsCodeCommandTypes>.Instance,
                             option.Name,
                             FormattableString.Invariant($"'{option.GetType().Name}' does not implement IVsCodeCommandType, so it cannot name a command id")));
@@ -66,7 +65,7 @@ public partial class VsCodeCommandTypes
                 builder.Services.AddKeyedSingleton(typeof(IVsCodeCommandHandler), command.CommandId, command.HandlerType);
             }
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Tenants;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -27,10 +28,10 @@ public abstract class GetCurrentTenantEndpointBase : EndpointWithoutRequest<Tena
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetCurrentTenantEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GetCurrentTenantEndpointBase"/> class.</summary>
-    protected GetCurrentTenantEndpointBase(ILogger logger, ITenantProvider tenantProvider, ISystemRoleConfiguration systemRoleConfiguration)
+    protected GetCurrentTenantEndpointBase(ILogger<GetCurrentTenantEndpointBase> logger, ITenantProvider tenantProvider, ISystemRoleConfiguration systemRoleConfiguration)
     {
         EndpointLogger = logger;
         _tenantProvider = tenantProvider;
@@ -63,26 +64,26 @@ public abstract class GetCurrentTenantEndpointBase : EndpointWithoutRequest<Tena
         if (string.IsNullOrEmpty(tenantIdClaim) || !Guid.TryParse(tenantIdClaim, out var tenantId))
         {
             OnNoTenantClaim();
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.GetCurrentTenantNoTenantClaim(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<GetCurrentTenantEndpointBase>.GetCurrentTenantNoTenantClaim(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var tenantResult = await _tenantProvider.GetTenant(tenantId, ct).ConfigureAwait(false);
+        var tenantResult = await _tenantProvider.Get(tenantId, ct).ConfigureAwait(false);
 
-        if (tenantResult.IsFailure)
+        if (!tenantResult.HasSucceeded(out var tenantResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenantResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (tenantResult.Value is null)
+        if (tenantResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(TenantEndpointLog.GetCurrentTenantTenantNotFound(EndpointLogger, tenantId)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(TenantEndpointLog<GetCurrentTenantEndpointBase>.GetCurrentTenantTenantNotFound(EndpointLogger, tenantId)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var isAdmin = _systemRoleConfiguration.IsPlatformAdmin(User);
-        var tenant = tenantResult.Value;
+        var tenant = tenantResultValue;
         var dto = MapTenant(tenant, isAdmin);
 
         await Send.OkAsync(dto, ct).ConfigureAwait(false);
@@ -99,6 +100,9 @@ public abstract class GetCurrentTenantEndpointBase : EndpointWithoutRequest<Tena
             Name = tenant.Name,
             Slug = tenant.Slug,
             IsActive = tenant.IsActive,
+            Implementation = tenant.Implementation,
+            IsSelectable = tenant.IsSelectable,
+            IsPermanent = tenant.IsPermanent,
             ConnectionName = isAdmin ? tenant.ConnectionName : null,
             Theme = TenantThemeDto.FromTheme(tenant.Theme),
             AvailableRoles = tenant.AvailableRoles.ToList()

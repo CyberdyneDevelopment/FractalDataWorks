@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <RootNamespace>Fdw.Mcp.Hosting</RootNamespace>
     <PackageDescription>Base MCP server host. Wires the ModelContextProtocol server and composes its tools from the McpToolTypes TypeCollection, so a server gains a tool set by referencing a tool package rather than naming each tool class in Program.cs.</PackageDescription>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

@@ -31,8 +31,8 @@ public sealed class ExternalIdentityProvisionerServiceProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -59,14 +59,14 @@ public sealed class ExternalIdentityProvisionerServiceProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<IExternalIdentityProvisionerImplementationConfiguration>>();
         store.Setup(s => s.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IExternalIdentityProvisionerImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<IExternalIdentityProvisionerImplementationConfiguration>>.Succeeded(configurations));
 
         var implementation = new Mock<IImplementationServiceProvider<IExternalIdentityProvisioner, IExternalIdentityProvisionerImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<IExternalIdentityProvisionerImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IExternalIdentityProvisionerImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<IExternalIdentityProvisioner>.Success(service)
-                    : GenericResult<IExternalIdentityProvisioner>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<IExternalIdentityProvisioner>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new ExternalIdentityProvisionerServiceProvider(NullLogger<DomainServiceProviderBase<IExternalIdentityProvisioner, IExternalIdentityProvisionerImplementationConfiguration, IExternalIdentityProvisionerFactory<IExternalIdentityProvisioner, IExternalIdentityProvisionerImplementationConfiguration>, IExternalIdentityProvisionerConfigurationProvider>>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

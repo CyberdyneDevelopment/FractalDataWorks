@@ -51,11 +51,16 @@ namespace Fdw.Services.Pipelines.Tests.TestSupport;
 /// </remarks>
 /// <typeparam name="TProvider">The domain provider under test.</typeparam>
 /// <typeparam name="TContract">The domain's implementation contract.</typeparam>
-internal sealed class ConfigurationStore<TProvider, TContract>
-    where TProvider : DomainConfigurationProviderBase<TContract>
+/// <typeparam name="TDomain">
+/// The domain's record: <see cref="DomainConfiguration"/>, or the record a domain that lists fields declares. The provider reads its rows as
+/// this type, so the fake has to answer for it.
+/// </typeparam>
+internal sealed class ConfigurationStore<TProvider, TContract, TDomain>
+    where TProvider : DomainConfigurationProviderBase<TContract, TDomain>
     where TContract : IImplementationConfiguration
+    where TDomain : DomainConfiguration, new()
 {
-    private readonly List<DomainConfiguration> _rows = [];
+    private readonly List<TDomain> _rows = [];
     private readonly Dictionary<Guid, TContract> _byRow = [];
     private readonly Dictionary<Guid, IGenericMessage> _unreadable = [];
     private readonly List<Guid> _reads = [];
@@ -97,9 +102,10 @@ internal sealed class ConfigurationStore<TProvider, TContract>
     public IReadOnlyList<Guid> Reads => _reads;
 
     /// <summary>A store, empty, whose rows are written under <paramref name="implementationName"/>.</summary>
-    public static ConfigurationStore<TProvider, TContract> Empty(
+    public static ConfigurationStore<TProvider, TContract, TDomain> Empty(
         Func<IConfigurationGatewayProvider, TProvider> create,
-        string implementationName)
+        string implementationName,
+        Type configurationType)
     {
         var gateway = new Mock<IConfigurationGateway>();
         GatewayWriteTransaction.StubOn(gateway);
@@ -110,19 +116,19 @@ internal sealed class ConfigurationStore<TProvider, TContract>
         // it is what reads the container's key.
         var container = new Mock<IDataContainer>();
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container(It.IsAny<string>())).Returns(GenericResult<IDataContainer>.Success(container.Object));
+        path.Setup(p => p.Container(It.IsAny<string>())).Returns(Result<IDataContainer>.Succeeded(container.Object));
         var dataStore = new Mock<IDataStore>();
         dataStore.SetupGet(d => d.Name).Returns(ConfigurationStore.StoreName);
-        dataStore.Setup(d => d.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        dataStore.Setup(d => d.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         gateway.SetupGet(g => g.DataStores).Returns([dataStore.Object]);
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         // The provider is built before the gateway is armed: it only stores the reference at
         // construction and reads through it later, so nothing is asked of the gateway yet.
-        var store = new ConfigurationStore<TProvider, TContract>(
+        var store = new ConfigurationStore<TProvider, TContract, TDomain>(
             create(gateways.Object),
             implementationName,
             new Mock<IConfigurationWriteParticipant<TContract>>(),
@@ -131,19 +137,19 @@ internal sealed class ConfigurationStore<TProvider, TContract>
         // Read late, not at setup time: a test adds rows after the store is built, and the command
         // decides which of them come back.
         gateway
-            .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(
+            .Setup(g => g.Execute<IEnumerable<TDomain>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
             {
                 store._reads.AddRange(Requested(command));
                 return store.FailureFor(command) is { } failure
-                    ? GenericResult<IEnumerable<DomainConfiguration>>.Failure(failure)
-                    : GenericResult<IEnumerable<DomainConfiguration>>.Success(store.Matching(command));
+                    ? Failure.From(failure)
+                    : Result<IEnumerable<TDomain>>.Succeeded(store.Matching(command));
             });
         gateway
-            .Setup(g => g.Execute<DomainConfiguration>(
+            .Setup(g => g.Execute<TDomain>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DomainConfiguration>.Success(new DomainConfiguration()));
+            .ReturnsAsync(Result<TDomain>.Succeeded(new TDomain()));
 
         // Minting a domain row writes it and reads back its key values; saving onto an existing one
         // reads that row's key values. The implementation participant is faked, so any key values
@@ -151,17 +157,19 @@ internal sealed class ConfigurationStore<TProvider, TContract>
         gateway
             .Setup(g => g.Execute<ConfigurationWriteResult>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(
-                new ConfigurationWriteResult([], DomainKeys())));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], DomainKeys())));
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([DomainKeys()]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([DomainKeys()]));
 
         store.ImplementationsReadFromWhatIsHeld();
         store.ImplementationsReadSetsFromWhatIsHeld();
         store.SaveSucceeds();
 
+        // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks its child lists
+        // as it would the real one's (FDW-8314); a stand-in that states none is refused with SERVICES-60006.
+        store.Implementations.SetupGet(p => p.ConfigurationType).Returns(configurationType);
         store.Provider.Register(implementationName, store.Implementations.Object);
         return store;
     }
@@ -170,12 +178,13 @@ internal sealed class ConfigurationStore<TProvider, TContract>
         => new(StringComparer.Ordinal) { ["RowId"] = 1 };
 
     /// <summary>A store holding exactly these rows.</summary>
-    public static ConfigurationStore<TProvider, TContract> Holding(
+    public static ConfigurationStore<TProvider, TContract, TDomain> Holding(
         Func<IConfigurationGatewayProvider, TProvider> create,
         string implementationName,
+        Type configurationType,
         params TContract[] items)
     {
-        var store = Empty(create, implementationName);
+        var store = Empty(create, implementationName, configurationType);
         foreach (var item in items) store.Holds(item);
         return store;
     }
@@ -189,7 +198,7 @@ internal sealed class ConfigurationStore<TProvider, TContract>
         // row for an id already held would return one record twice from a single read.
         _byRow[item.Id] = item;
         _rows.RemoveAll(row => row.Id == item.Id);
-        _rows.Add(new DomainConfiguration
+        _rows.Add(new TDomain
         {
             Id = item.Id,
             Name = item.Name,
@@ -208,7 +217,7 @@ internal sealed class ConfigurationStore<TProvider, TContract>
     /// on <c>IsCurrent</c>/<c>IsDeleted</c> would drop every row. Honouring identity is what lets a
     /// test say "the store holds datasets, but not THIS one" rather than only "the store is empty".
     /// </remarks>
-    private List<DomainConfiguration> Matching(IDataCommand command)
+    private List<TDomain> Matching(IDataCommand command)
     {
         if (command is not IQueryCommand { Filter.Root: { } root }) return _rows.ToList();
 
@@ -247,7 +256,7 @@ internal sealed class ConfigurationStore<TProvider, TContract>
         }
     }
 
-    private static bool Matches(DomainConfiguration row, IFilterCondition condition)
+    private static bool Matches(TDomain row, IFilterCondition condition)
         => condition.PropertyName switch
         {
             "Name" => string.Equals(row.Name, condition.Value as string, StringComparison.Ordinal),
@@ -278,33 +287,22 @@ internal sealed class ConfigurationStore<TProvider, TContract>
     /// </remarks>
     public void CannotBeRead(Guid id, IGenericMessage message) => _unreadable[id] = message;
 
-    /// <summary>Makes the implementation read fail carrying no message at all.</summary>
+    /// <summary>Makes the implementation read fail as a failure built with no message.</summary>
     /// <remarks>
-    /// The only way to reach a caller's "the provider failed but said nothing" branch: every
-    /// <see cref="GenericResult"/> failure carries a message by construction, so the result itself
-    /// has to be stood in for.
+    /// The way to reach a caller's "the provider failed but said nothing" branch (FDW-8212): a failure always carries a message, and one built with
+    /// none carries <see cref="UnstatedFailure"/>'s.
     /// </remarks>
     public void ReadFailsWithoutMessage()
     {
-        var failure = new Mock<IGenericResult<TContract>>();
-        failure.SetupGet(r => r.IsSuccess).Returns(false);
-        failure.SetupGet(r => r.CurrentMessage).Returns((string?)null);
-        failure.SetupGet(r => r.Messages).Returns(new List<Fdw.Messages.IGenericMessage>());
-
         Implementations
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(failure.Object);
+            .ReturnsAsync((Result<TContract>)Failure.From(Array.Empty<Fdw.Messages.IGenericMessage>()));
         Implementations
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(failure.Object);
-
-        var setFailure = new Mock<IGenericResult<IReadOnlyDictionary<Guid, TContract>>>();
-        setFailure.SetupGet(r => r.IsSuccess).Returns(false);
-        setFailure.SetupGet(r => r.CurrentMessage).Returns((string?)null);
-        setFailure.SetupGet(r => r.Messages).Returns(new List<Fdw.Messages.IGenericMessage>());
+            .ReturnsAsync((Result<TContract>)Failure.From(Array.Empty<Fdw.Messages.IGenericMessage>()));
         Implementations
             .Setup(p => p.GetSet(It.IsAny<IEnumerable<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(setFailure.Object);
+            .ReturnsAsync((Result<IReadOnlyDictionary<Guid, TContract>>)Failure.From(Array.Empty<Fdw.Messages.IGenericMessage>()));
     }
 
     /// <summary>Makes the implementation read answer from what this store holds.</summary>
@@ -315,23 +313,22 @@ internal sealed class ConfigurationStore<TProvider, TContract>
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, CancellationToken _) => Task.FromResult(
                 _byRow.TryGetValue(id, out var item)
-                    ? GenericResult<TContract>.Success(item)
-                    : GenericResult<TContract>.Success(default!)));
+                    ? Result<TContract>.Succeeded(item)
+                    : Result<TContract>.NoValue()));
         Implementations
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int _, CancellationToken _) => Task.FromResult(
                 _byRow.TryGetValue(id, out var item)
-                    ? GenericResult<TContract>.Success(item)
-                    : GenericResult<TContract>.Success(default!)));
+                    ? Result<TContract>.Succeeded(item)
+                    : Result<TContract>.NoValue()));
     }
 
     /// <summary>Makes the implementation set read answer from what this store holds, keyed by the id each was asked under.</summary>
     private void ImplementationsReadSetsFromWhatIsHeld()
         => Implementations
             .Setup(p => p.GetSet(It.IsAny<IEnumerable<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns((IEnumerable<Guid> ids, int _, CancellationToken _) => Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, TContract>>>(
-                GenericResult<IReadOnlyDictionary<Guid, TContract>>.Success(
-                    ids.Where(_byRow.ContainsKey).Distinct().ToDictionary(id => id, id => _byRow[id]))));
+            .Returns((IEnumerable<Guid> ids, int _, CancellationToken _) => Task.FromResult<Result<IReadOnlyDictionary<Guid, TContract>>>(
+                Result<IReadOnlyDictionary<Guid, TContract>>.Succeeded(ids.Where(_byRow.ContainsKey).Distinct().ToDictionary(id => id, id => _byRow[id]))));
 
     /// <summary>Makes the implementation write succeed, handing back the record it was given.</summary>
     public void SaveSucceeds()
@@ -340,28 +337,21 @@ internal sealed class ConfigurationStore<TProvider, TContract>
             .ReturnsAsync((TContract record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) =>
             {
                 Saved = record;
-                return GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal)));
+                return Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal)));
             });
 
     /// <summary>Makes the implementation write fail.</summary>
     public void SaveFails(IGenericMessage message)
         => Implementations
             .Setup(p => p.Save(It.IsAny<TContract>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Failure(message));
+            .ReturnsAsync(Failure.From(message));
 
-    /// <summary>Makes the implementation write fail carrying no message at all.</summary>
-    /// <remarks>See <see cref="ReadFailsWithoutMessage"/> for why the result is stood in for.</remarks>
+    /// <summary>Makes the implementation write fail as a failure built with no message.</summary>
+    /// <remarks>See <see cref="ReadFailsWithoutMessage"/>.</remarks>
     public void SaveFailsWithoutMessage()
-    {
-        var failure = new Mock<IGenericResult<ConfigurationWriteResult>>();
-        failure.SetupGet(r => r.IsSuccess).Returns(false);
-        failure.SetupGet(r => r.CurrentMessage).Returns((string?)null);
-        failure.SetupGet(r => r.Messages).Returns(new List<Fdw.Messages.IGenericMessage>());
-
-        Implementations
+        => Implementations
             .Setup(p => p.Save(It.IsAny<TContract>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(failure.Object);
-    }
+            .ReturnsAsync((Result<ConfigurationWriteResult>)Failure.From(Array.Empty<Fdw.Messages.IGenericMessage>()));
 }
 
 /// <summary>Convenience constructors for the stores these tests use.</summary>
@@ -378,11 +368,72 @@ internal static class ConfigurationStore
     public const string DataSetsImplementation = "DataSet";
 
     /// <summary>The datasets this store holds.</summary>
-    public static ConfigurationStore<DataSetConfigurationProvider, IDataSetImplementationConfiguration> DataSets(
+    public static ConfigurationStore<DataSetConfigurationProvider, IDataSetImplementationConfiguration, DataSetDomainConfiguration> DataSets(
         params IDataSetImplementationConfiguration[] items)
-        => ConfigurationStore<DataSetConfigurationProvider, IDataSetImplementationConfiguration>.Holding(
-            NewDataSetProvider, DataSetsImplementation, items);
+        => ConfigurationStore<DataSetConfigurationProvider, IDataSetImplementationConfiguration, DataSetDomainConfiguration>.Holding(
+            NewDataSetProvider, DataSetsImplementation, typeof(SimpleDataSetConfiguration), items);
 
     private static DataSetConfigurationProvider NewDataSetProvider(IConfigurationGatewayProvider gateways)
-        => new(NullLogger<DataSetConfigurationProvider>.Instance, gateways, StoreName, "data", "DataSet", new Fdw.Services.Configuration.UnavailablePlacement());
+        => new(NullLogger<DataSetConfigurationProvider>.Instance, gateways, StoreName, "data", "DataSet", new Fdw.Services.Configuration.UnavailablePlacement(),
+            DescriptionWriter(), DescriptionReader(), DescriptionQueries(),
+            new Mock<Fdw.Services.Data.Transformations.ITransformationAttachmentProvider>(MockBehavior.Strict).Object,
+            new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object), new UnavailableAppLinks());
+
+    // A data set read of one record reads its own description through the query parts (FDW-8143); this store holds none. A list read would join them, which these tests
+    // make none of, so the strict mock answers nothing else.
+    private static Fdw.Services.Descriptions.IDescriptionQueries DescriptionQueries()
+    {
+        var queries = new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict);
+        queries
+            .Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
+        return queries.Object;
+    }
+
+    // A data set read fills each description from the descriptions table (FDW-6208); this store holds none, so the reader answers every set empty and nothing stands in for a text.
+    private static Fdw.Services.Descriptions.Abstractions.IDescriptionReader DescriptionReader()
+    {
+        var none = new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>();
+        var reader = new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict);
+        reader
+            .Setup(r => r.ReadMany(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, Descriptions.Abstractions.DescriptionEntry>>.Succeeded(none));
+        reader
+            .Setup(r => r.ReadOwnedBy(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, Descriptions.Abstractions.DescriptionEntry>>.Succeeded(none));
+        return reader.Object;
+    }
+
+    // A data set save writes its descriptions in its own unit (FDW-6121); this store holds no descriptions, so the writer states a language and accepts every write.
+    private static Fdw.Services.Descriptions.IDescriptionWriter DescriptionWriter()
+    {
+        var done = Task.FromResult<Result>(Result.Succeeded());
+        var writer = new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict);
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("en-US"));
+        writer
+            .Setup(w => w.Save(
+                It.IsAny<Fdw.Services.Descriptions.Abstractions.DescriptionKey>(), It.IsAny<string>(), It.IsAny<Fdw.Services.Descriptions.Abstractions.DescriptionOwner?>(),
+                It.IsAny<string>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .Returns(done);
+        writer
+            .Setup(w => w.Delete(It.IsAny<Fdw.Services.Descriptions.Abstractions.DescriptionKey>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .Returns(done);
+        writer
+            .Setup(w => w.DeleteAbout(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .Returns(done);
+        writer
+            .Setup(w => w.DeleteOwnedBy(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .Returns(done);
+        writer
+            .Setup(w => w.DeleteOwnedExcept(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<ConfigurationWriteScope>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(done);
+        writer
+            .Setup(w => w.DescribeOwned(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Fdw.Services.Descriptions.Abstractions.DescriptionOwner>(),
+                It.IsAny<IReadOnlyList<Fdw.Services.Descriptions.OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .Returns(done);
+        return writer.Object;
+    }
 }

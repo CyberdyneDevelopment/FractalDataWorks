@@ -5,12 +5,14 @@
          lacks ExcludeAssets=runtime/PrivateAssets=all. Transitive pinning materializes exactly
          such a reference for Microsoft.Build.Framework, so this project opts out. -->
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <LangVersion>preview</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Description>Workspace management for Roslyn-based development tools. Provides multi-workspace support, session persistence, and workspace lifecycle management.</Description>
     <PackageTags>roslyn;workspace;session;management;mcp</PackageTags>
+    <!-- FDW083 (FDW-8839, FDW-9013): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

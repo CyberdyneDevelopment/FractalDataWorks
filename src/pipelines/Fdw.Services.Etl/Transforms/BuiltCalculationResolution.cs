@@ -3,6 +3,7 @@ using Fdw.Data.Transformations.Configuration;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Calculations.Abstractions.Trees;
+using Fdw.Services.Etl.Content;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -17,7 +18,7 @@ internal sealed class BuiltCalculationResolution
     public BuiltCalculationResolution(
         ITransformationConfigurationProvider? transformations,
         IEffectiveSettingsProvider? settings,
-        ILogger logger)
+        ILogger<BuiltCalculationResolution> logger)
     {
         Transformations = transformations;
         Settings = settings;
@@ -28,7 +29,10 @@ internal sealed class BuiltCalculationResolution
 
     public IEffectiveSettingsProvider? Settings { get; }
 
-    public ILogger Logger { get; }
+    public ILogger<BuiltCalculationResolution> Logger { get; }
+
+    /// <summary>The content the run was started with; null for a run that carries none.</summary>
+    public RunContentList? Started { get; init; }
 
     public Dictionary<System.Guid, ICompiledCalculation> Compiled { get; } = new();
 

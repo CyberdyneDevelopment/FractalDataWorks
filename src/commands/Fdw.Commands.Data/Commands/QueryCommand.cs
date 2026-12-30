@@ -6,6 +6,7 @@ using Fdw.Commands.Abstractions;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Logging;
 using Fdw.Data.Abstractions;
+using Fdw.Schema;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Commands.Data;
@@ -46,7 +47,7 @@ public sealed class QueryCommand<T> : DataCommandBase<IEnumerable<T>>, IQueryCom
     public QueryCommand()
         : base("Query")
     {
-        QueryCommandLog.CommandCreated(NullLogger<QueryCommand<T>>.Instance, typeof(T).Name);
+        QueryCommandLog<QueryCommand<T>>.CommandCreated(NullLogger<QueryCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>
@@ -63,15 +64,11 @@ public sealed class QueryCommand<T> : DataCommandBase<IEnumerable<T>>, IQueryCom
 
     /// <inheritdoc />
     /// <remarks>Applies only when <see cref="Projection"/> names no columns; an explicit projection wins.</remarks>
-    public bool IncludeMetadata { get; init; }
+    public IReadOnlyList<IDatumType> ReturnedDatumTypes { get; init; } = [];
 
     /// <inheritdoc />
     /// <remarks>Applies only when <see cref="Projection"/> names no columns; an explicit projection wins.</remarks>
-    public bool IncludeDescriptions { get; init; }
-
-    /// <inheritdoc />
-    /// <remarks>Applies only when <see cref="Projection"/> names no columns; an explicit projection wins.</remarks>
-    public bool IncludeKeys { get; init; }
+    public IReadOnlyList<IDatumType> LeftOutDatumTypes { get; init; } = [];
 
     /// <summary>
     /// Gets or sets the ordering expression (ORDER BY clause).
@@ -97,6 +94,13 @@ public sealed class QueryCommand<T> : DataCommandBase<IEnumerable<T>>, IQueryCom
     /// <value>The joins to apply, or empty for no joins.</value>
     public IReadOnlyList<IJoinExpression> Joins { get; init; } = [];
 
+    /// <summary>Gets or sets the containers whose rows the query stacks under its own (UNION ALL branches, FDW-6946).</summary>
+    /// <value>The branches after the query's own, or empty for a query that stacks nothing.</value>
+    public IReadOnlyList<IUnionBranch> Unions { get; init; } = [];
+
     /// <inheritdoc />
     public bool ReadsForWrite { get; init; }
+
+    /// <inheritdoc />
+    public bool ClaimsRows { get; init; }
 }

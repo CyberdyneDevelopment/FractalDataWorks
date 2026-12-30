@@ -13,6 +13,7 @@ public class RecordWriterTypesMediaTypeTests
     [Theory]
     [Trait("Priority", "P1")]
     [InlineData("application/json", "Json")]
+    [InlineData("application/jsonl", "JsonLines")]
     [InlineData("application/xml", "Xml")]
     [InlineData("text/csv", "Delimited")]
     public void A_registered_media_type_resolves_to_its_format(string mediaType, string expectedFormat)
@@ -82,7 +83,7 @@ public class RecordWriterTypesMediaTypeTests
 
         foreach (var format in RecordWriterTypes.All())
         {
-            var options = format.CreateOptions(columns, TestRowFormats.Choices, "test").Value!;
+            var options = format.CreateOptions(columns, TestRowFormats.Choices, "test").ShouldHaveSucceeded()!;
 
             options.ShouldNotBeNull();
             options.Columns.ShouldBe(columns, $"{format.Format} dropped the column list");
@@ -98,7 +99,7 @@ public class RecordWriterTypesMediaTypeTests
         var delimited = RecordWriterTypes.ByName("Delimited");
         using var target = new StringWriter();
 
-        using var writer = delimited.CreateWriter(target, delimited.CreateOptions(["id", "name"], TestRowFormats.Choices, "test").Value!);
+        using var writer = delimited.CreateWriter(target, delimited.CreateOptions(["id", "name"], TestRowFormats.Choices, "test").ShouldHaveSucceeded()!);
 
         writer.ShouldNotBeNull();
     }
@@ -106,6 +107,7 @@ public class RecordWriterTypesMediaTypeTests
     [Theory]
     [Trait("Priority", "P1")]
     [InlineData("Json", "json")]
+    [InlineData("JsonLines", "jsonl")]
     [InlineData("Xml", "xml")]
     [InlineData("Delimited", "csv")]
     [InlineData("FixedWidth", "txt")]

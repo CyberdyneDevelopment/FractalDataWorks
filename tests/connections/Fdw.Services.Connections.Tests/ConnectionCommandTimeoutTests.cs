@@ -36,24 +36,24 @@ public sealed class ConnectionCommandTimeoutTests
 
         protected override IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand> GetTranslator(string commandType) => _translator;
 
-        protected override IGenericResult ApplyCommandTimeout(ConnectionBaseTests.TestNativeCommand native, TimeSpan timeout, string owner)
+        protected override Result ApplyCommandTimeout(ConnectionBaseTests.TestNativeCommand native, TimeSpan timeout, string owner)
         {
             Applied.Add((timeout, owner));
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
-        protected override Task<IGenericResult<T>> Execute<T>(
+        protected override Task<Result<T>> Execute<T>(
             ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
         {
             Ran++;
-            return Task.FromResult(GenericResult<T>.Success((T)(object)"ran"));
+            return Task.FromResult(Result<T>.Succeeded((T)(object)"ran"));
         }
 
-        protected override Task<IGenericResult> Execute(
+        protected override Task<Result> Execute(
             ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
         {
             Ran++;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 
@@ -62,8 +62,8 @@ public sealed class ConnectionCommandTimeoutTests
         var translator = new Mock<IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand>>();
         translator.Setup(t => t.Name).Returns("Query");
         translator
-            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
+            .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<ConnectionBaseTests.TestNativeCommand>.Succeeded(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
         return translator;
     }
 
@@ -90,7 +90,7 @@ public sealed class ConnectionCommandTimeoutTests
 
         var result = await connection.Execute<string>(CommandCarrying(TimeSpan.FromSeconds(2)), new Mock<IDataContainer>().Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         connection.Applied.ShouldHaveSingleItem().ShouldBe((TimeSpan.FromSeconds(2), "secret manager 'MsSqlSecrets'"));
         connection.Ran.ShouldBe(1);
     }
@@ -104,7 +104,7 @@ public sealed class ConnectionCommandTimeoutTests
 
         var result = await connection.Execute<string>(CommandCarrying(null), new Mock<IDataContainer>().Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         connection.Applied.ShouldBeEmpty();
         connection.Ran.ShouldBe(1);
     }

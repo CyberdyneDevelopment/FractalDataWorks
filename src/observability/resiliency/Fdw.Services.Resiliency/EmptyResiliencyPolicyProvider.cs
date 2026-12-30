@@ -27,10 +27,11 @@ public sealed class EmptyResiliencyPolicyProvider : IResiliencyPolicyProvider
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IGenericConfiguration>> Get(Guid policyId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31001)]
+    public Task<Result<IGenericConfiguration>> Get(Guid policyId, CancellationToken cancellationToken = default)
     {
-        var msg = ResiliencyLog.PolicyNotFound(_logger, Guid.Empty, policyId.ToString("N"));
-        IGenericResult<IGenericConfiguration> result = GenericResult<IGenericConfiguration>.Failure(msg);
+        var msg = ResiliencyLog<EmptyResiliencyPolicyProvider>.PolicyNotFound(_logger, Guid.Empty, policyId.ToString("N"));
+        Result<IGenericConfiguration> result = Failure.From(msg);
         return Task.FromResult(result);
     }
 

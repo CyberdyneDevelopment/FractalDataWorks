@@ -26,4 +26,7 @@ public sealed class Int16DataType : DataTypeBase
 
     /// <inheritdoc />
     public override object? Parse(string text) => DataValueReader.WholeNumber(text, short.MinValue, short.MaxValue) is { } held ? (short)held : null;
+
+    /// <inheritdoc />
+    public override bool IsWrittenBare => true;
 }

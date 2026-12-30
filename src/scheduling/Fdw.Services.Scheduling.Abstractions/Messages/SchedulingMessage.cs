@@ -19,7 +19,7 @@ public abstract class SchedulingMessage : MessageTemplate<MessageSeverity>, ISer
     /// <param name="severity">The severity level of the message.</param>
     /// <param name="message">The human-readable message text.</param>
     /// <param name="code">The message code or identifier (optional).</param>
-    protected SchedulingMessage(int id, string name, MessageSeverity severity,
+    protected SchedulingMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
         string message, string? code = null)
         : base(id, name, severity, message, code, "Scheduling", null, null) { }
 }

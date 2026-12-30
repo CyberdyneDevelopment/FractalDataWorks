@@ -16,7 +16,8 @@ namespace Fdw.Data.DataNodes.Tests;
 /// </summary>
 public sealed class GenericDataStoreBuilderTests
 {
-    private static DataStoreImplementationConfiguration CreateStoreConfig(string? containerFormat)
+    private static DataStoreImplementationConfiguration CreateStoreConfig(
+        string? containerFormat, string? containerTypeId = "Endpoint", string pathValue = "TestPath")
     {
         var storeId = Guid.NewGuid();
         var pathId = Guid.NewGuid();
@@ -24,6 +25,7 @@ public sealed class GenericDataStoreBuilderTests
 
         return new DataStoreImplementationConfiguration
         {
+            ConnectionId = Guid.NewGuid(),
             Id = storeId,
             Name = "TestStore",
             Paths =
@@ -32,6 +34,7 @@ public sealed class GenericDataStoreBuilderTests
                 {
                     Id = pathId,
                     Name = "TestPath",
+                    PathValue = pathValue,
                     Containers =
                     [
                         new DataContainerConfiguration
@@ -39,6 +42,7 @@ public sealed class GenericDataStoreBuilderTests
                             Id = containerId,
                             Name = "TestContainer",
                             Format = containerFormat,
+                            TypeId = containerTypeId,
                             Fields = [],
                         },
                     ],
@@ -54,10 +58,10 @@ public sealed class GenericDataStoreBuilderTests
         configureResult.IsSuccess.ShouldBeTrue();
 
         var buildResult = await builder.Build(TestContext.Current.CancellationToken);
-        buildResult.IsSuccess.ShouldBeTrue();
-        buildResult.Value.ShouldNotBeNull();
+        buildResult.HasSucceeded(out var build).ShouldBeTrue();
+        build.ShouldNotBeNull();
 
-        return buildResult.Value.Paths.Single().Containers.Single();
+        return build.Paths.Single().Containers.Single();
     }
 
     [Fact]
@@ -121,5 +125,120 @@ public sealed class GenericDataStoreBuilderTests
 
         // Assert
         container.Format.ShouldBeSameAs(FormatTypes.NotFound);
+    }
+
+    // FDW-6387: a container type name that ContainerTypes does not hold answers the NotFound placeholder, which is never a container's type.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ABuildRefusesAContainerWhoseTypeIsNotRegisteredAndNamesBoth()
+    {
+        var builder = new GenericDataStoreBuilder(FormatTypes.ByName("Json"));
+        builder.Configure(CreateStoreConfig(containerFormat: null, containerTypeId: "NoSuchContainerType")).IsSuccess.ShouldBeTrue();
+
+        var buildResult = await builder.Build(TestContext.Current.CancellationToken);
+
+        buildResult.HasSucceeded(out _).ShouldBeFalse();
+        buildResult.CurrentMessage.ShouldNotBeNull().ShouldContain("TestContainer");
+        buildResult.CurrentMessage.ShouldContain("NoSuchContainerType");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AContainerThatStatesTheEndpointTypeIsTheEndpointOptionNotThePlaceholder()
+    {
+        var container = await BuildSingleContainer(FormatTypes.ByName("Json"), containerFormat: null);
+
+        container.ContainerType.ShouldNotBeSameAs(ContainerTypes.NotFound);
+        container.ContainerType.Name.ShouldBe("Endpoint");
+    }
+
+    // FDW-6387: a container states its type; none is assumed for it, so a missing TypeId is refused and named, not read as Endpoint.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ABuildRefusesAContainerThatStatesNoTypeAndNamesIt()
+    {
+        var builder = new GenericDataStoreBuilder(FormatTypes.ByName("Json"));
+        builder.Configure(CreateStoreConfig(containerFormat: null, containerTypeId: null)).IsSuccess.ShouldBeTrue();
+
+        var buildResult = await builder.Build(TestContext.Current.CancellationToken);
+
+        buildResult.HasSucceeded(out _).ShouldBeFalse();
+        buildResult.CurrentMessage.ShouldNotBeNull().ShouldContain("TestContainer");
+        buildResult.CurrentMessage.ShouldContain("states no container type");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task BuildAddressesAContainerAtItsPathsValueNotItsName()
+    {
+        var builder = new GenericDataStoreBuilder(FormatTypes.ByName("Json"));
+        builder.Configure(CreateStoreConfig(containerFormat: null, pathValue: "PhysicalPlace")).IsSuccess.ShouldBeTrue();
+
+        var built = await builder.Build(TestContext.Current.CancellationToken);
+
+        built.HasSucceeded(out var store).ShouldBeTrue(built.CurrentMessage);
+        var path = store.ShouldNotBeNull().Paths.Single();
+        path.Name.ShouldBe("TestPath");
+        path.Containers.Single().Path.ShouldNotBeNull().PathValue.ShouldBe("PhysicalPlace");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task BuildRefusesAPathThatStatesNoPhysicalValue(string pathValue)
+    {
+        var builder = new GenericDataStoreBuilder(FormatTypes.ByName("Json"));
+        builder.Configure(CreateStoreConfig(containerFormat: null, pathValue: pathValue)).IsSuccess.ShouldBeTrue();
+
+        var built = await builder.Build(TestContext.Current.CancellationToken);
+
+        built.IsFailure.ShouldBeTrue();
+        var message = built.CurrentMessage.ShouldNotBeNull();
+        message.ShouldContain("TestStore");
+        message.ShouldContain("TestPath");
+        message.ShouldContain("PathValue");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task BuildRefusalListsEveryPathThatStatesNoPhysicalValue()
+    {
+        var config = CreateStoreConfig(containerFormat: null, pathValue: string.Empty);
+        config.Paths.Add(new DataPathConfiguration { Id = Guid.NewGuid(), Name = "SecondUnstatedPath", Containers = [] });
+        var builder = new GenericDataStoreBuilder(FormatTypes.ByName("Json"));
+        builder.Configure(config).IsSuccess.ShouldBeTrue();
+
+        var built = await builder.Build(TestContext.Current.CancellationToken);
+
+        built.IsFailure.ShouldBeTrue();
+        var message = built.CurrentMessage.ShouldNotBeNull();
+        message.ShouldContain("TestPath");
+        message.ShouldContain("SecondUnstatedPath");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task BuildRefusesASiblingStoreWithAPathThatStatesNoPhysicalValue()
+    {
+        var own = CreateStoreConfig(containerFormat: null);
+        var sibling = CreateStoreConfig(containerFormat: null, pathValue: string.Empty);
+        sibling.Name = "SiblingStore";
+        sibling.ConnectionId = own.ConnectionId;
+        var builder = new GenericDataStoreBuilder(FormatTypes.ByName("Json"));
+        builder.DeclareSiblings([sibling]);
+        builder.Configure(own).IsSuccess.ShouldBeTrue();
+
+        var built = await builder.Build(TestContext.Current.CancellationToken);
+
+        built.IsFailure.ShouldBeTrue();
+        built.CurrentMessage.ShouldNotBeNull().ShouldContain("SiblingStore");
     }
 }

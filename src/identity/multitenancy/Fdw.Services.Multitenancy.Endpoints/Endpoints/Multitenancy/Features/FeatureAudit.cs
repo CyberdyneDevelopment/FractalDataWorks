@@ -1,5 +1,5 @@
+using Fdw.Abstractions;
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
@@ -14,10 +14,12 @@ internal static class FeatureAudit
 {
     private const string FeatureItemKind = "Feature";
 
-    internal static Task<IGenericResult> Record(IAdministrativeAudit audit, bool enabled, string level, string itemId, Guid? organizationId,
-        CancellationToken cancellationToken)
-        => audit.Record(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> Record(IAdministrativeAudit audit, bool enabled, string level, string itemId, Guid? organizationId)
+        => audit.RecordCommitted(
             new AdministrativeChangeEntry(enabled ? "FeatureEnabled" : "FeatureDisabled", FeatureItemKind, itemId, AdministrativeLevels.ByName(level), organizationId,
-                enabled ? "Off" : "On", enabled ? "On" : "Off", null),
-            cancellationToken);
+                enabled ? "Off" : "On", enabled ? "On" : "Off", null));
 }

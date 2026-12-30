@@ -31,7 +31,8 @@ public sealed class NormalizeLineEndingsTranslator : RoslynCommandTranslatorBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult<LineEndingData>>> Translate(
+    [ReturnsResultCodes(31001, 91009)]
+    public override async Task<Result<MutationResult<LineEndingData>>> Translate(
         NormalizeLineEndingsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
@@ -39,18 +40,14 @@ public sealed class NormalizeLineEndingsTranslator : RoslynCommandTranslatorBase
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            NormalizeLineEndingsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult<LineEndingData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            NormalizeLineEndingsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult<LineEndingData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var text = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
@@ -72,7 +69,7 @@ public sealed class NormalizeLineEndingsTranslator : RoslynCommandTranslatorBase
             _ => "LF"
         };
 
-        NormalizeLineEndingsTranslatorLog.Normalizing(Logger, command.FilePath, lineEndingName);
+        NormalizeLineEndingsTranslatorLog<RoslynCommandTranslatorBase>.Normalizing(Logger, command.FilePath, lineEndingName);
 
         // Count different line ending types
         var crlfCount = 0;
@@ -161,10 +158,9 @@ public sealed class NormalizeLineEndingsTranslator : RoslynCommandTranslatorBase
             OriginalCrCount = crCount
         };
 
-        NormalizeLineEndingsTranslatorLog.Normalized(Logger, command.FilePath, normalizedCount, lineEndingName);
+        NormalizeLineEndingsTranslatorLog<RoslynCommandTranslatorBase>.Normalized(Logger, command.FilePath, normalizedCount, lineEndingName);
 
-        return GenericResult<MutationResult<LineEndingData>>.Success(
-            new MutationResult<LineEndingData>(
+        return Result<MutationResult<LineEndingData>>.Succeeded(new MutationResult<LineEndingData>(
                 $"Normalized {normalizedCount} line endings to {lineEndingName}",
                 newSolution,
                 fileChanges,

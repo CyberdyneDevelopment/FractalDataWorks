@@ -18,7 +18,7 @@ public sealed class FindCommandBuilderTests
         var result = builder.Build();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("SearchTerm");
     }
@@ -36,8 +36,8 @@ public sealed class FindCommandBuilderTests
         var result = builder.Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var call = result.Value;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var call = resultValue;
         var command = (FindCommand<object>)call.Command;
         command.SearchTerm.ShouldBe("acme");
         call.Target.Container.ShouldBe("Customers");
@@ -55,8 +55,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var command = (FindCommand<object>)result.Value.Command;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var command = (FindCommand<object>)resultValue.Command;
         command.FieldNames.ShouldNotBeNull();
         command.FieldNames!.Count.ShouldBe(2);
         command.FieldNames[0].ShouldBe("Name");
@@ -74,8 +74,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var command = (FindCommand<object>)result.Value.Command;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var command = (FindCommand<object>)resultValue.Command;
         command.CaseSensitive.ShouldBeFalse();
     }
 
@@ -91,8 +91,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var command = (FindCommand<object>)result.Value.Command;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var command = (FindCommand<object>)resultValue.Command;
         command.CaseSensitive.ShouldBeTrue();
     }
 
@@ -108,8 +108,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var command = (FindCommand<object>)result.Value.Command;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var command = (FindCommand<object>)resultValue.Command;
         command.MaxResults.ShouldBe(50);
     }
 
@@ -124,8 +124,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var target = result.Value.Target;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var target = resultValue.Target;
         target.DataStore.ShouldBe("MyStore");
         target.Path.ShouldBe("sales");
         target.Container.ShouldBe("Orders");
@@ -142,7 +142,7 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("DataStoreName");
     }
@@ -158,7 +158,7 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("PathName");
     }
@@ -174,7 +174,7 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("ContainerName");
     }
@@ -190,7 +190,7 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("SearchTerm");
     }
@@ -207,8 +207,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var command = (FindCommand<object>)result.Value.Command;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var command = (FindCommand<object>)resultValue.Command;
         command.FieldNames.ShouldBeNull();
     }
 
@@ -223,8 +223,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var command = (FindCommand<object>)result.Value.Command;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var command = (FindCommand<object>)resultValue.Command;
         command.MaxResults.ShouldBeNull();
     }
 
@@ -239,8 +239,8 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var command = (FindCommand<object>)result.Value.Command;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var command = (FindCommand<object>)resultValue.Command;
         command.FieldNames.ShouldBeNull();
     }
 
@@ -254,10 +254,10 @@ public sealed class FindCommandBuilderTests
             .Build();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
         var message = result.Messages.First();
         message.Code.ShouldNotBeNullOrWhiteSpace();
-        message.Source.ShouldBe("FindCommandBuilder");
+        message.Code.ShouldBe("CMDDATA-20000");
     }
 }

@@ -30,7 +30,7 @@ namespace Fdw.Services.Notifications.Configuration;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration( ServiceCategory = "Notification")]
-public partial class NotificationRecipientConfiguration
+public partial class NotificationRecipientConfiguration : IGenericConfiguration
 {
     /// <summary>
     /// Gets or sets the unique identifier for this recipient.

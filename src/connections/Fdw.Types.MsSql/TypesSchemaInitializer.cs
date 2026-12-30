@@ -6,9 +6,12 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Conventions;
+using Fdw.MessageLogging;
 using Fdw.Results;
+using Fdw.Types.MsSql.Logging;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Types.MsSql;
 
@@ -27,25 +30,27 @@ public static class TypesSchemaInitializer
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating success or failure.</returns>
     [ConventionOverride(MaxCyclomaticComplexity = 15)]  // DDL initialization — validation, resource loading, batch execution, error handling
-    public static async Task<IGenericResult> EnsureTypesSchema(
+    [ReturnsResultCodes(31000, 61000, 71002)]
+    public static async Task<Result> EnsureTypesSchema(
         string connectionString,
         ILogger? logger = null,
         CancellationToken cancellationToken = default)
     {
+        var log = (logger ?? NullLogger.Instance).ForOwner<SqlConnection>();
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            return GenericResult.Failure(MsSqlTypesResultCodes.InvalidConnectionString);
+            return Failure.From(MsSqlTypesResultCodes.InvalidConnectionString, log);
         }
 
         try
         {
-            logger?.LogInformation("Ensuring types schema exists in database");
+            TypesSchemaLog<SqlConnection>.EnsuringSchema(log);
 
             var ddl = GetEmbeddedDdl();
             if (string.IsNullOrWhiteSpace(ddl))
             {
-                logger?.LogError("Failed to load embedded DDL resource");
-                return GenericResult.Failure(MsSqlTypesResultCodes.DdlResourceNotFound);
+                TypesSchemaLog<SqlConnection>.DdlNotLoaded(log);
+                return Failure.From(MsSqlTypesResultCodes.DdlResourceNotFound, log);
             }
 
             using var connection = new SqlConnection(connectionString);
@@ -66,18 +71,18 @@ public static class TypesSchemaInitializer
                 await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            logger?.LogInformation("Types schema initialization complete");
-            return GenericResult.Success();
+            TypesSchemaLog<SqlConnection>.SchemaEnsured(log);
+            return Result.Succeeded();
         }
         catch (SqlException ex)
         {
-            logger?.LogError(ex, "SQL error ensuring types schema: {Message}", ex.Message);
-            return GenericResult.Failure(MsSqlTypesResultCodes.SchemaInitializationFailed);
+            TypesSchemaLog<SqlConnection>.SchemaStatementFailed(log, ex, ex.Message);
+            return Failure.From(MsSqlTypesResultCodes.SchemaInitializationFailed, log, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
         catch (Exception ex)
         {
-            logger?.LogError(ex, "Unexpected error ensuring types schema: {Message}", ex.Message);
-            return GenericResult.Failure(MsSqlTypesResultCodes.SchemaInitializationFailed);
+            TypesSchemaLog<SqlConnection>.SchemaInitializationFailed(log, ex, ex.Message);
+            return Failure.From(MsSqlTypesResultCodes.SchemaInitializationFailed, log, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 

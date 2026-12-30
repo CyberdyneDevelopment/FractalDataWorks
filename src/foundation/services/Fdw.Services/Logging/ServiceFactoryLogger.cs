@@ -8,8 +8,9 @@ namespace Fdw.Services.Logging;
 /// <summary>
 /// Static logger class for service factory operations.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SERVICES")]
-public static partial class ServiceFactoryLogger
+public static partial class ServiceFactoryLogger<T>
 {
     /// <summary>
     /// Logs the initiation of service creation with specified configuration.
@@ -21,9 +22,10 @@ public static partial class ServiceFactoryLogger
     [MessageLogging(
         EventId = 11013,
         Level = LogLevel.Debug,
-        Message = "Creating service '{serviceType}' with configuration '{configurationName}'")]
+        Message = "Creating service '{serviceType}' with configuration '{configurationName}'",
+        TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'F', 'A', 'C', 'T', 'O', 'R', 'Y' })]
     public static partial IGenericMessage CreatingService(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceType,
         string configurationName);
 
@@ -39,7 +41,7 @@ public static partial class ServiceFactoryLogger
         Level = LogLevel.Warning,
         Message = "Configuration validation failed for service '{serviceType}': {validationErrors}")]
     public static partial IGenericMessage ConfigurationValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceType,
         string validationErrors);
 
@@ -54,7 +56,7 @@ public static partial class ServiceFactoryLogger
         Level = LogLevel.Information,
         Message = "Service '{serviceType}' created successfully using FastGenericNew")]
     public static partial IGenericMessage ServiceCreatedWithFastNew(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceType);
 
     /// <summary>
@@ -67,9 +69,10 @@ public static partial class ServiceFactoryLogger
     [MessageLogging(
         EventId = 91003,
         Level = LogLevel.Error,
-        Message = "Failed to create service '{serviceType}': {reason}")]
+        Message = "Failed to create service '{serviceType}': {reason}",
+        TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'F', 'A', 'C', 'T', 'O', 'R', 'Y' })]
     public static partial IGenericMessage ServiceCreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceType,
         string reason);
 
@@ -82,9 +85,10 @@ public static partial class ServiceFactoryLogger
     [MessageLogging(
         EventId = 11015,
         Level = LogLevel.Debug,
-        Message = "Factory '{factoryType}' retrieved from DI container")]
+        Message = "Factory '{factoryType}' retrieved from DI container",
+        TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'F', 'A', 'C', 'T', 'O', 'R', 'Y' })]
     public static partial IGenericMessage FactoryRetrievedFromContainer(
-        ILogger logger,
+        ILogger<T> logger,
         string factoryType);
 
     /// <summary>
@@ -96,9 +100,10 @@ public static partial class ServiceFactoryLogger
     [MessageLogging(
         EventId = 11016,
         Level = LogLevel.Debug,
-        Message = "Creating new factory instance '{factoryType}'")]
+        Message = "Creating new factory instance '{factoryType}'",
+        TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'F', 'A', 'C', 'T', 'O', 'R', 'Y' })]
     public static partial IGenericMessage CreatingFactoryInstance(
-        ILogger logger,
+        ILogger<T> logger,
         string factoryType);
 
     /// <summary>
@@ -111,9 +116,10 @@ public static partial class ServiceFactoryLogger
     [MessageLogging(
         EventId = 91004,
         Level = LogLevel.Error,
-        Message = "Failed to create service of type '{serviceType}'")]
+        Message = "Failed to create service of type '{serviceType}'",
+        TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'S', 'F', 'A', 'C', 'T', 'O', 'R', 'Y' })]
     public static partial IGenericMessage CreateServiceError(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string serviceType);
 }

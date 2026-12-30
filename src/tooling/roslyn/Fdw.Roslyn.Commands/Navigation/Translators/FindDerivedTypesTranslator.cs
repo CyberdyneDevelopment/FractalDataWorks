@@ -31,28 +31,25 @@ public sealed class FindDerivedTypesTranslator : RoslynCommandTranslatorBase<Fin
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>> Translate(
+    [ReturnsResultCodes(21021, 31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<TypeInfoResult>>>> Translate(
         FindDerivedTypesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindDerivedTypesTranslatorLog.Finding(Logger, command.FilePath, command.Line, command.Column, command.Transitive);
+        FindDerivedTypesTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Line, command.Column, command.Transitive);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindDerivedTypesTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindDerivedTypesTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +58,7 @@ public sealed class FindDerivedTypesTranslator : RoslynCommandTranslatorBase<Fin
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindDerivedTypesTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -72,9 +67,7 @@ public sealed class FindDerivedTypesTranslator : RoslynCommandTranslatorBase<Fin
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            FindDerivedTypesTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         var derivedTypes = new List<TypeInfoResult>();
@@ -124,8 +117,8 @@ public sealed class FindDerivedTypesTranslator : RoslynCommandTranslatorBase<Fin
         var summary = $"Found {derivedTypes.Count} derived type(s) for '{typeSymbol.Name}'";
         var result = new QueryResult<IReadOnlyList<TypeInfoResult>>(summary, derivedTypes);
 
-        FindDerivedTypesTranslatorLog.Found(Logger, typeSymbol.Name, derivedTypes.Count);
+        FindDerivedTypesTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, typeSymbol.Name, derivedTypes.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Success(result, summary);
+        return Result<QueryResult<IReadOnlyList<TypeInfoResult>>>.Succeeded(result);
     }
 }

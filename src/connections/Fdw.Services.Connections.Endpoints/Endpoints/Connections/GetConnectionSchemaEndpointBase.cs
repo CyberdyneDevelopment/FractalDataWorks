@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Data;
 using Microsoft.AspNetCore.Http;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -54,27 +55,27 @@ public abstract class GetConnectionSchemaEndpointBase : Endpoint<ConnectionSchem
         // The discovery's choices come from the request (FDW-3823); one left out is refused, naming it, before anything is read.
         var options = DataStoreDiscoveryChoices.FromRequest(
             req.ExcludedSchemas, req.IncludeOnlySchemas, req.DiscoverViews, req.DiscoverIndexes, req.DiscoverForeignKeys, req.DiscoverDescriptions,
-            req.Name, Logger);
-        if (options.IsFailure)
+            req.Name, Logger.ForOwner<GetConnectionSchemaEndpointBase>());
+        if (!options.HasSucceeded(out var optionsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(options, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var result = await _schemaService.GetSchema(req.Name, options.Value!, ct).ConfigureAwait(false);
+        var result = await _schemaService.GetSchema(req.Name, optionsValue!, ct).ConfigureAwait(false);
 
-        if (result.IsFailure)
+        if (!result.HasSucceeded(out var resultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (result.Value is null)
+        if (resultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionsAnswerLog.GetConnectionSchemaConnectionschemaNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionsAnswerLog<GetConnectionSchemaEndpointBase>.GetConnectionSchemaConnectionschemaNotFound(Logger.ForOwner<GetConnectionSchemaEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(SchemaInformationDto.FromSchema(result.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(SchemaInformationDto.FromSchema(resultValue), ct).ConfigureAwait(false);
     }
 }

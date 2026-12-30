@@ -12,11 +12,11 @@ namespace Fdw.Services.Identity;
 /// its own identity to an external authority.
 /// </summary>
 /// <remarks>
-/// Lives in the concrete <c>Fdw.Services.Identity</c> package (net10.0) rather than
+/// Lives in the concrete <c>Fdw.Services.Identity</c> package (net11.0) rather than
 /// <c>Fdw.Services.Identity.Abstractions</c> (netstandard2.0), for the same reason as
 /// <c>TokenManagerTypeBase</c>: this class closes <c>TConfiguration</c> over
 /// <c>IIdentityServiceImplementationConfiguration</c>, whose <c>[GenerateMapper]</c> /
-/// <c>[ManagedConfiguration]</c> generators are net10.0-only.
+/// <c>[ManagedConfiguration]</c> generators are net11.0-only.
 /// </remarks>
 /// <typeparam name="TService">The identity service type.</typeparam>
 /// <typeparam name="TConfiguration">The identity configuration type.</typeparam>

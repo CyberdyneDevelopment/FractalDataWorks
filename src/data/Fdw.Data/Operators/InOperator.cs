@@ -32,14 +32,7 @@ public sealed class InOperator : FilterOperatorBase
 
         if (value is IEnumerable enumerable and not string)
         {
-            var values = enumerable.Cast<object>()
-                .Select(v => v switch
-                {
-                    string str => $"'{str.Replace("'", "''", StringComparison.Ordinal)}'",
-                    int or long or short or byte => v.ToString(),
-                    decimal or double or float => v.ToString(),
-                    _ => $"'{v}'"
-                });
+            var values = enumerable.Cast<object>().Select(ODataLiteralKinds.Format);
 
             return $"({string.Join(",", values)})";
         }
@@ -50,4 +43,7 @@ public sealed class InOperator : FilterOperatorBase
     /// <inheritdoc />
     public override bool Matches(object? left, object? right)
         => FilterValueComparer.IsIn(left, right);
+
+    /// <inheritdoc />
+    public override bool MixesOffsets(object? left, object? right) => FilterValueComparer.AnyMixesOffsets(left, right);
 }

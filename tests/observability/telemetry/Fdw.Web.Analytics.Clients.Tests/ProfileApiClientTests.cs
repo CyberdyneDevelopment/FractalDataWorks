@@ -35,10 +35,10 @@ public sealed class ProfileApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/datasets/Sales/profile");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.DataSetName.ShouldBe("Sales");
-        result.Value.RowCount.ShouldBe(1000);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.DataSetName.ShouldBe("Sales");
+        resultValue.RowCount.ShouldBe(1000);
     }
 
     [Fact]
@@ -76,9 +76,9 @@ public sealed class ProfileApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/datasets/Orders/profile");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.DataSetName.ShouldBe("Orders");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.DataSetName.ShouldBe("Orders");
     }
 
     [Fact]

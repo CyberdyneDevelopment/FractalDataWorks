@@ -45,7 +45,7 @@ public sealed class FlowStageTests
             }
 
             log.Enqueue($"{name}-end");
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class FlowStageTests
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var result = await _sut.Run(graph, Options(capacity: 1), guard.Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe(Enumerable.Range(1, 100));
         var order = log.ToList();
         order.IndexOf("src-end").ShouldBeLessThan(order.IndexOf("pass-start"));
@@ -87,7 +87,7 @@ public sealed class FlowStageTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         firstRows.Count.ShouldBe(20);
         secondRows.Count.ShouldBe(20);
         var order = log.ToList();

@@ -50,12 +50,12 @@ public sealed class FileDestinationTests
         var dataStores = DataStoreProviderOf(("Exports", "exports", "Players", file ? FileContainer("Players", _exports, "exports/Players.csv") : Container("Players", _exports)));
         var types = new TypeResolver(new Dictionary<Guid, IConnectionType> { [_exports] = ConnectionType(AllCapabilities) });
         return (
-            new PipelineLoadExecutor(new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_exports, connection.Connection)).Object, types, NullLogger.Instance),
+            new PipelineLoadExecutor(new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_exports, connection.Connection)).Object, types, NullLogger<PipelineLoadExecutor>.Instance),
             connection);
     }
 
-    private static async Task<IGenericResult<int>> Run(PipelineLoadExecutor executor, LoadUnit[] units, List<IDictionary<string, object?>> rows) =>
-        await executor.Run("export", units, rows, new Dictionary<string, object?>(), Now, TestContext.Current.CancellationToken);
+    private static async Task<Result<int>> Run(PipelineLoadExecutor executor, LoadUnit[] units, List<IDictionary<string, object?>> rows) =>
+        await executor.Run("export", units, rows, Now, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -66,7 +66,7 @@ public sealed class FileDestinationTests
 
         var result = await Run(executor, [Unit("Insert", OneFile("daily.csv"))], Players(("Chiefs", "Mahomes"), ("Broncos", "Nix")));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _events.ShouldBe(["begin:exports", "exec:exports:Insert", "commit:exports"]);
         connection.Targets.ShouldBe(["exports/daily.csv"]);
         Names(connection.Commands.Single()).ShouldBe(["Mahomes", "Nix"]);
@@ -81,7 +81,7 @@ public sealed class FileDestinationTests
 
         var result = await Run(executor, [Unit("Insert", ByField("Team"))], Players(("Chiefs", "Mahomes"), ("Broncos", "Nix"), ("Chiefs", "Kelce")));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _events.ShouldBe(["begin:exports", "exec:exports:Insert", "exec:exports:Insert", "commit:exports"]);
         connection.Targets.ShouldBe(["exports/Chiefs.csv", "exports/Broncos.csv"]);
         Names(connection.Commands[0]).ShouldBe(["Mahomes", "Kelce"]);
@@ -98,7 +98,7 @@ public sealed class FileDestinationTests
 
         var result = await Run(executor, [Unit("Truncate", addressing), Unit("Insert", addressing)], Players(("Chiefs", "Mahomes"), ("Broncos", "Nix")));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _events.ShouldBe(["begin:exports", "exec:exports:Delete", "exec:exports:Delete", "exec:exports:Insert", "exec:exports:Insert", "commit:exports"]);
         connection.Targets.ShouldBe(["exports/Chiefs.csv", "exports/Broncos.csv", "exports/Chiefs.csv", "exports/Broncos.csv"]);
     }
@@ -112,7 +112,7 @@ public sealed class FileDestinationTests
 
         var result = await Run(executor, [Unit("Insert", null)], Players(("Chiefs", "Mahomes")));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         connection.Targets.ShouldBe(["exports/Players.csv"]);
     }
 

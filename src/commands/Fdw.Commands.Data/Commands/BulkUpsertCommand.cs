@@ -19,7 +19,7 @@ namespace Fdw.Commands.Data;
 /// <typeparam name="T">The type of the source rows (a dictionary of column values or an entity).</typeparam>
 [ExcludeFromCodeCoverage]
 [TypeOption(typeof(DataCommands), "BulkUpsert", RestrictToCurrentCompilation = true)]
-public sealed class BulkUpsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, IUpsertCommand, IBulkExpandableDataCommand
+public sealed class BulkUpsertCommand<T> : DataCommandBase<int, IEnumerable<T>>, ISetBasedRowsCommand, IUpsertCommand, IBulkExpandableDataCommand
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="BulkUpsertCommand{T}"/> class.
@@ -30,28 +30,34 @@ public sealed class BulkUpsertCommand<T> : DataCommandBase<int, IEnumerable<T>>,
         : base("BulkUpsert", data)
     {
         Options = options;
-        BulkUpsertCommandLog.CommandCreated(NullLogger<BulkUpsertCommand<T>>.Instance, typeof(T).Name);
+        BulkUpsertCommandLog<BulkUpsertCommand<T>>.CommandCreated(NullLogger<BulkUpsertCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>Gets the key, compare and write columns and the optional versioning and insert-only behaviour.</summary>
     public UpsertOptions Options { get; }
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
+    public int RowCount => Data.Count();
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes]
+    public Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
         => ExpandRows([.. Data], null);
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container, int maxSerialInsert)
+    [ReturnsResultCodes]
+    public Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container, int maxSerialInsert)
         => ExpandRows([.. Data], maxSerialInsert);
 
     // Above maxSerialInsert the rows are one upsert, which replaces them together; up to it (or when the connection states none)
     // each row is an upsert of its own.
-    private IGenericResult<IReadOnlyList<ExpandedCommand>> ExpandRows(List<T> rows, int? maxSerialInsert)
+    [ReturnsResultCodes]
+    private Result<IReadOnlyList<ExpandedCommand>> ExpandRows(List<T> rows, int? maxSerialInsert)
     {
         List<ExpandedCommand> commands = maxSerialInsert is { } max && rows.Count > max
             ? [new ExpandedCommand(new UpsertCommand<T>(rows, Options))]
             : rows.Select(row => new ExpandedCommand(new UpsertCommand<T>([row], Options))).ToList();
-        CommandExpansionLog.Expanded(NullLogger<BulkUpsertCommand<T>>.Instance, CommandType, commands.Count);
-        return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(commands);
+        CommandExpansionLog<BulkUpsertCommand<T>>.Expanded(NullLogger<BulkUpsertCommand<T>>.Instance, CommandType, commands.Count);
+        return Result<IReadOnlyList<ExpandedCommand>>.Succeeded(commands);
     }
 }

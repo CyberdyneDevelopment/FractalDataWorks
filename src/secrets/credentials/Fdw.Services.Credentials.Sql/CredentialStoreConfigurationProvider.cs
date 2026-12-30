@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Credentials.Sql;
 
 /// <summary>Supplies the CredentialStore configuration.</summary>
+[NotLimitedToTenant("The server has one set of these for all tenants.")]
 public sealed class CredentialStoreConfigurationProvider
     : DomainConfigurationProviderBase<ICredentialStoreImplementationConfiguration>,
       ICredentialStoreConfigurationProvider

@@ -31,42 +31,46 @@ public sealed class ExecuteHandler : SqlStatementHandlerBase<ExecuteStatement>
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<SqlStatementOutcome>> Run(ExecuteStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<SqlStatementOutcome>> Run(ExecuteStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var entity = statement.ExecuteSpecification.ExecutableEntity;
-        var ran = entity switch
-        {
-            ExecutableStringList text => await Text(text, context, cancellationToken).ConfigureAwait(false),
-            ExecutableProcedureReference procedure => await Procedure(procedure, context, cancellationToken).ConfigureAwait(false),
-            _ => SqlRefusal.Refuse(SqlServerErrors.NotSupported(SqlText.Of(statement), statement.StartLine), context.Logger),
-        };
+        var handler = entity is { } named ? ExecutableEntityHandlers.ByName(named.GetType().Name) : ExecutableEntityHandlers.NotFound;
+        var ran = ReferenceEquals(handler, ExecutableEntityHandlers.NotFound)
+            ? SqlRefusal.Refuse(SqlServerErrors.NotSupported(SqlText.Of(statement), statement.StartLine), context.Logger)
+            : await handler.Run(entity, context, cancellationToken).ConfigureAwait(false);
 
-        return ran.IsFailure
-            ? ran.ToNewResult<SqlStatementOutcome>()
-            : GenericResult<SqlStatementOutcome>.Success(SqlStatementOutcome.Block());
+        return !ran.IsSuccess
+            ? ran.PassUp<SqlStatementOutcome>()
+            : Result<SqlStatementOutcome>.Succeeded(SqlStatementOutcome.Block());
     }
 
     // EXEC('...'): the text runs as a batch with variables of its own, as SQL Server runs it.
-    private static async Task<IGenericResult> Text(ExecutableStringList list, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Text(ExecutableStringList list, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var text = new StringBuilder();
         foreach (var part in list.Strings)
         {
             var value = SqlExpressions.Evaluate(part, SqlScope.Of(context));
-            if (value.IsFailure)
-                return value;
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp();
 
-            text.Append(value.Value is null ? string.Empty : SqlValues.ToText(value.Value));
+            text.Append(valueValue is null ? string.Empty : SqlValues.ToText(valueValue));
         }
 
         var nested = context.Nested(new SqlVariables(), context.InProcedure, list.StartLine);
-        if (nested.IsFailure)
-            return nested;
+        if (!nested.HasSucceeded(out var nestedValue))
+            return nested.PassUp();
 
-        return await SqlBatchRunner.Run(text.ToString(), nested.Value!, cancellationToken).ConfigureAwait(false);
+        return await SqlBatchRunner.Run(text.ToString(), nestedValue!, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<IGenericResult> Procedure(ExecutableProcedureReference reference, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Procedure(ExecutableProcedureReference reference, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (reference.ProcedureReference?.ProcedureReference is not { } named)
             return SqlRefusal.Refuse(SqlServerErrors.NotSupported("EXEC of a procedure named by a variable", reference.StartLine), context.Logger);
@@ -76,34 +80,37 @@ public sealed class ExecuteHandler : SqlStatementHandlerBase<ExecuteStatement>
             return SqlRefusal.Refuse(SqlServerErrors.ProcedureNotFound(SqlText.Of(name), reference.StartLine), context.Logger);
 
         var arguments = Arguments(reference.Parameters, context);
-        if (arguments.IsFailure)
-            return arguments;
+        if (!arguments.HasSucceeded(out var argumentsValue))
+            return arguments.PassUp();
 
-        var result = await procedure.Execute(new SqlProcedureCall(context, procedure.SqlName, arguments.Value!, reference.StartLine), cancellationToken).ConfigureAwait(false);
-        if (result.IsFailure)
-            return result;
+        var result = await procedure.Execute(new SqlProcedureCall(context, procedure.SqlName, argumentsValue!, reference.StartLine), cancellationToken).ConfigureAwait(false);
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp();
 
-        return AssignOutputs(reference.Parameters, result.Value!, context);
+        return AssignOutputs(reference.Parameters, resultValue!, context);
     }
 
-    private static IGenericResult<IReadOnlyList<SqlProcedureArgument>> Arguments(IList<ExecuteParameter> parameters, SqlExecutionContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<SqlProcedureArgument>> Arguments(IList<ExecuteParameter> parameters, SqlExecutionContext context)
     {
         var arguments = new List<SqlProcedureArgument>(parameters.Count);
         for (var i = 0; i < parameters.Count; i++)
         {
             var value = SqlExpressions.Evaluate(parameters[i].ParameterValue, SqlScope.Of(context));
-            if (value.IsFailure)
-                return value.ToNewResult<IReadOnlyList<SqlProcedureArgument>>();
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<IReadOnlyList<SqlProcedureArgument>>();
 
             var name = parameters[i].Variable?.Name is { } named ? named : string.Empty;
-            arguments.Add(new SqlProcedureArgument(i, name, value.Value, parameters[i].IsOutput));
+            arguments.Add(new SqlProcedureArgument(i, name, valueValue, parameters[i].IsOutput));
         }
 
-        return GenericResult<IReadOnlyList<SqlProcedureArgument>>.Success(arguments);
+        return Result<IReadOnlyList<SqlProcedureArgument>>.Succeeded(arguments);
     }
 
     // EXEC p @x = @y OUTPUT: the procedure's output for that argument is assigned to @y.
-    private static IGenericResult AssignOutputs(IList<ExecuteParameter> parameters, SqlProcedureResult result, SqlExecutionContext context)
+    [ReturnsResultCodes(20001)]
+    private static Result AssignOutputs(IList<ExecuteParameter> parameters, SqlProcedureResult result, SqlExecutionContext context)
     {
         foreach (var output in result.Outputs)
         {
@@ -111,6 +118,6 @@ public sealed class ExecuteHandler : SqlStatementHandlerBase<ExecuteStatement>
                 return SqlRefusal.Refuse(SqlServerErrors.MustDeclareVariable(target.Name, target.StartLine), context.Logger);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

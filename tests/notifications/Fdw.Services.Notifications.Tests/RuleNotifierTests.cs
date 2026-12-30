@@ -1,3 +1,4 @@
+using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -17,6 +18,9 @@ namespace Fdw.Services.Notifications.Tests;
 /// </summary>
 public sealed class RuleNotifierTests
 {
+    private static readonly Guid RuleId = Guid.Parse("00000000-0000-0000-0000-0000000007c2");
+    private static readonly Guid Tenant = Guid.Parse("0a000000-0000-7000-8000-000000000001");
+
     private readonly Mock<INotificationRuleConfigurationProvider> _rules = new();
     private readonly Mock<INotificationServiceProvider> _services = new();
     private readonly Mock<INotificationService> _channel = new();
@@ -26,6 +30,7 @@ public sealed class RuleNotifierTests
 
     private static NotificationRuleImplementationConfiguration Rule(string severity = "Info", bool enabled = true, Guid? pipeline = null) => new()
     {
+        Id = RuleId,
         Name = "ops-alerts",
         IsEnabled = enabled,
         NotificationServiceName = "console-channel",
@@ -44,23 +49,26 @@ public sealed class RuleNotifierTests
         CorrelationId = "run-1"
     };
 
-    private void RuleExists(NotificationRuleImplementationConfiguration rule) =>
-        _rules.Setup(r => r.Get("ops-alerts", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationRuleImplementationConfiguration>.Success(rule));
+    private void RuleExists(NotificationRuleImplementationConfiguration rule)
+    {
+        _rules.Setup(r => r.TenantOf(RuleId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
+        _rules.Setup(r => r.Get("ops-alerts", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<INotificationRuleImplementationConfiguration>.Succeeded(rule));
+    }
 
     private void RuleMissing() =>
-        _rules.Setup(r => r.Get("ops-alerts", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationRuleImplementationConfiguration>.Failure(new GenericMessage("no such rule")));
+        _rules.Setup(r => r.Get("ops-alerts", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<INotificationRuleImplementationConfiguration>.NoValue());
 
     private void ChannelResolves(bool sends = true)
     {
-        _services.Setup(s => s.Get("console-channel", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPlatformNotification>.Success(_channel.Object));
+        _services.Setup(s => s.GetInTenant("console-channel", Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IPlatformNotification>.Succeeded(_channel.Object));
         _channel.Setup(c => c.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
             .Callback<INotificationRequest, CancellationToken>((request, _) => _sent.Add(request))
             .ReturnsAsync(sends
-                ? GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object)
-                : GenericResult<INotificationResult>.Failure(new GenericMessage("smtp refused")));
+                ? Result<INotificationResult>.Succeeded(new Mock<INotificationResult>().Object)
+                : Failure.From(new GenericMessage("smtp refused")));
     }
 
     [Fact]
@@ -167,6 +175,28 @@ public sealed class RuleNotifierTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
+    public async Task ARuleWhoseReadFailsFailsWithTheReadsOwnCodeNotRuleNotFoundAndNothingIsSent()
+    {
+        // Arrange
+        _rules.Setup(r => r.Get("ops-alerts", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        ChannelResolves();
+
+        // Act
+        var result = await Sut().Notify(Notification(), TestContext.Current.CancellationToken);
+        var exists = await Sut().Exists("ops-alerts", TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        exists.IsFailure.ShouldBeTrue();
+        exists.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("FDW-90021");
+        _sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
     public async Task TheRuleNotFoundMessageNamesTheRuleAndLeavesNoEmptyParentheses()
     {
         // Arrange
@@ -209,8 +239,8 @@ public sealed class RuleNotifierTests
     {
         // Arrange
         RuleExists(Rule());
-        _services.Setup(s => s.Get("console-channel", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPlatformNotification>.Failure(new GenericMessage("no such channel")));
+        _services.Setup(s => s.GetInTenant("console-channel", Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "no such channel", "TEST-31001")));
 
         // Act
         var result = await Sut().Notify(Notification(), TestContext.Current.CancellationToken);
@@ -219,6 +249,25 @@ public sealed class RuleNotifierTests
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldBe(NotificationResultCodes.ByName("ChannelNotFound"));
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("console-channel");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AChannelThatCannotBeReadKeepsTheReadsFailureAndIsNotReportedAsNotFound()
+    {
+        // Arrange
+        RuleExists(Rule());
+        _services.Setup(s => s.GetInTenant("console-channel", Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-71001")));
+
+        // Act
+        var result = await Sut().Notify(Notification(), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("TEST-71001");
+        result.CurrentMessage.ShouldBe("the store is down");
     }
 
     [Fact]
@@ -254,5 +303,115 @@ public sealed class RuleNotifierTests
         found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
         missing.IsFailure.ShouldBeTrue();
         missing.Code.ShouldBe(NotificationResultCodes.ByName("RuleNotFound"));
+    }
+
+    private static RuleNotification WithPayload(string type) => new()
+    {
+        RuleName = "ops-alerts",
+        Subject = "copy: Alert",
+        Message = "113 rows loaded",
+        Metadata = new Dictionary<string, object?>(),
+        CorrelationId = "run-1",
+        Payload = new NotificationPayload(type, new Dictionary<string, string> { ["text"] = "hello" }),
+    };
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARuleWhoseTenantCannotBeReadFailsAndAsksForNoChannel()
+    {
+        // Arrange
+        RuleExists(Rule());
+        ChannelResolves();
+        _rules.Setup(r => r.TenantOf(RuleId, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("the store refused the query")));
+
+        // Act
+        var result = await Sut().Notify(Notification(), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("the store refused the query");
+        _services.VerifyNoOtherCalls();
+    }
+
+    private (Mock<IPayloadNotificationService> Service, List<INotificationRequest> Words, List<IPayloadNotificationRequest> Payloads) ChannelThatHandles(params string[] types)
+    {
+        var service = new Mock<IPayloadNotificationService>();
+        List<INotificationRequest> words = [];
+        List<IPayloadNotificationRequest> payloads = [];
+        service.Setup(s => s.Handles(It.IsAny<string>())).Returns<string>(type => Array.IndexOf(types, type) >= 0);
+        service.Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<INotificationRequest, CancellationToken>((request, _) => words.Add(request))
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(new Mock<INotificationResult>().Object));
+        service.Setup(s => s.SendPayload(It.IsAny<IPayloadNotificationRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<IPayloadNotificationRequest, CancellationToken>((request, _) => payloads.Add(request))
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(new Mock<INotificationResult>().Object));
+        _services.Setup(s => s.GetInTenant("console-channel", Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPlatformNotification>.Succeeded(service.Object));
+        return (service, words, payloads);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Notifications")]
+    public async Task APayloadOfATypeTheServiceHandlesIsGivenToItWithTheWordsAlongside()
+    {
+        RuleExists(Rule());
+        var (_, words, payloads) = ChannelThatHandles("Reply");
+
+        var result = await Sut().Notify(WithPayload("Reply"), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        words.ShouldBeEmpty();
+        var request = payloads.ShouldHaveSingleItem();
+        request.Payload.TypeName.ShouldBe("Reply");
+        request.Payload.Fields["text"].ShouldBe("hello");
+        request.Subject.ShouldBe("copy: Alert");
+        request.Message.ShouldBe("113 rows loaded");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Notifications")]
+    public async Task APayloadOfATypeTheServiceDoesNotHandleSendsTheWordsInstead()
+    {
+        RuleExists(Rule());
+        var (_, words, payloads) = ChannelThatHandles("Card");
+
+        var result = await Sut().Notify(WithPayload("Reply"), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        payloads.ShouldBeEmpty();
+        words.ShouldHaveSingleItem().Message.ShouldBe("113 rows loaded");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Notifications")]
+    public async Task AServiceThatKnowsNoPayloadsIsSentTheWordsWhateverThePayload()
+    {
+        RuleExists(Rule());
+        ChannelResolves();
+
+        var result = await Sut().Notify(WithPayload("Reply"), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var request = _sent.ShouldHaveSingleItem();
+        request.ShouldNotBeAssignableTo<IPayloadNotificationRequest>();
+        request.Message.ShouldBe("113 rows loaded");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Notifications")]
+    public async Task ANotificationWithNoPayloadIsSentAsWordsEvenToAServiceThatHandlesPayloads()
+    {
+        RuleExists(Rule());
+        var (_, words, payloads) = ChannelThatHandles("Reply");
+
+        var result = await Sut().Notify(Notification(), TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        payloads.ShouldBeEmpty();
+        words.ShouldHaveSingleItem();
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Runtime;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Sets;
 
@@ -30,29 +31,31 @@ public sealed class EachGroupSource : RowSourceDefinition
     public override string? TableName => _table;
 
     /// <inheritdoc />
-    public override IGenericResult<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(22021, 22023)]
+    public override Result<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled)
     {
         var rows = scope.Table(output, _table);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<IReadOnlyList<DriverRow>>();
+            return rows.PassUp<IReadOnlyList<DriverRow>>();
         }
 
         var groups = new Dictionary<string, List<IReadOnlyDictionary<string, object?>>>(StringComparer.Ordinal);
         var order = new List<string>();
-        foreach (var row in rows.Value!)
+        foreach (var row in rowsValue!)
         {
-            var key = KeyOf(output, row);
-            if (key.IsFailure)
+            var key = KeyOf(output, row, scope.Logger);
+            if (!key.HasSucceeded(out var keyValue))
             {
-                return key.ToNewResult<IReadOnlyList<DriverRow>>();
+                return key.PassUp<IReadOnlyList<DriverRow>>();
             }
 
-            if (!groups.TryGetValue(key.Value!, out var members))
+            if (!groups.TryGetValue(keyValue!, out var members))
             {
                 members = [];
-                groups[key.Value!] = members;
-                order.Add(key.Value!);
+                groups[keyValue!] = members;
+                order.Add(keyValue!);
             }
 
             members.Add(row);
@@ -61,29 +64,31 @@ public sealed class EachGroupSource : RowSourceDefinition
         return Build(output, scope, groups, order);
     }
 
-    private IGenericResult<string> KeyOf(string output, IReadOnlyDictionary<string, object?> row)
+    [ReturnsResultCodes(22023)]
+    private Result<string> KeyOf(string output, IReadOnlyDictionary<string, object?> row, ILogger logger)
     {
         var parts = new List<string>(_by.Count);
         foreach (var column in _by)
         {
             if (!row.TryGetValue(column, out var value))
             {
-                return SetFailure.Of<string>("SetColumnMissing", output, $"table '{_table}' has a row without group column '{column}'");
+                return SetFailure.Of<string>("SetColumnMissing", logger, output, $"table '{_table}' has a row without group column '{column}'");
             }
 
             parts.Add(SetRunScope.KeyText(value));
         }
 
-        return GenericResult<string>.Success(string.Join("\u001f", parts));
+        return Result<string>.Succeeded(string.Join("\u001f", parts));
     }
 
-    private IGenericResult<IReadOnlyList<DriverRow>> Build(
+    [ReturnsResultCodes(22021, 91010)]
+    private Result<IReadOnlyList<DriverRow>> Build(
         string output, SetRunScope scope, Dictionary<string, List<IReadOnlyDictionary<string, object?>>> groups, List<string> order)
     {
         var limit = WithinLimit(output, order.Count, scope);
-        if (limit.IsFailure)
+        if (!limit.IsSuccess)
         {
-            return limit.ToNewResult<IReadOnlyList<DriverRow>>();
+            return limit.PassUp<IReadOnlyList<DriverRow>>();
         }
 
         var drivers = new List<DriverRow>(order.Count);
@@ -99,6 +104,6 @@ public sealed class EachGroupSource : RowSourceDefinition
             drivers.Add(new DriverRow(record, _table, members));
         }
 
-        return GenericResult<IReadOnlyList<DriverRow>>.Success(drivers);
+        return Result<IReadOnlyList<DriverRow>>.Succeeded(drivers);
     }
 }

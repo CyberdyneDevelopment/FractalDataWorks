@@ -20,18 +20,24 @@ public abstract class CalculationSourceTypeBase : TypeOptionBase<CalculationSour
     }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<IReadOnlyList<CalculationCatalogItem>>> List(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<CalculationCatalogItem>>> List(
         CalculationSourceContext context,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<CalculationCatalogItem>> Resolve(
         string name,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<CalculationCatalogItem>> Resolve(
         Guid id,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default);

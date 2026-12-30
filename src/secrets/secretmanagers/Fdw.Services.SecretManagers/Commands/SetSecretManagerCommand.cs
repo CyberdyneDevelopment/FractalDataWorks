@@ -38,11 +38,11 @@ public sealed class SetSecretManagerCommand : SecretManagerCommandBase, ISecretM
     {
         if (string.IsNullOrWhiteSpace(secretKey))
         {
-            SetSecretManagerCommandLog.RequiredValueMissing(NullLogger<SetSecretManagerCommand>.Instance, nameof(secretKey));
+            SetSecretManagerCommandLog<SetSecretManagerCommand>.RequiredValueMissing(NullLogger<SetSecretManagerCommand>.Instance, nameof(secretKey));
             throw new ArgumentException("Secret key cannot be null or empty for SetSecret operation.", nameof(secretKey));
         }
 
-        SetSecretManagerCommandLog.Constructed(NullLogger<SetSecretManagerCommand>.Instance, container, secretKey);
+        SetSecretManagerCommandLog<SetSecretManagerCommand>.Constructed(NullLogger<SetSecretManagerCommand>.Instance, container, secretKey);
     }
 
     /// <inheritdoc/>

@@ -35,16 +35,15 @@ namespace Fdw.Services.Identity;
 public sealed class OAuth2TokenEndpointClient
 {
     private readonly HttpClient _http;
-    private readonly ILogger _logger;
+    private readonly ILogger<OAuth2TokenEndpointClient> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OAuth2TokenEndpointClient"/> class.</summary>
     /// <param name="http">The HTTP client used to reach the token endpoint.</param>
     /// <param name="logger">The logger for this client.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="http"/> is null.</exception>
-    public OAuth2TokenEndpointClient(HttpClient http, ILogger? logger = null)
+    public OAuth2TokenEndpointClient(HttpClient http, ILogger<OAuth2TokenEndpointClient>? logger = null)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
-        _logger = logger ?? NullLogger.Instance;
+        _http = http;
+        _logger = logger ?? NullLogger<OAuth2TokenEndpointClient>.Instance;
     }
 
     /// <summary>
@@ -58,7 +57,10 @@ public sealed class OAuth2TokenEndpointClient
     /// <param name="credentialForm">The grant-specific parameters that authenticate this request.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <returns>The issued token, or the structured reason the exchange did not produce one.</returns>
-    public async Task<IGenericResult<IssuedIdentityToken>> Exchange(
+    [ReturnsResultCodes(69001)]
+    [ReturnsResultCodeRange(71000, 71001)]
+    [ReturnsResultCodeRange(91000, 91001)]
+    public async Task<Result<IssuedIdentityToken>> Exchange(
         string configurationName,
         string tokenEndpoint,
         string issuer,
@@ -81,7 +83,7 @@ public sealed class OAuth2TokenEndpointClient
 
         // Trace names the parameters but never their values — client_secret and client_assertion are
         // credentials, and a trace log that carried them would defeat the point of short-lived tokens.
-        IdentityLog.PostingTokenRequest(_logger, configurationName, tokenEndpoint, "client_credentials", string.Join(", ", form.Keys));
+        IdentityLog<OAuth2TokenEndpointClient>.PostingTokenRequest(_logger, configurationName, tokenEndpoint, "client_credentials", string.Join(", ", form.Keys));
 
         HttpResponseMessage response;
         try
@@ -93,33 +95,31 @@ public sealed class OAuth2TokenEndpointClient
         }
         catch (HttpRequestException ex)
         {
-            return GenericResult<IssuedIdentityToken>.Failure(
-                IdentityLog.ProviderUnreachable(_logger, ex, configurationName, tokenEndpoint));
+            return Failure.From(IdentityLog<OAuth2TokenEndpointClient>.ProviderUnreachable(_logger, ex, configurationName, tokenEndpoint));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            return GenericResult<IssuedIdentityToken>.Failure(
-                IdentityLog.ProviderUnreachable(_logger, ex, configurationName, tokenEndpoint));
+            return Failure.From(IdentityLog<OAuth2TokenEndpointClient>.ProviderUnreachable(_logger, ex, configurationName, tokenEndpoint));
         }
 
         using (response)
         {
-            IdentityLog.TokenEndpointAnswered(_logger, configurationName, tokenEndpoint, (int)response.StatusCode);
+            IdentityLog<OAuth2TokenEndpointClient>.TokenEndpointAnswered(_logger, configurationName, tokenEndpoint, (int)response.StatusCode);
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
-                return GenericResult<IssuedIdentityToken>.Failure(
-                    response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized
-                        ? IdentityLog.CredentialRejected(_logger, configurationName, issuer, DescribeError(configurationName, body))
-                        : IdentityLog.ProviderReturnedError(_logger, configurationName, issuer, (int)response.StatusCode));
+                return Failure.From(response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized
+                        ? IdentityLog<OAuth2TokenEndpointClient>.CredentialRejected(_logger, configurationName, issuer, DescribeError(configurationName, body))
+                        : IdentityLog<OAuth2TokenEndpointClient>.ProviderReturnedError(_logger, configurationName, issuer, (int)response.StatusCode));
             }
 
             return Read(configurationName, issuer, request, body);
         }
     }
 
-    private IGenericResult<IssuedIdentityToken> Read(
+    [ReturnsResultCodeRange(91000, 91001)]
+    private Result<IssuedIdentityToken> Read(
         string configurationName,
         string issuer,
         IdentityTokenRequest request,
@@ -128,32 +128,28 @@ public sealed class OAuth2TokenEndpointClient
         JsonElement root;
         try
         {
-            root = JsonDocument.Parse(body).RootElement;
+            root = JsonElement.Parse(body);
         }
         catch (JsonException ex)
         {
-            return GenericResult<IssuedIdentityToken>.Failure(
-                IdentityLog.TokenResponseUnreadable(_logger, ex, configurationName, issuer));
+            return Failure.From(IdentityLog<OAuth2TokenEndpointClient>.TokenResponseUnreadable(_logger, ex, configurationName, issuer));
         }
 
         if (!root.TryGetProperty("access_token", out var accessToken) || accessToken.GetString() is not { Length: > 0 } tokenValue)
-            return GenericResult<IssuedIdentityToken>.Failure(
-                IdentityLog.TokenResponseIncomplete(_logger, configurationName, issuer, "access_token"));
+            return Failure.From(IdentityLog<OAuth2TokenEndpointClient>.TokenResponseIncomplete(_logger, configurationName, issuer, "access_token"));
 
         if (!root.TryGetProperty("expires_in", out var expiresIn) || !expiresIn.TryGetInt32(out var lifetimeSeconds))
-            return GenericResult<IssuedIdentityToken>.Failure(
-                IdentityLog.TokenResponseIncomplete(_logger, configurationName, issuer, "expires_in"));
+            return Failure.From(IdentityLog<OAuth2TokenEndpointClient>.TokenResponseIncomplete(_logger, configurationName, issuer, "expires_in"));
 
         if (!root.TryGetProperty("token_type", out var tokenType) || tokenType.GetString() is not { Length: > 0 } tokenTypeValue)
-            return GenericResult<IssuedIdentityToken>.Failure(
-                IdentityLog.TokenResponseIncomplete(_logger, configurationName, issuer, "token_type"));
+            return Failure.From(IdentityLog<OAuth2TokenEndpointClient>.TokenResponseIncomplete(_logger, configurationName, issuer, "token_type"));
 
         var granted = root.TryGetProperty("scope", out var scope) && scope.GetString() is { Length: > 0 } scopeValue
             ? scopeValue.Split([' '], StringSplitOptions.RemoveEmptyEntries)
             : [];
 
         if (request.Scopes.Count > 0 && granted.Length > 0 && request.Scopes.Any(asked => !granted.Contains(asked, StringComparer.Ordinal)))
-            IdentityLog.ScopesNarrowed(_logger, configurationName, string.Join(" ", request.Scopes), string.Join(" ", granted));
+            IdentityLog<OAuth2TokenEndpointClient>.ScopesNarrowed(_logger, configurationName, string.Join(" ", request.Scopes), string.Join(" ", granted));
 
         var issued = new IssuedIdentityToken(
             tokenValue,
@@ -163,15 +159,15 @@ public sealed class OAuth2TokenEndpointClient
             DateTimeOffset.UtcNow.AddSeconds(lifetimeSeconds),
             granted);
 
-        IdentityLog.TokenIssued(_logger, configurationName, issuer, request.Audience, string.Join(" ", granted), issued.ExpiresAt);
-        return GenericResult<IssuedIdentityToken>.Success(issued);
+        IdentityLog<OAuth2TokenEndpointClient>.TokenIssued(_logger, configurationName, issuer, request.Audience, string.Join(" ", granted), issued.ExpiresAt);
+        return Result<IssuedIdentityToken>.Succeeded(issued);
     }
 
     private string DescribeError(string configurationName, string body)
     {
         try
         {
-            var root = JsonDocument.Parse(body).RootElement;
+            var root = JsonElement.Parse(body);
             return root.TryGetProperty("error_description", out var description) && description.GetString() is { Length: > 0 } detail
                 ? detail
                 : root.TryGetProperty("error", out var error) && error.GetString() is { Length: > 0 } code
@@ -180,7 +176,7 @@ public sealed class OAuth2TokenEndpointClient
         }
         catch (JsonException ex)
         {
-            IdentityLog.ErrorResponseUnparseable(_logger, ex, configurationName);
+            IdentityLog<OAuth2TokenEndpointClient>.ErrorResponseUnparseable(_logger, ex, configurationName);
             return "unparseable error response";
         }
     }

@@ -18,6 +18,9 @@ namespace Fdw.Data.MsSql;
 /// </remarks>
 public sealed class MsSqlViewContainer : DataContainer
 {
+    // The View option states the operations this container supports; the container does not choose them (FDW-6309).
+    private static readonly ViewContainerType ContainerOption = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="MsSqlViewContainer"/> class.
     /// </summary>
@@ -37,11 +40,11 @@ public sealed class MsSqlViewContainer : DataContainer
         IDataNodePath parent,
         IReadOnlyList<IMsSqlDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
         DatabasePath physicalPath,
         IFormatType format,
         IReadOnlyDictionary<string, object> metadata,
-        ILogger? logger = null)
+        ILogger<MsSqlViewContainer>? logger = null)
         : base(
             name,
             description,
@@ -49,10 +52,10 @@ public sealed class MsSqlViewContainer : DataContainer
             fields,
             keys,
             referencingKeys,
-            new ViewContainerType(),
+            ContainerOption,
             format,
             physicalPath,
-            ["Query"],
+            [.. ContainerOption.SupportedOperations],
             metadata,
             logger)
     {

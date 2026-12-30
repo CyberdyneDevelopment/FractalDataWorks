@@ -18,24 +18,26 @@ internal static class PipelineEdges
     /// <param name="transformations">The transformation configuration provider: a tool names its transformation by id, and this gives the name.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The edges, or the failure of the read.</returns>
-    internal static async Task<IGenericResult<List<CatalogEdge>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<CatalogEdge>>> Read(
         IPipelineConfigurationProvider provider, ITransformationConfigurationProvider transformations, CancellationToken cancellationToken)
     {
         // Why whole: what a pipeline uses lives in its steps and their components, which a read of the record alone does not hold.
-        var read = await provider.Get(ConfigurationLevels.WholeAggregate, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        var read = await provider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<List<CatalogEdge>>();
+            return read.PassUp<List<CatalogEdge>>();
         }
 
         var named = await transformations.Get(ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (named.IsFailure)
+        if (!named.HasSucceeded(out var namedValue))
         {
-            return named.ToNewResult<List<CatalogEdge>>();
+            return named.PassUp<List<CatalogEdge>>();
         }
 
-        var names = named.Value!.ToDictionary(transformation => transformation.Id, transformation => transformation.Name);
-        return GenericResult<List<CatalogEdge>>.Success(read.Value!
+        var names = namedValue!.ToDictionary(transformation => transformation.Id, transformation => transformation.Name);
+        return Result<List<CatalogEdge>>.Succeeded(readValue!
             .OfType<GraphPipelineConfiguration>()
             .SelectMany(graph => GraphPipelineUses.Of(graph, names).Select(use => new CatalogEdge(CatalogKinds.Pipeline, graph.Name, use.Relation, use.Kind, use.Name, use.Parents)))
             .ToList());

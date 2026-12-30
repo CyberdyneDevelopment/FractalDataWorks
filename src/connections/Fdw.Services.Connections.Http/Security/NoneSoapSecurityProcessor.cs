@@ -25,13 +25,14 @@ public sealed class NoneSoapSecurityProcessor : SoapSecurityProcessorBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<XDocument>> Process(
+    [ReturnsResultCodes]
+    public override Task<Result<XDocument>> Process(
         XDocument envelope,
         SoapVersion soapVersion,
         HttpProtocolContext context,
         CancellationToken cancellationToken)
     {
         // Pass through unchanged
-        return Task.FromResult(GenericResult<XDocument>.Success(envelope));
+        return Task.FromResult(Result<XDocument>.Succeeded(envelope));
     }
 }

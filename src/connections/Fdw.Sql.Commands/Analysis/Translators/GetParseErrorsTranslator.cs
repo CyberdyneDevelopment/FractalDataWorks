@@ -16,11 +16,12 @@ public sealed class GetParseErrorsTranslator : SqlCommandTranslatorBase<GetParse
 {
     public GetParseErrorsTranslator() : base("GetParseErrors", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GetParseErrorsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GetParseErrorsCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetParseErrorsTranslator>.Instance;
-        GetParseErrorsTranslatorLog.Translating(logger, nameof(GetParseErrorsCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GetParseErrorsTranslatorLog.NotYetImplemented(logger, nameof(GetParseErrorsCommand))));
+        GetParseErrorsTranslatorLog<GetParseErrorsTranslator>.Translating(logger, nameof(GetParseErrorsCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GetParseErrorsTranslatorLog<GetParseErrorsTranslator>.NotYetImplemented(logger, nameof(GetParseErrorsCommand))));
     }
 }

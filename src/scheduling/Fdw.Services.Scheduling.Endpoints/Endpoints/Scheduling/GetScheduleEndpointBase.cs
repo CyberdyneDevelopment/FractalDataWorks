@@ -17,7 +17,7 @@ public abstract class GetScheduleEndpointBase<TConfig> : CrudGetEndpointBase<Sch
 {
     private readonly ScheduleConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetScheduleEndpointBase{TConfig}"/> class.</summary>
     protected GetScheduleEndpointBase(ILogger<GetScheduleEndpointBase<TConfig>> logger, ScheduleConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -30,13 +30,21 @@ public abstract class GetScheduleEndpointBase<TConfig> : CrudGetEndpointBase<Sch
     protected override string GetResourceIdentifier(ScheduleNameRequest request) => request.Name;
 
     /// <summary>Finds a schedule by name and maps it to a detail DTO.</summary>
-    protected override async Task<IGenericResult<ScheduleDetailDto?>> FindByIdentifier(ScheduleNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ScheduleDetailDto?>> FindByIdentifier(ScheduleNameRequest request, CancellationToken ct)
     {
         var scheduleResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
-        ScheduleDetailDto? detail = scheduleResult.IsSuccess && scheduleResult.Value != null
-            ? MapToDetail((TConfig)scheduleResult.Value) : null;
-        return GenericResult<ScheduleDetailDto?>.Success(detail);
+        // A read that fails is passed up with its own code, never answered as not found (FDW-8360): a schedule nothing is attached under is refused with SERVICES-61006.
+        if (!scheduleResult.HasSucceeded(out var schedule))
+        {
+            return scheduleResult.PassUp<ScheduleDetailDto?>();
+        }
+
+        ScheduleDetailDto? detail = schedule != null
+            ? MapToDetail((TConfig)schedule) : null;
+        return detail is null ? Result<ScheduleDetailDto?>.NoValue() : Result<ScheduleDetailDto?>.Succeeded(detail);
     }
 
     /// <summary>Maps a concrete schedule configuration to a detail DTO. Override for type-specific fields.</summary>

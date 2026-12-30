@@ -8,11 +8,12 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql;
+using Fdw.Data.MsSql.Tests.TestSupport;
 using Fdw.Results;
 using Moq;
 using Shouldly;
 using Xunit;
-using Fdw.Data.MsSql.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.MsSql.Tests.Translators;
 
@@ -31,19 +32,17 @@ public sealed class MsSqlQueryTranslatorTests
         var dbPath = new DatabasePath(database, schema, name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? new[] { CreateField("Id").Object });
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? new[] { CreateField("Id").Object });
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? new[] { CreateField("Id").Object });
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);
         container.As<IStorageContainer>().Setup(c => c.Name).Returns(name);
         container.As<IStorageContainer>().Setup(c => c.Path).Returns(dbPath);
-        if (declaredKey is not null)
-            container.As<IStorageContainer>().Setup(c => c.Metadata).Returns(new Dictionary<string, object> { ["SurrogateKeyField"] = declaredKey });
 
         container.Setup(c => c.Schema).Returns(containerSchema.Object);
         container.Setup(c => c.ReferencingKeys)
-            .Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
-        container.Setup(c => c.Keys).Returns(new List<IContainerKey>());
+            .Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
+        container.Setup(c => c.Keys).Returns(declaredKey is null ? new List<IContainerKey>() : TestPrimaryKeys.On(declaredKey));
 
         return container;
     }
@@ -74,9 +73,9 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -99,10 +98,10 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("SELECT [Id], [Name], [Email] FROM [dbo].[Customers]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("SELECT [Id], [Name], [Email] FROM [dbo].[Customers]");
     }
 
     [Fact]
@@ -132,18 +131,408 @@ public sealed class MsSqlQueryTranslatorTests
             .Where("Connection.Id", domainConfigurationId)
             .Build();
 
-        var result = await _sut.Translate((IQueryCommand)call.Command, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate((IQueryCommand)call.Command, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("SELECT [MsSqlConnection].[Id], [MsSqlConnection].[ServerName]");
         sql.ShouldContain("FROM [conn].[MsSqlConnection]");
         sql.ShouldContain("INNER JOIN [conn].[Connection] ON [MsSqlConnection].[ConnectionRowId] = [Connection].[RowId]");
-        sql.ShouldContain("[MsSqlConnection].[IsCurrent] = @p0");
-        sql.ShouldContain("[MsSqlConnection].[IsDeleted] = @p1");
-        sql.ShouldContain("[Connection].[Id] = @p2");
+        sql.ShouldContain("[MsSqlConnection].[IsCurrent] = 1");
+        sql.ShouldContain("[MsSqlConnection].[IsDeleted] = 0");
+        sql.ShouldContain("[Connection].[Id] = @p0");
         // The parent's RowId is never selected/projected — it lives only in the join.
         sql.ShouldNotContain("[MsSqlConnection].[RowId]");
+    }
+
+    // A Compound data set's read (FDW-4991): its own container, the joined one declared in the same store.
+    private static Mock<IDataContainer> CompoundStore()
+    {
+        var order = CreateContainer(name: "Order", schema: "dbo", fields: [CreateField("order_id").Object, CreateField("status").Object]);
+        var customer = CreateContainer(name: "Customer", schema: "dbo");
+        var region = CreateContainer(name: "Region", schema: "dbo");
+        var path = new Mock<IDataNodePath>();
+        path.Setup(p => p.Containers).Returns([order.Object, customer.Object, region.Object]);
+        var store = new Mock<IDataStore>();
+        store.Setup(s => s.Name).Returns("Store");
+        store.Setup(s => s.Paths).Returns([path.Object]);
+        path.Setup(p => p.Store).Returns(store.Object);
+        order.Setup(c => c.Parent).Returns(path.Object);
+        return order;
+    }
+
+    // A store whose paths hold the queried container Order and nothing named Customer, or that has no path at all (FDW-8945).
+    private static Mock<IDataContainer> StoreHoldingNoCustomer(bool withAPath)
+    {
+        var order = CreateContainer(name: "Order", schema: "dbo", fields: [CreateField("order_id").Object, CreateField("status").Object]);
+        var path = new Mock<IDataNodePath>();
+        path.Setup(p => p.Containers).Returns([order.Object]);
+        var store = new Mock<IDataStore>();
+        store.Setup(s => s.Name).Returns("Store");
+        store.Setup(s => s.Paths).Returns(withAPath ? new[] { path.Object } : Array.Empty<IDataNodePath>());
+        path.Setup(p => p.Store).Returns(store.Object);
+        order.Setup(c => c.Parent).Returns(path.Object);
+        return order;
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8945")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AJoinByNameToAContainerNoPathOfTheStoreHoldsIsRefusedAsInFdw180(bool withAPath)
+    {
+        var result = await _sut.Translate(JoinedRead("Inner", withCondition: true), StoreHoldingNoCustomer(withAPath).Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "MSSQLTRANSLATOR-21030", StringComparison.Ordinal));
+    }
+
+    // A store whose paths "sales" and "tmp" each hold a container named Customer, with Order in "sales" (FDW-8880): a name alone does not say which.
+    private static Mock<IDataContainer> TwoPathsHoldCustomer()
+    {
+        var order = CreateContainer(name: "Order", schema: "dbo", fields: [CreateField("order_id").Object, CreateField("status").Object]);
+        var salesCustomer = CreateContainer(name: "Customer", schema: "dbo");
+        var tmpCustomer = CreateContainer(name: "Customer", schema: "tmp");
+        var sales = new Mock<IDataNodePath>();
+        sales.Setup(p => p.Name).Returns("sales");
+        sales.Setup(p => p.Containers).Returns([order.Object, salesCustomer.Object]);
+        var tmp = new Mock<IDataNodePath>();
+        tmp.Setup(p => p.Name).Returns("tmp");
+        tmp.Setup(p => p.Containers).Returns([tmpCustomer.Object]);
+        var store = new Mock<IDataStore>();
+        store.Setup(s => s.Name).Returns("Store");
+        store.Setup(s => s.Paths).Returns([sales.Object, tmp.Object]);
+        sales.Setup(p => p.Store).Returns(store.Object);
+        tmp.Setup(p => p.Store).Returns(store.Object);
+        order.Setup(c => c.Parent).Returns(sales.Object);
+        salesCustomer.Setup(c => c.Parent).Returns(sales.Object);
+        tmpCustomer.Setup(c => c.Parent).Returns(tmp.Object);
+        return order;
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8880")]
+    public async Task AJoinToAContainerNameTwoPathsHoldIsRefusedWithThePathsAndNotAnsweredWithOne()
+    {
+        var result = await _sut.Translate(JoinedRead("Inner", withCondition: true), TwoPathsHoldCustomer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "MSSQLTRANSLATOR-21030", StringComparison.Ordinal));
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("[sales, tmp]");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8880")]
+    public async Task AUnionOfAContainerNameTwoPathsHoldIsRefusedWithThePaths()
+    {
+        var result = await _sut.Translate(UnionRead(null, null), TwoPathsHoldCustomer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22035", StringComparison.Ordinal));
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("[sales, tmp]");
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8945")]
+    [InlineData("sales", "[dbo].[Customer]")]
+    [InlineData("tmp", "[tmp].[Customer]")]
+    public async Task AJoinThatStatesThePathOfItsTargetReadsTheContainerOfThatPath(string pathName, string table)
+    {
+        var join = new JoinExpression { TargetContainerName = "Customer", TargetPathName = pathName, JoinType = "Inner", JoinConditions = [("customer_code", "code")] };
+
+        var result = await _sut.Translate(Joined(join), TwoPathsHoldCustomer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var command).ShouldBeTrue(result.CurrentMessage);
+        command.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain($"INNER JOIN {table} ON", Case.Sensitive);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8945")]
+    public async Task AJoinThatStatesAPathThatHoldsNoSuchContainerIsRefusedWithThePathsThatDo()
+    {
+        var join = new JoinExpression { TargetContainerName = "Customer", TargetPathName = "nowhere", JoinType = "Inner", JoinConditions = [("customer_code", "code")] };
+
+        var result = await _sut.Translate(Joined(join), TwoPathsHoldCustomer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22042", StringComparison.Ordinal));
+        var refusal = result.CurrentMessage.ShouldNotBeNull("the refusal states no message");
+        refusal.ShouldContain("'nowhere'");
+        refusal.ShouldContain("[sales, tmp]");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8945")]
+    public async Task AJoinWhoseTargetHasTheNameOfTheQueriedContainerIsRefusedByName()
+    {
+        var join = new JoinExpression { TargetContainerName = "Order", TargetPathName = "sales", JoinType = "Inner", JoinConditions = [("customer_code", "code")] };
+
+        var result = await _sut.Translate(Joined(join), TwoPathsHoldCustomer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22040", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8945")]
+    [InlineData("sales", "[dbo].[Customer]")]
+    [InlineData("tmp", "[tmp].[Customer]")]
+    public async Task AUnionBranchThatStatesItsPathStacksTheContainerOfThatPath(string pathName, string table)
+    {
+        var read = UnionRead(null, null);
+        var branch = new UnionBranch { ContainerName = "Customer", PathName = pathName, Fields = read.Unions[0].Fields };
+        read = new QueryCommand<object> { Projection = read.Projection, Unions = [branch], Filter = read.Filter };
+
+        var result = await _sut.Translate(read, TwoPathsHoldCustomer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var command).ShouldBeTrue(result.CurrentMessage);
+        command.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain($" UNION ALL SELECT [code] AS [Id], [state] AS [Status] FROM {table}) AS [u]", Case.Sensitive);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW8945")]
+    public async Task AUnionBranchThatStatesAPathThatHoldsNoSuchContainerIsRefusedWithThePathsThatDo()
+    {
+        var read = UnionRead(null, null);
+        var branch = new UnionBranch { ContainerName = "Customer", PathName = "nowhere", Fields = read.Unions[0].Fields };
+        read = new QueryCommand<object> { Projection = read.Projection, Unions = [branch], Filter = read.Filter };
+
+        var result = await _sut.Translate(read, TwoPathsHoldCustomer().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22041", StringComparison.Ordinal));
+        result.CurrentMessage.ShouldNotBeNull("the refusal states no message").ShouldContain("[sales, tmp]");
+    }
+
+    // A Compound read joining Customer by the given type, with the one join condition or none (FDW-5099).
+    private static QueryCommand<object> JoinedRead(string joinType, bool withCondition) =>
+        Joined(new JoinExpression { TargetContainerName = "Customer", JoinType = joinType, JoinConditions = withCondition ? [("customer_code", "code")] : [] });
+
+    private static QueryCommand<object> Joined(params IJoinExpression[] joins) => new()
+    {
+        Joins = joins,
+        Projection = new ProjectionExpression
+        {
+            Fields =
+            [
+                new ProjectionField { PropertyName = "order_id", Alias = "OrderId", SourceContainer = "Order" },
+                new ProjectionField { PropertyName = "name", Alias = "CustomerName", SourceContainer = "Customer" },
+            ],
+        },
+    };
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW5099")]
+    [InlineData("Inner", "INNER JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code]")]
+    [InlineData("left", "LEFT JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code]")]
+    [InlineData("RIGHT", "RIGHT JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code]")]
+    [InlineData("Full", "FULL OUTER JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code]")]
+    public async Task AJoinIsWrittenByItsJoinTypesOwnKeywordNotByTheTextItCarries(string joinType, string clause)
+    {
+        var result = await _sut.Translate(JoinedRead(joinType, withCondition: true), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain(clause, Case.Sensitive);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW5099")]
+    public async Task ACrossJoinIsWrittenWithNoCondition()
+    {
+        var result = await _sut.Translate(JoinedRead("Cross", withCondition: false), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
+        sql.ShouldContain("CROSS JOIN [dbo].[Customer]", Case.Sensitive);
+        sql.ShouldNotContain(" ON ");
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW5099")]
+    [InlineData("Inner JOIN [x] ON 1=1; DROP TABLE y --", true, "CMDDATA-22030")]
+    [InlineData("Outer", true, "CMDDATA-22030")]
+    [InlineData("", true, "CMDDATA-22030")]
+    [InlineData("None", true, "CMDDATA-22031")]
+    [InlineData("Inner", false, "CMDDATA-22032")]
+    [InlineData("Cross", true, "CMDDATA-22032")]
+    public async Task AJoinTheStatementCannotStateIsRefusedWithItsOwnCodeAndNothingIsWritten(string joinType, bool withCondition, string code)
+    {
+        var result = await _sut.Translate(JoinedRead(joinType, withCondition), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, code, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6809")]
+    [InlineData(2, "INNER JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code] AND [Order].[region] = [Customer].[home_region]")]
+    [InlineData(3, "INNER JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code] AND [Order].[region] = [Customer].[home_region] AND [Order].[year] = [Customer].[joined_year]")]
+    public async Task AJoinOfSeveralPairsIsOneJoinWithEveryConditionAnded(int pairs, string clause)
+    {
+        var query = Joined(new JoinExpression { TargetContainerName = "Customer", JoinType = "Inner", JoinConditions = [.. ThreePairs.Take(pairs)] });
+
+        var result = await _sut.Translate(query, CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
+        sql.ShouldContain(clause, Case.Sensitive);
+        sql.Split("JOIN").Length.ShouldBe(2, "one join, however many pairs");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6809")]
+    public async Task AChainedJoinOfPairsQualifiesEveryLeftColumnWithTheContainerItContinuesFrom()
+    {
+        var query = Joined(
+            new JoinExpression { TargetContainerName = "Customer", JoinType = "Inner", JoinConditions = [.. ThreePairs.Take(2)] },
+            new JoinExpression { SourceContainerName = "Customer", TargetContainerName = "Region", JoinType = "Left", JoinConditions = [("region_code", "code"), ("country", "country_code")] });
+
+        var result = await _sut.Translate(query, CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain(
+            "LEFT JOIN [dbo].[Region] ON [Customer].[region_code] = [Region].[code] AND [Customer].[country] = [Region].[country_code]", Case.Sensitive);
+    }
+
+    private static readonly (string LeftField, string RightField)[] ThreePairs = [("customer_code", "code"), ("region", "home_region"), ("year", "joined_year")];
+
+    // A Compound union (FDW-6946): Order's columns, and Customer's stacked under them under the same names.
+    private static QueryCommand<object> UnionRead(IOrderingExpression? ordering, IPagingExpression? paging, string secondAlias = "Status") => new()
+    {
+        Projection = new ProjectionExpression
+        {
+            Fields = [new ProjectionField { PropertyName = "order_id", Alias = "Id" }, new ProjectionField { PropertyName = "status", Alias = "Status" }],
+        },
+        Unions =
+        [
+            new UnionBranch
+            {
+                ContainerName = "Customer",
+                Fields = [new ProjectionField { PropertyName = "code", Alias = "Id" }, new ProjectionField { PropertyName = "state", Alias = secondAlias }],
+            },
+        ],
+        Filter = new FilterExpression { Root = new FilterCondition { PropertyName = "Status", Operator = FilterOperators.ByName("Equal"), Value = "Open" } },
+        Ordering = ordering,
+        Paging = paging,
+    };
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6946")]
+    public async Task AUnionIsOneUnionAllStatementWithTheFilterOrderAndPageOnTheStackedRows()
+    {
+        var ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Id", Direction = new AscendingDirection() }] };
+        var result = await _sut.Translate(UnionRead(ordering, new PagingExpression { Skip = 0, Take = 5 }), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
+        sql.ShouldStartWith("SELECT [Id], [Status] FROM (SELECT [order_id] AS [Id], [status] AS [Status] FROM ", Case.Sensitive);
+        sql.ShouldContain(" UNION ALL SELECT [code] AS [Id], [state] AS [Status] FROM [dbo].[Customer]) AS [u]", Case.Sensitive);
+        sql.ShouldContain(" WHERE [Status] = @p0", Case.Sensitive);
+        sql.ShouldContain(" ORDER BY [Id] ASC", Case.Sensitive);
+        sql.ShouldNotContain("UNION ALL SELECT DISTINCT");
+        resultValue.Parameters.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6946")]
+    public async Task AUnionBranchWhoseColumnsAreNotTheFirstBranchsIsRefused()
+    {
+        var result = await _sut.Translate(UnionRead(null, null, secondAlias: "State"), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22034", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6946")]
+    public async Task APagedUnionThatStatesNoOrderIsRefused()
+    {
+        var result = await _sut.Translate(UnionRead(null, new PagingExpression { Skip = 0, Take = 5 }), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22036", StringComparison.Ordinal));
+    }
+
+    private static QueryCommand<object> CompoundRead(IOrderingExpression? ordering, IPagingExpression? paging) => new()
+    {
+        Joins = [new JoinExpression { TargetContainerName = "Customer", JoinType = "Inner", JoinConditions = [("customer_code", "code")] }],
+        Projection = new ProjectionExpression
+        {
+            Fields =
+            [
+                new ProjectionField { PropertyName = "order_id", Alias = "OrderId", SourceContainer = "Order" },
+                new ProjectionField { PropertyName = "name", Alias = "CustomerName", SourceContainer = "Customer" },
+            ],
+        },
+        Filter = new FilterExpression
+        {
+            Root = new FilterCondition { PropertyName = "Customer.name", Operator = FilterOperators.ByName("Equal"), Value = "Ada" },
+        },
+        Ordering = ordering,
+        Paging = paging,
+    };
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataSets.FDW4991")]
+    public async Task AJoinedReadOrdersByQualifiedColumnsAndPages()
+    {
+        var ordering = new OrderingExpression
+        {
+            OrderedFields =
+            [
+                new OrderedField { PropertyName = "Customer.name", Direction = SortDirections.Descending },
+                new OrderedField { PropertyName = "Order.order_id", Direction = SortDirections.Ascending },
+            ],
+        };
+
+        var result = await _sut.Translate(CompoundRead(ordering, new PagingExpression { Skip = 6, Take = 3 }), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
+        sql.ShouldContain("SELECT [Order].[order_id] AS [OrderId], [Customer].[name] AS [CustomerName]");
+        sql.ShouldContain("INNER JOIN [dbo].[Customer] ON [Order].[customer_code] = [Customer].[code]");
+        sql.ShouldContain("WHERE [Customer].[name] = @p0");
+        sql.ShouldEndWith("ORDER BY [Customer].[name] DESC, [Order].[order_id] ASC OFFSET 6 ROWS FETCH NEXT 3 ROWS ONLY");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataSets.FDW4991")]
+    public async Task APagedJoinThatStatesNoOrderIsRefused()
+    {
+        var result = await _sut.Translate(CompoundRead(null, new PagingExpression { Skip = 0, Take = 3 }), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        // A join repeats its primary rows, so the primary key is no order to page by: none is guessed.
+        result.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataSets.FDW4991")]
+    public async Task AnUnpagedJoinWithNoOrderSendsNeither()
+    {
+        var result = await _sut.Translate(CompoundRead(null, null), CompoundStore().Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldNotContain("ORDER BY");
+        resultValue.CommandText.ShouldNotContain("OFFSET");
     }
 
     [Fact]
@@ -168,10 +557,10 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("SELECT [Id], [Name] FROM [dbo].[Customers]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("SELECT [Id], [Name] FROM [dbo].[Customers]");
     }
 
     [Fact]
@@ -197,11 +586,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE [Name] = @p0");
-        result.Value.Parameters.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE [Name] = @p0");
+        resultValue.Parameters.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -230,11 +619,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE ([Name] = @p0 AND [Status] = @p1)");
-        result.Value.Parameters.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE ([Name] = @p0 AND [Status] = @p1)");
+        resultValue.Parameters.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -263,10 +652,10 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE ([Status] = @p0 OR [Status] = @p1)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE ([Status] = @p0 OR [Status] = @p1)");
     }
 
     [Fact]
@@ -292,11 +681,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE [DeletedDate] IS NULL");
-        result.Value.Parameters.Count.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE [DeletedDate] IS NULL");
+        resultValue.Parameters.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -322,10 +711,10 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns(ordering);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY [Name] ASC");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY [Name] ASC");
     }
 
     [Fact]
@@ -351,10 +740,10 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns(ordering);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY [CreatedDate] DESC");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY [CreatedDate] DESC");
     }
 
     [Fact]
@@ -374,11 +763,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns(paging);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY [Id]");
-        result.Value.CommandText.ShouldContain("OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY [Id]");
+        resultValue.CommandText.ShouldContain("OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY");
     }
 
     [Fact]
@@ -399,7 +788,7 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns(paging);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldEndWith("-21020");
@@ -423,11 +812,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns(paging);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY [Email]");
-        result.Value.CommandText.ShouldNotContain("ORDER BY [Name]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY [Email]");
+        resultValue.CommandText.ShouldNotContain("ORDER BY [Name]");
     }
 
     [Fact]
@@ -449,10 +838,10 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns(ordering);
         queryCommand.Setup(q => q.Paging).Returns(new PagingExpression { Skip = 0, Take = 50 });
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY [Name]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY [Name]");
     }
 
     [Fact]
@@ -462,9 +851,9 @@ public sealed class MsSqlQueryTranslatorTests
     {
         var queryCommand = new Mock<IQueryCommand>();
         queryCommand.Setup(q => q.Joins).Returns([]);
-        var result = await _sut.Translate(queryCommand.Object, null!, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, null!, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -475,7 +864,7 @@ public sealed class MsSqlQueryTranslatorTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);
@@ -483,9 +872,9 @@ public sealed class MsSqlQueryTranslatorTests
 
         var queryCommand = new Mock<IQueryCommand>();
         queryCommand.Setup(q => q.Joins).Returns([]);
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -496,9 +885,9 @@ public sealed class MsSqlQueryTranslatorTests
         var container = CreateContainer();
         var genericCommand = new Mock<IDataCommand>();
 
-        var result = await _sut.Translate(genericCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(genericCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -516,10 +905,10 @@ public sealed class MsSqlQueryTranslatorTests
 
         // Call the base overload (IDataCommand)
         IDataCommand dataCommand = queryCommand.Object;
-        var result = await _sut.Translate(dataCommand, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(dataCommand, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("SELECT");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("SELECT");
     }
 
     [Fact]
@@ -531,14 +920,14 @@ public sealed class MsSqlQueryTranslatorTests
         var fields = new[] { CreateField("Id").Object, CreateField("Name").Object };
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("Customers");
         container.As<IStorageContainer>().Setup(c => c.Path).Returns(dbPath);
         container.Setup(c => c.Schema).Returns(containerSchema.Object);
         container.Setup(c => c.ReferencingKeys)
-            .Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+            .Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         container.Setup(c => c.Keys).Returns(new List<IContainerKey>());
 
         var queryCommand = new Mock<IQueryCommand>();
@@ -548,10 +937,10 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("SELECT [Id], [Name] FROM [Northwind].[dbo].[Customers]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("SELECT [Id], [Name] FROM [Northwind].[dbo].[Customers]");
     }
 
     [Fact]
@@ -588,11 +977,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("(([Name] = @p0 OR [Name] = @p1) AND [Active] = @p2)");
-        result.Value.Parameters.Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("(([Name] = @p0 OR [Name] = @p1) AND [Active] = 1)");
+        resultValue.Parameters.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -622,11 +1011,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("SELECT *");
-        result.Value.CommandText.ShouldStartWith("SELECT [Id], [Name] FROM ");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("SELECT *");
+        resultValue.CommandText.ShouldStartWith("SELECT [Id], [Name] FROM ");
     }
 
     // ── FDW-996: pattern operators are LIKE patterns, through the T-SQL dialect ──
@@ -646,11 +1035,11 @@ public sealed class MsSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Parameters.Count.ShouldBe(1);
-        return (result.Value.CommandText, result.Value.Parameters[0].Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Parameters.Count.ShouldBe(1);
+        return (resultValue.CommandText, resultValue.Parameters[0].Value);
     }
 
     [Fact]

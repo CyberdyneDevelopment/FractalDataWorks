@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.CalculationNodeOptions;
 using Fdw.Services.Calculations.Abstractions.TreeResultCodes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.Trees;
 
@@ -22,31 +23,37 @@ public static class CalculationArrayValidator
     /// <summary>Validates an array against stated limits.</summary>
     /// <param name="array">The array.</param>
     /// <param name="limits">The stated limits.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the first refusal.</returns>
-    public static IGenericResult Validate(CalculationArrayDefinition array, CalculationLimits limits) =>
-        Validate(array, limits, allowDateTimeResults: false);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Validate(CalculationArrayDefinition array, CalculationLimits limits, ILogger logger) =>
+        Validate(array, limits, logger, allowDateTimeResults: false);
 
     /// <summary>Validates an array against stated limits, saying whether a result may be a date-time.</summary>
     /// <param name="array">The array.</param>
     /// <param name="limits">The stated limits.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="allowDateTimeResults">
-    /// True when the caller reads a date-time result back through the result's value kind. A caller written before date-times existed
-    /// reads every result as a number, so it passes false and a tree whose result is a date-time is refused.
+    /// True when the caller reads a date or date-time result back through the result's value kind. A caller written before dates and
+    /// date-times existed reads every result as a number, so it passes false and a tree whose result is a date or date-time is refused.
     /// </param>
     /// <returns>Success, or the first refusal.</returns>
-    public static IGenericResult Validate(CalculationArrayDefinition array, CalculationLimits limits, bool allowDateTimeResults)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Validate(CalculationArrayDefinition array, CalculationLimits limits, ILogger logger, bool allowDateTimeResults)
     {
-        var shape = CheckShape(array, limits);
-        if (shape.IsFailure)
+        var shape = CheckShape(array, limits, logger);
+        if (!shape.IsSuccess)
         {
             return shape;
         }
 
-        var context = new CalculationValidationContext(limits);
+        var context = new CalculationValidationContext(limits, logger);
         foreach (var result in array.Results)
         {
             var outcome = CheckResult(result, context, allowDateTimeResults);
-            if (outcome.IsFailure)
+            if (!outcome.IsSuccess)
             {
                 return outcome;
             }
@@ -58,138 +65,153 @@ public static class CalculationArrayValidator
     /// <summary>Validates an array that may have date-time results and says what kind of value each of its results is.</summary>
     /// <param name="array">The array.</param>
     /// <param name="limits">The stated limits.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The kind of every result by name, kept or not, or the first refusal.</returns>
     /// <remarks>
     /// Why it validates and does not compile: a caller that lists many calculations needs only what each yields, and the validator
     /// already knows the type of every result as it checks the tree.
     /// </remarks>
-    public static IGenericResult<IReadOnlyDictionary<string, ICalculationValueKind>> ResultKinds(
-        CalculationArrayDefinition array, CalculationLimits limits)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IReadOnlyDictionary<string, ICalculationValueKind>> ResultKinds(
+        CalculationArrayDefinition array, CalculationLimits limits, ILogger logger)
     {
-        var shape = CheckShape(array, limits);
-        if (shape.IsFailure)
+        var shape = CheckShape(array, limits, logger);
+        if (!shape.IsSuccess)
         {
-            return shape.ToNewResult<IReadOnlyDictionary<string, ICalculationValueKind>>();
+            return shape.PassUp<IReadOnlyDictionary<string, ICalculationValueKind>>();
         }
 
-        var context = new CalculationValidationContext(limits);
+        var context = new CalculationValidationContext(limits, logger);
         var kinds = new Dictionary<string, ICalculationValueKind>(StringComparer.Ordinal);
         foreach (var result in array.Results)
         {
             var outcome = CheckResult(result, context, allowDateTimeResults: true);
-            if (outcome.IsFailure)
+            if (!outcome.IsSuccess)
             {
-                return outcome.ToNewResult<IReadOnlyDictionary<string, ICalculationValueKind>>();
+                return outcome.PassUp<IReadOnlyDictionary<string, ICalculationValueKind>>();
             }
 
             kinds[result.Name] = CalculationValueKinds.OfClrType(context.TypeOf(result.Name)!);
         }
 
         var shadowing = CheckShadowing(context);
-        return shadowing.IsFailure
-            ? shadowing.ToNewResult<IReadOnlyDictionary<string, ICalculationValueKind>>()
-            : GenericResult<IReadOnlyDictionary<string, ICalculationValueKind>>.Success(kinds);
+        return !shadowing.IsSuccess
+            ? shadowing.PassUp<IReadOnlyDictionary<string, ICalculationValueKind>>()
+            : Result<IReadOnlyDictionary<string, ICalculationValueKind>>.Succeeded(kinds);
     }
 
-    private static IGenericResult CheckShape(CalculationArrayDefinition array, CalculationLimits limits)
+    [ReturnsResultCodes(22015, 22017, 22019)]
+    private static Result CheckShape(CalculationArrayDefinition array, CalculationLimits limits, ILogger logger)
     {
         if (limits.MaxResults < 1 || limits.MaxNodes < 1 || limits.MaxDepth < 1)
         {
-            return ListInvalid("the limits must each be positive and stated");
+            return ListInvalid("the limits must each be positive and stated", logger);
         }
 
         if (array.Results.Count == 0)
         {
-            return ListInvalid($"array '{array.Name}' has no results");
+            return ListInvalid($"array '{array.Name}' has no results", logger);
         }
 
         if (array.Results.Count > limits.MaxResults)
         {
-            return GenericResult.Failure(
-                CalculationTreeResultCodes.ByName("LimitExceeded"),
-                ResultDetails.Create("node", array.Name, "reason", $"the array has {array.Results.Count} results; the limit is {limits.MaxResults}"));
+            return Failure.From(CalculationTreeResultCodes.ByName("LimitExceeded"),
+                logger, ResultDetails.Create("node", array.Name, "reason", $"the array has {array.Results.Count} results; the limit is {limits.MaxResults}"));
         }
 
-        return CheckNames(array);
+        return CheckNames(array, logger);
     }
 
-    private static IGenericResult CheckNames(CalculationArrayDefinition array)
+    [ReturnsResultCodes(22015, 22019)]
+    private static Result CheckNames(CalculationArrayDefinition array, ILogger logger)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var result in array.Results)
         {
             if (string.IsNullOrWhiteSpace(result.Name))
             {
-                return ListInvalid($"array '{array.Name}' has a result without a name");
+                return ListInvalid($"array '{array.Name}' has a result without a name", logger);
             }
 
             if (!seen.Add(result.Name))
             {
-                return GenericResult.Failure(
-                    CalculationTreeResultCodes.ByName("DuplicateResultName"),
-                    ResultDetails.Create("node", result.Name, "reason", $"'{result.Name}' is defined twice"));
+                return Failure.From(CalculationTreeResultCodes.ByName("DuplicateResultName"),
+                    logger, ResultDetails.Create("node", result.Name, "reason", $"'{result.Name}' is defined twice"));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IGenericResult CheckResult(CalculationResultDefinition result, CalculationValidationContext context, bool allowDateTimeResults)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result CheckResult(CalculationResultDefinition result, CalculationValidationContext context, bool allowDateTimeResults)
     {
         var type = CheckNode(result.Expression, typeof(decimal), 1, context);
-        if (type.IsFailure)
+        if (!type.HasSucceeded(out var typeValue))
         {
-            return type;
+            return type.PassUp();
         }
 
-        var actual = type.Value!;
-        var date = CalculationCoercion.IsDateTime(actual);
-        if (!CalculationCoercion.IsNumber(actual) && !(date && allowDateTimeResults))
+        var actual = typeValue!;
+        var moment = CalculationCoercion.IsMoment(actual);
+        if (!CalculationCoercion.IsNumber(actual) && !(moment && allowDateTimeResults))
         {
-            var allowed = allowDateTimeResults ? "a number or a date-time" : "a number";
-            return Mismatch(result.Expression, $"result '{result.Name}' must be {allowed}, not {(date ? "a date-time" : "a condition")}");
+            var allowed = allowDateTimeResults ? "a number, a date or a date-time" : "a number";
+            return Mismatch(result.Expression, $"result '{result.Name}' must be {allowed}, not {Describe(actual)}", context.Logger);
         }
 
-        context.Define(result.Name, date ? typeof(DateTimeOffset) : typeof(decimal));
-        return GenericResult.Success();
+        context.Define(result.Name, moment ? actual : typeof(decimal));
+        return Result.Succeeded();
     }
 
-    private static IGenericResult<Type> CheckNode(CalculationNode node, Type expected, int depth, CalculationValidationContext context)
+    private static string Describe(Type type) =>
+        CalculationCoercion.IsDate(type) ? "a date"
+        : CalculationCoercion.IsDateTime(type) ? "a date-time"
+        : CalculationCoercion.IsNumber(type) ? "a number"
+        : "a condition";
+
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<Type> CheckNode(CalculationNode node, Type expected, int depth, CalculationValidationContext context)
     {
         var limit = context.Enter(node, depth);
-        if (limit.IsFailure)
+        if (!limit.IsSuccess)
         {
-            return limit.ToNewResult<Type>();
+            return limit.PassUp<Type>();
         }
 
         var option = CalculationNodeTypes.ByName(node.Op);
         if (ReferenceEquals(option, CalculationNodeTypes.NotFound))
         {
-            return GenericResult<Type>.Failure(
-                CalculationTreeResultCodes.ByName("NodeOperatorUnknown"),
-                ResultDetails.Create("node", node.Describe(), "reason", $"'{node.Op}' is not a calculation operator"));
+            return Failure.From(CalculationTreeResultCodes.ByName("NodeOperatorUnknown"),
+                context.Logger, ResultDetails.Create("node", node.Describe(), "reason", $"'{node.Op}' is not a calculation operator"));
         }
 
         var structure = CheckStructure(option, node, context);
-        return structure.IsFailure
-            ? structure.ToNewResult<Type>()
+        return !structure.IsSuccess
+            ? structure.PassUp<Type>()
             : CheckOperands(option, node, expected, depth, context);
     }
 
-    private static IGenericResult CheckStructure(ICalculationNodeType option, CalculationNode node, CalculationValidationContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result CheckStructure(ICalculationNodeType option, CalculationNode node, CalculationValidationContext context)
     {
         var count = node.Operands.Count;
         if (count < option.MinOperands || (option.MaxOperands >= 0 && count > option.MaxOperands))
         {
-            return GenericResult.Failure(
-                CalculationTreeResultCodes.ByName("NodeArityInvalid"),
-                ResultDetails.Create("node", node.Describe(), "reason", $"{node.Op} takes {Arity(option)} operand(s), not {count}"));
+            return Failure.From(CalculationTreeResultCodes.ByName("NodeArityInvalid"),
+                context.Logger, ResultDetails.Create("node", node.Describe(), "reason", $"{node.Op} takes {Arity(option)} operand(s), not {count}"));
         }
 
         return option.Check(node, context);
     }
 
-    private static IGenericResult<Type> CheckOperands(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<Type> CheckOperands(
         ICalculationNodeType option, CalculationNode node, Type expected, int depth, CalculationValidationContext context)
     {
         var types = new List<Type>(node.Operands.Count);
@@ -197,36 +219,42 @@ public static class CalculationArrayValidator
         {
             var required = option.OperandType(i);
             var child = CheckNode(node.Operands[i], required is null ? AnyNumber : required, depth + 1, context);
-            if (child.IsFailure)
+            if (!child.HasSucceeded(out var childValue))
             {
                 return child;
             }
 
-            var compatible = required is null ? CalculationCoercion.IsNumber(child.Value!) : CalculationCoercion.CanCoerce(child.Value!, required);
+            var compatible = required is null ? CalculationCoercion.IsNumber(childValue!) : CalculationCoercion.CanCoerce(childValue!, required);
             if (!compatible)
             {
-                return Mismatch(node.Operands[i], $"operand {i + 1} of {node.Describe()} has the wrong type").ToNewResult<Type>();
+                // An operator that states no operand type takes any number, so that is what the operand was expected to be.
+                var expectedWord = required is null ? "a number" : Describe(required);
+                return Mismatch(
+                    node.Operands[i],
+                    $"operand {i + 1} of {node.Describe()} must be {expectedWord}, not {Describe(childValue!)}",
+                    context.Logger)
+                    .PassUp<Type>();
             }
 
-            types.Add(child.Value!);
+            types.Add(childValue!);
         }
 
-        return GenericResult<Type>.Success(option.ResultType(node, expected, types));
+        return Result<Type>.Succeeded(option.ResultType(node, expected, types));
     }
 
-    private static IGenericResult CheckShadowing(CalculationValidationContext context)
+    [ReturnsResultCodes(22016)]
+    private static Result CheckShadowing(CalculationValidationContext context)
     {
         foreach (var name in context.Defined)
         {
             if (context.HasField(name))
             {
-                return GenericResult.Failure(
-                    CalculationTreeResultCodes.ByName("ResultShadowsField"),
-                    ResultDetails.Create("node", name, "reason", $"result '{name}' has the name of an input field the array reads"));
+                return Failure.From(CalculationTreeResultCodes.ByName("ResultShadowsField"),
+                    context.Logger, ResultDetails.Create("node", name, "reason", $"result '{name}' has the name of an input field the array reads"));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static string Arity(ICalculationNodeType option) =>
@@ -234,13 +262,13 @@ public static class CalculationArrayValidator
         : option.MinOperands == option.MaxOperands ? option.MinOperands.ToString(System.Globalization.CultureInfo.InvariantCulture)
         : $"{option.MinOperands} to {option.MaxOperands}";
 
-    private static IGenericResult ListInvalid(string reason) =>
-        GenericResult.Failure(
-            CalculationTreeResultCodes.ByName("ResultListInvalid"),
-            ResultDetails.Create("node", "array", "reason", reason));
+    [ReturnsResultCodes(22019)]
+    private static Result ListInvalid(string reason, ILogger logger) =>
+        Failure.From(CalculationTreeResultCodes.ByName("ResultListInvalid"),
+            logger, ResultDetails.Create("node", "array", "reason", reason));
 
-    private static IGenericResult Mismatch(CalculationNode node, string reason) =>
-        GenericResult.Failure(
-            CalculationTreeResultCodes.ByName("OperandTypeMismatch"),
-            ResultDetails.Create("node", node.Describe(), "reason", reason));
+    [ReturnsResultCodes(22013)]
+    private static Result Mismatch(CalculationNode node, string reason, ILogger logger) =>
+        Failure.From(CalculationTreeResultCodes.ByName("OperandTypeMismatch"),
+            logger, ResultDetails.Create("node", node.Describe(), "reason", reason));
 }

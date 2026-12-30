@@ -86,23 +86,6 @@ public interface IDatumType : ITypeOption<int, DatumTypeBase>
     /// <returns>True when <see cref="Aggregates"/> lists it, compared ignoring case.</returns>
     bool AllowsAggregate(string aggregate);
 
-    /// <summary>
-    /// Gets whether a query returns a column of this type when it names no columns of its own and asks for
-    /// nothing extra: true for the detail types, false for Metadata, Descriptive and DbKey, each returned only
-    /// when the data command includes it.
-    /// </summary>
+    /// <summary>Gets whether a read that states no datum types returns a column of this type.</summary>
     bool IsDefaultResult { get; }
-
-    /// <summary>
-    /// Says whether a data command that names no columns returns a column of this type, given what the
-    /// command includes (QueryCommand.IncludeMetadata, QueryCommand.IncludeDescriptions, QueryCommand.IncludeKeys).
-    /// </summary>
-    /// <param name="includeMetadata">Whether the query asked for metadata columns.</param>
-    /// <param name="includeDescriptions">Whether the query asked for descriptive columns.</param>
-    /// <param name="includeKeys">
-    /// Whether the query asked for physical key columns. Only server-side reads set it: a configuration
-    /// read that joins or re-versions a row needs its RowId. A key is never shown to a person either way.
-    /// </param>
-    /// <returns>True to select the column.</returns>
-    bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys);
 }

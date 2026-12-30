@@ -13,6 +13,8 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 /// Who may place or lift a hold is settled inside the service: the caller holds <c>legal-holds:write</c> for the organization, at its
 /// scope or above. A hold is placed on a document id the application chose and the platform never reads the document.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ILegalHolds
 {
     /// <summary>Reads the holds of an organization.</summary>
@@ -20,7 +22,7 @@ public interface ILegalHolds
     /// <param name="heldOnly">True to read only the holds that stand, false to read the lifted ones as well.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The holds, newest first.</returns>
-    Task<IGenericResult<IReadOnlyList<LegalHold>>> List(Guid organizationId, bool heldOnly, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<LegalHold>>> List(Guid organizationId, bool heldOnly, CancellationToken cancellationToken = default);
 
     /// <summary>Places a hold on a document.</summary>
     /// <param name="organizationId">The organization.</param>
@@ -29,7 +31,7 @@ public interface ILegalHolds
     /// <param name="placedBy">The user placing the hold.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The hold, or a conflict failure when the document is already held.</returns>
-    Task<IGenericResult<LegalHold>> Place(
+    Task<Result<LegalHold>> Place(
         Guid organizationId, string documentId, string reason, string placedBy, CancellationToken cancellationToken = default);
 
     /// <summary>Lifts the hold on a document.</summary>
@@ -38,12 +40,12 @@ public interface ILegalHolds
     /// <param name="liftedBy">The user lifting the hold.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The hold as lifted, or a not-found failure when the document is not held.</returns>
-    Task<IGenericResult<LegalHold>> Lift(
+    Task<Result<LegalHold>> Lift(
         Guid organizationId, string documentId, string liftedBy, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the ids of the documents of an organization that are held now.</summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The held document ids, compared ordinally.</returns>
-    Task<IGenericResult<ISet<string>>> HeldDocuments(Guid organizationId, CancellationToken cancellationToken = default);
+    Task<Result<ISet<string>>> HeldDocuments(Guid organizationId, CancellationToken cancellationToken = default);
 }

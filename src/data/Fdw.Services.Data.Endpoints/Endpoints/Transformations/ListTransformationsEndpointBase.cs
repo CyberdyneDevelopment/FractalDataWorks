@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Configuration;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Clients.Models;
@@ -18,7 +20,10 @@ using Fdw.Web.RestEndpoints.Models;
 namespace Fdw.Services.Data.Endpoints;
 
 /// <summary>Lists the transformations (FDW-846): <c>GET /transformations</c>, one page at a time in name order (FDW-951).</summary>
-/// <remarks>Each transformation on the page is read whole: its payload carries its parameters, and each result of a Built transformation its value type.</remarks>
+/// <remarks>
+/// Each transformation on the page is read whole: its payload carries its parameters, and each result of a Built transformation its value type. <c>?q=</c> finds a
+/// transformation by its name and its description, in the one query that reads the page and each transformation's description (FDW-8146).
+/// </remarks>
 public abstract class ListTransformationsEndpointBase : CrudPageEndpointBase<ITransformationImplementationConfiguration, TransformationPayload>
 {
     private readonly ITransformationConfigurationProvider _transformations;
@@ -31,8 +36,8 @@ public abstract class ListTransformationsEndpointBase : CrudPageEndpointBase<ITr
     protected ListTransformationsEndpointBase(ILogger<ListTransformationsEndpointBase> logger,
         ITransformationConfigurationProvider transformations, IEffectiveSettingsProvider settings) : base(logger)
     {
-        _transformations = transformations ?? throw new ArgumentNullException(nameof(transformations));
-        _context = new TransformationKindContext(settings ?? throw new ArgumentNullException(nameof(settings)), logger);
+        _transformations = transformations;
+        _context = new TransformationKindContext(settings, logger.ForOwner<TransformationKindContext>());
     }
 
     /// <inheritdoc/>
@@ -46,17 +51,28 @@ public abstract class ListTransformationsEndpointBase : CrudPageEndpointBase<ITr
 
     /// <inheritdoc/>
     protected override string EndpointDescription =>
-        "Streams one page of the transformations defined once and attachable to field mappings, standard (system-provided) and custom, in name order.";
+        "Streams one page of the transformations defined once and attachable to field mappings, standard (system-provided) and custom, in name order. ?q= finds text " +
+        "in the name and in the description, as ?match= says and as far as the DescriptionSearchReach setting reaches; ?id= keeps those ids; ?total=true adds how " +
+        "many transformations the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<ConfigurationPage<ITransformationImplementationConfiguration>>> LoadPage(
+    protected override bool Searchable => true;
+
+    /// <inheritdoc/>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<ITransformationImplementationConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
-        FieldMappingTransformationEndpointLog.ListingTransformations(Logger);
-        return _transformations.Get(paging.Skip, paging.Take, ConfigurationLevels.WholeAggregate, ct);
+        FieldMappingTransformationEndpointLog<CrudPageEndpointBase<ITransformationImplementationConfiguration, TransformationPayload>>.ListingTransformations(Logger);
+        return _transformations.Get(
+            new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
+            ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct);
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<TransformationPayload>> ToSummary(ITransformationImplementationConfiguration item, CancellationToken ct)
-        => Task.FromResult(GenericResult<TransformationPayload>.Success(TransformationEndpointSupport.ToSummary(item, _context)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<TransformationPayload>> ToSummary(ITransformationImplementationConfiguration item, CancellationToken ct)
+        => TransformationEndpointSupport.ToSummary(item, _context, ct);
 }

@@ -30,7 +30,7 @@ public sealed class ListSecretsManagerCommand : SecretManagerCommandBase, ISecre
         TimeSpan? timeout = null)
         : base("ListSecrets", container, null, typeof(IReadOnlyList<ISecretMetadata>), parameters, metadata, timeout)
     {
-        ListSecretsManagerCommandLog.Constructed(NullLogger<ListSecretsManagerCommand>.Instance, container);
+        ListSecretsManagerCommandLog<ListSecretsManagerCommand>.Constructed(NullLogger<ListSecretsManagerCommand>.Instance, container);
     }
 
     /// <inheritdoc/>

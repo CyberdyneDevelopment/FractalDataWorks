@@ -14,6 +14,8 @@
 
     <!-- Suppress vulnerability warning - using same version as rest of solution -->
     <NoWarn>$(NoWarn);NU1903</NoWarn>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

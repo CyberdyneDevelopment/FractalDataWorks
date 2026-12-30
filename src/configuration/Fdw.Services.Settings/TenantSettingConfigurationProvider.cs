@@ -8,7 +8,8 @@ namespace Fdw.Services.Settings;
 /// <summary>Supplies the TenantSetting configuration.</summary>
 public sealed class TenantSettingConfigurationProvider
     : DomainConfigurationProviderBase<ITenantSettingImplementationConfiguration>,
-      ITenantSettingConfigurationProvider
+      ITenantSettingConfigurationProvider,
+      IConfigurationTableCarriesTenant
 {
     /// <summary>Initializes a new instance of the <see cref="TenantSettingConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>

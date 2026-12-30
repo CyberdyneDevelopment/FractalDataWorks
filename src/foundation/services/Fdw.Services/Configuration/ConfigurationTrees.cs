@@ -28,6 +28,7 @@ internal static class ConfigurationTrees
         => !descriptor.IsPropertyCollection && descriptor.ChildType == ownerType;
 
     /// <summary>Hangs every member of a domain under its parent, from a record down to <paramref name="levels"/> levels.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="root">The record whose tree lists are filled.</param>
     /// <param name="members">Every member of the domain, composed, the root's own copy included.</param>
     /// <param name="linkField">The field of a member that holds its parent's durable Id; a member whose field is null is a root.</param>
@@ -36,20 +37,21 @@ internal static class ConfigurationTrees
     /// <param name="levels">How many levels down to hang; a level is one hop from parent to child.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>Success, or the failure that names the member where the links are wrong.</returns>
-    internal static IGenericResult Attach(
+    [ReturnsResultCodeRange(61082, 61083)]
+    internal static Result Attach<TOwner>(
         IImplementationConfiguration root,
         IReadOnlyList<IImplementationConfiguration> members,
         string linkField,
         List<IChildCascadeDescriptor> trees,
         IPocoMapper mapper,
         int levels,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var byParent = new Dictionary<Guid, List<IImplementationConfiguration>>();
         foreach (var member in members)
         {
             if (!mapper.MapToParameters(member).TryGetValue(linkField, out var parent))
-                return GenericResult.Failure(DefaultConfigurationProviderLog.TreeLinkNotOnRecord(logger, member.GetType().Name, linkField));
+                return Failure.From(DefaultConfigurationProviderLog<TOwner>.TreeLinkNotOnRecord(logger, member.GetType().Name, linkField));
 
             if (parent is not Guid parentId)
                 continue;
@@ -68,20 +70,21 @@ internal static class ConfigurationTrees
 
     // One member's children, then theirs. The ancestors on the way down are tracked so a link that leads back to one fails
     // here, naming the member, and not as a stack overflow.
-    private static IGenericResult Hang(
+    [ReturnsResultCodes(61083)]
+    private static Result Hang<TOwner>(
         IImplementationConfiguration parent,
         Dictionary<Guid, List<IImplementationConfiguration>> byParent,
         List<IChildCascadeDescriptor> trees,
         IPocoMapper mapper,
         HashSet<Guid> ancestors,
         int levels,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (levels <= 0)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         if (!ancestors.Add(parent.Id))
-            return GenericResult.Failure(DefaultConfigurationProviderLog.TreeCycle(logger, parent.GetType().Name, parent.Name));
+            return Failure.From(DefaultConfigurationProviderLog<TOwner>.TreeCycle(logger, parent.GetType().Name, parent.Name));
 
         var children = byParent.TryGetValue(parent.Id, out var found) ? found : new List<IImplementationConfiguration>();
         for (var i = 0; i < trees.Count; i++)
@@ -96,11 +99,11 @@ internal static class ConfigurationTrees
         foreach (var child in children)
         {
             var below = Hang(child, byParent, trees, mapper, ancestors, levels - 1, logger);
-            if (below.IsFailure)
+            if (!below.IsSuccess)
                 return below;
         }
 
         ancestors.Remove(parent.Id);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

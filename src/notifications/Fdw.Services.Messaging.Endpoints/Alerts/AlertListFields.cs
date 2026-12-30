@@ -34,63 +34,64 @@ public static class AlertListFields
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     /// <summary>Adds the alert fields of one kind to the rows of a list.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="alerts">Answers what each alert allows the caller.</param>
     /// <param name="kind">The kind of alert the rows may be, such as <c>ScheduleFailure</c>.</param>
     /// <param name="listJson">The list as JSON: an object with an <c>items</c> array whose rows each carry an <c>id</c>.</param>
     /// <param name="logger">The logger a fault is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The list with the alert fields added, or the failure of the question, such as a kind that does not exist.</returns>
-    public static async Task<IGenericResult<string>> Attach(
-        IAlertActionService alerts, string kind, string listJson, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<string>> Attach<TOwner>(
+        IAlertActionService alerts, string kind, string listJson, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(alerts);
-        ArgumentNullException.ThrowIfNull(kind);
-        ArgumentNullException.ThrowIfNull(listJson);
-        ArgumentNullException.ThrowIfNull(logger);
-
-        MessagingEndpointLog.TraceAlertEndpoint(logger, "attach to a list");
+        MessagingEndpointLog<TOwner>.TraceAlertEndpoint(logger, "attach to a list");
 
         var read = Read(kind, listJson, logger);
-        if (read.IsFailure)
-            return read.ToNewResult<string>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<string>();
 
-        var list = read.Value!;
-        for (var start = 0; start < list.Rows.Count; start += AlertLimits.MaxAlerts)
+        var list = readValue!;
+        // Why the chunk is read from the service: the most alerts one question may name is the host's configuration (FDW-7059), and the service holds it.
+        for (var start = 0; start < list.Rows.Count; start += alerts.Limits.MaxAlerts)
         {
-            var attached = await AttachTo(alerts, kind, list.Rows.GetRange(start, Math.Min(AlertLimits.MaxAlerts, list.Rows.Count - start)), cancellationToken).ConfigureAwait(false);
-            if (attached.IsFailure)
-                return attached.ToNewResult<string>();
+            var attached = await AttachTo(alerts, kind, list.Rows.GetRange(start, Math.Min(alerts.Limits.MaxAlerts, list.Rows.Count - start)), cancellationToken).ConfigureAwait(false);
+            if (!attached.IsSuccess)
+                return attached.PassUp<string>();
         }
 
-        return GenericResult<string>.Success(list.Body.ToJsonString());
+        return Result<string>.Succeeded(list.Body.ToJsonString());
     }
 
     // Reads the list: the object, and each row with the identifier it names. An answer that is not such a list, or a row with no identifier, is a fault.
-    private static IGenericResult<ReadList> Read(string kind, string listJson, ILogger logger)
+    [ReturnsResultCodes(91034)]
+    [ReturnsResultCodeRange(91020, 91021)]
+    private static Result<ReadList> Read<TOwner>(string kind, string listJson, ILogger<TOwner> logger)
     {
         JsonNode? parsed;
         try
         {
             parsed = JsonNode.Parse(listJson);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            return GenericResult<ReadList>.Failure(MessagingEndpointLog.AlertListNotAList(logger, kind));
+            return Failure.From(MessagingEndpointLog<TOwner>.AlertListNotJson(logger, ex, kind));
         }
 
         if (parsed is not JsonObject body || body[ItemsProperty] is not JsonArray items)
-            return GenericResult<ReadList>.Failure(MessagingEndpointLog.AlertListNotAList(logger, kind));
+            return Failure.From(MessagingEndpointLog<TOwner>.AlertListNotAList(logger, kind));
 
         var rows = new List<ListRow>();
         foreach (var item in items)
         {
             if (RowOf(item) is not { } row)
-                return GenericResult<ReadList>.Failure(MessagingEndpointLog.AlertListRowWithoutId(logger, kind));
+                return Failure.From(MessagingEndpointLog<TOwner>.AlertListRowWithoutId(logger, kind));
 
             rows.Add(row);
         }
 
-        return GenericResult<ReadList>.Success(new ReadList(body, rows));
+        return Result<ReadList>.Succeeded(new ReadList(body, rows));
     }
 
     // The row an item is, or nothing when it is not an object with a GUID identifier.
@@ -103,14 +104,16 @@ public static class AlertListFields
     }
 
     // Asks the kind about up to a question's worth of rows, and puts each answer on its row.
-    private static async Task<IGenericResult> AttachTo(IAlertActionService alerts, string kind, List<ListRow> chunk, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> AttachTo(IAlertActionService alerts, string kind, List<ListRow> chunk, CancellationToken cancellationToken)
     {
         var listed = await alerts.List(chunk.ConvertAll(row => new AlertKey(kind, row.Id)), cancellationToken).ConfigureAwait(false);
-        if (listed.IsFailure)
-            return listed;
+        if (!listed.HasSucceeded(out var listedValue))
+            return listed.PassUp();
 
         var byId = new Dictionary<Guid, AlertSummary>();
-        foreach (var summary in listed.Value!.Items)
+        foreach (var summary in listedValue!.Items)
         {
             byId[summary.Id] = summary;
         }
@@ -121,7 +124,7 @@ public static class AlertListFields
                 row.Body[AlertProperty] = JsonSerializer.SerializeToNode(AlertResponse.Of(summary), Options);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A row of the list and the identifier it names.

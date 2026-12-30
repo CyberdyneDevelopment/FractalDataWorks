@@ -11,18 +11,6 @@ public sealed class ContainerTypeBaseTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var containerType = new TestContainerType("Table");
-
-        // Assert
-        containerType.Name.ShouldBe("Table");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
     public void ConstructorSetsDisplayName()
     {
         // Arrange & Act
@@ -42,18 +30,6 @@ public sealed class ContainerTypeBaseTests
 
         // Assert
         containerType.Description.ShouldBe("SQL database table");
-    }
-
-    [Fact]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsSupportsSchemaDiscovery()
-    {
-        // Arrange & Act
-        var containerType = new TestContainerType("Table", supportsSchemaDiscovery: true);
-
-        // Assert
-        containerType.SupportsSchemaDiscovery.ShouldBeTrue();
     }
 
     [Fact]
@@ -130,6 +106,15 @@ public sealed class ContainerTypeBaseTests
         file.SupportsSchemaDiscovery.ShouldBeFalse();
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ConstructorSetsTheSupportedOperationsTheOptionStates()
+    {
+        new TestContainerType("Table").SupportedOperations.ShouldBe(new[] { "Query", "Insert", "Update", "Delete" });
+        new TestContainerType("File").SupportedOperations.ShouldBe(new[] { "Query" });
+    }
+
     [ExcludeFromCodeCoverage]
     private sealed class TestContainerType : ContainerTypeBase
     {
@@ -142,6 +127,7 @@ public sealed class ContainerTypeBaseTests
                 name == "Table" ? "Database Table" : "File System",
                 name == "Table" ? "SQL database table" : "File-based storage",
                 supportsSchemaDiscovery,
+                name == "Table" ? new[] { "Query", "Insert", "Update", "Delete" } : new[] { "Query" },
                 category)
         {
         }

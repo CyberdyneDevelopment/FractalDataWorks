@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 
 using Fdw.Services.Pipelines;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -26,7 +27,7 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
     private readonly IDataGatewayProvider _dataGateways;
 
     /// <summary>Initializes a new instance of the <see cref="GetPipelineHistoryEndpointBase"/> class.</summary>
-    protected GetPipelineHistoryEndpointBase(ILogger logger, IDataGatewayProvider dataGateways)
+    protected GetPipelineHistoryEndpointBase(ILogger<GetPipelineHistoryEndpointBase> logger, IDataGatewayProvider dataGateways)
     {
         EndpointLogger = logger;
         _dataGateways = dataGateways;
@@ -36,10 +37,10 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
     /// <summary>Gets the data gateway.</summary>
     // Why resolved here rather than injected: the gateway is scoped and this is not, so holding one
     // would be a captive dependency. The provider is asked when a call is actually being made.
-    protected IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.Main);
+    private IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetPipelineHistoryEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -60,24 +61,21 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
     /// <inheritdoc/>
     public override async Task HandleAsync(GetPipelineStatusRequest req, CancellationToken ct)
     {
-        
-        // Fails here as well as in the Registration phase: registration proves it for a real host,
-        // and this proves it for anything that reaches the endpoint without having run registration.
-        if (string.IsNullOrWhiteSpace(PipelineServiceTypes.OperationalConnection))
+        OnFetchingExecutionHistory(req.Name);
+
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
         {
-            await Send.ResultAsync(TypedResults.Json(new
-                {
-                    Error = "The Pipelines operational connection is not configured",
-                    Details = "The host must set PipelineServiceTypes.OperationalConnection before this endpoint can read execution history."
-                }, statusCode: 500)).ConfigureAwait(false);
+            var (reachStatus, reachResponse) = ResultHttpStatusMapper.Map(reach, HttpContext);
+            await Send.ResultAsync(TypedResults.Json(reachResponse, statusCode: reachStatus)).ConfigureAwait(false);
             return;
         }
 
-        OnFetchingExecutionHistory(req.Name);
-
         var rows = await PipelineExecutionHistory.Page(
             DataGateway,
+            Resolve<IHostPipelineRuns>(),
             EndpointLogger,
+            scope,
             new FilterExpression
             {
                 Root = new FilterCondition
@@ -91,7 +89,7 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
             LatestRunCount,
             ct).ConfigureAwait(false);
 
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
             OnExecutionHistoryFetchFailed(rows.CurrentMessage);
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(rows, HttpContext);
@@ -99,28 +97,13 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
             return;
         }
 
-        await Send.OkAsync(rows.Value!.Select(MapToExecutionRecord).ToList(), ct).ConfigureAwait(false);
+        await Send.OkAsync(rowsValue!.Select(MapToExecutionRecord).ToList(), ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Maps a database record to an execution record DTO.
     /// </summary>
-    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => new()
-    {
-        ExecutionId = dbRecord.Id,
-        PipelineName = dbRecord.PipelineName,
-        StartedAt = dbRecord.StartedAt?.UtcDateTime,
-        CompletedAt = dbRecord.CompletedAt?.UtcDateTime,
-        Status = dbRecord.Status,
-        Success = string.Equals(dbRecord.Status, "Succeeded", StringComparison.OrdinalIgnoreCase),
-        ErrorMessage = dbRecord.ErrorMessage,
-        RecordsExtracted = dbRecord.RecordsExtracted,
-        RecordsTransformed = dbRecord.RecordsTransformed,
-        RecordsLoaded = dbRecord.RecordsLoaded,
-        RecordsFailed = dbRecord.RecordsFailed,
-        TotalDurationMs = dbRecord.DurationMs,
-        ExecutedBy = dbRecord.ExecutedBy
-    };
+    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => PipelineExecutionRecordMapping.From(dbRecord);
 
     /// <summary>Called when fetching execution history. Override for custom logging.</summary>
     protected virtual void OnFetchingExecutionHistory(string pipelineName) { }

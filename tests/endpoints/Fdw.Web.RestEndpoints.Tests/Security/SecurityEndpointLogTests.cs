@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Web.RestEndpoints.Security;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,7 +10,7 @@ namespace Fdw.Web.RestEndpoints.Tests.Security;
 /// </summary>
 public sealed class SecurityEndpointLogTests
 {
-    private readonly ILogger _logger = NullLogger.Instance;
+    private readonly ILogger<SecurityEndpointLogTests> _logger = NullLogger<SecurityEndpointLogTests>.Instance;
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -22,7 +23,7 @@ public sealed class SecurityEndpointLogTests
         var route = "/test";
 
         // Act
-        var result = SecurityEndpointLog.EndpointConfigured(_logger, endpointName, securityTier, route);
+        var result = SecurityEndpointLog<SecurityEndpointLogTests>.EndpointConfigured(_logger, endpointName, securityTier, route);
 
         // Assert
         result.ShouldNotBeNull();
@@ -39,7 +40,7 @@ public sealed class SecurityEndpointLogTests
         var policyName = "Standard";
 
         // Act
-        var result = SecurityEndpointLog.RateLimitPolicyApplied(_logger, endpointName, policyName);
+        var result = SecurityEndpointLog<SecurityEndpointLogTests>.RateLimitPolicyApplied(_logger, endpointName, policyName);
 
         // Assert
         result.ShouldNotBeNull();
@@ -56,7 +57,7 @@ public sealed class SecurityEndpointLogTests
         var policyName = "fdw:connections:read";
 
         // Act
-        var result = SecurityEndpointLog.AuthorizationPolicyApplied(_logger, endpointName, policyName);
+        var result = SecurityEndpointLog<SecurityEndpointLogTests>.AuthorizationPolicyApplied(_logger, endpointName, policyName);
 
         // Assert
         result.ShouldNotBeNull();
@@ -73,7 +74,7 @@ public sealed class SecurityEndpointLogTests
         var route = "/test";
 
         // Act
-        var result = SecurityEndpointLog.AnonymousAccessConfigured(_logger, endpointName, route);
+        var result = SecurityEndpointLog<SecurityEndpointLogTests>.AnonymousAccessConfigured(_logger, endpointName, route);
 
         // Assert
         result.ShouldNotBeNull();
@@ -89,7 +90,7 @@ public sealed class SecurityEndpointLogTests
         var endpointName = "TestEndpoint";
 
         // Act
-        var result = SecurityEndpointLog.DevelopmentModeBypassActive(_logger, endpointName);
+        var result = SecurityEndpointLog<SecurityEndpointLogTests>.DevelopmentModeBypassActive(_logger, endpointName);
 
         // Assert
         result.ShouldNotBeNull();
@@ -105,10 +106,10 @@ public sealed class SecurityEndpointLogTests
         var logger = NullLogger.Instance;
 
         // Act & Assert - should not throw
-        SecurityEndpointLog.EndpointConfigured(logger, "Test", "Public", "/test");
-        SecurityEndpointLog.RateLimitPolicyApplied(logger, "Test", "Standard");
-        SecurityEndpointLog.AuthorizationPolicyApplied(logger, "Test", "policy");
-        SecurityEndpointLog.AnonymousAccessConfigured(logger, "Test", "/test");
-        SecurityEndpointLog.DevelopmentModeBypassActive(logger, "Test");
+        SecurityEndpointLog<SecurityEndpointLogTests>.EndpointConfigured(logger.ForOwner<SecurityEndpointLogTests>(), "Test", "Public", "/test");
+        SecurityEndpointLog<SecurityEndpointLogTests>.RateLimitPolicyApplied(logger.ForOwner<SecurityEndpointLogTests>(), "Test", "Standard");
+        SecurityEndpointLog<SecurityEndpointLogTests>.AuthorizationPolicyApplied(logger.ForOwner<SecurityEndpointLogTests>(), "Test", "policy");
+        SecurityEndpointLog<SecurityEndpointLogTests>.AnonymousAccessConfigured(logger.ForOwner<SecurityEndpointLogTests>(), "Test", "/test");
+        SecurityEndpointLog<SecurityEndpointLogTests>.DevelopmentModeBypassActive(logger.ForOwner<SecurityEndpointLogTests>(), "Test");
     }
 }

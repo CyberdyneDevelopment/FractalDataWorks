@@ -17,5 +17,7 @@ public interface IServerPolicyDefaultConfigurationProvider
     /// </summary>
     /// <param name="ct">A token to cancel the read.</param>
     /// <returns>The row, or a failure when the domain cannot be read or does not hold exactly one current row.</returns>
-    Task<IGenericResult<IServerPolicyDefaultImplementationConfiguration>> GetCurrent(CancellationToken ct = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IServerPolicyDefaultImplementationConfiguration>> GetCurrent(CancellationToken ct = default);
 }

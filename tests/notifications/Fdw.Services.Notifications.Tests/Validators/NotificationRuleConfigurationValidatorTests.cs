@@ -246,18 +246,17 @@ public sealed class NotificationRuleConfigurationValidatorTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void ValidateFailsWhenDescriptionExceedsMaximumLength()
+    public void ValidateSucceedsWithALongDescriptionBecauseTheLimitIsTheDescriptionStores()
     {
         // Arrange
         var config = ValidConfig();
-        config.Description = new string('a', 1001);
+        config.Description = new string('a', 20_000);
 
         // Act
         var result = _sut.Validate(config);
 
         // Assert
-        result.IsValid.ShouldBeFalse();
-        result.Errors.ShouldContain(e => e.PropertyName == nameof(NotificationRuleImplementationConfiguration.Description));
+        result.Errors.ShouldNotContain(e => e.PropertyName == nameof(NotificationRuleImplementationConfiguration.Description));
     }
 
     [Fact]

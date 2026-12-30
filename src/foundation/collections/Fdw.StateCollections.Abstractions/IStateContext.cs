@@ -14,6 +14,8 @@ namespace Fdw.StateCollections;
 /// or domain-specific telemetry.
 /// </summary>
 /// <typeparam name="TState">The state interface for this machine's domain.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IStateContext<TState>
     where TState : IStateOption<TState>
 {
@@ -37,5 +39,5 @@ public interface IStateContext<TState>
     /// or whatever durable backing the entity uses. Returns failure if the write fails;
     /// the engine treats the transition as aborted on failure.
     /// </summary>
-    Task<IGenericResult> PersistState(TState target, CancellationToken cancellationToken);
+    Task<Result> PersistState(TState target, CancellationToken cancellationToken);
 }

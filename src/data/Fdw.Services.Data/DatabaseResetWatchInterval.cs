@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Settings;
@@ -16,17 +18,23 @@ namespace Fdw.Services.Data;
 public static class DatabaseResetWatchInterval
 {
     /// <summary>Reads the interval from the platform's settings.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="settings">The settings the number is resolved from.</param>
     /// <param name="logger">The logger a failure is written to.</param>
+    /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The interval, or the failure naming the setting.</returns>
-    public static IGenericResult<TimeSpan> Read(IEffectiveSettingsProvider settings, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<TimeSpan>> Read<TOwner>(IEffectiveSettingsProvider settings, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(logger);
+        var read = await settings.Read<int>(SettingDefinitions.ResetWatchIntervalSeconds, null, null, cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
+        {
+            return read.PassUp<TimeSpan>();
+        }
 
-        var seconds = settings.GetEffectiveValue<int>(SettingDefinitions.ResetWatchIntervalSeconds);
-        return seconds <= 0
-            ? GenericResult<TimeSpan>.Failure(DatabaseResetWatcherLog.IntervalSettingMissing(logger, SettingDefinitions.ResetWatchIntervalSeconds))
-            : GenericResult<TimeSpan>.Success(TimeSpan.FromSeconds(seconds));
+        return !stated.TryGetValue(out var seconds) || seconds <= 0
+            ? Failure.From(DatabaseResetWatcherLog<TOwner>.IntervalSettingMissing(logger, SettingDefinitions.ResetWatchIntervalSeconds))
+            : Result<TimeSpan>.Succeeded(TimeSpan.FromSeconds(seconds));
     }
 }

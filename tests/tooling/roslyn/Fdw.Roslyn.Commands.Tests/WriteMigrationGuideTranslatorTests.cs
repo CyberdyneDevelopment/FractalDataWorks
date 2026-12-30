@@ -65,8 +65,8 @@ public sealed class WriteMigrationGuideTranslatorTests
         {
             var result = await translator.Translate(command, NewSolution(), TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeTrue();
-            var data = result.Value.ShouldNotBeNull().Data;
+            result.HasSucceeded(out var resultValue).ShouldBeTrue();
+            var data = resultValue.ShouldNotBeNull().Data;
             data.OutputPath.ShouldBe(outputPath);
             data.EntryCount.ShouldBe(1);
             File.Exists(outputPath).ShouldBeTrue();

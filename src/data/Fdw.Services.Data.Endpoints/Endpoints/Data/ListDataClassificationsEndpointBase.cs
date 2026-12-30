@@ -39,7 +39,9 @@ public abstract class ListDataClassificationsEndpointBase : CrudListEndpointBase
         "Returns every data classification level, least sensitive first, with the ClassificationId to send when classifying data.";
 
     /// <summary>Loads the levels from the DataClassifications type collection.</summary>
-    protected override Task<IGenericResult<List<DataClassificationResponse>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<DataClassificationResponse>>> LoadItems(CancellationToken ct)
     {
         var items = DataClassifications.All()
             .OrderBy(level => level.Sensitivity)
@@ -53,6 +55,6 @@ public abstract class ListDataClassificationsEndpointBase : CrudListEndpointBase
             })
             .ToList();
 
-        return Task.FromResult(GenericResult<List<DataClassificationResponse>>.Success(items));
+        return Task.FromResult(Result<List<DataClassificationResponse>>.Succeeded(items));
     }
 }

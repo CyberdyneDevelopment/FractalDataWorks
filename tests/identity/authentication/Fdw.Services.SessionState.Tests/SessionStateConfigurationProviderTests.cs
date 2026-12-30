@@ -31,7 +31,7 @@ public class SessionStateConfigurationProviderTests
         var gatewayProvider = new Mock<IConfigurationGatewayProvider>();
         gatewayProvider
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         return new SessionStateConfigurationProvider(
             gatewayProvider.Object,
@@ -51,15 +51,15 @@ public class SessionStateConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<SessionStateRecord>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<SessionStateRecord>>.Success([expectedRecord]));
+            .ReturnsAsync(Result<IEnumerable<SessionStateRecord>>.Succeeded([expectedRecord]));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.GetRecord(userId, "ui:dashboard:filter", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.StateKey.ShouldBe("ui:dashboard:filter");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.StateKey.ShouldBe("ui:dashboard:filter");
     }
 
     [Fact]
@@ -72,14 +72,14 @@ public class SessionStateConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<SessionStateRecord>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<SessionStateRecord>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<SessionStateRecord>>.Succeeded([]));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.GetRecord(userId, "nonexistent", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -92,13 +92,29 @@ public class SessionStateConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<SessionStateRecord>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<SessionStateRecord>>.Failure(new GenericMessage("DB error")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "DB error", "TEST-71000", "Test")));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.GetRecord(userId, "any", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.ResultCode().ShouldBe(71000);
+    }
+
+    [Fact]
+    public async Task AReadThatFailsKeepsTheStoresCodeFirst()
+    {
+        var gateway = new Mock<IConfigurationGateway>();
+        gateway.Setup(g => g.Execute<IEnumerable<SessionStateRecord>>(
+                It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
+
+        var result = await MakeProvider(gateway).GetRecord(Guid.NewGuid(), "any", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages[0].Code.ShouldBe("TEST-81010");
+        result.Messages.Count.ShouldBe(2);
     }
 
     // ── GetAllRecords ─────────────────────────────────────────────────────────
@@ -113,7 +129,7 @@ public class SessionStateConfigurationProviderTests
 
         gateway.Setup(g => g.Execute<IEnumerable<SessionStateRecord>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<SessionStateRecord>>.Success([
+            .ReturnsAsync(Result<IEnumerable<SessionStateRecord>>.Succeeded([
                 new SessionStateRecord { UserId = userId, StateKey = "k1" },
                 new SessionStateRecord { UserId = userId, StateKey = "k2" }
             ]));
@@ -122,9 +138,9 @@ public class SessionStateConfigurationProviderTests
 
         var result = await provider.GetAllRecords(userId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2);
     }
 
     // ── Insert ────────────────────────────────────────────────────────────────
@@ -137,7 +153,7 @@ public class SessionStateConfigurationProviderTests
         gateway.Setup(g => g.DataStores).Returns((System.Collections.Generic.IReadOnlyList<Fdw.Data.Abstractions.IDataStore>)System.Array.Empty<Fdw.Data.Abstractions.IDataStore>());
 
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
 
         var provider = MakeProvider(gateway);
         var record = new SessionStateRecord { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), StateKey = "k", StateValue = "v" };
@@ -158,7 +174,7 @@ public class SessionStateConfigurationProviderTests
         gateway.Setup(g => g.DataStores).Returns((System.Collections.Generic.IReadOnlyList<Fdw.Data.Abstractions.IDataStore>)System.Array.Empty<Fdw.Data.Abstractions.IDataStore>());
 
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
 
         var provider = MakeProvider(gateway);
 
@@ -178,12 +194,27 @@ public class SessionStateConfigurationProviderTests
         gateway.Setup(g => g.DataStores).Returns((System.Collections.Generic.IReadOnlyList<Fdw.Data.Abstractions.IDataStore>)System.Array.Empty<Fdw.Data.Abstractions.IDataStore>());
 
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Failure(new GenericMessage("Delete failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("Delete failed")));
 
         var provider = MakeProvider(gateway);
 
         var result = await provider.DeleteAll(userId, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AGatewayThatIsRefusedIsThrownWithTheReason()
+    {
+        var gatewayProvider = new Mock<IConfigurationGatewayProvider>();
+        gatewayProvider
+            .Setup(p => p.Get(It.IsAny<string>()))
+            .Returns(Failure.From(new GenericMessage("the gateway is not registered")));
+        var provider = new SessionStateConfigurationProvider(gatewayProvider.Object, NullLogger<SessionStateConfigurationProvider>.Instance);
+
+        var thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => provider.DeleteAll(Guid.NewGuid(), TestContext.Current.CancellationToken));
+
+        thrown.Message.ShouldContain("the gateway is not registered");
     }
 }

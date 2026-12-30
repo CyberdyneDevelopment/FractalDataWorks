@@ -1,3 +1,5 @@
+using System;
+
 namespace Fdw.Operations.Endpoints.Escalation;
 
 /// <summary>The query of the alerts list (FDW-3863). Every member is optional.</summary>
@@ -9,8 +11,8 @@ public sealed class EscalationAlertListRequest
     /// <summary>Gets or sets whether to list the open alerts (Firing and Acknowledged, true) or the closed ones (Resolved, false). Not together with <see cref="State"/>.</summary>
     public bool? Open { get; set; }
 
-    /// <summary>Gets or sets the escalation policy's name to list the alerts of.</summary>
-    public string? Policy { get; set; }
+    /// <summary>Gets or sets the Id of the Alert policy to list the alerts of (FDW-9493).</summary>
+    public Guid? PolicyId { get; set; }
 
     /// <summary>Gets or sets the owner's kind to list the alerts of: Server, Pipeline, Schedule or Component.</summary>
     public string? SubjectKind { get; set; }

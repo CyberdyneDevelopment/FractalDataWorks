@@ -31,65 +31,78 @@ public static class ConnectionDetailMapper
     /// saved the connection states the save's time itself, as the instance it saved has not been read back. Leaves
     /// <c>SchemaDiscovery</c> for the caller: it depends on which operation is mapping, not on the connection type.
     /// </remarks>
-    public static IGenericResult<ConnectionDetailDto> Map(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<ConnectionDetailDto> Map(
         IConnectionType connectionType, IConnectionImplementationConfiguration connection, ILogger logger)
     {
         var behavior = connectionType.EndpointBehavior;
         var projected = behavior.Project(connection, logger);
-        if (projected.IsFailure)
-            return projected.ToNewResult<ConnectionDetailDto>();
+        if (!projected.HasSucceeded(out var projectedValue))
+            return projected.PassUp<ConnectionDetailDto>();
 
-        var shown = projected.Value!.AsObject();
+        var shown = projectedValue!.AsObject();
         var legacy = new LegacyFields(shown, behavior.Aliases);
+        var status = CredentialStatus(connectionType, connection, logger);
 
-        return GenericResult<ConnectionDetailDto>.Success(new ConnectionDetailDto
-        {
-            Id = connection.Id,
-            Name = connection.Name,
-            ServiceType = connectionType.Name,
-            Server = legacy.Text("server"),
-            Port = legacy.Number("port"),
-            Database = legacy.Text("database"),
-            AuthenticationType = legacy.OptionalText("authenticationType"),
-            Authentication = legacy.Entries("authentication"),
-            TrustServerCertificate = legacy.Flag("trustServerCertificate"),
-            Encrypt = legacy.Flag("encrypt"),
-            BaseUrl = legacy.OptionalText("baseUrl"),
-            Protocol = legacy.OptionalText("protocol"),
-            TimeoutSeconds = legacy.OptionalNumber("timeoutSeconds"),
-            SecurityType = legacy.OptionalText("securityType"),
-            UseMtls = legacy.OptionalFlag("useMtls"),
-            DefaultValuePolicy = legacy.OptionalText("defaultValuePolicy"),
-            HealthCheckEnabled = connection.HealthCheckEnabled,
-            HealthCheckOnStartup = connection.HealthCheckOnStartup,
-            HealthCheckIntervalSeconds = connection.HealthCheckIntervalSeconds,
-            IsActive = true,
-            CreatedAt = connection.CreateDate,
-            UpdatedAt = connection.ModifyDate,
-            Configuration = shown,
-            Credentials = CredentialStatus(connectionType, connection),
-        });
+        // Which credentials are set is unknown (null) when the configuration does not say which authentication method it uses; the detail is still
+        // shown, so the configuration can be corrected, and why it is unknown is in the success's messages.
+        return Result<ConnectionDetailDto>.Succeeded(
+            new ConnectionDetailDto
+            {
+                Id = connection.Id,
+                Name = connection.Name,
+                ServiceType = connectionType.Name,
+                Description = connection.Description,
+                Environment = connection.Environment,
+                OrganizationId = connection.OrganizationId,
+                Server = legacy.Text("server"),
+                Port = legacy.Number("port"),
+                Database = legacy.Text("database"),
+                AuthenticationType = legacy.OptionalText("authenticationType"),
+                Authentication = legacy.Entries("authentication"),
+                TrustServerCertificate = legacy.Flag("trustServerCertificate"),
+                Encrypt = legacy.Flag("encrypt"),
+                BaseUrl = legacy.OptionalText("baseUrl"),
+                Protocol = legacy.OptionalText("protocol"),
+                TimeoutSeconds = legacy.OptionalNumber("timeoutSeconds"),
+                SecurityType = legacy.OptionalText("securityType"),
+                UseMtls = legacy.OptionalFlag("useMtls"),
+                DefaultValuePolicy = legacy.OptionalText("defaultValuePolicy"),
+                HealthCheckEnabled = connection.HealthCheckEnabled,
+                HealthCheckOnStartup = connection.HealthCheckOnStartup,
+                HealthCheckIntervalSeconds = connection.HealthCheckIntervalSeconds,
+                IsActive = true,
+                CreatedAt = connection.CreateDate,
+                UpdatedAt = connection.ModifyDate,
+                Configuration = shown,
+                Credentials = status.HasSucceeded(out var credentials) ? credentials : null,
+            },
+            [.. status.WithoutValue().Messages]);
     }
 
-    // Which credential fields have a stored credential; never a value. Undetermined (null) when the configuration does
-    // not say which authentication method it uses.
-    private static List<ConnectionCredentialStatus>? CredentialStatus(
-        IConnectionType connectionType, IConnectionImplementationConfiguration connection)
+    // Which credential fields have a stored credential; never a value.
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<List<ConnectionCredentialStatus>> CredentialStatus(
+        IConnectionType connectionType, IConnectionImplementationConfiguration connection, ILogger logger)
     {
-        var slots = connectionType.CredentialSlots(connection);
-        if (slots.IsFailure)
-            return null;
+        var slots = connectionType.CredentialSlots(connection, logger);
+        if (!slots.HasSucceeded(out var slotsValue))
+            return slots.PassUp<List<ConnectionCredentialStatus>>();
 
-        return slots.Value!.Credentials
+        return Result<List<ConnectionCredentialStatus>>.Succeeded(slotsValue!.Credentials
             .Select(credential => new ConnectionCredentialStatus
             {
                 Field = credential.Field,
                 Label = credential.Label,
                 Secret = credential.Secret,
-                IsSet = slots.Value.IsSet(credential.Field),
-                IsExternal = ConnectionCredentialStore.IsExternal(slots.Value, credential.Field),
+                IsSet = slotsValue.IsSet(credential.Field),
+                IsExternal = ConnectionCredentialStore.IsExternal(slotsValue, credential.Field),
             })
-            .ToList();
+            .ToList());
     }
 
     /// <summary>Reads a deprecated flat field from a projection, through the connection type's aliases.</summary>

@@ -32,12 +32,13 @@ public sealed class FindMessageLoggingTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<MessageLoggingData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<MessageLoggingData>>> Translate(
         FindMessageLoggingCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindMessageLoggingTranslatorLog.Scanning(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
+        FindMessageLoggingTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
 
         var loggingMethods = new List<LoggingMethodInfo>();
         var eventIdRanges = new Dictionary<string, List<int>>(StringComparer.Ordinal);
@@ -137,8 +138,8 @@ public sealed class FindMessageLoggingTranslator
             $"Found {loggingMethods.Count} MessageLogging methods",
             data);
 
-        FindMessageLoggingTranslatorLog.Found(Logger, loggingMethods.Count);
+        FindMessageLoggingTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, loggingMethods.Count);
 
-        return GenericResult<QueryResult<MessageLoggingData>>.Success(result);
+        return Result<QueryResult<MessageLoggingData>>.Succeeded(result);
     }
 }

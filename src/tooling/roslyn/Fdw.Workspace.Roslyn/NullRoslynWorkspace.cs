@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Workspace.Roslyn.Results;
 using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Workspace.Roslyn;
 
@@ -19,15 +21,22 @@ namespace Fdw.Workspace.Roslyn;
 [ExcludeFromCodeCoverage] // Excluded: requires Roslyn MSBuildWorkspace
 public sealed class NullRoslynWorkspace : IRoslynWorkspace
 {
+    private readonly Result _refusal;
+    private readonly ILogger _logger;
+
     /// <summary>
-    /// Gets the singleton instance of the null workspace.
+    /// Initializes a new instance of the <see cref="NullRoslynWorkspace"/> class.
     /// </summary>
-    public static NullRoslynWorkspace Instance { get; } = new();
+    /// <param name="refusal">Why there is no workspace.</param>
+    /// <param name="logger">The logger the refusals of this workspace are written to.</param>
+    public NullRoslynWorkspace(Result refusal, ILogger? logger = null)
+    {
+        _refusal = refusal;
+        _logger = logger ?? NullLogger.Instance;
+    }
 
-    private NullRoslynWorkspace() { }
-
-    private static InvalidOperationException NoWorkspaceError() =>
-        new("No solution is loaded. Use the OpenSolution tool to load a solution first.");
+    private InvalidOperationException NoWorkspaceError() =>
+        new($"No solution can be used: {_refusal.CurrentMessage} Use the OpenSolution tool to load a solution first.", new UnsuccessfulResultException(_refusal));
 
     /// <inheritdoc/>
     public Solution CurrentSolution => throw NoWorkspaceError();
@@ -60,8 +69,9 @@ public sealed class NullRoslynWorkspace : IRoslynWorkspace
     public string CreateSnapshot(string name, string description) => throw NoWorkspaceError();
 
     /// <inheritdoc/>
-    public IGenericResult<Solution> RestoreSnapshot(string snapshotId) =>
-        GenericResult<Solution>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded"));
+    [ReturnsResultCodes(41000)]
+    public Result<Solution> RestoreSnapshot(string snapshotId) =>
+        Failure.From(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger);
 
     /// <inheritdoc/>
     public IEnumerable<SnapshotInfo> ListSnapshots() => [];
@@ -84,11 +94,13 @@ public sealed class NullRoslynWorkspace : IRoslynWorkspace
         throw NoWorkspaceError();
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) =>
         throw NoWorkspaceError();
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<string>>> ApplyChanges(
         bool deleteRemovedFiles,
         CancellationToken cancellationToken = default) =>
         throw NoWorkspaceError();
@@ -109,14 +121,16 @@ public sealed class NullRoslynWorkspace : IRoslynWorkspace
     public IReadOnlyList<string> LoadDiagnostics => [];
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ProjectInfo>> LoadProject(
+    [ReturnsResultCodes(41000)]
+    public Task<Result<ProjectInfo>> LoadProject(
         string projectName,
         CancellationToken cancellationToken = default) =>
-        Task.FromResult(GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded")));
+        Task.FromResult<Result<ProjectInfo>>(Failure.From(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger));
 
     /// <inheritdoc/>
-    public IGenericResult<ProjectInfo> UnloadProject(string projectName, bool force = false) =>
-        GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("NoSolutionLoaded"));
+    [ReturnsResultCodes(41000)]
+    public Result<ProjectInfo> UnloadProject(string projectName, bool force = false) =>
+        Failure.From(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger);
 
     /// <inheritdoc/>
     public bool HasPendingChanges(string projectName) => false;

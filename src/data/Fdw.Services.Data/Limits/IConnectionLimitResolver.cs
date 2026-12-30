@@ -16,6 +16,8 @@ namespace Fdw.Services.Data.Limits;
 /// The resolver is the single lookup point for limits; it abstracts the configuration
 /// store (in-memory, DB-backed, or test double) from the enforcement layer.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConnectionLimitResolver
 {
     /// <summary>
@@ -24,7 +26,7 @@ public interface IConnectionLimitResolver
     /// </summary>
     /// <param name="connectionName">The logical name of the connection (matches IDataCommand.ConnectionName).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    IGenericResult<IReadOnlyList<ConnectionLimitConfiguration>> Resolve(
+    Result<IReadOnlyList<ConnectionLimitConfiguration>> Resolve(
         string connectionName,
         CancellationToken cancellationToken = default);
 }

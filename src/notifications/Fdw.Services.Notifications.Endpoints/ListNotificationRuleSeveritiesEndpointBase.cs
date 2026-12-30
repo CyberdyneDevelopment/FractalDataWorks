@@ -32,7 +32,8 @@ public abstract class ListNotificationRuleSeveritiesEndpointBase : CrudListEndpo
     protected override string EndpointDescription => "Returns each severity a rule may carry with the priority a notification sent through it has. A rule that states another severity is refused.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<NotificationRuleSeverityDto>>> LoadItems(CancellationToken ct)
-        => Task.FromResult(GenericResult<List<NotificationRuleSeverityDto>>.Success(
-            [.. NotificationRuleSeverities.All().Select(pair => new NotificationRuleSeverityDto { Name = pair.Key, Priority = pair.Value })]));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<NotificationRuleSeverityDto>>> LoadItems(CancellationToken ct)
+        => Task.FromResult(Result<List<NotificationRuleSeverityDto>>.Succeeded([.. NotificationRuleSeverities.All().Select(pair => new NotificationRuleSeverityDto { Name = pair.Key, Priority = pair.Value })]));
 }

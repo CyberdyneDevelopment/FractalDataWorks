@@ -16,7 +16,7 @@ public abstract class ReopenUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReques
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ReopenUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected ReopenUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger<ReopenUiFeedbackEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -26,7 +26,7 @@ public abstract class ReopenUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReques
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ReopenUiFeedbackEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -47,12 +47,12 @@ public abstract class ReopenUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReques
     /// <inheritdoc/>
     public override async Task HandleAsync(UiFeedbackIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "reopen");
+        MessagingEndpointLog<ReopenUiFeedbackEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "reopen");
 
         var moved = await Feedback.Reopen(req.Id, ct).ConfigureAwait(false);
-        if (!moved.IsSuccess || moved.Value is not { } comment)
+        if (!moved.HasSucceeded(out var movedValue) || movedValue is not { } comment)
         {
-            await Send.ResultAsync(MessagingFailures.Of(moved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(moved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

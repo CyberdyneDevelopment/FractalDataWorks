@@ -65,7 +65,7 @@ public class Uses
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("LedgerNotAvailable");
     }
 
@@ -90,7 +90,7 @@ public class Ok
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("NoReferenceErrorsFound");
     }
 
@@ -107,8 +107,8 @@ public class Ok
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<ReferenceRepairData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<ReferenceRepairData>>();
 
         mutation.Data.RepairedCount.ShouldBeGreaterThan(0);
         mutation.Data.ReferencesAdded.ShouldBe(1);
@@ -141,8 +141,8 @@ public class Ok
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var preview = result.Value.ShouldBeOfType<QueryResult<ReferenceRepairData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var preview = resultValue.ShouldBeOfType<QueryResult<ReferenceRepairData>>();
 
         preview.IsMutation.ShouldBeFalse();
         preview.NewSolution.ShouldBeNull();
@@ -171,8 +171,8 @@ public class Ok
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data;
 
         data.RepairedCount.ShouldBe(0);
         data.UnresolvedCount.ShouldBeGreaterThan(0);
@@ -199,8 +199,8 @@ public class Ok
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data;
 
         data.RepairedCount.ShouldBe(0);
         data.Unresolved.ShouldContain(u => u.Reason.Contains("ambiguous", StringComparison.Ordinal));
@@ -220,7 +220,7 @@ public class Ok
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("NoReferenceErrorsFound");
     }
 
@@ -250,13 +250,13 @@ public class Other
             TestContext.Current.CancellationToken);
 
         // With the reference already present the type resolves, so there is no error left to repair.
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
             result.Code.ShouldNotBeNull().Name.ShouldBe("NoReferenceErrorsFound");
             return;
         }
 
-        var data = result.Value.ShouldBeOfType<MutationResult<ReferenceRepairData>>().Data;
+        var data = resultValue.ShouldBeOfType<MutationResult<ReferenceRepairData>>().Data;
         data.ReferencesAdded.ShouldBe(0);
         data.Repairs.Where(r => r.Applied).ToList().ForEach(r => r.RequiredAssembly.ShouldBe("Fdw.Data.Types.Databases"));
     }
@@ -274,8 +274,8 @@ public class Other
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<MutationResult<ReferenceRepairData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<MutationResult<ReferenceRepairData>>().Data;
 
         // Proposed, but not approved, so not applied.
         data.RepairedCount.ShouldBeGreaterThan(0);
@@ -296,7 +296,7 @@ public class Other
             solution,
             TestContext.Current.CancellationToken);
 
-        var id = preview.Value.ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data.Repairs[0].Id;
+        var id = preview.ShouldHaveSucceeded().ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data.Repairs[0].Id;
 
         var result = await new RepairMovedReferencesTranslator().Translate(
             new RepairMovedReferencesCommand
@@ -309,8 +309,8 @@ public class Other
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<MutationResult<ReferenceRepairData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<MutationResult<ReferenceRepairData>>().Data;
 
         data.ReferencesAdded.ShouldBe(0);
         data.Rejected.ShouldContain(r => r.Id == id);
@@ -340,8 +340,8 @@ public class AlsoUses
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<ReferenceRepairData>>().Data;
 
         data.ErrorsExamined.ShouldBeGreaterThan(1);
         data.RepairedCount.ShouldBe(1);

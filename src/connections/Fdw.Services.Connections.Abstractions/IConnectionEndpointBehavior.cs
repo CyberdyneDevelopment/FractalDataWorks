@@ -16,8 +16,8 @@ namespace Fdw.Services.Connections.Abstractions;
 /// <para>
 /// The members here take a configuration as input, so they stay non-generic. The member that produces a
 /// configuration from JSON, <see cref="IConnectionEndpointBehavior{TConfiguration}.Bind"/>, is on the
-/// covariant producer interface, so an endpoint holds one
-/// <c>IConnectionEndpointBehavior&lt;IConnectionImplementationConfiguration&gt;</c> view of every type.
+/// producer interface, and an endpoint holds every type's behavior as
+/// <c>IConnectionEndpointBehavior&lt;IConnectionImplementationConfiguration&gt;</c>.
 /// </para>
 /// <para>
 /// Secrets: a property marked <see cref="ConnectionSecretAttribute"/>, and every entry of a string
@@ -25,6 +25,9 @@ namespace Fdw.Services.Connections.Abstractions;
 /// says which entries are safe to show. Sending the mask back in a merge keeps the stored value.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IConnectionEndpointBehavior
 {
     /// <summary>Gets the configuration class a body binds into: the connection type's own configuration.</summary>
@@ -45,7 +48,7 @@ public interface IConnectionEndpointBehavior
     /// <param name="patch">The changed members, as a JSON object.</param>
     /// <param name="existing">The configuration as stored.</param>
     /// <param name="logger">The caller's logger, for the failure messages.</param>
-    IGenericResult<IConnectionImplementationConfiguration> Merge(
+    Result<IConnectionImplementationConfiguration> Merge(
         JsonElement patch, IConnectionImplementationConfiguration existing, ILogger logger);
 
     /// <summary>
@@ -55,16 +58,22 @@ public interface IConnectionEndpointBehavior
     /// </summary>
     /// <param name="configuration">The configuration to show.</param>
     /// <param name="logger">The caller's logger, for the failure messages.</param>
-    IGenericResult<JsonNode> Project(IConnectionImplementationConfiguration configuration, ILogger logger);
+    Result<JsonNode> Project(IConnectionImplementationConfiguration configuration, ILogger logger);
 }
 
 /// <summary>
 /// The producer half of <see cref="IConnectionEndpointBehavior"/>: builds a
-/// <typeparamref name="TConfiguration"/> from JSON. Covariant, so every connection type's behavior is also an
-/// <c>IConnectionEndpointBehavior&lt;IConnectionImplementationConfiguration&gt;</c>.
+/// <typeparamref name="TConfiguration"/> from JSON.
 /// </summary>
 /// <typeparam name="TConfiguration">The connection type's configuration class.</typeparam>
-public interface IConnectionEndpointBehavior<out TConfiguration> : IConnectionEndpointBehavior
+/// <remarks>
+/// Why TConfiguration is invariant in 2.0 (FDW-8212): <see cref="Bind"/> answers a <see cref="Result{T}"/>, a union, and a union's type
+/// parameter is invariant. Every behavior is declared over <see cref="IConnectionImplementationConfiguration"/>, so none relied on the variance.
+/// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
+public interface IConnectionEndpointBehavior<TConfiguration> : IConnectionEndpointBehavior
     where TConfiguration : IConnectionImplementationConfiguration
 {
     /// <summary>
@@ -73,5 +82,5 @@ public interface IConnectionEndpointBehavior<out TConfiguration> : IConnectionEn
     /// </summary>
     /// <param name="configuration">The type's settings, as a JSON object.</param>
     /// <param name="logger">The caller's logger, for the failure messages.</param>
-    IGenericResult<TConfiguration> Bind(JsonElement configuration, ILogger logger);
+    Result<TConfiguration> Bind(JsonElement configuration, ILogger logger);
 }

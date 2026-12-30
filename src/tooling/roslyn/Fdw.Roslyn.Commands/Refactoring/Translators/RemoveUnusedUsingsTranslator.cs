@@ -29,28 +29,25 @@ public sealed class RemoveUnusedUsingsTranslator : RoslynCommandTranslatorBase<R
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 91003, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         RemoveUnusedUsingsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        RemoveUnusedUsingsTranslatorLog.Scanning(Logger, command.FilePath);
+        RemoveUnusedUsingsTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            RemoveUnusedUsingsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            RemoveUnusedUsingsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -58,9 +55,7 @@ public sealed class RemoveUnusedUsingsTranslator : RoslynCommandTranslatorBase<R
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            RemoveUnusedUsingsTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var diagnostics = semanticModel.GetDiagnostics(cancellationToken: cancellationToken);
@@ -124,9 +119,8 @@ public sealed class RemoveUnusedUsingsTranslator : RoslynCommandTranslatorBase<R
 
         if (unusedUsings.Count == 0)
         {
-            RemoveUnusedUsingsTranslatorLog.NoneFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Success(
-                new MutationResult(
+            RemoveUnusedUsingsTranslatorLog<RoslynCommandTranslatorBase>.NoneFound(Logger, command.FilePath);
+            return Result<MutationResult>.Succeeded(new MutationResult(
                     "No unused using directives found",
                     solution));
         }
@@ -144,10 +138,9 @@ public sealed class RemoveUnusedUsingsTranslator : RoslynCommandTranslatorBase<R
             }
         };
 
-        RemoveUnusedUsingsTranslatorLog.Removed(Logger, command.FilePath, unusedUsings.Count);
+        RemoveUnusedUsingsTranslatorLog<RoslynCommandTranslatorBase>.Removed(Logger, command.FilePath, unusedUsings.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Removed {unusedUsings.Count} unused using directives",
                 newSolution,
                 fileChanges));

@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -19,7 +17,7 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
 {
     private readonly IRoleSettingConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="CreateRoleSettingEndpointBase"/> class.</summary>
     protected CreateRoleSettingEndpointBase(ILogger<CreateRoleSettingEndpointBase> logger, IRoleSettingConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -35,19 +33,22 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
     protected override string GetResourceName(CreateRoleSettingRequest request) => request.SettingName;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateRoleSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateRoleSettingRequest request, CancellationToken ct)
     {
-        var roleSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
-        var roleSettings = roleSettingsResult.IsSuccess ? roleSettingsResult.Value! : (IReadOnlyList<RoleSettingImplementationConfiguration>)[];
-        var existing = roleSettings
-            .FirstOrDefault(s => s.TenantId == request.TenantId
-                                 && string.Equals(s.RoleName, request.RoleName, StringComparison.OrdinalIgnoreCase)
-                                 && string.Equals(s.SettingName, request.SettingName, StringComparison.OrdinalIgnoreCase));
-        return GenericResult<bool>.Success(existing is not null);
+        var found = await _provider.OwnRow(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+
+        // A read that failed is passed up with its own failure, never read as "no such setting", so a create does not go ahead on a row that could not be read (FDW-7144).
+        return found.HasSucceeded(out var existing)
+            ? Result<bool>.Succeeded(existing is not null)
+            : found.PassUp<bool>();
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<RoleSettingSummaryDto>> Create(CreateRoleSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<RoleSettingSummaryDto>> Create(CreateRoleSettingRequest request, CancellationToken ct)
     {
         var config = new RoleSettingImplementationConfiguration
         {
@@ -65,13 +66,13 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
             IsActive = true
         };
 
-        var saveResult = await _provider.Save(config, "RoleSetting", "RoleSetting", config.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        var saveResult = await _provider.Create(config, "RoleSetting", "RoleSetting", config.Name, ct).ConfigureAwait(false);
+        if (!saveResult.IsSuccess)
         {
-            return saveResult.ToNewResult<RoleSettingSummaryDto>();
+            return saveResult.PassUp<RoleSettingSummaryDto>();
         }
 
-        SettingsEndpointLog.CreatedRoleSetting(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
+        SettingsEndpointLog<CrudCreateEndpointBase<CreateRoleSettingRequest, RoleSettingSummaryDto>>.CreatedRoleSetting(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
 
         var dto = new RoleSettingSummaryDto
         {
@@ -83,7 +84,7 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
             IsActive = config.IsActive
         };
 
-        return GenericResult<RoleSettingSummaryDto>.Success(dto);
+        return Result<RoleSettingSummaryDto>.Succeeded(dto);
     }
 
     /// <inheritdoc />

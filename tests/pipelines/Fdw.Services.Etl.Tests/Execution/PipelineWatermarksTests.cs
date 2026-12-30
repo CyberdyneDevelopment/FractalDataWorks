@@ -2,6 +2,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Execution;
@@ -22,7 +23,7 @@ public sealed class PipelineWatermarksTests
     private readonly List<(IDataCommand Command, DataStoreTarget Target)> _calls = [];
     private readonly Mock<IDataGateway> _gateway = new();
 
-    private void ReadReturns(IGenericResult<IEnumerable<EtlPipelineWatermarkRecord>> result) =>
+    private void ReadReturns(Result<IEnumerable<EtlPipelineWatermarkRecord>> result) =>
         _gateway
             .Setup(g => g.Execute<IEnumerable<EtlPipelineWatermarkRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) =>
@@ -31,7 +32,7 @@ public sealed class PipelineWatermarksTests
                 return Task.FromResult(result);
             });
 
-    private void WriteReturns(IGenericResult<int> result) =>
+    private void WriteReturns(Result<int> result) =>
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) =>
@@ -41,9 +42,9 @@ public sealed class PipelineWatermarksTests
             });
 
     // The writes answer in turn: the first call gets the first result, the second the second, and so on.
-    private void WritesReturn(params IGenericResult<int>[] results)
+    private void WritesReturn(params Result<int>[] results)
     {
-        var next = new Queue<IGenericResult<int>>(results);
+        var next = new Queue<Result<int>>(results);
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) =>
@@ -53,8 +54,8 @@ public sealed class PipelineWatermarksTests
             });
     }
 
-    private static IGenericResult<IEnumerable<EtlPipelineWatermarkRecord>> Rows(params EtlPipelineWatermarkRecord[] rows) =>
-        GenericResult<IEnumerable<EtlPipelineWatermarkRecord>>.Success(rows);
+    private static Result<IEnumerable<EtlPipelineWatermarkRecord>> Rows(params EtlPipelineWatermarkRecord[] rows) =>
+        Result<IEnumerable<EtlPipelineWatermarkRecord>>.Succeeded(rows);
 
     private static EtlPipelineWatermarkRecord Stored() => new()
     {
@@ -64,6 +65,64 @@ public sealed class PipelineWatermarksTests
         LastSuccessfulRun = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
         ExecutionId = Guid.NewGuid(),
     };
+
+    // ---- Advance: a run that did not read the row when it started
+
+    private Task<Result> Advance() =>
+        PipelineWatermarks.Advance(_gateway.Object, "Ops", Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARowThatIsBehindMovesForwardInOneStatementAndNothingIsRead()
+    {
+        WriteReturns(Result<int>.Succeeded(1));
+
+        (await Advance()).IsSuccess.ShouldBeTrue();
+
+        var update = _calls.ShouldHaveSingleItem().Command.ShouldBeOfType<UpdateCommand<EtlPipelineWatermarkRecord>>();
+        var terms = update.Filter!.Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().Select(term => (term.PropertyName, term.Operator.Name, term.Value));
+        terms.ShouldBe([("PipelineId", "Equal", (object?)Pipeline), ("TenantId", "Equal", Tenant), ("LastSuccessfulRun", "LessThan", Started)]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task TheFirstSuccessfulRunOfAPipelineAddsTheRow()
+    {
+        WritesReturn(Result<int>.Succeeded(0), Result<int>.Succeeded(1));
+        ReadReturns(Rows());
+
+        (await Advance()).IsSuccess.ShouldBeTrue();
+
+        _calls.Count.ShouldBe(3);
+        _calls[2].Command.ShouldBeOfType<InsertCommand<EtlPipelineWatermarkRecord>>().Data.ShouldHaveSingleItem().LastSuccessfulRun.ShouldBe(Started);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ARowThatIsAlreadyAheadStaysWhereItIs()
+    {
+        WritesReturn(Result<int>.Succeeded(0));
+        var ahead = Stored();
+        ahead.LastSuccessfulRun = Started.AddMinutes(1);
+        ReadReturns(Rows(ahead));
+
+        (await Advance()).IsSuccess.ShouldBeTrue();
+
+        _calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AMoveThatFailsIsAFailureOfTheRunsEnd()
+    {
+        WriteReturns(Failure.From(new GenericMessage("the store is down")));
+
+        (await Advance()).IsFailure.ShouldBeTrue();
+    }
 
     // ---- Read
 
@@ -76,11 +135,11 @@ public sealed class PipelineWatermarksTests
         ReadReturns(Rows());
 
         // Act
-        var result = await PipelineWatermarks.Read(_gateway.Object, "Ops", Pipeline, Tenant, "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await PipelineWatermarks.Read(_gateway.Object, "Ops", Pipeline, Tenant, "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
         var (command, target) = _calls.Single();
         target.ShouldBe(new DataStoreTarget("Ops", "etl", "PipelineWatermark"));
         var group = command.ShouldBeAssignableTo<IQueryCommand>()!.Filter!.Root.ShouldBeOfType<FilterGroup>();
@@ -98,10 +157,10 @@ public sealed class PipelineWatermarksTests
         ReadReturns(Rows(stored));
 
         // Act
-        var result = await PipelineWatermarks.Read(_gateway.Object, "Ops", Pipeline, Tenant, "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await PipelineWatermarks.Read(_gateway.Object, "Ops", Pipeline, Tenant, "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.ShouldBeSameAs(stored);
+        result.ShouldHaveSucceeded().ShouldBeSameAs(stored);
     }
 
     [Fact]
@@ -110,14 +169,14 @@ public sealed class PipelineWatermarksTests
     public async Task ReadFailsLoudWhenTheStoreCannotBeRead()
     {
         // Arrange
-        ReadReturns(GenericResult<IEnumerable<EtlPipelineWatermarkRecord>>.Failure(new Fdw.Messages.GenericMessage("store down")));
+        ReadReturns(Failure.From(new Fdw.Messages.GenericMessage("store down")));
 
         // Act
-        var result = await PipelineWatermarks.Read(_gateway.Object, "Ops", Pipeline, Tenant, "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await PipelineWatermarks.Read(_gateway.Object, "Ops", Pipeline, Tenant, "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
-        result.Messages[^1].Code.ShouldBe("PIPELINERUN-20232");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages[^1].Code.ShouldBe("PIPELINERUN-70232");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("store down");
     }
 
@@ -130,11 +189,11 @@ public sealed class PipelineWatermarksTests
     public async Task ReadFailsLoudWhenTheHostNamesNoOperationalStore(string? store)
     {
         // Act
-        var result = await PipelineWatermarks.Read(_gateway.Object, store, Pipeline, Tenant, "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await PipelineWatermarks.Read(_gateway.Object, store, Pipeline, Tenant, "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
-        result.Messages[^1].Code.ShouldBe("PIPELINERUN-20231");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages[^1].Code.ShouldBe("PIPELINERUN-60231");
         _calls.ShouldBeEmpty();
     }
 
@@ -146,12 +205,12 @@ public sealed class PipelineWatermarksTests
     public async Task RecordInsertsTheRowOfAPipelineWithNoSuccessfulRunOnRecord()
     {
         // Arrange
-        WriteReturns(GenericResult<int>.Success(1));
+        WriteReturns(Result<int>.Succeeded(1));
         var execution = Guid.NewGuid();
 
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, execution, "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, execution, "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -171,13 +230,13 @@ public sealed class PipelineWatermarksTests
     public async Task RecordMovesTheExistingRowForwardKeepingItsId()
     {
         // Arrange
-        WriteReturns(GenericResult<int>.Success(1));
+        WriteReturns(Result<int>.Succeeded(1));
         var existing = Stored();
         var execution = Guid.NewGuid();
 
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, "Ops", existing, Pipeline, Tenant, Started, execution, "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, "Ops", existing, Pipeline, Tenant, Started, execution, "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -201,7 +260,7 @@ public sealed class PipelineWatermarksTests
 
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, "Ops", existing, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, "Ops", existing, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -216,13 +275,13 @@ public sealed class PipelineWatermarksTests
         // Arrange: the insert is refused, and the row is there when it is read again
         var inserted = Stored();
         inserted.LastSuccessfulRun = Started.AddMinutes(-5);
-        WritesReturn(GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("duplicate")), GenericResult<int>.Success(1));
+        WritesReturn(Failure.From(new Fdw.Messages.GenericMessage("duplicate")), Result<int>.Succeeded(1));
         ReadReturns(Rows(inserted));
         var execution = Guid.NewGuid();
 
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, execution, "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, execution, "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -243,12 +302,12 @@ public sealed class PipelineWatermarksTests
         // Arrange: the insert is refused, and the row read again is later than this run's start
         var inserted = Stored();
         inserted.LastSuccessfulRun = Started.AddMinutes(3);
-        WritesReturn(GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("duplicate")));
+        WritesReturn(Failure.From(new Fdw.Messages.GenericMessage("duplicate")));
         ReadReturns(Rows(inserted));
 
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
@@ -263,12 +322,12 @@ public sealed class PipelineWatermarksTests
     public async Task RecordFailsLoudSayingTheDataLoadedButTheWatermarkDidNotMove()
     {
         // Arrange: the insert is refused and the row is still not there when it is read again, so the failure is real
-        WriteReturns(GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("write refused")));
+        WriteReturns(Failure.From(new Fdw.Messages.GenericMessage("write refused")));
         ReadReturns(Rows());
 
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, "Ops", null, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -283,11 +342,11 @@ public sealed class PipelineWatermarksTests
     public async Task RecordFailsLoudWithTheUpdatesReasonWhenTheConditionalUpdateIsRefused()
     {
         // Arrange
-        WriteReturns(GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("update refused")));
+        WriteReturns(Failure.From(new Fdw.Messages.GenericMessage("update refused")));
 
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, "Ops", Stored(), Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, "Ops", Stored(), Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -302,11 +361,11 @@ public sealed class PipelineWatermarksTests
     {
         // Act
         var result = await PipelineWatermarks.Record(
-            _gateway.Object, null, null, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger.Instance, TestContext.Current.CancellationToken);
+            _gateway.Object, null, null, Pipeline, Tenant, Started, Guid.NewGuid(), "copy", NullLogger<PipelineWatermarksTests>.Instance, TestContext.Current.CancellationToken);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
-        result.Messages[^1].Code.ShouldBe("PIPELINERUN-20231");
+        result.Messages[^1].Code.ShouldBe("PIPELINERUN-60231");
         _calls.ShouldBeEmpty();
     }
 }

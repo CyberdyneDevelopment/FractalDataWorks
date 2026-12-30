@@ -54,8 +54,8 @@ public sealed class ValidateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, Stage("Reject", ("Positive", "Points > 0")), context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        Labels(result.Value!).ShouldBe(new[] { "a" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        Labels(resultValue!).ShouldBe(new[] { "a" });
         context.Errors.Count.ShouldBe(2);
         context.Errors[0].Message.ShouldContain("Positive");
         context.Errors[0].Message.ShouldContain("Clean");
@@ -109,7 +109,7 @@ public sealed class ValidateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, Stage("Reject", ("Positive", "Points > 0"), ("InEurope", "Region == EU")), Context(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "a", "c" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "a", "c" });
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class ValidateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, Stage("Reject", ("AtLeast", "Points >= {{MinPoints}}")), Context(("MinPoints", 5L)), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "high" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "high" });
     }
 
     [Fact]
@@ -190,9 +190,9 @@ public sealed class ValidateTransformTypeTests
         var dropped = await _sut.Transform(drop, stage, Context(), TestContext.Current.CancellationToken);
 
         // Assert
-        kept.Value.ShouldBeSameAs(keep);
-        dropped.IsSuccess.ShouldBeTrue();
-        dropped.Value.ShouldBeNull();
+        kept.ShouldHaveSucceeded().ShouldBeSameAs(keep);
+        dropped.HasSucceeded(out var droppedValue).ShouldBeTrue();
+        droppedValue.ShouldBeNull();
     }
 
     [Fact]
@@ -224,15 +224,6 @@ public sealed class ValidateTransformTypeTests
         owned["Aggregate"].ShouldBe("aggregation");
         owned["Calculate"].ShouldBe("calculation");
         owned["Lookup"].ShouldBe("lookup");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void TheFailingActionsAreRejectAndFail()
-    {
-        ValidateFailActions.ByName("Reject").StopsRun.ShouldBeFalse();
-        ValidateFailActions.ByName("Fail").StopsRun.ShouldBeTrue();
     }
 
     [Fact]
@@ -367,5 +358,22 @@ public sealed class ValidateTransformTypeTests
         public IReadOnlyList<ICalculationSpec> ComputedColumns { get; set; } = [];
 
         public string? FilterExpression { get; set; }
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACheckThatComparesADateWithAnOffsetWithOneThatHasNoneFailsTheStageAndRejectsNoRecord()
+    {
+        var context = Context();
+        var record = new Dictionary<string, object?> { ["Label"] = "a", ["Modified"] = new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Unspecified) };
+        var stage = Stage("Reject", ("Recent", "Modified > 2026-03-01T00:00:00Z"));
+
+        var batch = await _sut.TransformBatch([record], stage, context, TestContext.Current.CancellationToken);
+        var single = await _sut.Transform(record, stage, context, TestContext.Current.CancellationToken);
+
+        batch.IsFailure.ShouldBeTrue();
+        single.IsFailure.ShouldBeTrue();
+        context.Errors.ShouldBeEmpty();
     }
 }

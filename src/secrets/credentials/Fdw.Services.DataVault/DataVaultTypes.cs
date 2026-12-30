@@ -54,6 +54,9 @@ public partial class DataVaultTypes : ServiceTypeCollectionBase<
     /// </remarks>
     static DataVaultTypes()
     {
+        // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
+        AttachesAtStart<IDataVaultConfigurationProvider>();
+
         var providerService = typeof(IDataVaultProvider).ToString();
 
         Registration((builder, loggerFactory) =>
@@ -77,21 +80,24 @@ public partial class DataVaultTypes : ServiceTypeCollectionBase<
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<DataVaultTypes>()
                     ?? NullLogger<DataVaultTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(DataVaultTypes), provider.GetType().Name);
+                ServiceTypeLog<DataVaultTypes>.DomainProviderConstructing(stLogger, nameof(DataVaultTypes), provider.GetType().Name);
                 var cfgProvider = sp.GetService<IDataVaultConfigurationProvider>();
                 try
                 {
                     if (cfgProvider is not null)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(DataVaultTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(DataVaultTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            ServiceTypeLog<DataVaultTypes>.DomainConfigurationSourceRejected(stLogger, nameof(DataVaultTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<DataVaultTypes>.DomainConfigurationSourceAttached(stLogger, nameof(DataVaultTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<DataVaultTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(DataVaultTypes),
                             provider.GetType().Name,
@@ -100,7 +106,7 @@ public partial class DataVaultTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(DataVaultTypes));
+                    ServiceTypeLog<DataVaultTypes>.FactoryRegistrationException(stLogger, ex, nameof(DataVaultTypes));
                     throw;
                 }
 
@@ -110,22 +116,22 @@ public partial class DataVaultTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(DataVaultTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(DataVaultTypes), providerService);
+            ServiceTypeLog<DataVaultTypes>.DomainOptionsCollected(log, nameof(DataVaultTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<DataVaultTypes>.DomainProviderDeclared(log, nameof(DataVaultTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(DataVaultTypes), providerService);
+                ServiceTypeLog<DataVaultTypes>.DomainRegisteredWithNoOptions(log, nameof(DataVaultTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(DataVaultTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<DataVaultTypes>.DomainRegistered(log, nameof(DataVaultTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

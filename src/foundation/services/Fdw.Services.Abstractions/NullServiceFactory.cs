@@ -2,7 +2,10 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Abstractions;
 using Fdw.Configuration;
 using Fdw.Results;
+using Fdw.ServiceTypes.Logging;
 using Fdw.ServiceTypes.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Abstractions;
 
@@ -19,28 +22,40 @@ namespace Fdw.Services.Abstractions;
 [ExcludeFromCodeCoverage]
 public sealed class NullServiceFactory : IServiceFactory<NullService, IServiceConfiguration>
 {
-    /// <summary>Gets the singleton instance.</summary>
-    public static NullServiceFactory Instance { get; } = new();
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="NullServiceFactory"/> class.</summary>
+    /// <param name="logger">The logger the refusals of this factory are written to.</param>
+    public NullServiceFactory(ILogger<NullServiceFactory>? logger = null)
+    {
+        _logger = logger ?? NullLogger<NullServiceFactory>.Instance;
+    }
 
     /// <inheritdoc />
-    public IGenericResult<NullService> Create(IServiceConfiguration configuration) => Failure<NullService>();
+    [ReturnsResultCodes(61015)]
+    public Result<NullService> Create(IServiceConfiguration configuration) => Failure<NullService>();
 
     /// <inheritdoc />
-    IGenericResult<NullService> IServiceFactory<NullService>.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61015)]
+    Result<NullService> IServiceFactory<NullService>.Create(IGenericConfiguration configuration)
         => Failure<NullService>();
 
     /// <inheritdoc />
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61015)]
+    public Result<T> Create<T>(IGenericConfiguration configuration)
         where T : IGenericService
         => Failure<T>();
 
     /// <inheritdoc />
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61015)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
         => Failure<IGenericService>();
 
-    private static IGenericResult<T> Failure<T>()
-        => GenericResult<T>.Failure(
-            ServiceTypeResultCodes.ByName("NoServiceToExecute"),
+    [ReturnsResultCodes(61015)]
+    private Result<T> Failure<T>()
+    {
+        return Fdw.Results.Failure.From(ServiceTypeResultCodes.ByName("NoServiceToExecute"), _logger,
             ResultDetails.Create("CommandType", "Create")
                 .With("ServiceTypeName", nameof(NullServiceFactory)));
+    }
 }

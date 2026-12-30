@@ -28,6 +28,7 @@ public static class McpServerHostExtensions
     /// Registers the MCP server and composes every tool class declared by the referenced tool
     /// packages onto it.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="logger">Optional logger; falls back to <see cref="NullLogger.Instance"/>.</param>
     /// <returns>
@@ -35,32 +36,32 @@ public static class McpServerHostExtensions
     /// tool package is referenced — a server with no tools is a composition mistake, not a
     /// degraded-but-serviceable state, so it is reported rather than started empty.
     /// </returns>
-    public static IGenericResult<IMcpServerBuilder> AddFdwMcpServer(
+    [ReturnsResultCodes(61200)]
+    public static Result<IMcpServerBuilder> AddFdwMcpServer<TOwner>(
         this IServiceCollection services,
-        ILogger? logger = null)
+        ILogger<TOwner>? logger = null)
     {
-        ArgumentNullException.ThrowIfNull(services);
-
-        var resolvedLogger = logger ?? NullLogger.Instance;
+        var resolvedLogger = logger ?? NullLogger<TOwner>.Instance;
 
         var toolClasses = new List<Type>();
 
         foreach (var toolType in McpToolTypes.All())
         {
             toolClasses.Add(toolType.ToolClass);
-            McpHostingLog.ToolTypeRegistered(resolvedLogger, toolType.Name, toolType.ToolClass.ToString());
+            McpHostingLog<TOwner>.ToolTypeRegistered(resolvedLogger, toolType.Name, toolType.ToolClass.ToString());
         }
 
         if (toolClasses.Count == 0)
         {
-            return GenericResult<IMcpServerBuilder>.Failure(McpHostingLog.NoToolTypesRegistered(resolvedLogger));
+            return Failure.From(McpHostingLog<TOwner>.NoToolTypesRegistered(resolvedLogger));
         }
 
         var builder = services.AddMcpServer();
-        builder.WithTools(toolClasses, serializerOptions: null);
+        // Why the cast: a List<Type> binds to WithTools<TToolType>(TToolType target), which searches List<Type> and registers nothing.
+        builder.WithTools((IEnumerable<Type>)toolClasses, serializerOptions: null);
 
-        McpHostingLog.CompositionComplete(resolvedLogger, toolClasses.Count);
+        McpHostingLog<TOwner>.CompositionComplete(resolvedLogger, toolClasses.Count);
 
-        return GenericResult<IMcpServerBuilder>.Success(builder);
+        return Result<IMcpServerBuilder>.Succeeded(builder);
     }
 }

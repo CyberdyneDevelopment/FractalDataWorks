@@ -1,6 +1,7 @@
 using System;
 using Fdw.Configuration;
 using Fdw.Data;
+using Fdw.Services.Workspaces.Abstractions;
 
 namespace Fdw.Services.Workspaces;
 
@@ -14,9 +15,9 @@ namespace Fdw.Services.Workspaces;
 /// what somebody thought while looking at something.
 /// </para>
 /// <para>
-/// Why there is no title: a note is weightless — body plus subject, no kind, no assignee. The
-/// moment it needs a field it has stopped being a note and should be promoted to a request, which
-/// is where structure appears. This replaces the two unwired note tables rather than joining them.
+/// Why there is no title: a note has a body, a subject and a kind, and no assignee. A note is a comment, a question or a reply
+/// (<see cref="WorkspaceNoteKinds"/>, FDW-8978): a question is marked answered, a reply names the note it answers. This replaces the two unwired
+/// note tables rather than joining them.
 /// </para>
 /// <para>
 /// Why <see cref="SubjectType"/> admits a snapshot: the place people most want to leave a note is
@@ -62,8 +63,20 @@ public sealed partial class NoteImplementationConfiguration
     /// <summary>Gets or sets who wrote it.</summary>
     public Guid AuthorUserId { get; set; }
 
-    /// <summary>Gets or sets the request this note became, once someone promoted it.</summary>
-    public Guid? PromotedToRequestId { get; set; }
+    /// <summary>Gets or sets the name of the <see cref="WorkspaceNoteKinds"/> option: what this note is (FDW-8978).</summary>
+    public string NoteKind { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the note this one answers; set only for a kind that needs a parent, and then a current note of the same workspace and subject (FDW-8978).</summary>
+    public Guid? ParentNoteId { get; set; }
+
+    /// <summary>Gets or sets whether a question has been marked answered; stated by whoever writes the note, and false for a kind that cannot be answered (FDW-8978).</summary>
+    public bool IsAnswered { get; set; }
+
+    /// <summary>Gets or sets the user who marked the note answered; null until it is (FDW-8978).</summary>
+    public Guid? AnsweredByUserId { get; set; }
+
+    /// <summary>Gets or sets when the note was marked answered; null until it is (FDW-8978).</summary>
+    public DateTimeOffset? AnsweredAt { get; set; }
 
     /// <summary>Gets or sets the optional tenant scope.</summary>
     public Guid? TenantId { get; set; }

@@ -29,28 +29,25 @@ public sealed class RemoveTrailingWhitespaceTranslator : RoslynCommandTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult<TrailingWhitespaceData>>> Translate(
+    [ReturnsResultCodes(31001, 91009)]
+    public override async Task<Result<MutationResult<TrailingWhitespaceData>>> Translate(
         RemoveTrailingWhitespaceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        RemoveTrailingWhitespaceTranslatorLog.Scanning(Logger, command.FilePath);
+        RemoveTrailingWhitespaceTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            RemoveTrailingWhitespaceTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult<TrailingWhitespaceData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            RemoveTrailingWhitespaceTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult<TrailingWhitespaceData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var text = await document.GetTextAsync(cancellationToken).ConfigureAwait(false);
@@ -95,10 +92,9 @@ public sealed class RemoveTrailingWhitespaceTranslator : RoslynCommandTranslator
             AffectedLines = linesWithTrailingWhitespace
         };
 
-        RemoveTrailingWhitespaceTranslatorLog.Removed(Logger, command.FilePath, linesWithTrailingWhitespace.Count);
+        RemoveTrailingWhitespaceTranslatorLog<RoslynCommandTranslatorBase>.Removed(Logger, command.FilePath, linesWithTrailingWhitespace.Count);
 
-        return GenericResult<MutationResult<TrailingWhitespaceData>>.Success(
-            new MutationResult<TrailingWhitespaceData>(
+        return Result<MutationResult<TrailingWhitespaceData>>.Succeeded(new MutationResult<TrailingWhitespaceData>(
                 $"Removed trailing whitespace from {linesWithTrailingWhitespace.Count} lines",
                 newSolution,
                 fileChanges,

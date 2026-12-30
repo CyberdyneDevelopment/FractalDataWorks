@@ -27,12 +27,12 @@ public sealed class FlowLiveTests
         var first = new ScriptedComponent("first", [], ["output"], (_, _) =>
         {
             whileFirst = flows.Components(id);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         });
         var second = new ScriptedComponent("second", [], ["output"], (_, _) =>
         {
             whileSecond = flows.Components(id);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         });
         // Why a dropped output on each: the validator refuses a component with no inputs and no outputs, and a source output must be linked or dropped.
         var graph = new FlowGraph([first, second], [], [new FlowDroppedOutput("first", "output"), new FlowDroppedOutput("second", "output")], [new FlowStage("first", 1), new FlowStage("second", 2)]);
@@ -41,7 +41,7 @@ public sealed class FlowLiveTests
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var result = await _sut.Run(graph, options, guard.Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         whileFirst.ShouldNotBeNull();
         var firstThen = whileFirst!.Single(c => c.Name == "first");
         firstThen.Stage.ShouldBe(1);
@@ -83,7 +83,7 @@ public sealed class FlowLiveTests
                 await output.Write(batch, ct);
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
         var graph = Graph([Source("src", 30, batchSize: 10), watch, sink], [Link("src", "watch"), Link("watch", "dst")]);
         var options = new FlowRunOptions { LinkCapacity = 1, Live = run };
@@ -91,7 +91,7 @@ public sealed class FlowLiveTests
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var result = await _sut.Run(graph, options, guard.Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         seen.ShouldNotBeNull();
         var rows = seen!.Single(c => c.Name == "src").Rows;
         rows.ShouldNotBeNull();
@@ -107,7 +107,7 @@ public sealed class FlowLiveTests
         var flows = new RunningFlows();
         var id = Guid.NewGuid();
         using var run = flows.Begin(id);
-        var boom = new ScriptedComponent("boom", [], ["output"], (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("boom"))));
+        var boom = new ScriptedComponent("boom", [], ["output"], (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("boom"))));
         var graph = new FlowGraph([boom], [], [new FlowDroppedOutput("boom", "output")]);
         var snapshotting = new Snapshotting(run, flows, id);
         var options = new FlowRunOptions { LinkCapacity = 2, Live = snapshotting };

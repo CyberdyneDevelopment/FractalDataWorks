@@ -20,6 +20,8 @@ namespace Fdw.Workspace.Roslyn;
 /// </list>
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISessionStore
 {
     /// <summary>
@@ -43,7 +45,7 @@ public interface ISessionStore
     /// <param name="session">The session to save.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult<bool>> SaveSession(
+    Task<Result<bool>> SaveSession(
         PersistedSession session,
         CancellationToken cancellationToken = default);
 
@@ -53,7 +55,7 @@ public interface ISessionStore
     /// <param name="sessionId">The session ID to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult<bool>> DeleteSession(
+    Task<Result<bool>> DeleteSession(
         Guid sessionId,
         CancellationToken cancellationToken = default);
 
@@ -83,5 +85,5 @@ public interface ISessionStore
     /// Ensures the store directory exists.
     /// </summary>
     /// <returns>A result indicating success or failure.</returns>
-    IGenericResult<bool> EnsureStoreExists();
+    Result<bool> EnsureStoreExists();
 }

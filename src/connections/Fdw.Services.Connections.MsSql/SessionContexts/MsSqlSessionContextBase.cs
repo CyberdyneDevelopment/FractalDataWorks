@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
@@ -88,6 +90,13 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
 
     /// <inheritdoc />
     /// <remarks>
+    /// Abstract so each option states it. The system, user and tenant-run options stand for a caller and keep an empty answer; the
+    /// deny option stands for no usable principal, so what it saw is not kept.
+    /// </remarks>
+    public abstract bool KeepsEmptyReads(IAuthenticationContext? authenticationContext);
+
+    /// <inheritdoc />
+    /// <remarks>
     /// <para>
     /// <b>Derived from <see cref="Plan"/>, and deliberately not overridable.</b> The plan already is
     /// the complete description of what this scheme tells the store about the caller — every
@@ -119,8 +128,12 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
             ":", plan.IsSystem ? "1" : "0",
             ":", plan.IsTenantRun ? "1" : "0",
             ":", plan.UserId.ToString(),
-            ":", plan.TenantId.ToString());
+            ":", plan.TenantId.ToString(),
+            string.Concat(plan.HostKeys.Select(key => string.Concat(":", key.Name, "=", Digest(key.Value)))));
     }
+
+    // A value may be thousands of characters long, and the partition is part of every cache key of the caller.
+    private static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     /// <summary>
     /// Gets the SQL and parameters that write exactly this session context's <c>SESSION_CONTEXT</c> keys.
@@ -153,16 +166,23 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
     /// </summary>
     /// <param name="connection">The open connection to write the session context onto.</param>
     /// <param name="plan">The decision from <see cref="Plan"/> for the same authentication context.</param>
+    /// <param name="timeoutSeconds">
+    /// The longest the batch may run, in whole seconds of at least one: the connection's <c>SessionContextApplyTimeoutSeconds</c>, else the default its
+    /// connection type declares (FDW-4904). Its own bound and not the command timeout, so a batch that cannot land fails fast.
+    /// </param>
     /// <param name="logger">The logger of the connection performing the open.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>
     /// Success once the keys are set; otherwise a failure, and the connection must not be used. Nothing is
     /// thrown for a database error: the failure carries <see cref="ContextFailureMessages"/>.
     /// </returns>
-    public async Task<IGenericResult> Apply(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Apply(
         SqlConnection connection,
         SessionContextPlan plan,
-        ILogger logger,
+        int timeoutSeconds,
+        ILogger<MsSqlSessionContextBase> logger,
         CancellationToken cancellationToken = default)
     {
         var statement = Statement(plan, parameterPrefix: string.Empty);
@@ -171,13 +191,14 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
             connection,
             statement.Sql,
             statement.Parameters.Select(parameter => parameter.ToSqlParameter()).ToList(),
+            timeoutSeconds,
             logger,
             cancellationToken).ConfigureAwait(false);
-        if (set.IsFailure)
+        if (!set.IsSuccess)
             return set;
 
         LogApplied(plan, connection, logger);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -190,9 +211,9 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
     /// <param name="commandText">The SQL that was running when it was raised.</param>
     /// <returns>The messages for the failure; the one naming the context is first.</returns>
     public static IReadOnlyList<IGenericMessage> ContextFailureMessages(
-        ILogger logger, SqlException exception, string commandText)
+        ILogger<MsSqlSessionContextBase> logger, SqlException exception, string commandText)
     {
-        var messages = new List<IGenericMessage> { MsSqlConnectionLogger.TenantContextSetFailed(logger, exception.Message) };
+        var messages = new List<IGenericMessage> { MsSqlConnectionLogger<MsSqlSessionContextBase>.TenantContextSetFailed(logger, exception.Message) };
         messages.AddRange(SqlErrorHandlers.FailureMessages(logger, exception, commandText));
         return messages;
     }
@@ -247,18 +268,27 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
     /// <param name="connection">The open connection to run the batch on.</param>
     /// <param name="sql">The batch text.</param>
     /// <param name="parameters">The parameters the batch text references.</param>
+    /// <param name="timeoutSeconds">The longest the batch may run, in whole seconds of at least one (FDW-4904).</param>
     /// <param name="logger">The logger of the connection performing the open.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
-    protected static async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected static async Task<Result> Execute(
         SqlConnection connection,
         string sql,
         IReadOnlyList<SqlParameter> parameters,
-        ILogger logger,
+        int timeoutSeconds,
+        ILogger<MsSqlSessionContextBase> logger,
         CancellationToken cancellationToken = default)
     {
+        // Its own short bound and not the connection's command timeout (FDW-4904): an ETL connection may state an hour, and a session context
+        // batch that cannot land must not hold the connection that long. Zero would mean "no timeout", so it is refused, naming it.
+        if (timeoutSeconds < 1)
+            return Failure.From(MsSqlConnectionLogger<MsSqlSessionContextBase>.SessionContextTimeoutNotPositive(logger, timeoutSeconds));
+
         try
         {
-            var cmd = new SqlCommand(sql, connection) { CommandTimeout = 5 };
+            var cmd = new SqlCommand(sql, connection) { CommandTimeout = timeoutSeconds };
             await using (cmd.ConfigureAwait(false))
             {
                 for (var i = 0; i < parameters.Count; i++)
@@ -269,11 +299,11 @@ public abstract class MsSqlSessionContextBase : TypeOptionBase<ISessionContext>,
                 await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (SqlException ex)
         {
-            return GenericResult.Failure(ContextFailureMessages(logger, ex, sql));
+            return Failure.From(ContextFailureMessages(logger, ex, sql));
         }
     }
 }

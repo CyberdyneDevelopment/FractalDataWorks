@@ -40,10 +40,17 @@ public sealed class HttpHealthMonitorProvider
     /// Initializes a new instance of the <see cref="HttpHealthMonitorProvider"/> class.
     /// </summary>
     /// <param name="factory">Builds the service.</param>
-    public HttpHealthMonitorProvider(IHttpHealthMonitorFactory factory) => _factory = factory;
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
+    public HttpHealthMonitorProvider(IHttpHealthMonitorFactory factory, ILogger<HttpHealthMonitorProvider>? logger = null)
+        : base(logger)
+    {
+        _factory = factory;
+    }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IHealthMonitorService>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IHealthMonitorService>> Create(
         IHealthMonitorImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

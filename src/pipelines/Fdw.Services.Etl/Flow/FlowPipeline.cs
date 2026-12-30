@@ -22,7 +22,6 @@ public sealed class FlowPipeline : IFlowStep
     public FlowPipeline(string name, IReadOnlyList<IFlowStep> steps)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(steps);
         if (steps.Count == 0)
         {
             throw new ArgumentException("A pipeline has at least one step.", nameof(steps));
@@ -36,7 +35,9 @@ public sealed class FlowPipeline : IFlowStep
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         var ran = await FlowSequence.Run(_steps, context, cancellationToken).ConfigureAwait(false);
         if (ran.IsFailure)
@@ -49,7 +50,7 @@ public sealed class FlowPipeline : IFlowStep
 
     // Why the hooks' own results are not returned: the run's failure is the answer. A hook that could not do its work (a notification
     // that could not be sent) has logged that itself.
-    private async Task FireFailureHooks(FlowStepContext context, IGenericResult failure, CancellationToken cancellationToken)
+    private async Task FireFailureHooks(FlowStepContext context, Result failure, CancellationToken cancellationToken)
     {
         foreach (var hook in _steps.OfType<IFlowFailureHook>())
         {

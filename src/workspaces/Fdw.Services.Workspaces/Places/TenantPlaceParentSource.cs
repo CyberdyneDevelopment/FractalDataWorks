@@ -23,7 +23,7 @@ public sealed class TenantPlaceParentSource : IPlaceParentSource
     /// <param name="logger">The logger.</param>
     public TenantPlaceParentSource(ITenantProvider tenants, ILogger<TenantPlaceParentSource>? logger)
     {
-        _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
+        _tenants = tenants;
         _logger = logger ?? NullLogger<TenantPlaceParentSource>.Instance;
     }
 
@@ -31,14 +31,16 @@ public sealed class TenantPlaceParentSource : IPlaceParentSource
     public string Kind => PlaceKinds.Tenant;
 
     /// <inheritdoc />
-    public async Task<IGenericResult<PlaceRef?>> Above(Guid placeId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PlaceRef?>> Above(Guid placeId, CancellationToken cancellationToken = default)
     {
-        var tenant = await _tenants.GetTenant(placeId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<PlaceRef?>();
+        var tenant = await _tenants.Get(placeId, cancellationToken).ConfigureAwait(false);
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<PlaceRef?>();
 
-        return tenant.Value is null
-            ? GenericResult<PlaceRef?>.Failure(PlaceAncestryLog.TenantNotFound(_logger, placeId.ToString("D")))
-            : GenericResult<PlaceRef?>.Success(null);
+        return tenantValue is null
+            ? Failure.From(PlaceAncestryLog<TenantPlaceParentSource>.TenantNotFound(_logger, placeId.ToString("D")))
+            : Result<PlaceRef?>.NoValue();
     }
 }

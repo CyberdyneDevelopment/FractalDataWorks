@@ -39,6 +39,15 @@ public class GetMeResponse
     public Guid? TenantId { get; set; }
 
     /// <summary>
+    /// Gets or sets the tenant the caller's credential says it serves (FDW-8366), or null when it carries no audience.
+    /// </summary>
+    /// <remarks>
+    /// Read from the credential's <c>audience</c> claim and never from the stored user, so it says what this key or session carries: an API
+    /// key is opaque, and nothing else tells its holder.
+    /// </remarks>
+    public Guid? AudienceTenantId { get; set; }
+
+    /// <summary>
     /// Gets or sets the tenant IDs the user has access to.
     /// </summary>
     public IList<Guid> AvailableTenants { get; set; } = [];

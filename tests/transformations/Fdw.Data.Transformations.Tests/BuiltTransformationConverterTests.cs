@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Transformations.Configuration;
@@ -30,12 +31,12 @@ public sealed class BuiltTransformationConverterTests
             .Result("energy", Divide(Field("quantity"), Ref("hours")), emit: false)
             .Result("amount", When(NotEqual(Field("share"), 0), Multiply(Ref("energy"), Field("price"), Field("share")), 0))
             .Result("total", Add(Ref("amount"), Field("fee")))
-            .Build(Limits)
-            .Value!;
+            .Build(Limits, NullLogger.Instance)
+            .ShouldHaveSucceeded()!;
 
     private static BuiltTransformationConfiguration Stored() => BuiltTransformationConverter.ToConfiguration("Settlement", Settlement(), Inputs);
 
-    private static string RefusalCode(IGenericResult<CalculationArrayDefinition> result) =>
+    private static string RefusalCode(Result<CalculationArrayDefinition> result) =>
         result.IsFailure ? result.Code?.Name ?? string.Empty : "Success";
 
     [Fact]
@@ -44,16 +45,16 @@ public sealed class BuiltTransformationConverterTests
     {
         var original = Settlement();
 
-        var read = BuiltTransformationConverter.ToArray(Stored(), Limits);
+        var read = BuiltTransformationConverter.ToArray(Stored(), Limits, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Name.ShouldBe("Settlement");
-        read.Value.Results.Count.ShouldBe(original.Results.Count);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Name.ShouldBe("Settlement");
+        readValue.Results.Count.ShouldBe(original.Results.Count);
         for (var index = 0; index < original.Results.Count; index++)
         {
-            read.Value.Results[index].Name.ShouldBe(original.Results[index].Name);
-            read.Value.Results[index].Emit.ShouldBe(original.Results[index].Emit);
-            CalculationTreeJson.Write(read.Value.Results[index].Expression).ShouldBe(CalculationTreeJson.Write(original.Results[index].Expression));
+            readValue.Results[index].Name.ShouldBe(original.Results[index].Name);
+            readValue.Results[index].Emit.ShouldBe(original.Results[index].Emit);
+            CalculationTreeJson.Write(readValue.Results[index].Expression).ShouldBe(CalculationTreeJson.Write(original.Results[index].Expression));
         }
     }
 
@@ -108,7 +109,7 @@ public sealed class BuiltTransformationConverterTests
             stored.Nodes.Remove(row);
         }
 
-        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits)).ShouldBe("StoredFormulaInvalid");
+        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits, NullLogger.Instance)).ShouldBe("StoredFormulaInvalid");
     }
 
     [Fact]
@@ -119,7 +120,7 @@ public sealed class BuiltTransformationConverterTests
         var rows = stored.Nodes.Where(candidate => candidate.OutputName == "hours").OrderBy(candidate => candidate.NodeNumber).ToList();
         rows[2].NodeNumber = rows[1].NodeNumber;
 
-        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits)).ShouldBe("StoredFormulaInvalid");
+        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits, NullLogger.Instance)).ShouldBe("StoredFormulaInvalid");
     }
 
     [Fact]
@@ -130,7 +131,7 @@ public sealed class BuiltTransformationConverterTests
         var rows = stored.Nodes.Where(candidate => candidate.OutputName == "hours").OrderBy(candidate => candidate.NodeNumber).ToList();
         rows[2].ParentNodeNumber = null;
 
-        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits)).ShouldBe("StoredFormulaInvalid");
+        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits, NullLogger.Instance)).ShouldBe("StoredFormulaInvalid");
     }
 
     [Fact]
@@ -141,7 +142,7 @@ public sealed class BuiltTransformationConverterTests
         var rows = stored.Nodes.Where(candidate => candidate.OutputName == "hours").OrderBy(candidate => candidate.NodeNumber).ToList();
         rows[2].ParentNodeNumber = 99;
 
-        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits)).ShouldBe("StoredFormulaInvalid");
+        RefusalCode(BuiltTransformationConverter.ToArray(stored, Limits, NullLogger.Instance)).ShouldBe("StoredFormulaInvalid");
     }
 
     [Fact]
@@ -150,6 +151,6 @@ public sealed class BuiltTransformationConverterTests
     {
         var shallow = new CalculationLimits(200, 5000, 1);
 
-        RefusalCode(BuiltTransformationConverter.ToArray(Stored(), shallow)).ShouldBe("StoredFormulaInvalid");
+        RefusalCode(BuiltTransformationConverter.ToArray(Stored(), shallow, NullLogger.Instance)).ShouldBe("StoredFormulaInvalid");
     }
 }

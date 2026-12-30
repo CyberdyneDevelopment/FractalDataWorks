@@ -8,6 +8,8 @@ namespace Fdw.Commands.Data.Abstractions;
 /// <summary>
 /// Handles compensation (rollback) when a composite command fails.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICompensationHandler
 {
     /// <summary>
@@ -27,5 +29,5 @@ public interface ICompensationHandler
     /// <param name="failedCommandIndex">Index of the command that failed.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result of the compensation attempt.</returns>
-    Task<IGenericResult> Compensate(int failedCommandIndex, CancellationToken cancellationToken = default);
+    Task<Result> Compensate(int failedCommandIndex, CancellationToken cancellationToken = default);
 }

@@ -35,7 +35,9 @@ public interface IConfigurationGatewayProvider
     /// <summary>Gets the gateway onto <paramref name="connectionName"/>.</summary>
     /// <param name="connectionName">The configuration connection, e.g. <c>PlatformConfiguration</c>.</param>
     /// <returns>The gateway, or a failure naming the connections that are registered.</returns>
-    IGenericResult<IConfigurationGateway> Get(string connectionName);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Result<IConfigurationGateway> Get(string connectionName);
 
     /// <summary>Adds <paramref name="gateway"/> under the connection it reports.</summary>
     /// <param name="gateway">The gateway to add.</param>
@@ -45,5 +47,9 @@ public interface IConfigurationGatewayProvider
     /// supplied alongside, so the name a gateway is filed under and the connection it actually opened
     /// can never disagree.
     /// </remarks>
-    IGenericResult Register(IConfigurationGateway gateway);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Register(IConfigurationGateway gateway);
 }

@@ -4,12 +4,15 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Claims.Abstractions;
 using Fdw.Operations.Abstractions.Audit;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Multitenancy.Endpoints.Logging;
+using Fdw.Services.Multitenancy.Logging;
 using Fdw.Services.Users.Services;
 using Microsoft.Extensions.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Results;
+using Fdw.Services.Organizations.Logging;
 
 namespace Fdw.Services.Multitenancy.Endpoints;
 
@@ -20,18 +23,18 @@ namespace Fdw.Services.Multitenancy.Endpoints;
 /// </summary>
 public abstract class CreateOrganizationEndpointBase : Endpoint<CreateOrganizationRequest, OrganizationSummaryResponse>
 {
-    private readonly IOrganizationFounding _founding;
-    private readonly IOrganizationProvider _organizations;
+    private readonly IOrganizationWriter _writer;
+    private readonly IOrganizationConfigurationProvider _organizations;
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<CreateOrganizationEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="CreateOrganizationEndpointBase"/> class.</summary>
-    protected CreateOrganizationEndpointBase(ILogger logger, IOrganizationFounding founding, IOrganizationProvider organizations, IAdministrativeAudit audit)
+    protected CreateOrganizationEndpointBase(ILogger<CreateOrganizationEndpointBase> logger, IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
-        _founding = founding;
+        _writer = writer;
         _organizations = organizations;
         _audit = audit;
     }
@@ -51,38 +54,44 @@ public abstract class CreateOrganizationEndpointBase : Endpoint<CreateOrganizati
     {
         if (!Guid.TryParse(User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value, out var tenantId))
         {
-            OrganizationAdminEndpointLog.CallerActsInNoTenant(EndpointLogger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OrganizationAdminEndpointLog.CreateOrganizationForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            OrganizationAdminEndpointLog<CreateOrganizationEndpointBase>.CallerActsInNoTenant(EndpointLogger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OrganizationAdminEndpointLog<CreateOrganizationEndpointBase>.CreateOrganizationForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var founded = await _founding.Found(new NewOrganization(tenantId, req.Name, req.Slug), req.CopyRolesFrom, req.FirstAdministrator, req.AdministratorRole, ct)
-            .ConfigureAwait(false);
-        if (founded.IsFailure)
+        var request = new NewOrganization(tenantId, req.Name, req.Slug, new NewOrganizationWorkspace(req.FirstAdministrator, req.DefaultWorkspaceTemplate))
         {
-            await Send.ResultAsync(TenantProblem.Of(founded, HttpContext)).ConfigureAwait(false);
+            Administrator = new NewOrganizationAdministrator(req.FirstAdministrator, req.AdministratorRole, req.CopyRolesFrom),
+        };
+        if (!string.IsNullOrWhiteSpace(req.Implementation))
+            request = request with { Type = req.Implementation };
+        var created = await _writer.Create(request, ct).ConfigureAwait(false);
+        if (!created.HasSucceeded(out var createdValue))
+        {
+            await Send.ResultAsync(TenantProblem.Of(created.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var organizationId = founded.Value;
+        var organizationId = createdValue;
         var audited = await OrganizationChangeAudit.Record(_audit, "OrganizationMade", organizationId, null,
-            $"Slug='{req.Slug}'; Name='{req.Name}'; FirstAdministrator='{req.FirstAdministrator}'; Role='{req.AdministratorRole}'; RolesFrom='{req.CopyRolesFrom}'", ct)
+            $"Slug='{req.Slug}'; Name='{req.Name}'; FirstAdministrator='{req.FirstAdministrator}'; Role='{req.AdministratorRole}'; RolesFrom='{req.CopyRolesFrom}'; DefaultWorkspace='{req.DefaultWorkspaceTemplate}'")
             .ConfigureAwait(false);
-        if (audited.IsFailure)
+        if (!audited.IsSuccess)
         {
-            OrganizationAdminEndpointLog.ChangeNotAudited(EndpointLogger, organizationId, audited.CurrentMessage);
+            OrganizationAdminEndpointLog<CreateOrganizationEndpointBase>.ChangeNotAudited(EndpointLogger, organizationId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OrganizationAdminEndpointLog.OrganizationMade(EndpointLogger, organizationId, tenantId);
-        var made = await _organizations.Get(organizationId, ct).ConfigureAwait(false);
-        if (made.IsFailure || made.Value is null)
+        OrganizationAdminEndpointLog<CreateOrganizationEndpointBase>.OrganizationMade(EndpointLogger, organizationId, tenantId);
+        var made = (await _organizations.Get(organizationId, ct).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(OrganizationLookupLog<CreateOrganizationEndpointBase>.OrganizationNotFound(EndpointLogger, organizationId)));
+        if (!made.HasSucceeded(out var madeValue) || madeValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(made, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(made.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.ResponseAsync(OrganizationMap.Of(made.Value), 201, ct).ConfigureAwait(false);
+        await Send.ResponseAsync(OrganizationMap.Of(madeValue), 201, ct).ConfigureAwait(false);
     }
 }

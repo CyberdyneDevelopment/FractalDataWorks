@@ -31,55 +31,58 @@ public static class RunTrackingReader
     /// <param name="runId">The run's execution record.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>What the run did, or the failure when the run is not found or its records cannot be read.</returns>
-    public static async Task<IGenericResult<RunTracking>> Read(IExecutionTracker tracker, Guid runId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<RunTracking>> Read(IExecutionTracker tracker, Guid runId, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(tracker);
         var run = await tracker.GetItem(runId, cancellationToken).ConfigureAwait(false);
-        if (run.IsFailure || run.Value is null)
+        if (!run.HasSucceeded(out var runValue) || runValue is null)
         {
-            return run.ToNewResult<RunTracking>();
+            return run.PassUp<RunTracking>();
         }
 
         var items = await StageItems(tracker, runId, cancellationToken).ConfigureAwait(false);
-        if (items.IsFailure || items.Value is null)
+        if (!items.HasSucceeded(out var itemsValue) || itemsValue is null)
         {
-            return items.ToNewResult<RunTracking>();
+            return items.PassUp<RunTracking>();
         }
 
         var stages = new List<StageTracking>();
-        foreach (var item in items.Value.OrderBy(candidate => candidate.CreatedAt))
+        foreach (var item in itemsValue.OrderBy(candidate => candidate.CreatedAt))
         {
             var events = await tracker.GetEvents(item.Id, cancellationToken).ConfigureAwait(false);
-            if (events.IsFailure || events.Value is null)
+            if (!events.HasSucceeded(out var eventsValue) || eventsValue is null)
             {
-                return events.ToNewResult<RunTracking>();
+                return events.PassUp<RunTracking>();
             }
 
-            if (StageOf(item, events.Value) is { } stage)
+            if (StageOf(item, eventsValue) is { } stage)
             {
                 stages.Add(stage);
             }
         }
 
-        return GenericResult<RunTracking>.Success(RunOf(run.Value, stages));
+        return Result<RunTracking>.Succeeded(RunOf(runValue, stages));
     }
 
     // Every stage-type record under the run, at any depth, a page at a time.
-    private static async Task<IGenericResult<List<IExecutionItem>>> StageItems(IExecutionTracker tracker, Guid runId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<List<IExecutionItem>>> StageItems(IExecutionTracker tracker, Guid runId, CancellationToken cancellationToken)
     {
         var found = new List<IExecutionItem>();
         for (var page = 1; ; page++)
         {
             var listed = await tracker.ListExecutions(page, PageSize, ExecutionItemTypes.Stage, null, null, runId, cancellationToken).ConfigureAwait(false);
-            if (listed.IsFailure || listed.Value is null)
+            if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
             {
-                return listed.ToNewResult<List<IExecutionItem>>();
+                return listed.PassUp<List<IExecutionItem>>();
             }
 
-            found.AddRange(listed.Value.Items.Where(item => item.Id != runId));
-            if (!listed.Value.HasNext)
+            found.AddRange(listedValue.Items.Where(item => item.Id != runId));
+            if (!listedValue.HasNext)
             {
-                return GenericResult<List<IExecutionItem>>.Success(found);
+                return Result<List<IExecutionItem>>.Succeeded(found);
             }
         }
     }
@@ -145,20 +148,10 @@ public static class RunTrackingReader
     // The figures a destination's events state, as one.
     private readonly record struct Committed(long? Rows, bool? Emptied, bool? RepeatsToSameResult);
 
-    private static long? Greater(long? left, long? right) => (left, right) switch
-    {
-        ({ } l, { } r) => Math.Max(l, r),
-        ({ } l, null) => l,
-        _ => right,
-    };
+    private static long? Greater(long? left, long? right) => new[] { left, right }.Max();
 
     // True when either says true, false when one says false and none true, null when neither says anything.
-    private static bool? Either(bool? left, bool? right) => (left, right) switch
-    {
-        (true, _) or (_, true) => true,
-        (false, _) or (_, false) => false,
-        _ => null,
-    };
+    private static bool? Either(bool? left, bool? right) => new[] { left, right }.Max();
 
     private static ComponentTracking ComponentOf(IReadOnlyDictionary<string, object?>? data, IReadOnlyDictionary<string, Committed> committed)
     {

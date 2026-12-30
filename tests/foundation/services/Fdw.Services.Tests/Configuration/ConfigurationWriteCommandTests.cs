@@ -4,10 +4,12 @@ using System.Linq;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Logging;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -63,7 +65,8 @@ public sealed class ConfigurationWriteCommandTests
     }
 
     // A container of Id, OwnerId, Name, a nullable Value, a NOT NULL Note, and the three versioning columns the database provides.
-    private static IDataContainer Container(IReadOnlyList<ReferencingKeyBinding>? referencing = null, bool logicalKey = true)
+    private static IDataContainer Container(
+        IReadOnlyList<ReferencingKeyBinding>? referencing = null, bool logicalKey = true, IReadOnlyList<IContainerKey>? keys = null)
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(new[]
@@ -75,8 +78,8 @@ public sealed class ConfigurationWriteCommandTests
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns("Setting");
         container.Setup(c => c.Schema).Returns(schema.Object);
-        container.Setup(c => c.Keys).Returns(logicalKey ? new List<IContainerKey> { Key("PK_Setting_Logical", "Logical", "Id") } : new List<IContainerKey>());
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing ?? []));
+        container.Setup(c => c.Keys).Returns(keys ?? (logicalKey ? new List<IContainerKey> { Key("PK_Setting_Logical", "Logical", "Id") } : new List<IContainerKey>()));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing ?? []));
         return container.Object;
     }
 
@@ -95,16 +98,15 @@ public sealed class ConfigurationWriteCommandTests
     private static ConfigurationSaveCommand<SettingRow> Save(bool replaces, IReadOnlyDictionary<string, object?>? fieldValues = null, Guid? id = null)
         => new(new SettingRow { Id = id ?? RowId, Name = "alpha", Value = "one" }, fieldValues ?? new Dictionary<string, object?>(), replaces);
 
-    private static IReadOnlyList<(string Field, object? Value)> Conditions(IFilterExpression? filter)
+    private static List<(string Field, object? Value)> Conditions(IFilterExpression? filter)
         => filter!.Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().Select(c => (c.PropertyName, c.Value)).ToList();
 
-    private static IReadOnlyList<ExpandedCommand> Steps(IGenericResult<IReadOnlyList<ExpandedCommand>> expansion)
+    private static IReadOnlyList<ExpandedCommand> Steps(Result<IReadOnlyList<ExpandedCommand>> expansion)
     {
-        expansion.IsSuccess.ShouldBeTrue(expansion.CurrentMessage);
-        return expansion.Value!;
+        return expansion.ShouldHaveSucceeded()!;
     }
 
-    private static IReadOnlyDictionary<string, object?> Row(string field, object value) => new Dictionary<string, object?> { [field] = value };
+    private static Dictionary<string, object?> Row(string field, object value) => new Dictionary<string, object?> { [field] = value };
 
     // ── Save ─────────────────────────────────────────────────────────────────
 
@@ -126,7 +128,7 @@ public sealed class ConfigurationWriteCommandTests
         close.SoftDelete.ShouldNotBeNull().DeletedFlagColumn.ShouldBe("IsCurrent");
         close.SoftDelete.FlagValue.ShouldBeFalse();
         close.SoftDelete.DeletedAtColumn.ShouldBe("ModifyDate");
-        ReferenceEquals(close.SoftDelete.Mode, SoftDeleteModes.FilterMatches).ShouldBeTrue();
+        ReferenceEquals(close.SoftDelete.Mode, SoftDeleteModes.KeyMatches).ShouldBeTrue();
         Conditions(close.Filter).ShouldBe([("Id", (object)RowId), ("IsCurrent", true)]);
 
         steps[2].Command.ShouldBeOfType<InsertCommand<Dictionary<string, object?>>>();
@@ -338,6 +340,126 @@ public sealed class ConfigurationWriteCommandTests
         Conditions(steps[1].Command.ShouldBeOfType<DeleteCommand>().Filter).ShouldBe([("Id", (object)RowId), ("IsCurrent", true)]);
     }
 
+    // FDW-9173: what observes the removal of a child needs the child's durable Id, which a container its children reference by another field
+    // (the physical RowId) never answered, so the retire answers the Logical key beside what children need, whatever the connection.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireAnswersTheLogicalKeyBesideTheFieldItsChildrenReference()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: true).Expand(Container(ReferencedBy("Name"))));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["Name", "Id"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireNothingReferencesAnswersTheLogicalKeyBesideTheMatchField()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: false).Expand(Container()));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["OwnerId", "Id"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireAnswersTheLogicalKeyOnceWhenTheMatchIsTheLogicalKey()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("Id", RowId), markDeleted: true).Expand(Container(ReferencedBy("Id"))));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["Id"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireOfAContainerThatDeclaresNoLogicalKeyAnswersWhatItDid()
+    {
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: true).Expand(Container(logicalKey: false)));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["OwnerId"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AKeyThatReferencesAnotherContainerIsNotTheLogicalKeyTheRetireAnswers()
+    {
+        var reference = new Mock<IContainerKey>();
+        reference.Setup(k => k.KeyName).Returns("FK_Setting_Owner");
+        reference.Setup(k => k.KeyType).Returns((KeyTypeBase)KeyTypes.ByName("Logical"));
+        reference.Setup(k => k.ReferencedContainer).Returns(new Mock<IDataContainer>().Object);
+        reference.Setup(k => k.KeyFields).Returns(new List<IContainerKeyField> { new Mock<IContainerKeyField>().Object });
+
+        var steps = Steps(new ConfigurationRetireCommand(Row("OwnerId", OwnerId), markDeleted: true).Expand(Container(keys: [reference.Object])));
+
+        steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Projection.ShouldNotBeNull().PropertyNames.ShouldBe(["OwnerId"]);
+    }
+
+    // FDW-8366: the version is compared in the write itself, so only one of two units that read the same version can retire it.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireOfAnExpectedVersionReadsAndClosesThatVersionOnly()
+    {
+        var steps = Steps(Expecting(Row("OwnerId", 41)).Expand(Container()));
+
+        Conditions(steps[0].Command.ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>().Filter)
+            .ShouldBe([("Id", (object)RowId), ("OwnerId", 41), ("IsCurrent", true)]);
+        Conditions(steps[1].Command.ShouldBeOfType<DeleteCommand>().Filter)
+            .ShouldBe([("Id", (object)RowId), ("OwnerId", 41), ("IsCurrent", true)]);
+    }
+
+    // The read found the version and the write closed nothing: another unit replaced it in between.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireThatClosesNothingFailsWhenItExpectedAVersionEvenThoughTheReadFoundIt()
+    {
+        var result = Expecting(Row("OwnerId", 41)).Assemble([new ExpansionAnswer(0, [Row("OwnerId", 41)]), new ExpansionAnswer(0)]);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Code != null && message.Code.EndsWith("-42023", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireThatClosesTheVersionItExpectedSucceeds()
+        => Expecting(Row("OwnerId", 41)).Assemble([new ExpansionAnswer(0, [Row("OwnerId", 41)]), new ExpansionAnswer(1)])
+            .IsSuccess.ShouldBeTrue();
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ARetireThatStatesNoVersionAndClosesNothingStillSucceeds()
+        => new ConfigurationRetireCommand(Row("Id", RowId), markDeleted: false)
+            .Assemble([new ExpansionAnswer(0, []), new ExpansionAnswer(0)]).IsSuccess.ShouldBeTrue();
+
+    // Never an unchecked write: a version that cannot be compared is refused before any step runs.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void AnExpectedVersionThatCannotBeComparedIsRefused()
+    {
+        Refusal(new Dictionary<string, object?>()).ShouldBe(ConfigurationWriteLog<ConfigurationWriteCommandTests>.NothingToMatch(NullLogger<ConfigurationWriteCommandTests>.Instance, "Setting").Code);
+        Refusal(Row("NotAField", 41)).ShouldBe(ConfigurationWriteLog<ConfigurationWriteCommandTests>.MatchFieldNotDeclared(NullLogger<ConfigurationWriteCommandTests>.Instance, "Setting", "NotAField").Code);
+        Refusal(new Dictionary<string, object?> { ["OwnerId"] = null })
+            .ShouldBe(ConfigurationWriteLog<ConfigurationWriteCommandTests>.MatchValueMissing(NullLogger<ConfigurationWriteCommandTests>.Instance, "ConfigurationRetire", "Setting", "OwnerId").Code);
+    }
+
+    private static string? Refusal(IReadOnlyDictionary<string, object?> version)
+    {
+        var expansion = Expecting(version).Expand(Container());
+        expansion.IsFailure.ShouldBeTrue();
+        return expansion.Messages.ShouldHaveSingleItem().Code;
+    }
+
+    private static ConfigurationRetireCommand Expecting(IReadOnlyDictionary<string, object?> version)
+        => new(Row("Id", RowId), markDeleted: false) { ExpectedVersion = version };
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
@@ -411,9 +533,9 @@ public sealed class ConfigurationWriteCommandTests
             new ExpansionAnswer(0, [Row("Id", 2)]),
         ]);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Retired.ShouldHaveSingleItem()["Id"].ShouldBe(1);
-        result.Value.Written.ShouldNotBeNull()["Id"].ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Retired.ShouldHaveSingleItem()["Id"].ShouldBe(1);
+        resultValue.Written.ShouldNotBeNull()["Id"].ShouldBe(2);
     }
 
     [Fact]
@@ -423,8 +545,8 @@ public sealed class ConfigurationWriteCommandTests
     {
         var result = Save(replaces: false).Assemble([new ExpansionAnswer(0, [Row("Id", 2)])]);
 
-        result.Value!.Retired.ShouldBeEmpty();
-        result.Value.Written.ShouldNotBeNull()["Id"].ShouldBe(2);
+        result.ShouldHaveSucceeded()!.Retired.ShouldBeEmpty();
+        result.ShouldHaveSucceeded().Written.ShouldNotBeNull()["Id"].ShouldBe(2);
     }
 
     [Fact]
@@ -434,8 +556,8 @@ public sealed class ConfigurationWriteCommandTests
     {
         var result = Save(replaces: false).Assemble([new ExpansionAnswer(1)]);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Written.ShouldNotBeNull().ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Written.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]
@@ -461,9 +583,9 @@ public sealed class ConfigurationWriteCommandTests
     {
         var result = new ConfigurationRetireCommand(Row("Id", RowId), markDeleted: true).Assemble([new ExpansionAnswer(0, [Row("Id", 1), Row("Id", 3)]), new ExpansionAnswer(2)]);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Retired.Count.ShouldBe(2);
-        result.Value.Written.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Retired.Count.ShouldBe(2);
+        resultValue.Written.ShouldBeNull();
     }
 
     [Fact]

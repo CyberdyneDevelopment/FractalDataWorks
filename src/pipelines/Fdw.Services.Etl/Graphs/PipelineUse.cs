@@ -17,17 +17,20 @@ public sealed record PipelineUse(string Relation, string Kind, string Name, IRea
     /// <summary>Gets the file a destination of the File kind writes in place of the declared container's (FDW-3193); none for every other use.</summary>
     public string? PhysicalName { get; init; }
 
+    /// <summary>Gets a value indicating whether a maintenance step works on it (FDW-10373), which may be in a store the host declares.</summary>
+    public bool Maintains { get; init; }
+
     /// <summary>Whether this is the same use as another: the same relation on the same thing, compared without regard to case.</summary>
     /// <param name="other">The other use.</param>
-    /// <returns><see langword="true"/> when both name the same relation, kind, name and parents.</returns>
+    /// <returns><see langword="true"/> when both have the same relation, kind, name and parents, and both or neither are maintenance.</returns>
     public bool Matches(PipelineUse other)
     {
-        ArgumentNullException.ThrowIfNull(other);
         return string.Equals(Relation, other.Relation, StringComparison.Ordinal)
             && string.Equals(Kind, other.Kind, StringComparison.Ordinal)
             && string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase)
             && string.Equals(PhysicalPath ?? string.Empty, other.PhysicalPath ?? string.Empty, StringComparison.OrdinalIgnoreCase)
             && string.Equals(PhysicalName ?? string.Empty, other.PhysicalName ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+            && Maintains == other.Maintains
             && Parents.Count == other.Parents.Count
             && Parents.Zip(other.Parents, (a, b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase)).All(same => same);
     }

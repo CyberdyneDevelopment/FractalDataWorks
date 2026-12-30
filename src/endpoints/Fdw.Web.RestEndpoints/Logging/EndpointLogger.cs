@@ -8,8 +8,9 @@ namespace Fdw.Web.RestEndpoints.Logging;
 /// <summary>
 /// Static logger class for generic REST endpoint operations.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("RESTENDPOINTS")]
-public static partial class EndpointLogger
+public static partial class EndpointLogger<T>
 {
     /// <summary>
     /// Logs when an error occurs in an endpoint.
@@ -23,7 +24,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Error in endpoint {endpointType}")]
     public static partial IGenericMessage EndpointError(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string endpointType);
 
@@ -39,7 +40,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Warning,
         Message = "Invalid operation in command {commandType}")]
     public static partial IGenericMessage InvalidOperation(
-        ILogger logger,
+        ILogger<T> logger,
         InvalidOperationException exception,
         string commandType);
 
@@ -55,7 +56,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Warning,
         Message = "Invalid argument in command {commandType}")]
     public static partial IGenericMessage InvalidArgument(
-        ILogger logger,
+        ILogger<T> logger,
         ArgumentException exception,
         string commandType);
 
@@ -71,7 +72,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Debug,
         Message = "Executing endpoint {endpointType} with request {requestType}")]
     public static partial IGenericMessage ExecutingEndpoint(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType,
         string requestType);
 
@@ -87,7 +88,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Information,
         Message = "Endpoint {endpointType} executed successfully in {duration}ms")]
     public static partial IGenericMessage EndpointExecuted(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType,
         double duration);
 
@@ -99,11 +100,11 @@ public static partial class EndpointLogger
     /// <param name="reason">The reason for authorization failure.</param>
     /// <returns>A generic message containing the warning information.</returns>
     [MessageLogging(
-        EventId = 51000,
+        EventId = 109001,
         Level = LogLevel.Warning,
         Message = "Authorization failed for endpoint {endpointType}: {reason}")]
     public static partial IGenericMessage AuthorizationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType,
         string reason);
 
@@ -118,7 +119,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Debug,
         Message = "Authorization succeeded for endpoint {endpointType}")]
     public static partial IGenericMessage AuthorizationSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType);
 
     /// <summary>
@@ -133,7 +134,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Warning,
         Message = "Command validation failed for {commandType}: {validationErrors}")]
     public static partial IGenericMessage CommandValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string validationErrors);
 
@@ -148,7 +149,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Debug,
         Message = "Executing command {commandType}")]
     public static partial IGenericMessage ExecutingCommand(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>
@@ -163,7 +164,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Information,
         Message = "Command {commandType} executed successfully in {duration}ms")]
     public static partial IGenericMessage CommandExecuted(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         double duration);
 
@@ -178,7 +179,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Command {commandType} execution failed")]
     public static partial IGenericMessage CommandExecutionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType);
 
     /// <summary>
@@ -193,7 +194,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "{resourceType} '{resourceName}' not found")]
     public static partial IGenericMessage ResourceNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceType,
         string resourceName);
 
@@ -205,7 +206,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Dispatch failed for trigger '{resourceName}'")]
     public static partial IGenericMessage DispatchFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName);
 
     /// <summary>
@@ -221,7 +222,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Trace,
         Message = "Paginated list request on {endpointType}: skip={skip}, take={take}")]
     public static partial IGenericMessage PaginatedListRequest(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType,
         int skip,
         int take);
@@ -239,7 +240,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Trace,
         Message = "Paginated list response from {endpointType}: returned={itemCount}, total={totalCount}")]
     public static partial IGenericMessage PaginatedListResponse(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType,
         int itemCount,
         int totalCount);
@@ -255,7 +256,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Paginated list refused: setting '{settingName}' is missing or not a positive number; declare it as a server setting")]
     public static partial IGenericMessage PaginationSettingMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string settingName);
 
     /// <summary>
@@ -269,7 +270,22 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Paginated list refused: '{serviceName}' is not registered, so the paging settings cannot be read")]
     public static partial IGenericMessage PaginationSettingsUnavailable(
-        ILogger logger,
+        ILogger<T> logger,
+        string serviceName);
+
+    /// <summary>
+    /// Logs that a list request states identifiers and no configuration gateway provider is registered, so the most keys one statement carries,
+    /// which is the most identifiers one call may state, cannot be read (FDW-7106).
+    /// </summary>
+    /// <param name="logger">The logger instance to write to.</param>
+    /// <param name="serviceName">The service that is not registered.</param>
+    /// <returns>A generic message containing the error information.</returns>
+    [MessageLogging(
+        EventId = 61005,
+        Level = LogLevel.Error,
+        Message = "List search refused: '{serviceName}' is not registered, so the most identifiers one call may state cannot be read")]
+    public static partial IGenericMessage ListSearchKeyLimitUnavailable(
+        ILogger<T> logger,
         string serviceName);
 
     /// <summary>
@@ -285,7 +301,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Warning,
         Message = "Paginated list refused: '{parameter}={value}' is invalid; it must be {rule}")]
     public static partial IGenericMessage PaginationValueInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string parameter,
         string value,
         string rule);
@@ -302,7 +318,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Trace,
         Message = "Paginated list take {requestedTake} capped to the configured maximum {maxTake}")]
     public static partial IGenericMessage PaginationTakeCapped(
-        ILogger logger,
+        ILogger<T> logger,
         int requestedTake,
         int maxTake);
 
@@ -321,7 +337,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Paginated request from an API key refused: setting '{settingName}' is missing, not a whole number or negative; declare it as a server setting (0 means no limit)")]
     public static partial IGenericMessage ApiKeyPaginationSettingInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string settingName);
 
     /// <summary>
@@ -336,7 +352,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Trace,
         Message = "Paging for an API-key caller resolved from the ApiKey settings: default={defaultTake}, max={maxTake} (0 means no limit)")]
     public static partial IGenericMessage ApiKeyPaginationLimits(
-        ILogger logger,
+        ILogger<T> logger,
         int defaultTake,
         int maxTake);
 
@@ -351,7 +367,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Trace,
         Message = "API-key caller named no take and no limit applies: every row from {skip} on is returned")]
     public static partial IGenericMessage ApiKeyPaginationUnlimited(
-        ILogger logger,
+        ILogger<T> logger,
         int skip);
 
     /// <summary>
@@ -366,7 +382,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Trace,
         Message = "Data set '{dataSetName}' is streamed whole, {batchSize} rows to a batch")]
     public static partial IGenericMessage DataQueryStreamOpened(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int batchSize);
 
@@ -382,7 +398,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Information,
         Message = "Data set '{dataSetName}' streamed whole: {rows} rows written")]
     public static partial IGenericMessage DataQueryStreamCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int rows);
 
@@ -399,7 +415,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Warning,
         Message = "Data set '{dataSetName}' stream failed after {rows} rows; the response is aborted so it cannot pass for a whole one")]
     public static partial IGenericMessage DataQueryStreamFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string dataSetName,
         int rows);
 
@@ -415,7 +431,7 @@ public static partial class EndpointLogger
         Message = "Permission denied by PreProcessor for userId='{userId}' (reference '{referenceId}'): required permission '{requiredPermission}' not in baked perm claims",
         ClientMessage = "This needs the permission '{requiredPermission}', which you do not hold.")]
     public static partial IGenericMessage PermissionDeniedByPreProcessor(
-        ILogger logger,
+        ILogger<T> logger,
         string userId,
         string requiredPermission,
         string referenceId);
@@ -434,7 +450,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Trace,
         Message = "Streamed page from {endpointType}: skip={skip}, returned={itemCount}, hasMore={hasMore}")]
     public static partial IGenericMessage StreamedPageSent(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType,
         int skip,
         int itemCount,
@@ -454,7 +470,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Streamed page from {endpointType} ended after {itemCount} item(s): {reason}")]
     public static partial IGenericMessage StreamedPageEnded(
-        ILogger logger,
+        ILogger<T> logger,
         string endpointType,
         int itemCount,
         string? reason);
@@ -471,9 +487,41 @@ public static partial class EndpointLogger
         Level = LogLevel.Warning,
         Message = "Query over {resource} refused: {reason}")]
     public static partial IGenericMessage QueryRefused(
-        ILogger logger,
+        ILogger<T> logger,
         string resource,
         string reason);
+
+    /// <summary>
+    /// Logs that a query over a resource was refused because its filter names a field the provider fills after the rows are read (FDW-6273).
+    /// </summary>
+    /// <param name="logger">The logger instance to write to.</param>
+    /// <param name="resource">The resource that was queried.</param>
+    /// <param name="field">The filled field the filter names.</param>
+    /// <returns>A generic message containing the warning information.</returns>
+    [MessageLogging(
+        EventId = 20002,
+        Level = LogLevel.Warning,
+        Message = "Query over {resource} refused: '{field}' is filled from another domain after the rows are read (a description is kept in the descriptions table, in the caller's language), so the list's table holds no column of it and cannot be filtered on it")]
+    public static partial IGenericMessage QueryFilterOnFilledField(
+        ILogger<T> logger,
+        string resource,
+        string field);
+
+    /// <summary>
+    /// Logs that a query over a resource was refused because it sorts on a field the provider fills after the rows are read (FDW-6273).
+    /// </summary>
+    /// <param name="logger">The logger instance to write to.</param>
+    /// <param name="resource">The resource that was queried.</param>
+    /// <param name="field">The filled field the sort names.</param>
+    /// <returns>A generic message containing the warning information.</returns>
+    [MessageLogging(
+        EventId = 20003,
+        Level = LogLevel.Warning,
+        Message = "Query over {resource} refused: '{field}' is filled from another domain after the rows are read (a description is kept in the descriptions table, in the caller's language), so the list's table holds no column of it and cannot be sorted on it")]
+    public static partial IGenericMessage QuerySortOnFilledField(
+        ILogger<T> logger,
+        string resource,
+        string field);
 
     /// <summary>
     /// Logs that a query over a resource cannot be answered because its record has no registered mapper,
@@ -488,7 +536,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Query over {resource} refused: no field mapper is registered for {recordType}")]
     public static partial IGenericMessage QueryFieldsUnavailable(
-        ILogger logger,
+        ILogger<T> logger,
         string resource,
         string recordType);
 
@@ -505,7 +553,7 @@ public static partial class EndpointLogger
         Level = LogLevel.Error,
         Message = "Query over {resource} refused: its declared queryable fields are invalid: {reason}")]
     public static partial IGenericMessage QueryableFieldsInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string resource,
         string reason);
 }

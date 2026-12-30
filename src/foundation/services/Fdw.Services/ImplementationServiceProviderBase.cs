@@ -6,6 +6,8 @@ using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Results;
 using Fdw.Conventions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services;
 
@@ -31,32 +33,44 @@ public abstract class ImplementationServiceProviderBase<TService, TConfiguration
     where TService : IGenericService
     where TConfiguration : IImplementationConfiguration
 {
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="ImplementationServiceProviderBase{TService, TConfiguration}"/> class.</summary>
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
+    protected ImplementationServiceProviderBase(ILogger? logger = null)
+    {
+        _logger = logger ?? NullLogger.Instance;
+    }
+
     /// <summary>Builds the service from this implementation's configuration.</summary>
     /// <param name="configuration">The implementation configuration the domain provider dispatched.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The service, or a structured failure.</returns>
-    public abstract Task<IGenericResult<TService>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<TService>> Create(
         TConfiguration configuration,
         CancellationToken cancellationToken = default);
 
     // The erased surface the non-generic contract declares. A configuration of the wrong type is
     // reported as a result naming both types, never thrown, and never silently ignored -- the same
     // one rule ServiceFactoryBase applies, applied once here so no implementation repeats it.
-    async Task<IGenericResult<IGenericService>> IImplementationServiceProvider.Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    async Task<Result<IGenericService>> IImplementationServiceProvider.Create(
         IImplementationConfiguration configuration,
         CancellationToken cancellationToken)
     {
         if (configuration is not TConfiguration typed)
-            return GenericResult<IGenericService>.Failure(
-                ServicesResultCodes.ByName("InvalidConfigurationType"),
+            return Failure.From(ServicesResultCodes.ByName("InvalidConfigurationType"), _logger,
                 ResultDetails.Create(
                     "Provider", GetType().Name,
                     "ExpectedType", typeof(TConfiguration).Name,
                     "ActualType", configuration?.GetType().Name ?? LogPlaceholders.Null));
 
         var created = await Create(typed, cancellationToken).ConfigureAwait(false);
-        return created.IsSuccess && created.Value is not null
-            ? GenericResult<IGenericService>.Success(created.Value)
-            : created.ToNewResult<IGenericService>();
+        return created.HasSucceeded(out var createdValue) && createdValue is not null
+            ? Result<IGenericService>.Succeeded(createdValue)
+            : created.PassUp<IGenericService>();
     }
 }

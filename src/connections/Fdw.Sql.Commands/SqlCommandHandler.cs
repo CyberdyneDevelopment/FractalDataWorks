@@ -24,44 +24,46 @@ public sealed class SqlCommandHandler : ISqlCommandHandler
 
     public SqlCommandHandler(ISqlWorkspace workspace, ISqlTranslatorRegistry translators, ILogger<SqlCommandHandler>? logger = null)
     {
-        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
-        _translators = translators ?? throw new ArgumentNullException(nameof(translators));
+        _workspace = workspace;
+        _translators = translators;
         _logger = logger ?? NullLogger<SqlCommandHandler>.Instance;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ISqlCommandResult>> Execute(ISqlCommand command, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ISqlCommandResult>> Execute(ISqlCommand command, CancellationToken cancellationToken = default)
     {
         if (command is null)
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandCannotBeNull);
+            return Failure.From(SqlResultCodes.CommandCannotBeNull, _logger);
 
         var lookup = _translators.GetTranslator(command.GetType());
-        if (!lookup.IsSuccess)
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.TranslatorNotFound,
-                ResultDetails.Create("Message", lookup.FailureReason().Message));
+        // The registry's own failure already says TranslatorNotFound and names the command type; it passes up whole.
+        if (!lookup.HasSucceeded(out var lookupValue))
+            return lookup.PassUp<ISqlCommandResult>();
 
         // CreateSnapshot: handler also calls _workspace.CreateSnapshot() and
         // patches the result's SnapshotId. Mirrors the Roslyn handler pattern.
         var commandName = command.Name;
         try
         {
-            var result = await lookup.Value!.Execute(command, _workspace, cancellationToken).ConfigureAwait(false);
-            if (result.IsSuccess && string.Equals(commandName, "CreateSnapshot", StringComparison.Ordinal))
+            var result = await lookupValue!.Execute(command, _workspace, _logger, cancellationToken).ConfigureAwait(false);
+            if (result.HasSucceeded(out var resultValue) && string.Equals(commandName, "CreateSnapshot", StringComparison.Ordinal))
             {
-                StorePersistedSnapshot(command, result.Value);
+                StorePersistedSnapshot(command, resultValue);
             }
             return result;
         }
-        catch (OperationCanceledException ex)
+        // A cancel of the caller's own token is returned as a cancel, not a failure (FDW-6064). One the caller did not ask for is a failure of the
+        // command and falls to the catch below.
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandExecutionCancelled,
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return Cancelled.From(SqlResultCodes.CommandExecutionCancelled, ResultDetails.Create("ErrorMessage", ex.Message)).ToResult<ISqlCommandResult>();
         }
 #pragma warning disable CA1031 // handler must not throw
         catch (Exception ex)
         {
-            return GenericResult<ISqlCommandResult>.Failure(SqlResultCodes.CommandExecutionFailed,
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(SqlResultCodes.CommandExecutionFailed, _logger, ResultDetails.Create("ErrorMessage", ex.Message));
         }
 #pragma warning restore CA1031
     }

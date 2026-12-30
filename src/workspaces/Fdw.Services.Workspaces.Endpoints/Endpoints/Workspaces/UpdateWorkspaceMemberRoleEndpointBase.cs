@@ -34,7 +34,7 @@ public abstract class UpdateWorkspaceMemberRoleEndpointBase
     private WorkspaceMemberConfiguration? _existing;
     private IWorkspaceImplementationConfiguration? _workspace;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="UpdateWorkspaceMemberRoleEndpointBase"/> class.</summary>
     protected UpdateWorkspaceMemberRoleEndpointBase(
         ILogger<UpdateWorkspaceMemberRoleEndpointBase> logger,
         IWorkspaceConfigurationProvider workspaces,
@@ -69,64 +69,79 @@ public abstract class UpdateWorkspaceMemberRoleEndpointBase
         => request.MemberId.ToString();
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceMemberDto?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceMemberDto?>> FindForUpdate(
         UpdateWorkspaceMemberRoleRequest request, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMemberDto?>();
-        if (workspace.Value is null) return GenericResult<WorkspaceMemberDto?>.Success(null);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<WorkspaceMemberDto?>();
+        if (workspaceValue is null) return Result<WorkspaceMemberDto?>.NoValue();
 
-        var permitted = await _access.MayManageMembers(workspace.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMemberDto?>();
+        var permitted = await _access.MayManageMembers(workspaceValue, ct).ConfigureAwait(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<WorkspaceMemberDto?>();
 
         // Found in the workspace's composed members. The aggregate is kept for the write: the change
         // is saved with the workspace, which writes its children under the workspace's current row.
-        _workspace = workspace.Value;
-        _existing = workspace.Value.Members.FirstOrDefault(x => x.Id == request.MemberId);
-        return GenericResult<WorkspaceMemberDto?>.Success(_existing is null ? null : ToDto(_existing));
+        _workspace = workspaceValue;
+        _existing = workspaceValue.Members.FirstOrDefault(x => x.Id == request.MemberId);
+        return _existing is null ? Result<WorkspaceMemberDto?>.NoValue() : Result<WorkspaceMemberDto?>.Succeeded(ToDto(_existing));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceMemberDto>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceMemberDto>> Update(
         UpdateWorkspaceMemberRoleRequest request, WorkspaceMemberDto existing, CancellationToken ct)
     {
         // FindForUpdate always runs before Update in CrudUpdateEndpointBase.HandleAsync, and a null
         // _existing there already short-circuits to 404 before Update is ever called.
         var row = _existing!;
 
-        var newRole = WorkspaceMemberRoles.ByName(request.MemberRole);
-        if (ReferenceEquals(newRole, WorkspaceMemberRoles.NotFound))
+        var newRole = WorkspaceRoles.ByName(_workspace!, request.MemberRole);
+        if (!WorkspaceRoles.IsKnown(newRole))
         {
-            return GenericResult<WorkspaceMemberDto>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
-                ResultDetails.Create("name", request.Name, "field", "memberRole", "value", request.MemberRole));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger, ResultDetails.Create("name", request.Name, "field", "memberRole", "value", request.MemberRole));
         }
 
         var permitted = await MayMove(row, newRole, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMemberDto>();
+        if (!permitted.IsSuccess) return permitted.PassUp<WorkspaceMemberDto>();
 
-        row.MemberRole = request.MemberRole;
+        // A role that stands higher than the one held gives standing, which passes the owned item gate, asked before the role is changed (FDW-8121).
+        var saved = WorkspaceRoles.GivesMore(WorkspaceRoles.ByName(_workspace!, row.MemberRole), newRole)
+            ? await Resolve<IWorkspaceOwnedItemGate>().Admit(
+                _workspace!, WorkspaceStandingGrant.RoleRaised(row.SubjectType, row.SubjectId, request.MemberRole),
+                token => Save(row, request.MemberRole, token), ct).ConfigureAwait(false)
+            : await Save(row, request.MemberRole, ct).ConfigureAwait(false);
+        if (!saved.IsSuccess) return saved.PassUp<WorkspaceMemberDto>();
+
+        return Result<WorkspaceMemberDto>.Succeeded(ToDto(row));
+    }
+
+    // row is the instance inside the aggregate's Members, so saving the aggregate carries the change.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Save(WorkspaceMemberConfiguration row, string role, CancellationToken ct)
+    {
+        row.MemberRole = role;
         // Why stamped here: ConfigurationSaveCommand's insert writes every mapped
         // column explicitly, same as the create/attach sites (FDW-793) -- CreateDate is left as the
         // value already on `row`, though FDW-798 means that value is dropped regardless of what it
         // is (the save excludes it from the insert unconditionally), not just here.
         row.ModifyDate = DateTimeOffset.UtcNow;
-
-        // row is the instance inside the aggregate's Members, so the aggregate already carries the change.
-        var saved = await _workspaces.Update(_workspace!, _workspace!.Domain, _workspace.Implementation, _workspace.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<WorkspaceMemberDto>();
-
-        return GenericResult<WorkspaceMemberDto>.Success(ToDto(row));
+        return await _workspaces.Update(_workspace!, _workspace!.Domain, _workspace.Implementation, _workspace.Name, ct).ConfigureAwait(false);
     }
 
     // Both ends of the move are inside the caller's rank, and the owner's own membership stays Owner.
-    private async Task<IGenericResult> MayMove(WorkspaceMemberConfiguration row, IWorkspaceMemberRole newRole, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MayMove(WorkspaceMemberConfiguration row, IWorkspaceRole newRole, CancellationToken ct)
     {
-        var from = await _access.MayManageRole(_workspace!, WorkspaceMemberRoles.ByName(row.MemberRole), ct).ConfigureAwait(false);
-        if (from.IsFailure) return from;
+        var from = await _access.MayManageRole(_workspace!, WorkspaceRoles.ByName(_workspace!, row.MemberRole), ct).ConfigureAwait(false);
+        if (!from.IsSuccess) return from;
 
         var to = await _access.MayManageRole(_workspace!, newRole, ct).ConfigureAwait(false);
-        return to.IsFailure ? to : WorkspaceOwnerMembership.MayChange(_workspace!, row, newRole, Logger);
+        return !to.IsSuccess ? to : WorkspaceOwnerMembership.MayChange(_workspace!, row, newRole, Logger);
     }
 
     private static WorkspaceMemberDto ToDto(WorkspaceMemberConfiguration member) => new()

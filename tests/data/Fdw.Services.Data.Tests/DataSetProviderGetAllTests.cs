@@ -16,7 +16,7 @@ namespace Fdw.Services.Data.Tests;
 /// </summary>
 public sealed class DataSetProviderGetAllTests
 {
-    private static DataSetProvider Over(IGenericResult<IReadOnlyList<IDataSetImplementationConfiguration>> read)
+    private static DataSetProvider Over(Result<IReadOnlyList<IDataSetImplementationConfiguration>> read)
     {
         var configuration = new Mock<IDataSetConfigurationProvider>();
         configuration.Setup(c => c.Get(It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(read);
@@ -28,12 +28,12 @@ public sealed class DataSetProviderGetAllTests
     [Trait("Category", "DataSets")]
     public async Task AFailedConfigurationReadIsAFailureWithItsOwnCode()
     {
-        var provider = Over(GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Failure(DataServiceResultCodes.ByName("DataSetNotFound")));
+        var provider = Over(Failure.From(DataServiceResultCodes.ByName("DataSetNotFound")));
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages.First().Code.ShouldBe("DATA-71019");
+        result.Messages.Last().Code.ShouldBe("DATASETPROVIDER-71019");
     }
 
     [Fact]
@@ -52,12 +52,12 @@ public sealed class DataSetProviderGetAllTests
     [Trait("Category", "DataSets")]
     public async Task ASuccessfulReadOfNoDataSetsIsStillAnEmptySuccess()
     {
-        var provider = Over(GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success(new List<IDataSetImplementationConfiguration>()));
+        var provider = Over(Result<IReadOnlyList<IDataSetImplementationConfiguration>>.Succeeded(new List<IDataSetImplementationConfiguration>()));
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -66,16 +66,16 @@ public sealed class DataSetProviderGetAllTests
     public async Task ASuccessfulReadReturnsTheDataSetsItFound()
     {
         var found = Mock.Of<IDataSetImplementationConfiguration>(d => d.Name == "Sales");
-        var provider = Over(GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success(new List<IDataSetImplementationConfiguration> { found }));
+        var provider = Over(Result<IReadOnlyList<IDataSetImplementationConfiguration>>.Succeeded(new List<IDataSetImplementationConfiguration> { found }));
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.Value!.ShouldHaveSingleItem().ShouldBeSameAs(found);
+        result.ShouldHaveSucceeded()!.ShouldHaveSingleItem().ShouldBeSameAs(found);
     }
 
     // ── by name and by id (FDW-3630): a failed read is its own failure; NotFound is only for a read that succeeded and found nothing ──
 
-    private static DataSetProvider OverNamedAndIdRead(IGenericResult<IDataSetImplementationConfiguration> read)
+    private static DataSetProvider OverNamedAndIdRead(Result<IDataSetImplementationConfiguration> read)
     {
         var configuration = new Mock<IDataSetConfigurationProvider>();
         configuration.Setup(c => c.Get(It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(read);
@@ -83,8 +83,8 @@ public sealed class DataSetProviderGetAllTests
         return new DataSetProvider(NullLogger<DataSetProvider>.Instance, configuration.Object);
     }
 
-    private static IGenericResult<IDataSetImplementationConfiguration> Failed() =>
-        GenericResult<IDataSetImplementationConfiguration>.Failure(DataServiceResultCodes.ByName("DataSetNotFound"));
+    private static Result<IDataSetImplementationConfiguration> Failed() =>
+        Failure.From(DataServiceResultCodes.ByName("DataSetNotFound"));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -94,7 +94,7 @@ public sealed class DataSetProviderGetAllTests
         var result = await OverNamedAndIdRead(Failed()).Get("Sales", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages.First().Code.ShouldBe("DATA-71134");
+        result.Messages.Last().Code.ShouldBe("DATA-71134");
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class DataSetProviderGetAllTests
         var result = await OverNamedAndIdRead(Failed()).Get(System.Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
-        result.Messages.First().Code.ShouldBe("DATA-71135");
+        result.Messages.Last().Code.ShouldBe("DATA-71135");
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class DataSetProviderGetAllTests
     [Trait("Category", "DataSets")]
     public async Task AReadByNameThatSucceededAndFoundNothingIsDataSetNotFound()
     {
-        var result = await OverNamedAndIdRead(GenericResult<IDataSetImplementationConfiguration>.Success(default!)).Get("Sales", TestContext.Current.CancellationToken);
+        var result = await OverNamedAndIdRead(Result<IDataSetImplementationConfiguration>.NoValue()).Get("Sales", TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.First().Code.ShouldNotBe("DATA-71134");
@@ -125,7 +125,7 @@ public sealed class DataSetProviderGetAllTests
     [Trait("Category", "DataSets")]
     public async Task AReadByIdThatSucceededAndFoundNothingIsDataSetNotFound()
     {
-        var result = await OverNamedAndIdRead(GenericResult<IDataSetImplementationConfiguration>.Success(default!)).Get(System.Guid.NewGuid(), TestContext.Current.CancellationToken);
+        var result = await OverNamedAndIdRead(Result<IDataSetImplementationConfiguration>.NoValue()).Get(System.Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.First().Code.ShouldNotBe("DATA-71135");

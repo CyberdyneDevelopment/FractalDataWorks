@@ -37,30 +37,29 @@ public sealed class CountOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(21004, 91006)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<CountOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
             if (parameters["Values"] is not IEnumerable<object> values)
             {
-                return Task.FromResult(GenericResult<object>.Failure(
-                    CalculationOperationLog.ParameterTypeMismatch(_logger, "Values", Name, "IEnumerable<object>")));
+                return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<CountOperation>.ParameterTypeMismatch(_logger, "Values", Name, "IEnumerable<object>")));
             }
 
             var count = values.Count();
 
-            CalculationOperationLog.AggregateProcessing(_logger, Name, count);
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success((object)count));
+            CalculationOperationLog<CountOperation>.AggregateProcessing(_logger, Name, count);
+            CalculationOperationLog<CountOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded((object)count));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<CountOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

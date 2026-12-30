@@ -32,28 +32,25 @@ public sealed class FindOverridesTranslator : RoslynCommandTranslatorBase<FindOv
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>> Translate(
+    [ReturnsResultCodes(21017, 31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<OverrideInfo>>>> Translate(
         FindOverridesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindOverridesTranslatorLog.Finding(Logger, command.FilePath, command.Line, command.Column);
+        FindOverridesTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindOverridesTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindOverridesTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,9 +59,7 @@ public sealed class FindOverridesTranslator : RoslynCommandTranslatorBase<FindOv
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindOverridesTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -73,9 +68,7 @@ public sealed class FindOverridesTranslator : RoslynCommandTranslatorBase<FindOv
 
         if (symbol is not IMethodSymbol and not IPropertySymbol and not IEventSymbol)
         {
-            FindOverridesTranslatorLog.SymbolMustBeMethodPropertyOrEvent(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Failure(
-                RoslynResultCodes.ByName("SymbolMustBeMethodPropertyOrEvent"));
+            return Failure.From(RoslynResultCodes.ByName("SymbolMustBeMethodPropertyOrEvent"), Logger);
         }
 
         var overrides = new List<OverrideInfo>();
@@ -104,8 +97,8 @@ public sealed class FindOverridesTranslator : RoslynCommandTranslatorBase<FindOv
             $"Found {overrides.Count} override(s) for '{symbol.Name}'",
             overrides);
 
-        FindOverridesTranslatorLog.Found(Logger, symbol.Name, overrides.Count);
+        FindOverridesTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, symbol.Name, overrides.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<OverrideInfo>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<OverrideInfo>>>.Succeeded(result);
     }
 }

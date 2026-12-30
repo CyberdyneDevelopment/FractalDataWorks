@@ -8,8 +8,9 @@ namespace Fdw.Services.Authentication.Logging;
 /// <summary>
 /// Static logger class for authentication provider operations.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION")]
-public static partial class AuthenticationLogger
+public static partial class AuthenticationLogger<T>
 {
     /// <summary>
     /// Logs when getting an authentication service for a specific type.
@@ -22,7 +23,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Debug,
         Message = "Getting authentication service for type: {authenticationType}")]
     public static partial IGenericMessage GettingAuthenticationService(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType);
 
     /// <summary>
@@ -36,7 +37,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Warning,
         Message = "Unknown authentication type: {authenticationType}")]
     public static partial IGenericMessage UnknownAuthenticationType(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType);
 
     /// <summary>
@@ -50,7 +51,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Error,
         Message = "No factory registered for authentication type: {authenticationType}")]
     public static partial IGenericMessage NoFactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType);
 
     /// <summary>
@@ -64,7 +65,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Debug,
         Message = "Successfully created authentication service for type: {authenticationType}")]
     public static partial IGenericMessage AuthenticationServiceCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType);
 
     /// <summary>
@@ -79,7 +80,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Error,
         Message = "Failed to create authentication service for type: {authenticationType}. Error: {error}")]
     public static partial IGenericMessage AuthenticationServiceCreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType,
         string error);
 
@@ -95,7 +96,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Error,
         Message = "Failed to create authentication service for type {authenticationType}")]
     public static partial IGenericMessage AuthenticationServiceCreationException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string authenticationType);
 
@@ -110,7 +111,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Debug,
         Message = "Getting authentication service by configuration name: {configurationName}")]
     public static partial IGenericMessage GettingAuthenticationServiceByConfigurationName(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -124,7 +125,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Warning,
         Message = "Configuration section not found: Authentication:{configurationName}")]
     public static partial IGenericMessage ConfigurationSectionNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -138,7 +139,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Warning,
         Message = "AuthenticationType not specified in configuration section: {configurationName}")]
     public static partial IGenericMessage AuthenticationTypeNotSpecified(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -152,7 +153,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Warning,
         Message = "Unknown authentication type in configuration: {authenticationType}")]
     public static partial IGenericMessage UnknownAuthenticationTypeInConfiguration(
-        ILogger logger,
+        ILogger<T> logger,
         string authenticationType);
 
     /// <summary>
@@ -166,7 +167,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Error,
         Message = "Failed to bind configuration section to type: {configurationType}")]
     public static partial IGenericMessage ConfigurationBindingFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string? configurationType);
 
     /// <summary>
@@ -181,7 +182,7 @@ public static partial class AuthenticationLogger
         Level = LogLevel.Error,
         Message = "Failed to get authentication service by configuration name: {configurationName}")]
     public static partial IGenericMessage GetAuthenticationServiceByNameException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string configurationName);
 }

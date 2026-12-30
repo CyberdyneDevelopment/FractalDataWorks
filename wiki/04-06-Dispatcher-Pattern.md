@@ -24,13 +24,13 @@ public sealed class PendingStatus : OrderStatusBase
 public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
 {
     // Common method signature (same across ALL translators)
-    public override Task<IGenericResult<SqlCommand>> Translate(
+    public override Task<Result<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         CancellationToken ct) { ... }
 
     // Overload for specific input type
-    public Task<IGenericResult<SqlCommand>> Translate(
+    public Task<Result<SqlCommand>> Translate(
         IQueryCommand command,
         IStorageContainer container,
         CancellationToken ct) { ... }
@@ -44,19 +44,19 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
 ```
 TypeCollection: ConnectionTypes
 ├─ MsSql
-│  └─ Execute(IDataCommand, CancellationToken) → IGenericResult
+│  └─ Execute(IDataCommand, CancellationToken) → Result
 ├─ PostgreSql
-│  └─ Execute(IDataCommand, CancellationToken) → IGenericResult
+│  └─ Execute(IDataCommand, CancellationToken) → Result
 └─ Oracle
-   └─ Execute(IDataCommand, CancellationToken) → IGenericResult
+   └─ Execute(IDataCommand, CancellationToken) → Result
 
 TypeCollection: MsSqlDataCommandTranslators
 ├─ Query
-│  └─ Translate(IDataCommand, IStorageContainer, CancellationToken) → IGenericResult<SqlCommand>
+│  └─ Translate(IDataCommand, IStorageContainer, CancellationToken) → Result<SqlCommand>
 ├─ Insert
-│  └─ Translate(IDataCommand, IStorageContainer, CancellationToken) → IGenericResult<SqlCommand>
+│  └─ Translate(IDataCommand, IStorageContainer, CancellationToken) → Result<SqlCommand>
 └─ Update
-   └─ Translate(IDataCommand, IStorageContainer, CancellationToken) → IGenericResult<SqlCommand>
+   └─ Translate(IDataCommand, IStorageContainer, CancellationToken) → Result<SqlCommand>
 ```
 
 **CRITICAL**: Same method NAME, same parameters, same return type across ALL options.
@@ -86,7 +86,7 @@ TypeCollection: MsSqlDataCommandTranslators
    └─ Translate(IFilterableCommand) → DELETE statement
 
 All TypeOptions have SAME method signature:
-  Task<IGenericResult<SqlCommand>> Translate(IDataCommand, IStorageContainer, CancellationToken)
+  Task<Result<SqlCommand>> Translate(IDataCommand, IStorageContainer, CancellationToken)
 
 Dispatcher calls ANY option → Overload resolution picks correct method!
 ```
@@ -181,14 +181,14 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     /// Base Translate - returns error via MessageLogging for invalid command types.
     /// Overload resolution dispatches to Translate(IQueryCommand) for valid commands.
     /// </summary>
-    public override Task<IGenericResult<SqlCommand>> Translate(
+    public override Task<Result<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(
-            GenericResult<SqlCommand>.Failure(
-                MsSqlTranslatorLog.InvalidCommandType(
+        return Task.FromResult<Result<SqlCommand>>(
+            Failure.From(
+                MsSqlTranslatorLog<MsSqlQueryTranslator>.InvalidCommandType(
                     NullLogger<MsSqlQueryTranslator>.Instance,
                     "MsSqlQueryTranslator",
                     "IQueryCommand",
@@ -199,7 +199,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
     /// Translates an IQueryCommand to a T-SQL SELECT statement.
     /// Overload resolution ensures this method is called for IQueryCommand instances.
     /// </summary>
-    public Task<IGenericResult<SqlCommand>> Translate(
+    public Task<Result<SqlCommand>> Translate(
         IQueryCommand command,
         IStorageContainer container,
         CancellationToken cancellationToken = default)
@@ -213,7 +213,7 @@ public sealed class MsSqlQueryTranslator : MsSqlDataCommandTranslatorBase
             command.Ordering,
             command.Paging);
 
-        return Task.FromResult(GenericResult<SqlCommand>.Success(sqlCommand));
+        return Task.FromResult(Result<SqlCommand>.Succeeded(sqlCommand));
     }
 }
 ```
@@ -373,7 +373,7 @@ Use MessageLogging (not string literals) for errors.
 From [`MsSqlTranslatorLog.cs:10-24`](../src/connections/Fdw.Data.MsSql/Logging/MsSqlTranslatorLog.cs#L10-L24):
 
 ```csharp
-public static partial class MsSqlTranslatorLog
+public static partial class MsSqlTranslatorLog<T>
 {
     /// <summary>
     /// Logs when a translator receives an invalid command type.
@@ -383,7 +383,7 @@ public static partial class MsSqlTranslatorLog
         Level = LogLevel.Error,
         Message = "Translator '{translatorName}' expected {expectedType} but received {actualType}")]
     public static partial IGenericMessage InvalidCommandType(
-        ILogger logger,
+        ILogger<T> logger,
         string translatorName,
         string expectedType,
         string actualType);
@@ -392,7 +392,7 @@ public static partial class MsSqlTranslatorLog
 
 **Call with NullLogger** (no DI needed for error cases):
 ```csharp
-MsSqlTranslatorLog.InvalidCommandType(
+MsSqlTranslatorLog<MsSqlQueryTranslator>.InvalidCommandType(
     NullLogger<MsSqlQueryTranslator>.Instance,
     "MsSqlQueryTranslator",
     "IQueryCommand",

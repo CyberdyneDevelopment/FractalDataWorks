@@ -28,6 +28,10 @@ public sealed class FixedWidthRowSourceType : RecordSourceTypeBase
     }
 
     /// <inheritdoc />
+    /// <remarks>Reads lines through a StreamReader as the stream is read. (FDW-4967)</remarks>
+    public override bool ParsesIncrementally => true;
+
+    /// <inheritdoc />
     public override bool SupportsSync => true;
 
     /// <inheritdoc />
@@ -47,12 +51,13 @@ public sealed class FixedWidthRowSourceType : RecordSourceTypeBase
         => new FixedWidthStreamRowSource(content, options as FixedWidthRowSourceOptions ?? throw new ArgumentException("The FixedWidth format reads with FixedWidthRowSourceOptions.", nameof(options)));
 
     /// <inheritdoc />
-    public override IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowSourceOptions> CreateOptions(IStorageContainer container)
     {
         var choices = Choices(container);
-        // Why: the offsets and widths come from per-field metadata; a container that states none gets an empty list, and the reader
-        // refuses it rather than guessing widths.
-        return choices.Result<RowSourceOptions>(new FixedWidthRowSourceOptions
+        var options = choices.Result<RowSourceOptions>(new FixedWidthRowSourceOptions
         {
             ContinueOnError = choices.Flag(ContinueOnErrorKey),
             HasHeader = choices.Flag("HasHeader"),
@@ -60,6 +65,9 @@ public sealed class FixedWidthRowSourceType : RecordSourceTypeBase
             Fields = FixedWidthField.FromContainer(container),
             BufferSize = BufferSize,
         });
+        return options.IsSuccess && FixedWidthField.Refusal(container, Format) is { } refusal
+            ? Failure.From(refusal)
+            : options;
     }
 
     /// <inheritdoc />

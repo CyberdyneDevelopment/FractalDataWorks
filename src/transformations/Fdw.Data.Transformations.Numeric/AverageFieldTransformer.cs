@@ -39,14 +39,15 @@ public sealed class AverageFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (!context.Parameters.TryGetValue("field2", out var field2Name)
@@ -58,29 +59,13 @@ public sealed class AverageFieldTransformer : FieldTransformationBase
 
         if (!context.CurrentRecord.TryGetValue(field2Name, out var field2Raw) || field2Raw is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
-        var value1 = ConvertToDecimal(input);
-        var value2 = ConvertToDecimal(field2Raw);
+        var value1 = NumericInputKinds.ToDecimal(input, "Average");
+        var value2 = NumericInputKinds.ToDecimal(field2Raw, "Average");
         var average = (value1 + value2) / 2m;
 
-        return Task.FromResult(GenericResult<object?>.Success(average));
-    }
-
-    private static decimal ConvertToDecimal(object input)
-    {
-        return input switch
-        {
-            decimal d => d,
-            double d => Convert.ToDecimal(d),
-            float f => Convert.ToDecimal(f),
-            int i => Convert.ToDecimal(i),
-            long l => Convert.ToDecimal(l),
-            short s => Convert.ToDecimal(s),
-            byte b => Convert.ToDecimal(b),
-            _ => throw new InvalidOperationException(
-                $"Average does not support input type '{input.GetType().Name}'. Input must be numeric.")
-        };
+        return Task.FromResult(Result<object?>.Succeeded(average));
     }
 }

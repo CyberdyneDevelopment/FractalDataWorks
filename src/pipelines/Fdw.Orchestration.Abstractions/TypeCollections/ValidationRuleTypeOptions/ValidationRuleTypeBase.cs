@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.ValidationRuleTypeOptions;
 
@@ -51,9 +52,12 @@ public abstract class ValidationRuleTypeBase : TypeOptionBase<ValidationRuleType
     public IReadOnlyList<string> RequiredParameterNames { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
+        ILogger logger,
         CancellationToken cancellationToken = default);
 }

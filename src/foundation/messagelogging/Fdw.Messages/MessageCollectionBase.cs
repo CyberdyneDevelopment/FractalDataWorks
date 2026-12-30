@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Threading;
 using Fdw.Collections;
 #if NET8_0_OR_GREATER
 using System.Collections.Frozen;
@@ -37,19 +38,25 @@ public abstract class MessageCollectionBase<T> where T : class, IGenericMessage,
     /// Internal method to initialize the collection. Called by the source generator.
     /// </summary>
     /// <param name="values">The message values to populate the collection with.</param>
+    /// <exception cref="InvalidOperationException">Two of the values have one id or one name.</exception>
     protected internal static void Initialize(ImmutableArray<T> values)
     {
-        _all = values;
-        // The collection's empty message is the one it names Empty; a collection that declares none has none, and no other message
-        // stands in for it (FDW055).
+        var byName = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<int, T>();
         foreach (var value in values)
         {
-            if (value.Name.Contains("Empty", StringComparison.OrdinalIgnoreCase))
+            if (byId.TryGetValue(value.Id, out var held) || byName.TryGetValue(value.Name, out held))
             {
-                _empty = value;
-                break;
+                throw new InvalidOperationException(
+                    $"The message collection of {typeof(T).Name} holds '{held.Name}' (id {held.Id}), so '{value.Name}' (id {value.Id}) is refused.");
             }
+
+            byName.Add(value.Name, value);
+            byId.Add(value.Id, value);
         }
+
+        _all = values;
+        byName.TryGetValue("Empty", out _empty!);
     }
 
 #if NET8_0_OR_GREATER
@@ -80,24 +87,25 @@ public abstract class MessageCollectionBase<T> where T : class, IGenericMessage,
     /// </summary>
     private static void EnsureLookupsInitialized()
     {
-        if (_lookupByName != null) return;
+        if (Volatile.Read(ref _lookupByName) != null) return;
 
-        // Handle duplicates with "last value wins" semantics
         var nameDict = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
         var idDict = new Dictionary<int, T>();
 
         foreach (var item in _all)
         {
-            nameDict[item.Name] = item; // Overwrites duplicates
-            idDict[item.Id] = item;     // Overwrites duplicates
+            nameDict.Add(item.Name, item);
+            idDict.Add(item.Id, item);
         }
 
+        // Why _lookupByName is published last, through Volatile.Write (FDW-9830): it is the guard above, so a thread that reads it non-null goes on to read _lookupById without
+        // a lock; assigned first, it let Get(int) find _lookupById still null.
 #if NET8_0_OR_GREATER
-        _lookupByName = nameDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         _lookupById = idDict.ToFrozenDictionary();
+        Volatile.Write(ref _lookupByName, nameDict.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
 #else
-        _lookupByName = new ReadOnlyDictionary<string, T>(nameDict);
         _lookupById = new ReadOnlyDictionary<int, T>(idDict);
+        Volatile.Write(ref _lookupByName, new ReadOnlyDictionary<string, T>(nameDict));
 #endif
     }
 
@@ -109,7 +117,9 @@ public abstract class MessageCollectionBase<T> where T : class, IGenericMessage,
     /// <summary>
     /// Gets an empty instance of the message option type.
     /// </summary>
-    public static T Empty() => _empty;
+    /// <exception cref="InvalidOperationException">The collection declares no message named Empty.</exception>
+    public static T Empty() =>
+        _empty ?? throw new InvalidOperationException($"The message collection of {typeof(T).Name} declares no message named Empty.");
 
     /// <summary>
     /// Gets a message option by name (case-insensitive).

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Fdw.Results;
 using Fdw.Services.Etl.Pipelines.Loads;
 using Fdw.Services.Pipelines.Clients.Abstractions;
+using Fdw.Services.Pipelines.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Pipelines.Endpoints;
@@ -31,97 +32,76 @@ public static class TemplateFill
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     /// <summary>Makes the new pipeline's payload.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="template">The template as the API states it.</param>
     /// <param name="templateVersion">The version of the template, the time it was last changed; the new pipeline records it.</param>
     /// <param name="name">The name of the new pipeline.</param>
     /// <param name="values">The name and text of each value given.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The payload of the new pipeline, or the refusal.</returns>
-    public static IGenericResult<GraphPayload> Apply(
-        GraphPayload template, DateTimeOffset templateVersion, string name, IReadOnlyList<KeyValuePair<string, string>> values, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<GraphPayload> Apply<TOwner>(
+        GraphPayload template, DateTimeOffset templateVersion, string name, IReadOnlyList<KeyValuePair<string, string>> values, ILogger<TOwner> logger)
     {
-        ArgumentNullException.ThrowIfNull(template);
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(values);
-        ArgumentNullException.ThrowIfNull(logger);
+        if (string.IsNullOrWhiteSpace(name))
+            return GraphRefusal.From<GraphPayload>(Failure.From(PipelineEndpointLog<TOwner>.TemplatePipelineNameRequired(logger, template.Name)), logger);
 
         // Why only the parameters that are given: a parameter nobody gives stays a run parameter, so it must not be asked for, defaulted or refused here.
         var given = new HashSet<string>(values.Select(pair => pair.Key), StringComparer.OrdinalIgnoreCase);
         IEnumerable<IPipelineRunParameter> declared = [.. template.Parameters.Where(parameter => given.Contains(parameter.Name)).Select(parameter => new TemplateParameter(parameter))];
         var typed = PipelineRunParameterValues.Resolve(declared, values, logger);
-        if (typed.IsFailure || typed.Value is null)
+        if (!typed.HasSucceeded(out var typedValue) || typedValue is null)
         {
-            return GraphRefusal.From<GraphPayload>(typed);
+            return GraphRefusal.From<GraphPayload>(typed.PassUp(), logger);
         }
 
         var root = JsonSerializer.SerializeToNode(template, Web);
-        var filled = Fill(root, template.Name, typed.Value, logger);
-        if (filled.IsFailure)
+        var filled = Fill(root, template.Name, typedValue, logger);
+        if (!filled.IsSuccess)
         {
-            return GraphRefusal.From<GraphPayload>(filled);
+            return GraphRefusal.From<GraphPayload>(filled, logger);
         }
 
         if (root.Deserialize<GraphPayload>(Web) is not { } made)
         {
-            return GraphRefusal.Of<GraphPayload>($"template '{template.Name}' could not be read back after its values were filled in");
+            return GraphRefusal.Of<GraphPayload>($"template '{template.Name}' could not be read back after its values were filled in", logger);
         }
 
         made.Name = name;
         made.IsTemplate = false;
         made.TemplateName = template.Name;
         made.TemplateVersion = templateVersion;
-        made.Parameters = [.. made.Parameters.Where(parameter => !typed.Value.ContainsKey(parameter.Name))];
-        return GenericResult<GraphPayload>.Success(made);
+        made.Parameters = [.. made.Parameters.Where(parameter => !typedValue.ContainsKey(parameter.Name))];
+        return Result<GraphPayload>.Succeeded(made);
     }
 
     // Replaces the references in every text under the node, in place; stops at the first refusal.
-    private static IGenericResult Fill(JsonNode? node, string owner, IReadOnlyDictionary<string, object?> values, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result Fill<TOwner>(JsonNode? node, string owner, IReadOnlyDictionary<string, object?> values, ILogger<TOwner> logger)
     {
-        switch (node)
-        {
-            case JsonObject properties:
-                foreach (var key in properties.Select(pair => pair.Key).ToList())
-                {
-                    var replaced = FillChild(properties[key], owner, values, logger);
-                    if (replaced.IsFailure)
-                    {
-                        return replaced;
-                    }
-
-                    properties[key] = replaced.Value;
-                }
-
-                return GenericResult.Success();
-            case JsonArray items:
-                for (var index = 0; index < items.Count; index++)
-                {
-                    var replaced = FillChild(items[index], owner, values, logger);
-                    if (replaced.IsFailure)
-                    {
-                        return replaced;
-                    }
-
-                    items[index] = replaced.Value;
-                }
-
-                return GenericResult.Success();
-            default:
-                return GenericResult.Success();
-        }
+        return TemplateNodeFills.All().FirstOrDefault(kind => kind.Matches(node)) is { } fill && node is not null
+            ? fill.Fill(node, child => FillChild(child, owner, values, logger))
+            : Result.Succeeded();
     }
 
     // A text is replaced by its filled text; an object or array is filled in place and kept.
-    private static IGenericResult<JsonNode?> FillChild(JsonNode? child, string owner, IReadOnlyDictionary<string, object?> values, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<JsonNode?> FillChild<TOwner>(JsonNode? child, string owner, IReadOnlyDictionary<string, object?> values, ILogger<TOwner> logger)
     {
         if (child is JsonValue value && value.TryGetValue<string>(out var text))
         {
             var resolved = PipelineRunParameterReferences.ResolveGiven(owner, text, values, logger);
-            return resolved.IsFailure || resolved.Value is null
-                ? resolved.ToNewResult<JsonNode?>()
-                : GenericResult<JsonNode?>.Success(JsonValue.Create(resolved.Value));
+            return !resolved.HasSucceeded(out var resolvedValue) || resolvedValue is null
+                ? resolved.PassUp<JsonNode?>()
+                : Result<JsonNode?>.Succeeded(JsonValue.Create(resolvedValue));
         }
 
         var filled = Fill(child, owner, values, logger);
-        return filled.IsFailure ? filled.ToNewResult<JsonNode?>() : GenericResult<JsonNode?>.Success(child?.DeepClone());
+        return !filled.IsSuccess
+            ? filled.PassUp<JsonNode?>()
+            : child?.DeepClone() is { } cloned ? Result<JsonNode?>.Succeeded(cloned) : Result<JsonNode?>.NoValue();
     }
 }

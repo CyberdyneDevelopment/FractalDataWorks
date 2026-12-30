@@ -1,3 +1,4 @@
+using Fdw.Services.Abstractions;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -37,42 +38,56 @@ public sealed class RuleNotifier : IRuleNotifier
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Exists(string ruleName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Exists(string ruleName, CancellationToken cancellationToken = default)
     {
-        var found = await _rules.Get(ruleName, cancellationToken).ConfigureAwait(false);
-        return found.IsSuccess && found.Value is not null ? GenericResult.Success() : NotFound(ruleName, found);
+        var found = await Find(ruleName, cancellationToken).ConfigureAwait(false);
+        return found.IsSuccess ? Result.Succeeded() : found.PassUp();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Notify(RuleNotification notification, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Notify(RuleNotification notification, CancellationToken cancellationToken = default)
     {
-        var found = await _rules.Get(notification.RuleName, cancellationToken).ConfigureAwait(false);
-        if (!found.IsSuccess || found.Value is null)
+        var found = await Find(notification.RuleName, cancellationToken).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var foundValue))
         {
-            return NotFound(notification.RuleName, found);
+            return found.PassUp();
         }
 
-        var rule = found.Value;
+        var rule = foundValue!;
         if (!rule.IsEnabled)
         {
-            RuleNotificationLog.RuleDeclined(_logger, rule.Name, "the rule is disabled");
-            return GenericResult.Success();
+            RuleNotificationLog<RuleNotifier>.RuleDeclined(_logger, rule.Name, "the rule is disabled");
+            return Result.Succeeded();
         }
 
         if (!NotificationRuleScope.Covers(rule, notification.WorkflowId, notification.PipelineId, notification.ScheduleId))
         {
-            RuleNotificationLog.RuleDeclined(_logger, rule.Name, "the rule's scope does not cover this notification");
-            return GenericResult.Success();
+            RuleNotificationLog<RuleNotifier>.RuleDeclined(_logger, rule.Name, "the rule's scope does not cover this notification");
+            return Result.Succeeded();
         }
 
-        return await NotificationRuleDelivery.Deliver(_services, rule, notification, _logger, cancellationToken).ConfigureAwait(false);
+        return await NotificationRuleDelivery.Deliver(_services, _rules, rule, notification, _logger, cancellationToken).ConfigureAwait(false);
     }
 
-    private IGenericResult NotFound(string ruleName, IGenericResult found)
+    // A failed read is passed up with its own code; only a rule that is not there answers RuleNotFound (FDW-8952).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<INotificationRuleImplementationConfiguration>> Find(string ruleName, CancellationToken cancellationToken)
     {
-        RuleNotificationLog.RuleReadFailed(_logger, ruleName, found.CurrentMessage);
-        return GenericResult.Failure(
-            NotificationResultCodes.ByName("RuleNotFound"),
-            ResultDetails.Create().With("RuleName", ruleName));
+        var found = (await _rules.Get(ruleName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(
+                NotificationResultCodes.ByName("RuleNotFound"),
+                _logger,
+                ResultDetails.Create().With("RuleName", ruleName)));
+        if (found.IsFailure)
+        {
+            RuleNotificationLog<RuleNotifier>.RuleReadFailed(_logger, ruleName, found.CurrentMessage);
+        }
+
+        return found;
     }
 }

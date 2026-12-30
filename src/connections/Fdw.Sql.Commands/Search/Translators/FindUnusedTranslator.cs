@@ -16,11 +16,12 @@ public sealed class FindUnusedTranslator : SqlCommandTranslatorBase<FindUnusedCo
 {
     public FindUnusedTranslator() : base("FindUnused", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(FindUnusedCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(FindUnusedCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<FindUnusedTranslator>.Instance;
-        FindUnusedTranslatorLog.Translating(logger, nameof(FindUnusedCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(FindUnusedTranslatorLog.NotYetImplemented(logger, nameof(FindUnusedCommand))));
+        FindUnusedTranslatorLog<FindUnusedTranslator>.Translating(logger, nameof(FindUnusedCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(FindUnusedTranslatorLog<FindUnusedTranslator>.NotYetImplemented(logger, nameof(FindUnusedCommand))));
     }
 }

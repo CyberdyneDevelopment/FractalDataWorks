@@ -16,7 +16,7 @@ public abstract class ResetAlertKindActionsEndpointBase : Endpoint<AlertKindEndp
     /// </summary>
     /// <param name="kinds">The alert kind settings service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ResetAlertKindActionsEndpointBase(IAlertKindSettingsService kinds, ILogger logger)
+    protected ResetAlertKindActionsEndpointBase(IAlertKindSettingsService kinds, ILogger<ResetAlertKindActionsEndpointBase> logger)
     {
         Kinds = kinds;
         EndpointLogger = logger;
@@ -26,7 +26,7 @@ public abstract class ResetAlertKindActionsEndpointBase : Endpoint<AlertKindEndp
     protected IAlertKindSettingsService Kinds { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ResetAlertKindActionsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -47,12 +47,12 @@ public abstract class ResetAlertKindActionsEndpointBase : Endpoint<AlertKindEndp
     /// <inheritdoc/>
     public override async Task HandleAsync(AlertKindEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceAlertEndpoint(EndpointLogger, "go back to the actions of a kind");
+        MessagingEndpointLog<ResetAlertKindActionsEndpointBase>.TraceAlertEndpoint(EndpointLogger, "go back to the actions of a kind");
 
         var reset = await Kinds.Reset(req.Kind, ct).ConfigureAwait(false);
-        if (!reset.IsSuccess || reset.Value is not { } kind)
+        if (!reset.HasSucceeded(out var resetValue) || resetValue is not { } kind)
         {
-            await Send.ResultAsync(MessagingFailures.Of(reset, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(reset.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

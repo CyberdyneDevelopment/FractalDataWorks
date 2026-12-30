@@ -2,6 +2,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data;
 using Fdw.Services.Data.Abstractions;
@@ -24,6 +25,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// each row cut down to the data set's declared fields. A preview shows exactly what a consumer of the data set
 /// receives, never a column of the table under it that the data set does not declare.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class PreviewDataSetEndpointBase : CrudGetEndpointBase<PreviewDataSetRequest, PreviewDataSetResponse>
 {
     private readonly IDataSetConfigurationProvider _dataSetProvider;
@@ -32,7 +35,7 @@ public abstract class PreviewDataSetEndpointBase : CrudGetEndpointBase<PreviewDa
     /// <summary>Gets the logger.</summary>
     protected new ILogger<PreviewDataSetEndpointBase> Logger { get; }
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="PreviewDataSetEndpointBase"/> class.</summary>
     protected PreviewDataSetEndpointBase(
         IDataSetConfigurationProvider dataSetProvider,
         IDataGatewayProvider dataGateways,
@@ -41,7 +44,7 @@ public abstract class PreviewDataSetEndpointBase : CrudGetEndpointBase<PreviewDa
     {
         _dataSetProvider = dataSetProvider;
         Logger = logger ?? NullLogger<PreviewDataSetEndpointBase>.Instance;
-        _query = new DataSetQuery(dataGateways, Logger);
+        _query = new DataSetQuery(dataGateways, Logger.ForOwner<DataSetQuery>());
     }
 
     /// <inheritdoc />
@@ -51,7 +54,7 @@ public abstract class PreviewDataSetEndpointBase : CrudGetEndpointBase<PreviewDa
     protected override string GetResourceIdentifier(PreviewDataSetRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<PreviewDataSetResponse?>> FindByIdentifier(
+    protected override Task<Result<PreviewDataSetResponse?>> FindByIdentifier(
         PreviewDataSetRequest request,
         CancellationToken ct)
         => PreviewDataSet(request.Name, request.MaxRows, ct);
@@ -60,23 +63,23 @@ public abstract class PreviewDataSetEndpointBase : CrudGetEndpointBase<PreviewDa
     /// Loads the DataSet configuration for its columns, then reads sample rows from the data set.
     /// Override for custom preview behavior.
     /// </summary>
-    protected virtual async Task<IGenericResult<PreviewDataSetResponse?>> PreviewDataSet(
+    protected virtual async Task<Result<PreviewDataSetResponse?>> PreviewDataSet(
         string dataSetName,
         int maxRows,
         CancellationToken ct)
     {
-        DataSetEndpointLog.LoadingDataSet(Logger, dataSetName, string.Empty);
+        DataSetEndpointLog<PreviewDataSetEndpointBase>.LoadingDataSet(Logger, dataSetName, string.Empty);
 
         var dsResult = await _dataSetProvider.Get(dataSetName, ct).ConfigureAwait(false);
-        if (dsResult.IsFailure) return dsResult.ToNewResult<PreviewDataSetResponse?>();
+        if (!dsResult.HasSucceeded(out var ds)) return dsResult.PassUp<PreviewDataSetResponse?>();
 
-        if (dsResult.Value is null)
+        if (ds is null)
         {
-            DataSetEndpointLog.DataSetNotFound(Logger, dataSetName);
-            return GenericResult<PreviewDataSetResponse?>.Success((PreviewDataSetResponse?)null);
+            DataSetEndpointLog<PreviewDataSetEndpointBase>.DataSetNotFound(Logger, dataSetName);
+            return Result<PreviewDataSetResponse?>.NoValue();
         }
 
-        var config = dsResult.Value;
+        var config = ds;
 
         var columns = config.Fields
             .Where(f => f.IsCurrent && !f.IsDeleted)
@@ -89,21 +92,21 @@ public abstract class PreviewDataSetEndpointBase : CrudGetEndpointBase<PreviewDa
             })
             .ToList();
 
-        DataSetEndpointLog.LoadingSources(Logger, dataSetName);
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger);
-        if (rowCap.IsFailure) return rowCap.ToNewResult<PreviewDataSetResponse?>();
+        DataSetEndpointLog<PreviewDataSetEndpointBase>.LoadingSources(Logger, dataSetName);
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger, ct).ConfigureAwait(false);
+        if (!rowCap.HasSucceeded(out var rowCapValue)) return rowCap.PassUp<PreviewDataSetResponse?>();
 
         var page = await _query.Run(
-            config, new DataQueryRequest { DataSetName = dataSetName, Take = maxRows }, maxRows, rowCap.Value, DataSetQuery.Unscoped, ct)
+            config, new DataQueryRequest { DataSetName = dataSetName, Take = maxRows }, maxRows, rowCapValue, DataSetQuery.Unscoped, ct)
             .ConfigureAwait(false);
-        if (page.IsFailure)
+        if (!page.HasSucceeded(out var pageValue))
         {
-            DataSetEndpointLog.PreviewRowsFetchFailed(Logger, dataSetName);
-            return page.ToNewResult<PreviewDataSetResponse?>();
+            DataSetEndpointLog<PreviewDataSetEndpointBase>.PreviewRowsFetchFailed(Logger, dataSetName);
+            return page.PassUp<PreviewDataSetResponse?>();
         }
 
-        var read = page.Value!;
-        return GenericResult<PreviewDataSetResponse?>.Success(new PreviewDataSetResponse
+        var read = pageValue!;
+        return Result<PreviewDataSetResponse?>.Succeeded(new PreviewDataSetResponse
         {
             DataSetName = dataSetName,
             Columns = columns,

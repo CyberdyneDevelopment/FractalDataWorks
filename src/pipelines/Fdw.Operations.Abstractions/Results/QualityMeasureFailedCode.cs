@@ -4,7 +4,7 @@ using Fdw.Results;
 
 namespace Fdw.Operations.Abstractions.Results;
 
-/// <summary>Quality threshold '{Threshold}' could not take its measure: {Reason}.</summary>
+/// <summary>Quality evaluation '{Evaluation}' could not take its measure: {Reason}.</summary>
 [TypeOption(typeof(OperationsResultCodes), "QualityMeasureFailed", RestrictToCurrentCompilation = true)]
 [ExcludeFromCodeCoverage]
 public sealed class QualityMeasureFailedCode : OperationsResultCodeBase
@@ -15,7 +15,7 @@ public sealed class QualityMeasureFailedCode : OperationsResultCodeBase
             20011,
             "QualityMeasureFailed",
             ResultSeverities.ByName("Error"),
-            "Quality threshold '{Threshold}' could not take its measure: {Reason}",
+            "Quality evaluation '{Evaluation}' could not take its measure: {Reason}",
             isRetryable: false)
     {
     }

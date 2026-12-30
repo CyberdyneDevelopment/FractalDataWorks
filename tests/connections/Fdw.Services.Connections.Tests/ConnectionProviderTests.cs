@@ -36,7 +36,7 @@ public class ConnectionProviderTests
         _configurations = [];
         _configProvider = new TestConnectionConfigurationProvider(_configurations);
 
-        _provider = new ConnectionProvider(new DisabledStatesDouble(), _mockLogger.Object);
+        _provider = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), _mockLogger.Object);
         _provider.Register(_configProvider);
     }
 
@@ -54,7 +54,7 @@ public class ConnectionProviderTests
             .Setup(x => x.Create(
                 It.IsAny<IConnectionImplementationConfiguration>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(connection));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(connection));
         return provider;
     }
 
@@ -65,7 +65,7 @@ public class ConnectionProviderTests
             .Setup(x => x.Create(
                 It.IsAny<IConnectionImplementationConfiguration>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed")));
         return provider;
     }
 
@@ -93,6 +93,12 @@ public class ConnectionProviderTests
 
         public string? Environment { get; set; }
 
+        /// <inheritdoc/>
+        public Guid? SecretReferenceStatedBy { get; set; }
+
+        /// <inheritdoc/>
+        public Guid? OrganizationId { get; set; }
+
         public bool HealthCheckEnabled { get; set; }
 
         public bool HealthCheckOnStartup { get; set; }
@@ -112,76 +118,94 @@ public class ConnectionProviderTests
             _configs = configs ?? [];
         }
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, CancellationToken ct = default)
-            => Task.FromResult(GenericResult<IConnectionImplementationConfiguration>.Success(
-                _configs.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))!));
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, CancellationToken ct = default)
+            => Task.FromResult((_configs.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) is { } held ? Result<IConnectionImplementationConfiguration>.Succeeded(held) : Result<IConnectionImplementationConfiguration>.NoValue()));
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, CancellationToken ct = default)
-            => Task.FromResult(GenericResult<IConnectionImplementationConfiguration>.Success(
-                _configs.FirstOrDefault(c => c.Id == id)!));
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, CancellationToken ct = default)
+            => Task.FromResult((_configs.FirstOrDefault(c => c.Id == id) is { } held ? Result<IConnectionImplementationConfiguration>.Succeeded(held) : Result<IConnectionImplementationConfiguration>.NoValue()));
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, DateTimeOffset asOf, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, DateTimeOffset asOf, CancellationToken ct = default)
             => Get(id, ct);
 
         // The level-limited reads answer as the full reads do; the paged and child reads are not
         // what these tests exercise.
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
             => Get(id, ct);
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<ConfigurationPage<IConnectionImplementationConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<IConnectionImplementationConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<IConnectionImplementationConfiguration>>> Get(int skip, int take, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not page.");
+
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => Get(name, ct);
+
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => Get(name, ct);
+
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => Get(id, ct);
+
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => Get(id, ct);
+
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => Get(ct);
+
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> GetFlat(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => Get(ct);
+
+        public Task<Result<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not read child sets.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not read child sets.");
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(CancellationToken ct = default)
-            => Task.FromResult(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(_configs));
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(CancellationToken ct = default)
+            => Task.FromResult(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(_configs));
 
-        public Task<IGenericResult<IReadOnlyList<T>>> Find<T>(Func<T, bool> predicate, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<T>>> Find<T>(Func<T, bool> predicate, CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
-            => Task.FromResult(GenericResult<IReadOnlyList<T>>.Success(
-                (IReadOnlyList<T>)_configs.OfType<T>().Where(predicate).ToList()));
+            => Task.FromResult(Result<IReadOnlyList<T>>.Succeeded((IReadOnlyList<T>)_configs.OfType<T>().Where(predicate).ToList()));
 
-        public Task<IGenericResult> Save<T>(
+        public Task<Result> Save<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
             => throw new NotSupportedException("Test provider does not support Save.");
 
-        public Task<IGenericResult> Update<T>(
+        public Task<Result> Update<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
             => throw new NotSupportedException("Test provider does not support Update.");
 
-        public Task<IGenericResult> Create<T>(
+        public Task<Result> Create<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
             => throw new NotSupportedException("Test provider does not support Create.");
 
-        public Task<IGenericResult> Delete(Guid id, CancellationToken ct = default)
+        public Task<Result> Delete(Guid id, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support Delete.");
 
-        public Task<IGenericResult> Delete(string name, CancellationToken ct = default)
+        public Task<Result> Delete(string name, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support Delete.");
 
-        public IGenericResult Register<T>(string name, T implementationConfigurationProvider)
-            => GenericResult.Success();
+        public Result Register<T>(string name, T implementationConfigurationProvider)
+            => Result.Succeeded();
 
-        public IGenericResult<IImplementationConfigurationProvider<IConnectionImplementationConfiguration>> Implementation(string implementationName)
+        public Result<IImplementationConfigurationProvider<IConnectionImplementationConfiguration>> Implementation(string implementationName)
             => throw new NotSupportedException("Test provider does not support Implementation.");
     }
 
@@ -191,7 +215,7 @@ public class ConnectionProviderTests
     public void ConstructorWithValidParametersCreatesInstance()
     {
         // Arrange & Act
-        var provider = new ConnectionProvider(new DisabledStatesDouble(), NullLogger<ConnectionProvider>.Instance);
+        var provider = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance);
 
         // Assert
         provider.ShouldNotBeNull();
@@ -208,7 +232,7 @@ public class ConnectionProviderTests
         var result = await _provider.Get("NonExistent");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -223,7 +247,7 @@ public class ConnectionProviderTests
         var result = await _provider.Get(Guid.NewGuid());
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -245,7 +269,7 @@ public class ConnectionProviderTests
         var result = await _provider.Get("TestConnection");
 
         // Assert - Should fail because no factory for null service type
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -269,7 +293,7 @@ public class ConnectionProviderTests
 
         // Assert
         registerResult.IsSuccess.ShouldBeTrue();
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -333,8 +357,8 @@ public class ConnectionProviderTests
         var result = await _provider.Get("TestConnection");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mockConnection.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mockConnection.Object);
     }
 
     [Fact]
@@ -362,8 +386,8 @@ public class ConnectionProviderTests
         var result = await _provider.Get(connectionId);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mockConnection.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mockConnection.Object);
     }
 
     [Fact]
@@ -393,8 +417,8 @@ public class ConnectionProviderTests
         var result = await ((IDataConnectionProvider)_provider).Get<IDataConnection>("TestConnection", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mockConnection.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mockConnection.Object);
     }
 
     [Fact]
@@ -423,7 +447,7 @@ public class ConnectionProviderTests
         var result = await ((IDataConnectionProvider)_provider).Get<IDataConnection>("TestConnection", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -453,7 +477,7 @@ public class ConnectionProviderTests
         var result = await connectionProvider.Get("TestConnection");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -483,7 +507,7 @@ public class ConnectionProviderTests
         var result = await dataProvider.Get("TestConnection");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -514,8 +538,8 @@ public class ConnectionProviderTests
         var result = await dataProvider.Get(connectionId);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mockConnection.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mockConnection.Object);
     }
 
     [Fact]
@@ -545,8 +569,8 @@ public class ConnectionProviderTests
         var result = await dataProvider.Get<IDataConnection>("TestConnection");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mockConnection.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mockConnection.Object);
     }
 
     [Fact]
@@ -577,8 +601,8 @@ public class ConnectionProviderTests
         var result = await dataProvider.Get(connectionId);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mockConnection.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mockConnection.Object);
     }
 
     [Fact]
@@ -600,7 +624,7 @@ public class ConnectionProviderTests
         var result = await _provider.Get(connectionId);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -629,7 +653,7 @@ public class ConnectionProviderTests
         var result = await ((IDataConnectionProvider)_provider).Get(connectionId);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -659,8 +683,8 @@ public class ConnectionProviderTests
         var result = await _provider.Get("TestConnection");
 
         // Assert - Should use the second factory
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mockConnection2.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mockConnection2.Object);
     }
 
     [Fact]
@@ -685,7 +709,7 @@ public class ConnectionProviderTests
         var result = await _provider.Get("TestConnection");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -711,7 +735,7 @@ public class ConnectionProviderTests
         var result = await _provider.Get(connectionId);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -736,8 +760,8 @@ public class ConnectionProviderTests
         var result = await _provider.Get("PgConn");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(postgresConnection.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(postgresConnection.Object);
     }
 
     [Fact]
@@ -757,7 +781,7 @@ public class ConnectionProviderTests
         });
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -767,13 +791,13 @@ public class ConnectionProviderTests
     public async Task GetByNameWithNoParentProviderReturnsFailure()
     {
         // Arrange - a provider whose phase-3 wiring never ran has no configuration source
-        var unwired = new ConnectionProvider(new DisabledStatesDouble(), NullLogger<ConnectionProvider>.Instance);
+        var unwired = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance);
 
         // Act
         var result = await unwired.Get("TestConnection");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -801,7 +825,8 @@ public class ConnectionProviderTests
             Name = "NotAConnectionFactory",
             Implementation = "MsSql",
         });
-        _provider.Register("MsSql", () => new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>().Object);
+        // Why a stand-in that states its failure: a loose mock answers a default union, which holds no case (FDW-8212); 1.x's null read as one.
+        _provider.Register("MsSql", () => ProviderFailing().Object);
 
         // Act
         var noOptionType = await _provider.Get("NoOptionType");
@@ -809,9 +834,9 @@ public class ConnectionProviderTests
         var wrongFactoryShape = await _provider.Get("NotAConnectionFactory");
 
         // Assert
-        noOptionType.IsSuccess.ShouldBeFalse();
-        noFactory.IsSuccess.ShouldBeFalse();
-        wrongFactoryShape.IsSuccess.ShouldBeFalse();
+        noOptionType.HasSucceeded(out _).ShouldBeFalse();
+        noFactory.HasSucceeded(out _).ShouldBeFalse();
+        wrongFactoryShape.HasSucceeded(out _).ShouldBeFalse();
         new[] { noOptionType.CurrentMessage, noFactory.CurrentMessage, wrongFactoryShape.CurrentMessage }
             .Distinct(StringComparer.Ordinal)
             .Count()
@@ -842,8 +867,8 @@ public class ConnectionProviderTests
 
         // Assert - the provider no longer caches connections, so each Get calls the factory. This
         // replaces an assertion that the two paths SHARED one cached connection.
-        byName.IsSuccess.ShouldBeTrue();
-        byConfiguration.IsSuccess.ShouldBeTrue();
+        byName.HasSucceeded(out _).ShouldBeTrue();
+        byConfiguration.HasSucceeded(out _).ShouldBeTrue();
         mockProvider.Verify(
             x => x.Create(
                 It.IsAny<IConnectionImplementationConfiguration>(),

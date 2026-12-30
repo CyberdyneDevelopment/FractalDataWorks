@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Fdw.Collections;
+using Fdw.Results;
 using Fdw.WebMcp.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -28,15 +29,20 @@ namespace Fdw.WebMcp.Hosting;
 internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
 {
     private readonly List<WebMcpToolDescriptor> _tools = [];
+    private readonly List<WebMcpToolPlan> _plans = [];
 
     /// <inheritdoc/>
     public IReadOnlyList<WebMcpToolDescriptor> Tools => _tools;
+
+    /// <inheritdoc/>
+    public IReadOnlyList<WebMcpToolPlan> Plans => _plans;
 
     /// <summary>
     /// Resolves declared tools against the application's route table.
     /// </summary>
     /// <param name="declarations">What the endpoint options declared.</param>
     /// <param name="endpoints">The application's endpoints, after routing is built.</param>
+    /// <param name="maxDepth">How many lists and objects a tool's request may nest: the setting <c>WebMcpToolSchemaMaxDepth</c>. A tool whose request nests deeper, or reaches itself, is refused and not served.</param>
     /// <param name="logger">The logger.</param>
     /// <remarks>
     /// The declarations are passed in rather than read from <see cref="DeclaredWebMcpTools"/> here.
@@ -46,35 +52,36 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
     internal void Resolve(
         IReadOnlyList<WebMcpToolDeclaration> declarations,
         IEnumerable<Endpoint> endpoints,
-        ILogger logger)
+        int maxDepth,
+        ILogger<WebMcpHosting> logger)
     {
         var routesByEndpointType = MapRoutesByEndpointType(endpoints);
 
         foreach (var declaration in declarations)
         {
             var typeName = declaration.EndpointType.ToString();
-            WebMcpLog.DiscoveringTool(logger, typeName);
+            WebMcpLog<WebMcpHosting>.DiscoveringTool(logger, typeName);
 
             if (!routesByEndpointType.TryGetValue(declaration.EndpointType, out var candidates))
             {
-                WebMcpLog.ToolSkipped(logger, typeName);
+                WebMcpLog<WebMcpHosting>.ToolSkipped(logger, typeName);
                 continue;
             }
 
             var selected = Select(candidates, declaration.HttpMethodOverride);
             if (selected is null)
             {
-                WebMcpLog.ToolRouteAmbiguous(logger, typeName, candidates.Count);
+                WebMcpLog<WebMcpHosting>.ToolRouteAmbiguous(logger, typeName, candidates.Count);
                 continue;
             }
 
-            WebMcpLog.RouteResolved(logger, typeName, selected.Value.Route, "application route table");
-            WebMcpLog.HttpMethodResolved(
+            WebMcpLog<WebMcpHosting>.RouteResolved(logger, typeName, selected.Value.Route, "application route table");
+            WebMcpLog<WebMcpHosting>.HttpMethodResolved(
                 logger,
                 typeName,
                 selected.Value.HttpMethod,
                 declaration.HttpMethodOverride is null ? "application route table" : "WebMcpTool.HttpMethod");
-            WebMcpLog.EndpointTypesResolved(
+            WebMcpLog<WebMcpHosting>.EndpointTypesResolved(
                 logger,
                 typeName,
                 selected.Value.RequestType?.ToString() ?? LogPlaceholders.Null,
@@ -83,13 +90,13 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
             var unbindable = FirstUnbindableParameter(selected.Value.Route, selected.Value.RequestType);
             if (unbindable is not null)
             {
-                WebMcpLog.ToolParameterUnbindable(logger, typeName, selected.Value.Route, unbindable);
+                WebMcpLog<WebMcpHosting>.ToolParameterUnbindable(logger, typeName, selected.Value.Route, unbindable);
                 continue;
             }
 
             var presetValue = ResolvePresetValue(declaration.PresetOptionType, declaration.Name);
 
-            _tools.Add(new WebMcpToolDescriptor(
+            var descriptor = new WebMcpToolDescriptor(
                 declaration.Name,
                 declaration.Description,
                 selected.Value.Route,
@@ -98,14 +105,50 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
                 selected.Value.RequestType,
                 selected.Value.ResponseType,
                 PresetFieldName: presetValue is null ? null : declaration.PresetFieldName,
-                PresetValue: presetValue));
+                PresetValue: presetValue)
+            {
+                Endpoint = selected.Value.Endpoint,
+            };
 
-            WebMcpLog.ToolDiscovered(logger, declaration.Name, selected.Value.Route, selected.Value.HttpMethod);
+            // Refused here, with the plan's own message logged, so no agent is handed a tool whose request the host could not
+            // describe whole: one that nests deeper than the setting allows, or reaches itself.
+            if (!WebMcpToolPlan.Create(descriptor, maxDepth, logger).IsSuccess)
+            {
+                continue;
+            }
+
+            _tools.Add(descriptor);
+            WebMcpLog<WebMcpHosting>.ToolDiscovered(logger, declaration.Name, selected.Value.Route, selected.Value.HttpMethod);
         }
 
         AttachParentLists(logger);
+        BuildPlans(maxDepth, logger);
 
-        WebMcpLog.ToolsRegistered(logger, _tools.Count);
+        WebMcpLog<WebMcpHosting>.ToolsRegistered(logger, _tools.Count);
+    }
+
+    /// <summary>Builds the plan of each tool that was kept, after the parent lists are attached, because a plan reads them.</summary>
+    /// <param name="maxDepth">The depth the tools were already checked against.</param>
+    /// <param name="logger">The logger.</param>
+    /// <exception cref="InvalidOperationException">
+    /// A kept tool no longer describes. Each passed the same check when it was kept, and attaching a parent list changes nothing the
+    /// description reads, so reaching it means the two steps have come apart; a registry with a tool and no plan would serve a
+    /// catalog the transports cannot describe.
+    /// </exception>
+    private void BuildPlans(int maxDepth, ILogger<WebMcpHosting> logger)
+    {
+        foreach (var tool in _tools)
+        {
+            var plan = WebMcpToolPlan.Create(tool, maxDepth, logger);
+            if (!plan.HasSucceeded(out var planValue) || planValue is not { } built)
+            {
+                throw new InvalidOperationException(
+                    $"Tool '{tool.Name}' was kept because its request describes, and now does not: {plan.CurrentMessage}",
+                    new UnsuccessfulResultException(plan.WithoutValue()));
+            }
+
+            _plans.Add(built);
+        }
     }
 
     /// <summary>
@@ -161,7 +204,7 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
     /// A tool with more than one parameter is left alone. Which collection a second parameter selects
     /// from is not derivable from the route, and naming the wrong one is worse than naming none.
     /// </remarks>
-    private void AttachParentLists(ILogger logger)
+    private void AttachParentLists(ILogger<WebMcpHosting> logger)
     {
         var listToolsByRoute = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -190,7 +233,7 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
                 continue;
             }
 
-            WebMcpLog.ParentListResolved(logger, _tools[i].Name, parameters[0], parentToolName, prefix);
+            WebMcpLog<WebMcpHosting>.ParentListResolved(logger, _tools[i].Name, parameters[0], parentToolName, prefix);
 
             _tools[i] = _tools[i] with
             {
@@ -230,7 +273,8 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
         string Route,
         string HttpMethod,
         Type? RequestType,
-        Type? ResponseType);
+        Type? ResponseType,
+        Endpoint Endpoint);
 
     /// <summary>
     /// Narrows an endpoint's routes to the single one a tool should call.
@@ -282,7 +326,7 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
                 continue;
             }
 
-            var route = rawRoute.StartsWith('/') ? rawRoute : "/" + rawRoute;
+            var route = rawRoute.AsSpan().StartsWith('/') ? rawRoute : "/" + rawRoute;
 
             foreach (var httpMethod in routeEndpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? [])
             {
@@ -296,7 +340,8 @@ internal sealed class WebMcpToolRegistry : IWebMcpToolRegistry
                     route,
                     httpMethod,
                     ReadTypeProperty(definition, "ReqDtoType"),
-                    ReadTypeProperty(definition, "ResDtoType")));
+                    ReadTypeProperty(definition, "ResDtoType"),
+                    routeEndpoint));
             }
         }
 

@@ -22,24 +22,67 @@ internal static class RealGeneratorHelper
 
     /// <summary>
     /// Runs <paramref name="generator"/> over <paramref name="source"/> and returns the compilation with its output
-    /// added, and the diagnostics the generator reported.
+    /// added, and the diagnostics the generator reported. <paramref name="extraReferences"/> are referenced besides the runtime and the
+    /// test project's own dependencies: a compilation reference as a workspace gives, or an emitted image as a build gives.
     /// </summary>
     public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics) Run(
         IIncrementalGenerator generator,
-        string source)
+        string source,
+        IReadOnlyList<MetadataReference>? extraReferences = null) =>
+        Run([generator], source, extraReferences);
+
+    /// <summary>
+    /// Runs every generator of <paramref name="generators"/> together over <paramref name="source"/>, as a build runs the generators
+    /// of one project, and returns the compilation with their output added and the diagnostics they reported.
+    /// </summary>
+    public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics) Run(
+        IReadOnlyList<IIncrementalGenerator> generators,
+        string source,
+        IReadOnlyList<MetadataReference>? extraReferences = null)
     {
-        var compilation = CSharpCompilation.Create(
+        CSharpGeneratorDriver.Create(generators.ToArray())
+            .RunGeneratorsAndUpdateCompilation(Compile(source, extraReferences), out var output, out var diagnostics);
+
+        return (output, diagnostics);
+    }
+
+    /// <summary>
+    /// A compilation of <paramref name="source"/> that no generator has run over: the runtime and the test project's own
+    /// dependencies, and <paramref name="extraReferences"/>.
+    /// </summary>
+    public static CSharpCompilation Compile(string source, IReadOnlyList<MetadataReference>? extraReferences = null) =>
+        CSharpCompilation.Create(
             assemblyName: "SentinelGuard" + Guid.NewGuid().ToString("N"),
             syntaxTrees: [CSharpSyntaxTree.ParseText(source)],
+            references: extraReferences is null ? References.Value : [.. References.Value, .. extraReferences],
+            options: new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+    /// <summary>
+    /// Runs <paramref name="generators"/> together over <paramref name="source"/>, parsed and generated as C# preview (the
+    /// extension blocks TypeOptionExtensionGenerator writes are C# 14), and returns the compilation with their output added,
+    /// the diagnostics they reported, and the run result, whose GeneratedTrees say which files each generator added.
+    /// </summary>
+    public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics, GeneratorDriverRunResult RunResult) RunAll(
+        IReadOnlyList<IIncrementalGenerator> generators,
+        string source)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
+        var compilation = CSharpCompilation.Create(
+            assemblyName: "OptionNames" + Guid.NewGuid().ToString("N"),
+            syntaxTrees: [CSharpSyntaxTree.ParseText(source, parseOptions)],
             references: References.Value,
             options: new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));
 
-        CSharpGeneratorDriver.Create(generator)
+        var driver = CSharpGeneratorDriver.Create(
+                generators.Select(g => g.AsSourceGenerator()),
+                parseOptions: parseOptions)
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
 
-        return (output, diagnostics);
+        return (output, diagnostics, driver.GetRunResult());
     }
 
     /// <summary>

@@ -16,19 +16,21 @@ namespace Fdw.Services.Calculations.Abstractions.CalculationSources;
 /// (which source wins on a name collision). Callers that need a specific entry name the source
 /// explicitly via <see cref="Get(string,string,CancellationToken)"/>.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICalculationCatalogProvider
 {
     /// <summary>Returns the full catalog union across every registered <see cref="CalculationSourceTypes"/> option.</summary>
-    Task<IGenericResult<IReadOnlyList<CalculationCatalogItem>>> Get(
+    Task<Result<IReadOnlyList<CalculationCatalogItem>>> Get(
         CancellationToken cancellationToken = default);
 
     /// <summary>Resolves a catalog item by its <c>calc.CalculationEntity</c> id, trying each source in turn.</summary>
-    Task<IGenericResult<CalculationCatalogItem>> Get(
+    Task<Result<CalculationCatalogItem>> Get(
         Guid id,
         CancellationToken cancellationToken = default);
 
     /// <summary>Resolves a catalog item by explicit source name and item name.</summary>
-    Task<IGenericResult<CalculationCatalogItem>> Get(
+    Task<Result<CalculationCatalogItem>> Get(
         string source,
         string name,
         CancellationToken cancellationToken = default);

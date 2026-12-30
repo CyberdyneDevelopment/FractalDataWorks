@@ -18,10 +18,10 @@ public abstract class GetDataViewEndpointBase : CrudGetEndpointBase<DataViewName
 {
     private readonly IDataSetVariationConfigurationProvider _variations;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetDataViewEndpointBase"/> class.</summary>
     protected GetDataViewEndpointBase(ILogger<GetDataViewEndpointBase> logger, IDataSetVariationConfigurationProvider variations) : base(logger)
     {
-        _variations = variations ?? throw new ArgumentNullException(nameof(variations));
+        _variations = variations;
     }
 
     /// <summary>Gets the resource name used for route and policy generation.</summary>
@@ -34,15 +34,17 @@ public abstract class GetDataViewEndpointBase : CrudGetEndpointBase<DataViewName
     protected override string GetResourceIdentifier(DataViewNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataViewResponse?>> FindByIdentifier(DataViewNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataViewResponse?>> FindByIdentifier(DataViewNameRequest request, CancellationToken ct)
     {
         var found = await DataViewStore.Find(_variations, request.Name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<DataViewResponse?>();
-        if (found.Value is not { } view) return GenericResult<DataViewResponse?>.Success(null);
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<DataViewResponse?>();
+        if (foundValue is not { } view) return Result<DataViewResponse?>.NoValue();
 
         var parentName = await DataViewStore.ParentName(_variations, view, Logger, ct).ConfigureAwait(false);
-        return parentName.IsFailure
-            ? parentName.ToNewResult<DataViewResponse?>()
-            : GenericResult<DataViewResponse?>.Success(DataViewResponseMapper.ToResponse(view, parentName.Value));
+        return !parentName.HasSucceeded(out var parentNameValue)
+            ? parentName.PassUp<DataViewResponse?>()
+            : Result<DataViewResponse?>.Succeeded(DataViewResponseMapper.ToResponse(view, parentNameValue));
     }
 }

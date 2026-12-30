@@ -48,126 +48,128 @@ public sealed class CalculationEntityService : ICalculationEntityService
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ICalculationEntity>> GetCalculation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ICalculationEntity>> GetCalculation(
         string name,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            CalculationEntityLog.GetCalculationStarted(_logger, name);
+            CalculationEntityLog<CalculationEntityService>.GetCalculationStarted(_logger, name);
 
             var result = await _provider.Get(name, cancellationToken).ConfigureAwait(false);
-            if (!result.IsSuccess)
-                return result.ToNewResult<ICalculationEntity>();
+            if (!result.HasSucceeded(out var resultValue))
+                return result.PassUp<ICalculationEntity>();
 
-            if (result.Value is null)
-                return GenericResult<ICalculationEntity>.Failure(
-                    CalculationEntityLog.CalculationNotFound(_logger, name));
+            if (resultValue is null)
+                return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationNotFound(_logger, name));
 
-            CalculationEntityLog.GetCalculationSucceeded(_logger, name);
-            return GenericResult<ICalculationEntity>.Success(MapToEntity(result.Value));
+            CalculationEntityLog<CalculationEntityService>.GetCalculationSucceeded(_logger, name);
+            return Result<ICalculationEntity>.Succeeded(MapToEntity(resultValue));
         }
         catch (Exception ex)
         {
-            return GenericResult<ICalculationEntity>.Failure(
-                CalculationEntityLog.CalculationLoadFailed(_logger, ex, name));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationLoadFailed(_logger, ex, name));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ICalculationEntity>> GetCalculationById(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ICalculationEntity>> GetCalculationById(
         Guid id,
         CancellationToken cancellationToken = default)
     {
         var idString = id.ToString();
         try
         {
-            CalculationEntityLog.GetCalculationStarted(_logger, idString);
+            CalculationEntityLog<CalculationEntityService>.GetCalculationStarted(_logger, idString);
 
             var result = await _provider.Get(id, cancellationToken).ConfigureAwait(false);
-            if (!result.IsSuccess)
-                return result.ToNewResult<ICalculationEntity>();
+            if (!result.HasSucceeded(out var resultValue))
+                return result.PassUp<ICalculationEntity>();
 
-            if (result.Value is null)
-                return GenericResult<ICalculationEntity>.Failure(
-                    CalculationEntityLog.CalculationNotFound(_logger, idString));
+            if (resultValue is null)
+                return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationNotFound(_logger, idString));
 
-            var entity = MapToEntity(result.Value);
-            CalculationEntityLog.GetCalculationSucceeded(_logger, entity.Name);
-            return GenericResult<ICalculationEntity>.Success(entity);
+            var entity = MapToEntity(resultValue);
+            CalculationEntityLog<CalculationEntityService>.GetCalculationSucceeded(_logger, entity.Name);
+            return Result<ICalculationEntity>.Succeeded(entity);
         }
         catch (Exception ex)
         {
-            return GenericResult<ICalculationEntity>.Failure(
-                CalculationEntityLog.CalculationLoadFailed(_logger, ex, idString));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationLoadFailed(_logger, ex, idString));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<ICalculationEntity>>> ListCalculations(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ICalculationEntity>>> ListCalculations(
         CancellationToken cancellationToken = default)
     {
         try
         {
-            CalculationEntityLog.ListCalculationsStarted(_logger);
+            CalculationEntityLog<CalculationEntityService>.ListCalculationsStarted(_logger);
 
             var headersResult = await _provider.Get(cancellationToken).ConfigureAwait(false);
-            if (!headersResult.IsSuccess)
-                return headersResult.ToNewResult<IReadOnlyList<ICalculationEntity>>();
+            if (!headersResult.HasSucceeded(out var headersResultValue) || headersResultValue is null)
+                return headersResult.PassUp<IReadOnlyList<ICalculationEntity>>();
 
-            var headers = headersResult.Value ?? [];
+            var headers = headersResultValue;
             var entities = new List<ICalculationEntity>(headers.Count);
             foreach (var header in headers)
             {
                 var full = await _provider.Get(header.Id, cancellationToken).ConfigureAwait(false);
-                if (!full.IsSuccess)
-                    return full.ToNewResult<IReadOnlyList<ICalculationEntity>>();
-                if (full.Value is not null)
-                    entities.Add(MapToEntity(full.Value));
+                if (!full.HasSucceeded(out var fullValue))
+                    return full.PassUp<IReadOnlyList<ICalculationEntity>>();
+                if (fullValue is not null)
+                    entities.Add(MapToEntity(fullValue));
             }
 
-            CalculationEntityLog.ListCalculationsSucceeded(_logger, entities.Count);
-            return GenericResult<IReadOnlyList<ICalculationEntity>>.Success(entities);
+            CalculationEntityLog<CalculationEntityService>.ListCalculationsSucceeded(_logger, entities.Count);
+            return Result<IReadOnlyList<ICalculationEntity>>.Succeeded(entities);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<ICalculationEntity>>.Failure(
-                CalculationEntityLog.ListCalculationsFailed(_logger, ex));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.ListCalculationsFailed(_logger, ex));
         }
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> ValidateCalculation(
+    [ReturnsResultCodeRange(21001, 21002)]
+    public Task<Result> ValidateCalculation(
         ICalculationEntity entity,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            CalculationEntityLog.ValidateCalculationStarted(_logger, entity.Name);
+            CalculationEntityLog<CalculationEntityService>.ValidateCalculationStarted(_logger, entity.Name);
 
             if (CalculationEntityTypes.ByName(entity.CalculationEntityType) == CalculationEntityTypes.NotFound)
             {
-                return Task.FromResult<IGenericResult>(
-                    GenericResult.Failure(
-                        CalculationEntityLog.CalculationValidationFailed(
+                return Task.FromResult<Result>(
+                    Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationValidationFailed(
                             _logger,
                             entity.Name,
                             $"Unknown calculation entity type '{entity.CalculationEntityType}'")));
             }
 
-            CalculationEntityLog.ValidateCalculationPassed(_logger, entity.Name);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            CalculationEntityLog<CalculationEntityService>.ValidateCalculationPassed(_logger, entity.Name);
+            return Task.FromResult<Result>(Result.Succeeded());
         }
         catch (Exception ex)
         {
-            return Task.FromResult<IGenericResult>(
-                GenericResult.Failure(
-                    CalculationEntityLog.ValidateCalculationFailed(_logger, ex, entity.Name)));
+            return Task.FromResult<Result>(
+                Failure.From(CalculationEntityLog<CalculationEntityService>.ValidateCalculationFailed(_logger, ex, entity.Name)));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ICalculationEntity>> CreateCalculation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ICalculationEntity>> CreateCalculation(
         string name,
         string? description,
         string calculationEntityType,
@@ -179,41 +181,41 @@ public sealed class CalculationEntityService : ICalculationEntityService
     {
         try
         {
-            CalculationEntityLog.CreateCalculationStarted(_logger, name);
+            CalculationEntityLog<CalculationEntityService>.CreateCalculationStarted(_logger, name);
 
             var build = BuildAggregate(Guid.Empty, name, description, calculationEntityType, inputs, output, isEnabled, typedConfiguration);
-            if (!build.IsSuccess)
-                return build.ToNewResult<ICalculationEntity>();
+            if (!build.HasSucceeded(out var buildValue))
+                return build.PassUp<ICalculationEntity>();
 
             var saveResult = await _provider
-                .Save(build.Value!, CalculationEntityDomain, calculationEntityType, name, cancellationToken)
+                .Save(buildValue!, CalculationEntityDomain, calculationEntityType, name, cancellationToken)
                 .ConfigureAwait(false);
             if (!saveResult.IsSuccess)
-                return saveResult.ToNewResult<ICalculationEntity>();
+                return saveResult.PassUp<ICalculationEntity>();
 
             // Save writes the domain row and the implementation together and hands back neither: the
             // domain row's id is minted inside it. Read the member back by the name it was written
             // under to return what was actually persisted.
             var saved = await _provider.Get(name, cancellationToken).ConfigureAwait(false);
-            if (!saved.IsSuccess)
-                return saved.ToNewResult<ICalculationEntity>();
+            if (!saved.HasSucceeded(out var savedValue))
+                return saved.PassUp<ICalculationEntity>();
 
-            if (saved.Value is null)
-                return GenericResult<ICalculationEntity>.Failure(
-                    CalculationEntityLog.CalculationNotFound(_logger, name));
+            if (savedValue is null)
+                return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationNotFound(_logger, name));
 
-            CalculationEntityLog.CreateCalculationSucceeded(_logger, name, saved.Value.Id);
-            return GenericResult<ICalculationEntity>.Success(MapToEntity(saved.Value));
+            CalculationEntityLog<CalculationEntityService>.CreateCalculationSucceeded(_logger, name, savedValue.Id);
+            return Result<ICalculationEntity>.Succeeded(MapToEntity(savedValue));
         }
         catch (Exception ex)
         {
-            return GenericResult<ICalculationEntity>.Failure(
-                CalculationEntityLog.CreateCalculationFailed(_logger, ex, name));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.CreateCalculationFailed(_logger, ex, name));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ICalculationEntity>> UpdateCalculation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ICalculationEntity>> UpdateCalculation(
         Guid id,
         string name,
         string? description,
@@ -226,103 +228,103 @@ public sealed class CalculationEntityService : ICalculationEntityService
     {
         try
         {
-            CalculationEntityLog.UpdateCalculationStarted(_logger, id);
+            CalculationEntityLog<CalculationEntityService>.UpdateCalculationStarted(_logger, id);
 
             var build = BuildAggregate(id, name, description, calculationEntityType, inputs, output, isEnabled, typedConfiguration);
-            if (!build.IsSuccess)
-                return build.ToNewResult<ICalculationEntity>();
+            if (!build.HasSucceeded(out var buildValue))
+                return build.PassUp<ICalculationEntity>();
 
             var saveResult = await _provider
-                .Update(build.Value!, CalculationEntityDomain, calculationEntityType, name, cancellationToken)
+                .Update(buildValue!, CalculationEntityDomain, calculationEntityType, name, cancellationToken)
                 .ConfigureAwait(false);
             if (!saveResult.IsSuccess)
-                return saveResult.ToNewResult<ICalculationEntity>();
+                return saveResult.PassUp<ICalculationEntity>();
 
             // Save hands back nothing; the member is read back under the name it was written under.
             var saved = await _provider.Get(name, cancellationToken).ConfigureAwait(false);
-            if (!saved.IsSuccess)
-                return saved.ToNewResult<ICalculationEntity>();
+            if (!saved.HasSucceeded(out var savedValue))
+                return saved.PassUp<ICalculationEntity>();
 
-            if (saved.Value is null)
-                return GenericResult<ICalculationEntity>.Failure(
-                    CalculationEntityLog.CalculationNotFound(_logger, name));
+            if (savedValue is null)
+                return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationNotFound(_logger, name));
 
-            CalculationEntityLog.UpdateCalculationSucceeded(_logger, id);
-            return GenericResult<ICalculationEntity>.Success(MapToEntity(saved.Value));
+            CalculationEntityLog<CalculationEntityService>.UpdateCalculationSucceeded(_logger, id);
+            return Result<ICalculationEntity>.Succeeded(MapToEntity(savedValue));
         }
         catch (Exception ex)
         {
-            return GenericResult<ICalculationEntity>.Failure(
-                CalculationEntityLog.UpdateCalculationFailed(_logger, ex, id));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.UpdateCalculationFailed(_logger, ex, id));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> DeleteCalculation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> DeleteCalculation(
         Guid id, CancellationToken cancellationToken = default)
     {
         try
         {
-            CalculationEntityLog.DeleteCalculationStarted(_logger, id);
+            CalculationEntityLog<CalculationEntityService>.DeleteCalculationStarted(_logger, id);
 
             var deleteResult = await _provider.Delete(id, cancellationToken).ConfigureAwait(false);
             if (!deleteResult.IsSuccess)
                 return deleteResult;
 
-            CalculationEntityLog.DeleteCalculationSucceeded(_logger, id);
-            return GenericResult.Success();
+            CalculationEntityLog<CalculationEntityService>.DeleteCalculationSucceeded(_logger, id);
+            return Result.Succeeded();
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                CalculationEntityLog.DeleteCalculationFailed(_logger, ex, id));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.DeleteCalculationFailed(_logger, ex, id));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<string>> ExecuteCalculation(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> ExecuteCalculation(
         string calculationName,
         ICalculationContext context,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            CalculationEntityLog.ExecuteCalculationStarted(_logger, calculationName);
+            CalculationEntityLog<CalculationEntityService>.ExecuteCalculationStarted(_logger, calculationName);
 
             var entityResult = await GetCalculation(calculationName, cancellationToken).ConfigureAwait(false);
-            if (entityResult.IsFailure)
-                return entityResult.ToNewResult<string>();
+            if (!entityResult.HasSucceeded(out var entityResultValue))
+                return entityResult.PassUp<string>();
 
-            var entity = entityResult.Value!;
+            var entity = entityResultValue!;
             var entityType = CalculationEntityTypes.ByName(entity.CalculationEntityType);
             if (entityType == CalculationEntityTypes.NotFound)
             {
-                return GenericResult<string>.Failure(
-                    CalculationEntityLog.CalculationValidationFailed(
+                return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationValidationFailed(
                         _logger,
                         calculationName,
                         $"Unknown calculation entity type '{entity.CalculationEntityType}'"));
             }
 
             var inputsResult = await _inputResolver.Resolve(entity.Inputs, context, cancellationToken).ConfigureAwait(false);
-            if (inputsResult.IsFailure)
-                return inputsResult.ToNewResult<string>();
+            if (!inputsResult.HasSucceeded(out var inputs))
+                return inputsResult.PassUp<string>();
 
-            var executeResult = await entityType.Execute(entity, inputsResult.Value!, context, cancellationToken).ConfigureAwait(false);
+            var executeResult = await entityType.Execute(entity, inputs!, context, cancellationToken).ConfigureAwait(false);
             if (executeResult.IsFailure)
                 return executeResult;
 
-            CalculationEntityLog.ExecuteCalculationSucceeded(_logger, calculationName);
+            CalculationEntityLog<CalculationEntityService>.ExecuteCalculationSucceeded(_logger, calculationName);
             return executeResult;
         }
         catch (Exception ex)
         {
-            return GenericResult<string>.Failure(
-                CalculationEntityLog.ExecuteCalculationFailed(_logger, ex, calculationName));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.ExecuteCalculationFailed(_logger, ex, calculationName));
         }
     }
 
-    private IGenericResult<ICalculationEntityImplementationConfiguration> BuildAggregate(
+    [ReturnsResultCodes(21002, 21022, 21028, 21029, 41000)]
+    private Result<ICalculationEntityImplementationConfiguration> BuildAggregate(
         Guid id,
         string name,
         string? description,
@@ -333,28 +335,34 @@ public sealed class CalculationEntityService : ICalculationEntityService
         IGenericConfiguration? typedConfiguration)
     {
         if (CalculationEntityTypes.ByName(calculationEntityType) == CalculationEntityTypes.NotFound)
-            return GenericResult<ICalculationEntityImplementationConfiguration>.Failure(
-                CalculationEntityLog.TypedConfigurationSaveUnknownType(_logger, calculationEntityType));
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.TypedConfigurationSaveUnknownType(_logger, calculationEntityType));
 
         foreach (var input in inputs)
         {
             if (input.Kind is null)
-                return GenericResult<ICalculationEntityImplementationConfiguration>.Failure(
-                    CalculationEntityLog.CalculationValidationFailed(
+                return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationValidationFailed(
                         _logger, input.InputAlias, "Calculation input Kind is required"));
+
+            // An update that keeps the stored inputs would write a removed kind back under no name.
+            if (input.Kind == CalculationInputKinds.NotFound)
+                return Failure.From(CalculationEntityLog<CalculationEntityService>.InputKindNotRead(_logger, input.InputAlias));
         }
 
         if (typedConfiguration is null)
-            return GenericResult<ICalculationEntityImplementationConfiguration>.Failure(
-                CalculationEntityLog.CalculationValidationFailed(
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationValidationFailed(
                     _logger, name,
                     $"Calculation entity type '{calculationEntityType}' requires its typed configuration; the implementation is the record that is written"));
 
         if (typedConfiguration is not ICalculationEntityImplementationConfiguration typed)
-            return GenericResult<ICalculationEntityImplementationConfiguration>.Failure(
-                CalculationEntityLog.CalculationValidationFailed(
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.CalculationValidationFailed(
                     _logger, name,
                     $"Typed configuration '{typedConfiguration.GetType().Name}' does not implement ICalculationTypedConfiguration"));
+
+        if (string.IsNullOrWhiteSpace(output.ResultDataTypeName))
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.ResultDataTypeMissing(_logger, name));
+
+        if (inputs.Count == 0)
+            return Failure.From(CalculationEntityLog<CalculationEntityService>.NoInputDeclared(_logger, name));
 
         typed.Id = id;
         typed.Name = name;
@@ -367,7 +375,7 @@ public sealed class CalculationEntityService : ICalculationEntityService
         // Each implementation holds its inputs in its own table, so it builds them as its own type.
         typed.ReplaceInputs(inputs);
 
-        return GenericResult<ICalculationEntityImplementationConfiguration>.Success(typed);
+        return Result<ICalculationEntityImplementationConfiguration>.Succeeded(typed);
     }
 
     private static CalculationEntity MapToEntity(ICalculationEntityImplementationConfiguration config)
@@ -401,23 +409,10 @@ public sealed class CalculationEntityService : ICalculationEntityService
 
     private static CalculationInput MapInputRecordToModel(CalculationInputConfigurationBase record)
     {
-        CalculationScalarValue? scalarValue = null;
-        if (record.ScalarValueTypeName is not null && record.ScalarValue is not null)
-        {
-            scalarValue = new CalculationScalarValue
-            {
-                ValueType = ScalarValueTypes.ByName(record.ScalarValueTypeName),
-                SerializedValue = record.ScalarValue
-            };
-        }
-
         return new CalculationInput
         {
             Kind = CalculationInputKinds.ByName(record.InputKind),
             DataSetName = record.DataSetName,
-            ConnectionName = record.ConnectionName,
-            ContainerPath = record.ContainerPath,
-            ScalarValue = scalarValue,
             InputAlias = record.InputAlias
         };
     }

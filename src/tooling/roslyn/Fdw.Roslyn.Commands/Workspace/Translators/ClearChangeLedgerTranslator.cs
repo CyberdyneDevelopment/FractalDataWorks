@@ -32,18 +32,16 @@ public sealed class ClearChangeLedgerTranslator
     /// The clear itself is performed by the handler, which owns the ledger; this reports what is about to
     /// be discarded so the count is visible before it is gone.
     /// </remarks>
-    public override Task<IGenericResult<IRoslynCommandResult>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<IRoslynCommandResult>> Translate(
         ClearChangeLedgerCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        if (command is null) throw new ArgumentNullException(nameof(command));
+        ClearChangeLedgerTranslatorLog<RoslynCommandTranslatorBase>.Clearing(Logger, command.Reason ?? string.Empty);
 
-        ClearChangeLedgerTranslatorLog.Clearing(Logger, command.Reason ?? string.Empty);
-
-        return Task.FromResult<IGenericResult<IRoslynCommandResult>>(
-            GenericResult<IRoslynCommandResult>.Success(
-                new QueryResult<ClearChangeLedgerData>(
+        return Task.FromResult<Result<IRoslynCommandResult>>(
+            Result<IRoslynCommandResult>.Succeeded(new QueryResult<ClearChangeLedgerData>(
                     "Change ledger cleared" + (string.IsNullOrWhiteSpace(command.Reason) ? string.Empty : $": {command.Reason}"),
                     new ClearChangeLedgerData { Reason = command.Reason ?? string.Empty })));
     }

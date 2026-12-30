@@ -19,7 +19,7 @@ namespace Fdw.Mcp.Bus.Abstractions;
 /// Replay enumerations are returned in <see cref="McpEvent.EventId"/> order.
 /// </para>
 /// <para>
-/// Why these methods don't return <c>IGenericResult&lt;T&gt;</c>: this is an eventing contract,
+/// Why these methods don't return <c>Result&lt;T&gt;</c>: this is an eventing contract,
 /// not an operation contract. Publish failures are infrastructure failures (bus disposed, channel
 /// full) that surface as exceptions; subscribers consume an open-ended event stream where wrapping
 /// every element in a result would be noise. Domain-level success/failure rides on the

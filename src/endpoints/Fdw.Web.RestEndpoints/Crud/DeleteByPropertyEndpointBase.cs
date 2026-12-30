@@ -30,18 +30,26 @@ public abstract class DeleteByPropertyEndpointBase<TResource, TKey>
     protected override string Route => $"/{ResourceName}/{{Key}}";
 
     /// <summary>Returns true if a resource with the given key exists.</summary>
-    protected abstract Task<IGenericResult<bool>> ExistsByKey(TKey key, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<bool>> ExistsByKey(TKey key, CancellationToken ct);
 
     /// <summary>Performs the delete. The CrudDeleteEndpointBase pipeline already gated by ExistsByKey.</summary>
-    protected abstract Task<IGenericResult> DeleteByKey(TKey key, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> DeleteByKey(TKey key, CancellationToken ct);
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<bool>> CheckExistsForDelete(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExistsForDelete(
         ByPropertyRequest<TKey> request, CancellationToken ct)
         => ExistsByKey(request.Key, ct);
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult> Delete(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Delete(
         ByPropertyRequest<TKey> request, CancellationToken ct)
         => DeleteByKey(request.Key, ct);
 

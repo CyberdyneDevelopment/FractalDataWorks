@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Data;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Transforms;
@@ -42,7 +43,8 @@ public sealed class FlowMergeJoin : IFlowComponent
     private readonly IJoinKind _kind;
     private readonly string _rightPrefix;
     private readonly int _batchSize;
-    private readonly ILogger _logger;
+    private readonly KeyValuesComparer _comparer;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowMergeJoin"/> class.</summary>
     /// <param name="name">The component's name.</param>
@@ -51,6 +53,7 @@ public sealed class FlowMergeJoin : IFlowComponent
     /// <param name="kind">Which unmatched rows are kept.</param>
     /// <param name="rightPrefix">What is put before each right field name in the output row; empty only when no name collides.</param>
     /// <param name="batchSize">How many rows go in an output batch; at least one.</param>
+    /// <param name="ignoreCase">Whether key text that differs only in case matches: the server's choice (<c>IInMemoryJoinPolicy</c>, FDW-8053).</param>
     /// <param name="logger">The logger.</param>
     public FlowMergeJoin(
         string name,
@@ -59,18 +62,15 @@ public sealed class FlowMergeJoin : IFlowComponent
         IJoinKind kind,
         string rightPrefix,
         int batchSize,
-        ILogger? logger = null)
+        bool ignoreCase,
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(leftKeys);
-        ArgumentNullException.ThrowIfNull(rightKeys);
-        ArgumentNullException.ThrowIfNull(kind);
         if (ReferenceEquals(kind, JoinKinds.NotFound))
         {
             throw new ArgumentException("A join states which unmatched rows it keeps.", nameof(kind));
         }
 
-        ArgumentNullException.ThrowIfNull(rightPrefix);
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         if (leftKeys.Count == 0 || leftKeys.Count != rightKeys.Count)
         {
@@ -83,7 +83,8 @@ public sealed class FlowMergeJoin : IFlowComponent
         _kind = kind;
         _rightPrefix = rightPrefix;
         _batchSize = batchSize;
-        _logger = logger ?? NullLogger.Instance;
+        _comparer = new KeyValuesComparer(ignoreCase);
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
@@ -96,33 +97,51 @@ public sealed class FlowMergeJoin : IFlowComponent
     public IReadOnlyList<string> Outputs => [OutputName];
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20907, 20914, 90002, 91010)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
-        var left = FlowInputPump.Start(ports.Input(LeftName), cancellationToken);
-        var built = await BuildRight(ports.Input(RightName), cancellationToken).ConfigureAwait(false);
-        if (built.IsFailure)
+        // The right side and what the pump takes for the left while it is built are held by the join until it ends (FDW-5231).
+        var held = FlowHeld.Of(ports);
+        try
         {
-            return built;
+            return await Join(ports, held, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            held?.ReleaseAll();
+        }
+    }
+
+    [ReturnsResultCodes(20907, 20914, 90002, 91010)]
+    private async Task<Result> Join(IFlowPorts ports, FlowHeldGauge? held, CancellationToken cancellationToken)
+    {
+        var left = FlowInputPump.Start(ports.Input(LeftName), held, cancellationToken);
+        var built = await BuildRight(ports.Input(RightName), held, cancellationToken).ConfigureAwait(false);
+        if (!built.HasSucceeded(out var builtValue))
+        {
+            return built.PassUp();
         }
 
-        var output = new FlowBatchWriter(ports.Output(OutputName), _batchSize, cancellationToken);
+        var output = new FlowBatchWriter(ports.Output(OutputName), _batchSize);
         var leftFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var joined = await Probe(left, built.Value!, leftFields, output, cancellationToken).ConfigureAwait(false);
+        var joined = await Probe(left, builtValue!, leftFields, output, cancellationToken).ConfigureAwait(false);
         await left.Completion.ConfigureAwait(false);
-        if (joined.IsFailure)
+        if (!joined.IsSuccess)
         {
             return joined;
         }
 
-        var tail = await UnmatchedRight(built.Value!, leftFields, output).ConfigureAwait(false);
-        return tail.IsFailure ? tail : await output.Flush().ConfigureAwait(false);
+        var tail = await UnmatchedRight(builtValue!, leftFields, output, cancellationToken).ConfigureAwait(false);
+        return !tail.IsSuccess ? tail : await output.Flush(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<RightSide>> BuildRight(IFlowInput input, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20907)]
+    private async Task<Result<RightSide>> BuildRight(IFlowInput input, FlowHeldGauge? held, CancellationToken cancellationToken)
     {
-        var side = new RightSide();
+        var side = new RightSide(_comparer);
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
         {
+            held?.Hold(batch);
             foreach (var row in batch.Rows)
             {
                 foreach (var field in row.Keys)
@@ -132,20 +151,21 @@ public sealed class FlowMergeJoin : IFlowComponent
 
                 if (!RecordKeyReader.TryRead(row, _rightKeys, out var key, out var missing))
                 {
-                    return GenericResult<RightSide>.Failure(FlowLog.FieldMissing(_logger, Name, RightName, missing!));
+                    return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldMissing(_logger, Name, RightName, missing!));
                 }
 
                 side.Add(new RightEntry(row), key);
             }
         }
 
-        return GenericResult<RightSide>.Success(side);
+        return Result<RightSide>.Succeeded(side);
     }
 
-    private async Task<IGenericResult> Probe(
+    [ReturnsResultCodes(20907, 20914)]
+    private async Task<Result> Probe(
         FlowInputPump left, RightSide right, HashSet<string> leftFields, FlowBatchWriter output, CancellationToken cancellationToken)
     {
-        await foreach (var batch in left.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        await foreach (var batch in left.ReadAll(cancellationToken).ConfigureAwait(false))
         {
             foreach (var row in batch.Rows)
             {
@@ -154,70 +174,74 @@ public sealed class FlowMergeJoin : IFlowComponent
                     leftFields.Add(field);
                 }
 
-                var sent = await SendLeft(row, right, output).ConfigureAwait(false);
-                if (sent.IsFailure)
+                var sent = await SendLeft(row, right, output, cancellationToken).ConfigureAwait(false);
+                if (!sent.IsSuccess)
                 {
                     return sent;
                 }
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult> SendLeft(IDictionary<string, object?> row, RightSide right, FlowBatchWriter output)
+    [ReturnsResultCodes(20907, 20914)]
+    private async Task<Result> SendLeft(IDictionary<string, object?> row, RightSide right, FlowBatchWriter output, CancellationToken cancellationToken)
     {
         if (!RecordKeyReader.TryRead(row, _leftKeys, out var key, out var missing))
         {
-            return GenericResult.Failure(FlowLog.FieldMissing(_logger, Name, LeftName, missing!));
+            return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldMissing(_logger, Name, LeftName, missing!));
         }
 
         var partners = right.Find(key);
         if (partners.Count == 0)
         {
             return _kind.KeepsUnmatchedLeft
-                ? await EmitPair(row, row.Keys, null, right.Fields, output).ConfigureAwait(false)
-                : GenericResult.Success();
+                ? await EmitPair(row, row.Keys, null, right.Fields, output, cancellationToken).ConfigureAwait(false)
+                : Result.Succeeded();
         }
 
         foreach (var partner in partners)
         {
             partner.Matched = true;
-            var emitted = await EmitPair(row, row.Keys, partner.Row, right.Fields, output).ConfigureAwait(false);
-            if (emitted.IsFailure)
+            var emitted = await EmitPair(row, row.Keys, partner.Row, right.Fields, output, cancellationToken).ConfigureAwait(false);
+            if (!emitted.IsSuccess)
             {
                 return emitted;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult> UnmatchedRight(RightSide right, HashSet<string> leftFields, FlowBatchWriter output)
+    [ReturnsResultCodes(20914)]
+    private async Task<Result> UnmatchedRight(RightSide right, HashSet<string> leftFields, FlowBatchWriter output, CancellationToken cancellationToken)
     {
         if (!_kind.KeepsUnmatchedRight)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         foreach (var entry in right.Entries.Where(e => !e.Matched))
         {
-            var emitted = await EmitPair(null, leftFields, entry.Row, right.Fields, output).ConfigureAwait(false);
-            if (emitted.IsFailure)
+            var emitted = await EmitPair(null, leftFields, entry.Row, right.Fields, output, cancellationToken).ConfigureAwait(false);
+            if (!emitted.IsSuccess)
             {
                 return emitted;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult> EmitPair(
+    [ReturnsResultCodes(20914)]
+    private async Task<Result> EmitPair(
         IDictionary<string, object?>? left,
         IEnumerable<string> leftNames,
         IDictionary<string, object?>? right,
         HashSet<string> rightNames,
-        FlowBatchWriter output)
+        FlowBatchWriter output,
+        CancellationToken cancellationToken)
     {
         var built = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in leftNames)
@@ -230,14 +254,14 @@ public sealed class FlowMergeJoin : IFlowComponent
             var target = _rightPrefix + field;
             if (built.ContainsKey(target))
             {
-                return GenericResult.Failure(FlowLog.FieldCollision(_logger, Name, target));
+                return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldCollision(_logger, Name, target));
             }
 
             built[target] = right is not null && right.TryGetValue(field, out var value) ? value : null;
         }
 
-        await output.Add(built).ConfigureAwait(false);
-        return GenericResult.Success();
+        await output.Add(built, cancellationToken).ConfigureAwait(false);
+        return Result.Succeeded();
     }
 
     private sealed class RightEntry(IDictionary<string, object?> row)
@@ -247,9 +271,9 @@ public sealed class FlowMergeJoin : IFlowComponent
         public bool Matched { get; set; }
     }
 
-    private sealed class RightSide
+    private sealed class RightSide(KeyValuesComparer comparer)
     {
-        private readonly Dictionary<object?[], List<RightEntry>> _byKey = new(new KeyValuesComparer());
+        private readonly Dictionary<object?[], List<RightEntry>> _byKey = new(comparer);
 
         public HashSet<string> Fields { get; } = new(StringComparer.OrdinalIgnoreCase);
 

@@ -3,7 +3,7 @@ using System;
 namespace Fdw.Documents.Records.Abstractions.Links;
 
 /// <summary>
-/// A link from a document to another document, a record node or another entity (FDW-3397), by link kind and the target's public id.
+/// A link from a document to another document, a record node or another entity (FDW-3397), by link kind and the target's id.
 /// </summary>
 /// <remarks>
 /// A foreign key cannot reach several tables, so the target is checked when the link is added (<see cref="DocumentLinkRule"/>), not by
@@ -26,6 +26,6 @@ public interface IDocumentLink
     /// <summary>Gets the kind of entity the link points at, one of those <see cref="ILinkTargets.Kinds"/> names.</summary>
     string TargetKind { get; }
 
-    /// <summary>Gets the public id of the entity the link points at.</summary>
+    /// <summary>Gets the id of the entity the link points at, of any version.</summary>
     Guid TargetId { get; }
 }

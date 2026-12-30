@@ -26,7 +26,7 @@ public sealed class RoleClientType : ApiClientTypeBase<RoleApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class RoleClientType : ApiClientTypeBase<RoleApiClient>
                 var logger = sp.GetService<ILogger<RoleApiClient>>() ?? NullLogger<RoleApiClient>.Instance;
                 return new RoleApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

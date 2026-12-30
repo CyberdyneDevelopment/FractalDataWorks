@@ -38,10 +38,17 @@ public sealed class ClientCredentialsIdentityProvider
     /// Initializes a new instance of the <see cref="ClientCredentialsIdentityProvider"/> class.
     /// </summary>
     /// <param name="factory">Builds the service.</param>
-    public ClientCredentialsIdentityProvider(IClientCredentialsIdentityFactory factory) => _factory = factory;
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
+    public ClientCredentialsIdentityProvider(IClientCredentialsIdentityFactory factory, ILogger<ClientCredentialsIdentityProvider>? logger = null)
+        : base(logger)
+    {
+        _factory = factory;
+    }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IIdentityService>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IIdentityService>> Create(
         IIdentityServiceImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

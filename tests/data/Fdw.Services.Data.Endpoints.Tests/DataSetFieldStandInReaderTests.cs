@@ -57,18 +57,18 @@ public sealed class DataSetFieldStandInReaderTests
             => Gateway
                 .Setup(g => g.Execute<IEnumerable<T>>(It.IsAny<IDataCommand>(), It.Is<DataStoreTarget>(t => t.Container == container), It.IsAny<CancellationToken>()))
                 .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) => Calls.Add((target.Container, (IQueryCommand)command)))
-                .ReturnsAsync(GenericResult<IEnumerable<T>>.Success(rows));
+                .ReturnsAsync(Result<IEnumerable<T>>.Succeeded(rows));
 
         public void Fails<T>(string container)
             where T : class
             => Gateway
                 .Setup(g => g.Execute<IEnumerable<T>>(It.IsAny<IDataCommand>(), It.Is<DataStoreTarget>(t => t.Container == container), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IEnumerable<T>>.Failure(new GenericMessage("the store is down")));
+                .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         public int Reads(string container) => Calls.Count(c => c.Container == container);
 
-        public Task<IGenericResult<IReadOnlyDictionary<Guid, DataSetFieldStandInResponse>>> Many(params (Guid FieldId, string Name)[] fields)
-            => DataSetFieldStandInReader.FindActiveMany(Gateway.Object, Store, Path, fields, NullLogger.Instance, CancellationToken.None);
+        public Task<Result<IReadOnlyDictionary<Guid, DataSetFieldStandInResponse>>> Many(params (Guid FieldId, string Name)[] fields)
+            => DataSetFieldStandInReader.FindActiveMany(Gateway.Object, Store, Path, fields, NullLogger<Rig>.Instance, CancellationToken.None);
     }
 
     private static DataSetFieldStandInConfiguration StandIn(Guid fieldId, Guid id, decimal? nullPercent = null, string? seed = null)
@@ -85,8 +85,8 @@ public sealed class DataSetFieldStandInReaderTests
 
         var result = await rig.Many(fields);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
         foreach (var container in Containers.Where(c => c != "WeightedPickStandInValue"))
             rig.Reads(container).ShouldBe(1, container);
         rig.Reads("WeightedPickStandInValue").ShouldBe(0);
@@ -104,10 +104,10 @@ public sealed class DataSetFieldStandInReaderTests
 
         var result = await rig.Many((withOne, "Conference"), (withNone, "City"));
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
-        result.Value.ContainsKey(withNone).ShouldBeFalse();
-        var found = result.Value[withOne];
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
+        resultValue.ContainsKey(withNone).ShouldBeFalse();
+        var found = resultValue[withOne];
         found.Field.ShouldBe("Conference");
         found.Strategy.ShouldBe("FixedValue");
         found.NullPercent.ShouldBe(0.25m);
@@ -127,10 +127,10 @@ public sealed class DataSetFieldStandInReaderTests
 
         var result = await rig.Many((numeric.Field, "Amount"), (sequence.Field, "Number"));
 
-        result.Value![numeric.Field].Strategy.ShouldBe("NumericRange");
-        result.Value[numeric.Field].Parameters["decimals"].ShouldBe(2);
-        result.Value[sequence.Field].Strategy.ShouldBe("Sequence");
-        result.Value[sequence.Field].Parameters["increment"].ShouldBe(5L);
+        result.ShouldHaveSucceeded()![numeric.Field].Strategy.ShouldBe("NumericRange");
+        result.ShouldHaveSucceeded()[numeric.Field].Parameters["decimals"].ShouldBe(2);
+        result.ShouldHaveSucceeded()[sequence.Field].Strategy.ShouldBe("Sequence");
+        result.ShouldHaveSucceeded()[sequence.Field].Parameters["increment"].ShouldBe(5L);
     }
 
     [Fact]
@@ -149,8 +149,8 @@ public sealed class DataSetFieldStandInReaderTests
 
         var result = await rig.Many((field, "Conference"));
 
-        result.Value![field].Strategy.ShouldBe("WeightedPick");
-        var values = ((IEnumerable<object>)result.Value[field].Parameters["values"]!).Select(v => v.ToString()!).ToList();
+        result.ShouldHaveSucceeded()![field].Strategy.ShouldBe("WeightedPick");
+        var values = ((IEnumerable<object>)result.ShouldHaveSucceeded()[field].Parameters["values"]!).Select(v => v.ToString()!).ToList();
         values.Count.ShouldBe(2);
         values[0].ShouldContain("Value = A");
         values[1].ShouldContain("Value = B");
@@ -165,13 +165,13 @@ public sealed class DataSetFieldStandInReaderTests
         rig.Returns(Parent, StandIn(field, standInId));
         rig.Returns("RegexPatternStandIn", new RegexPatternStandInConfiguration { Id = Guid.NewGuid(), DataSetFieldStandInId = standInId, Pattern = "[A-Z]{3}" });
 
-        var single = await DataSetFieldStandInReader.FindActive(rig.Gateway.Object, Store, Path, field, "Abbreviation", NullLogger.Instance, CancellationToken.None);
-        var none = await DataSetFieldStandInReader.FindActive(rig.Gateway.Object, Store, Path, Guid.NewGuid(), "City", NullLogger.Instance, CancellationToken.None);
+        var single = await DataSetFieldStandInReader.FindActive(rig.Gateway.Object, Store, Path, field, "Abbreviation", NullLogger<GetDataSetFieldStandInEndpointBase>.Instance, CancellationToken.None);
+        var none = await DataSetFieldStandInReader.FindActive(rig.Gateway.Object, Store, Path, Guid.NewGuid(), "City", NullLogger<GetDataSetFieldStandInEndpointBase>.Instance, CancellationToken.None);
 
-        single.Value!.Strategy.ShouldBe("RegexPattern");
-        single.Value.Parameters["pattern"].ShouldBe("[A-Z]{3}");
-        none.IsSuccess.ShouldBeTrue();
-        none.Value.ShouldBeNull();
+        single.ShouldHaveSucceeded()!.Strategy.ShouldBe("RegexPattern");
+        single.ShouldHaveSucceeded()!.Parameters["pattern"].ShouldBe("[A-Z]{3}");
+        none.HasSucceeded(out var noneValue).ShouldBeTrue();
+        noneValue.ShouldBeNull();
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class DataSetFieldStandInReaderTests
 
         var result = await rig.Many(fields);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         rig.Reads(Parent).ShouldBe(2);
         var first = (IFilterCondition)((FilterGroup)rig.Calls.First(c => c.Container == Parent).Command.Filter!.Root!).Nodes[0];
         first.PropertyName.ShouldBe("DataSetFieldId");
@@ -222,8 +222,8 @@ public sealed class DataSetFieldStandInReaderTests
 
         var result = await rig.Many();
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(0);
         rig.Calls.Count.ShouldBe(0);
     }
 }

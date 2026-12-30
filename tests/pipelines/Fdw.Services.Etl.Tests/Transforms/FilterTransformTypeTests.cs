@@ -40,7 +40,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(input, CreateConfig(null), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert — a param-less combine op fails loud, it never silently passes every record through
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61011");
     }
 
@@ -56,7 +56,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(input, CreateConfig("   "), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61011");
     }
 
@@ -73,7 +73,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(input, configuration, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61003");
     }
 
@@ -91,8 +91,8 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(input, CreateConfig("Age >= 18"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(input);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(input);
     }
 
     [Fact]
@@ -107,8 +107,8 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(input, CreateConfig("Age >= 18"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert — filtered-out records are a SUCCESS result carrying a null value, not a failure
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     // ── Transform: IExpressionEvaluator seam ────────────────────────────────────────────
@@ -123,14 +123,14 @@ public sealed class FilterTransformTypeTests
         var evaluator = new Mock<IExpressionEvaluator>();
         evaluator
             .Setup(e => e.EvaluatePredicate("garbage expression", It.IsAny<IReadOnlyDictionary<string, object?>>()))
-            .Returns(GenericResult<bool>.Success(true));
+            .Returns(Result<bool>.Succeeded(true));
 
         // Act — the built-in parser would never understand "garbage expression"; only the engine can pass it
         var result = await _sut.Transform(input, CreateConfig("garbage expression"), CreateContext(evaluator.Object), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(input);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(input);
         evaluator.Verify(e => e.EvaluatePredicate("garbage expression", It.IsAny<IReadOnlyDictionary<string, object?>>()), Times.Once);
     }
 
@@ -144,14 +144,14 @@ public sealed class FilterTransformTypeTests
         var evaluator = new Mock<IExpressionEvaluator>();
         evaluator
             .Setup(e => e.EvaluatePredicate(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, object?>>()))
-            .Returns(GenericResult<bool>.Failure(EvaluatorFailureMessage()));
+            .Returns(Failure.From(EvaluatorFailureMessage()));
 
         // Act
         var result = await _sut.Transform(input, CreateConfig("Age >= 18"), CreateContext(evaluator.Object), TestContext.Current.CancellationToken);
 
         // Assert — built-in fallback still evaluates the expression correctly
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(input);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(input);
     }
 
     private static Fdw.Messages.GenericMessage EvaluatorFailureMessage() =>
@@ -175,7 +175,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.TransformBatch(inputs, CreateConfig(null), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert — a param-less Filter step must fail loud, never silently pass every record through
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61011");
     }
 
@@ -191,8 +191,8 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.TransformBatch(inputs, CreateConfig("Age >= 18"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -213,8 +213,8 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.TransformBatch(inputs, CreateConfig("Age >= 18"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var kept = new List<IDictionary<string, object?>>(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var kept = new List<IDictionary<string, object?>>(resultValue!);
         kept.Count.ShouldBe(2);
         kept[0]["Age"].ShouldBe(20);
         kept[1]["Age"].ShouldBe(30);
@@ -291,14 +291,14 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig(expression), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         if (expectedPass)
         {
-            result.Value.ShouldBeSameAs(record);
+            resultValue.ShouldBeSameAs(record);
         }
         else
         {
-            result.Value.ShouldBeNull();
+            resultValue.ShouldBeNull();
         }
     }
 
@@ -316,8 +316,8 @@ public sealed class FilterTransformTypeTests
         var falseResult = await _sut.Transform(falseRecord, CreateConfig("Flag"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        trueResult.Value.ShouldBeSameAs(trueRecord);
-        falseResult.Value.ShouldBeNull();
+        trueResult.ShouldHaveSucceeded().ShouldBeSameAs(trueRecord);
+        falseResult.ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig("Count"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.ShouldBeSameAs(record);
+        result.ShouldHaveSucceeded().ShouldBeSameAs(record);
     }
 
     [Fact]
@@ -348,7 +348,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig("Name > 'Aaron'"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.ShouldBeSameAs(record);
+        result.ShouldHaveSucceeded().ShouldBeSameAs(record);
     }
 
     [Theory]
@@ -375,7 +375,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig("Value >= 20"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.ShouldBeSameAs(record);
+        result.ShouldHaveSucceeded().ShouldBeSameAs(record);
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig("Name contains 'a'"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.ShouldBeNull();
+        result.ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]
@@ -405,7 +405,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig("Tag == ''"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.ShouldBeSameAs(record);
+        result.ShouldHaveSucceeded().ShouldBeSameAs(record);
     }
 
     [Fact]
@@ -420,7 +420,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig("Missing == 'x'"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value.ShouldBeNull();
+        result.ShouldHaveSucceeded().ShouldBeNull();
     }
 
     [Fact]
@@ -439,8 +439,8 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(record, CreateConfig("(Age>=18 && Active) || Name==Bob"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(record);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(record);
     }
 
     // ── A condition that cannot be read fails loud (FDW-1120): it never passes every record ──
@@ -461,7 +461,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.Transform(input, CreateConfig(expression), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert: the stage used to pass the record; now it refuses and names the text
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(21000);
         result.Details!.GetValue<string>("Expression").ShouldBe(expression);
     }
@@ -482,7 +482,7 @@ public sealed class FilterTransformTypeTests
         var result = await _sut.TransformBatch(inputs, CreateConfig("Age >= "), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(21000);
     }
 
@@ -496,13 +496,13 @@ public sealed class FilterTransformTypeTests
         var evaluator = new Mock<IExpressionEvaluator>();
         evaluator
             .Setup(e => e.EvaluatePredicate(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, object?>>()))
-            .Returns(GenericResult<bool>.Failure(EvaluatorFailureMessage()));
+            .Returns(Failure.From(EvaluatorFailureMessage()));
 
         // Act
         var result = await _sut.Transform(input, CreateConfig("garbage expression"), CreateContext(evaluator.Object), TestContext.Current.CancellationToken);
 
         // Assert: the evaluator was asked first and failed; the strict reader then refuses the text, it does not pass the record
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Id.ShouldBe(21000);
     }
 

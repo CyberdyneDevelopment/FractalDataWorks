@@ -64,12 +64,12 @@ public sealed class FlowComponentTests
     [Trait("Category", "Etl")]
     public async Task ASplitFiltersCanUseTheSameExpressionLanguageAsAStageFilter()
     {
-        var filter = FlowPredicate.FromExpression("Id > 3", NullLogger.Instance);
-        filter.IsSuccess.ShouldBeTrue(filter.CurrentMessage);
+        var filter = FlowPredicate.FromExpression("Id > 3", NullLogger<FlowComponentTests>.Instance);
+        filter.HasSucceeded(out var filterValue).ShouldBeTrue(filter.CurrentMessage);
         var (high, highRows) = Sink("high");
         var (low, lowRows) = Sink("low");
         var split = new FlowConditionalSplit(
-            "split", [new FlowSplitOutput("high", filter.Value!)], SplitRoutings.ByName("FirstMatch"), FlowUnmatched.SendTo("low"));
+            "split", [new FlowSplitOutput("high", filterValue!)], SplitRoutings.ByName("FirstMatch"), FlowUnmatched.SendTo("low"));
         var graph = Graph(
             [Source("src", 6), split, high, low],
             [Link("src", "split"), Link("split", "high", output: "high"), Link("split", "low", output: "low")]);
@@ -86,7 +86,7 @@ public sealed class FlowComponentTests
     [Trait("Category", "DataIntegrity")]
     public void AFilterExpressionThatCannotBeReadIsRefusedWithTheExpression()
     {
-        var filter = FlowPredicate.FromExpression("Id > 1 &&", NullLogger.Instance);
+        var filter = FlowPredicate.FromExpression("Id > 1 &&", NullLogger<FlowComponentTests>.Instance);
 
         filter.IsFailure.ShouldBeTrue();
         filter.CurrentMessage.ShouldNotBeNull().ShouldContain("Id > 1 &&");
@@ -127,5 +127,20 @@ public sealed class FlowComponentTests
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe(Enumerable.Range(1, 10).Reverse());
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ASplitFilterRefusesARowWhoseDateHasNoOffsetWhenTheFiltersDateHasOne()
+    {
+        var filter = FlowPredicate.FromExpression("Modified > 2026-03-01T00:00:00Z", NullLogger<FlowComponentTests>.Instance).ShouldHaveSucceeded()!;
+
+        var unzoned = filter(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Modified"] = new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Unspecified) });
+        var zoned = filter(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Modified"] = new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.Zero) });
+
+        unzoned.IsFailure.ShouldBeTrue();
+        unzoned.CurrentMessage.ShouldNotBeNull().ShouldContain("Modified");
+        zoned.ShouldHaveSucceeded().ShouldBeTrue();
     }
 }

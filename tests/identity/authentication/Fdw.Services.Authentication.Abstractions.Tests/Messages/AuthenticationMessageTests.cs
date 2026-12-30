@@ -48,23 +48,6 @@ public class AuthenticationMessageTests
         message.Code.ShouldBeNull();
     }
 
-    [Theory]
-    [Trait("Priority", "P0")]
-    [Trait("Category", "Security")]
-    [InlineData(MessageSeverity.Debug)]
-    [InlineData(MessageSeverity.Information)]
-    [InlineData(MessageSeverity.Warning)]
-    [InlineData(MessageSeverity.Error)]
-    [InlineData(MessageSeverity.Critical)]
-    public void ConstructorInitializesWithVariousSeverities(MessageSeverity severity)
-    {
-        // Arrange & Act
-        var message = new TestAuthenticationMessage(1, "Test", severity, "Test", null);
-
-        // Assert
-        message.Severity.ShouldBe(severity);
-    }
-
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]

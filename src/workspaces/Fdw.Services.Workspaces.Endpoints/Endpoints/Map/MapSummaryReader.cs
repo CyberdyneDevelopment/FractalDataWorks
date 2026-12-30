@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
+using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -45,12 +46,13 @@ internal static class MapSummaryReader
 
     /// <summary>Counts what the scope holds.</summary>
     /// <param name="selection">The scope.</param>
-    /// <param name="sources">The domain providers.</param>
-    /// <param name="counts">The domain providers for the kinds no selection holds.</param>
-    /// <param name="logger">Records a provider that cannot list its domain table.</param>
-    /// <param name="ct">The cancellation token.</param>
-    public static async Task<IGenericResult<MapSummaryResponse>> Count(
-        MapSelection selection, MapSources sources, MapKindCounts counts, ILogger logger, CancellationToken ct)
+    /// <param name="counts">Counts a kind from its domain table.</param>
+    /// <param name="logger">Records a kind that cannot be counted.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<MapSummaryResponse>> Count(
+        MapSelection selection, MapKindCounts counts, ILogger logger, CancellationToken cancellationToken = default)
     {
         var scope = selection.Describe();
         var isOrganization = string.Equals(scope.Kind, MapScopeKinds.Organization, StringComparison.Ordinal);
@@ -59,15 +61,15 @@ internal static class MapSummaryReader
         foreach (var kind in CountedKinds)
         {
             var count = isOrganization
-                ? GenericResult<int?>.Success(null)
-                : await CountKind(kind, selection, sources, logger, ct).ConfigureAwait(false);
-            if (count.IsFailure) return count.ToNewResult<MapSummaryResponse>();
+                ? Result<int?>.NoValue()
+                : await CountKind(kind, selection, counts, logger, cancellationToken).ConfigureAwait(false);
+            if (!count.HasSucceeded(out var countValue)) return count.PassUp<MapSummaryResponse>();
 
-            Note(summary.Nodes, summary.NotCounted, "nodes", kind, count.Value);
+            Note(summary.Nodes, summary.NotCounted, "nodes", kind, countValue);
         }
 
-        var platform = await CountPlatformKinds(summary, isEverything, counts, logger, ct).ConfigureAwait(false);
-        if (platform.IsFailure) return platform;
+        var platform = await CountPlatformKinds(summary, isEverything, counts, logger, cancellationToken).ConfigureAwait(false);
+        if (!platform.HasSucceeded(out _)) return platform;
 
         foreach (var kind in OtherKinds)
             Note(summary.Nodes, summary.NotCounted, "nodes", kind, null);
@@ -75,56 +77,64 @@ internal static class MapSummaryReader
         foreach (var relation in Relations)
             Note(summary.Edges, summary.NotCounted, "edges", relation, null);
 
-        return GenericResult<MapSummaryResponse>.Success(summary);
+        return Result<MapSummaryResponse>.Succeeded(summary);
+    }
+
+    /// <summary>One query for a domain table's total: a page of one row is asked for, and only its total is read.</summary>
+    /// <typeparam name="TDomain">The domain's record.</typeparam>
+    /// <param name="records">The domain list.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The total, or the failure of the read.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<int?>> Total<TDomain>(IDomainRecordProvider<TDomain> records, CancellationToken cancellationToken = default)
+        where TDomain : DomainConfiguration
+        => Total(records, null, cancellationToken);
+
+    /// <summary>One query for the total of the domain rows a filter keeps: a page of one row is asked for, and only its total is read.</summary>
+    /// <typeparam name="TDomain">The domain's record.</typeparam>
+    /// <param name="records">The domain list.</param>
+    /// <param name="filter">The rows counted; none counts every row.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The total, or the failure of the read.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<int?>> Total<TDomain>(IDomainRecordProvider<TDomain> records, IFilterExpression? filter, CancellationToken cancellationToken = default)
+        where TDomain : DomainConfiguration
+    {
+        var page = await records.Get(new DomainQuery(filter, null, 0, 1, true, null), cancellationToken).ConfigureAwait(false);
+        return !page.HasSucceeded(out var pageValue)
+            ? page.PassUp<int?>()
+            : (pageValue!.Total) is { } found ? Result<int?>.Succeeded(found) : Result<int?>.NoValue();
     }
 
     // Connections, quality rules and schedules: the platform's own members, counted only when the scope is everything.
-    private static async Task<IGenericResult<MapSummaryResponse>> CountPlatformKinds(
-        MapSummaryResponse summary, bool isEverything, MapKindCounts counts, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<MapSummaryResponse>> CountPlatformKinds(
+        MapSummaryResponse summary, bool isEverything, MapKindCounts counts, ILogger logger, CancellationToken cancellationToken)
     {
-        foreach (var kind in MapKindCounts.Kinds)
+        foreach (var kind in MapKindCounts.PlatformKinds)
         {
             var count = isEverything
-                ? await CountRecords(counts.Records(kind, logger), ct).ConfigureAwait(false)
-                : GenericResult<int?>.Success(null);
-            if (count.IsFailure) return count.ToNewResult<MapSummaryResponse>();
+                ? await counts.Count(kind, logger, cancellationToken).ConfigureAwait(false)
+                : Result<int?>.NoValue();
+            if (!count.HasSucceeded(out var countValue)) return count.PassUp<MapSummaryResponse>();
 
-            Note(summary.Nodes, summary.NotCounted, "nodes", kind, count.Value);
+            Note(summary.Nodes, summary.NotCounted, "nodes", kind, countValue);
         }
 
-        return GenericResult<MapSummaryResponse>.Success(summary);
+        return Result<MapSummaryResponse>.Succeeded(summary);
     }
 
-    private static Task<IGenericResult<int?>> CountKind(
-        string kind, MapSelection selection, MapSources sources, ILogger logger, CancellationToken ct)
-    {
-        if (selection.Held(kind) is { } held)
-            return Task.FromResult<IGenericResult<int?>>(GenericResult<int?>.Success(held.Distinct().Count()));
-
-        if (string.Equals(kind, MapKinds.DataStore, StringComparison.Ordinal))
-            return Total(sources.DataStores, ct);
-
-        return CountRecords(
-            string.Equals(kind, MapKinds.DataSet, StringComparison.Ordinal)
-                ? sources.DataSetRecords(logger)
-                : sources.PipelineRecords(logger),
-            ct);
-    }
-
-    private static Task<IGenericResult<int?>> CountRecords(IGenericResult<IDomainRecordProvider<DomainConfiguration>> records, CancellationToken ct)
-        => records.IsFailure
-            ? Task.FromResult(records.ToNewResult<int?>())
-            : Total(records.Value!, ct);
-
-    // One query for the domain table's total: a page of one row is asked for, and only its total is read.
-    private static async Task<IGenericResult<int?>> Total<TDomain>(IDomainRecordProvider<TDomain> records, CancellationToken ct)
-        where TDomain : DomainConfiguration
-    {
-        var page = await records.Get(new DomainQuery(null, null, 0, 1, true), ct).ConfigureAwait(false);
-        return page.IsFailure
-            ? page.ToNewResult<int?>()
-            : GenericResult<int?>.Success(page.Value!.Total);
-    }
+    // A scope that lists what it holds is counted from the list; otherwise the kind's domain table is.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Task<Result<int?>> CountKind(
+        string kind, MapSelection selection, MapKindCounts counts, ILogger logger, CancellationToken cancellationToken)
+        => selection.Held(kind) is { } held
+            ? Task.FromResult<Result<int?>>(Result<int?>.Succeeded(held.Distinct().Count()))
+            : counts.Count(kind, logger, cancellationToken);
 
     private static void Note(IDictionary<string, int?> counts, List<string> notCounted, string section, string key, int? count)
     {

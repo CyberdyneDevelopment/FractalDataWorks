@@ -1,3 +1,4 @@
+using Fdw.ServiceTypes;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,8 +28,12 @@ public sealed class UserPermissionGrantsTests
             ("UserId", user), ("AssignmentTenantId", Tenant), ("ExpiresAt", expires), ("RoleId", role), ("RoleName", roleName),
             ("IsTenantScoped", tenantScoped), ("RoleTenantId", Tenant), ("PermissionName", permission));
 
+    // The reader as a host that changes nothing gets it: the authorization option's declared MaxGrantRows (FDW-7103).
     private static UserPermissionGrants Reader(InMemoryConfigurationStore store)
-        => new(store.Gateways, "PlatformConfiguration", "authz", NullLogger<UserPermissionGrants>.Instance);
+        => Reader(store, DeclaredSetting.Count<UserPermissionGrantsTests>(new DefaultAuthorizationServiceType(), "MaxGrantRows", null).ShouldHaveSucceeded());
+
+    private static UserPermissionGrants Reader(InMemoryConfigurationStore store, int maxRows)
+        => new(store.Gateways, "PlatformConfiguration", "authz", maxRows, NullLogger<UserPermissionGrants>.Instance);
 
     [Fact]
     public async Task APersonsGrantsAreTheRowsThatNameThemWithTheirRoleAssignmentAndPermission()
@@ -44,8 +49,8 @@ public sealed class UserPermissionGrantsTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.IsSuccess.ShouldBeTrue(held.CurrentMessage);
-        held.Value!.ToArray().ShouldBe(new[]
+        held.HasSucceeded(out var heldValue).ShouldBeTrue(held.CurrentMessage);
+        heldValue!.ToArray().ShouldBe(new[]
         {
             new UserPermissionGrant(Tenant, null, Admin, "Admin", false, Tenant, "roles:write"),
             new UserPermissionGrant(Tenant, null, Admin, "Admin", false, Tenant, "users:read"),
@@ -62,7 +67,7 @@ public sealed class UserPermissionGrantsTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.Count.ShouldBe(1);
+        held.ShouldHaveSucceeded()!.Count.ShouldBe(1);
         store.RowsReturned.ShouldBe(1);
         store.Queries.ToArray().ShouldBe(new[] { "UserPermissionGrant" });
     }
@@ -77,7 +82,7 @@ public sealed class UserPermissionGrantsTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldHaveSingleItem().RoleId.ShouldBe(Admin);
+        held.ShouldHaveSucceeded()!.ShouldHaveSingleItem().RoleId.ShouldBe(Admin);
     }
 
     [Fact]
@@ -107,19 +112,37 @@ public sealed class UserPermissionGrantsTests
 
         var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldBeEmpty();
+        held.ShouldHaveSucceeded()!.ShouldBeEmpty();
     }
 
     [Fact]
     public async Task APersonWhoseRolesGrantMoreRowsThanOneReadCarriesFailsTheReadInsteadOfCuttingTheirPermissionsShort()
     {
-        var many = Enumerable.Range(0, UserPermissionGrants.MaxRows + 1).Select(key => Row(Person.ToString("D"), Admin, "Admin", "p" + key)).ToList();
+        var many = Enumerable.Range(0, 6).Select(key => Row(Person.ToString("D"), Admin, "Admin", "p" + key)).ToList();
         var store = new InMemoryConfigurationStore().Holds("UserPermissionGrant", many);
 
-        var held = await Reader(store).Get(Person, TestContext.Current.CancellationToken);
+        var held = await Reader(store, 5).Get(Person, TestContext.Current.CancellationToken);
 
         held.IsFailure.ShouldBeTrue();
+        held.CurrentMessage!.ShouldContain("5");
     }
+
+    [Fact]
+    public async Task AHostThatConfiguresMoreGrantRowsReadsThemAll()
+    {
+        // FDW-7103: the most rows is configuration, so a host that configures more than a person holds reads every one.
+        var many = Enumerable.Range(0, 6).Select(key => Row(Person.ToString("D"), Admin, "Admin", "p" + key)).ToList();
+        var store = new InMemoryConfigurationStore().Holds("UserPermissionGrant", many);
+
+        var held = await Reader(store, 10).Get(Person, TestContext.Current.CancellationToken);
+
+        held.HasSucceeded(out var heldValue).ShouldBeTrue(held.CurrentMessage);
+        heldValue!.Count.ShouldBe(6);
+    }
+
+    [Fact]
+    public void TheDeclaredGrantRowCapIsTwentyThousand()
+        => new DefaultAuthorizationServiceType().DeclaredDefaults["MaxGrantRows"].ShouldBe(20000);
 
     [Fact]
     public async Task ARowWithoutARoleFailsTheReadInsteadOfBeingSkipped()

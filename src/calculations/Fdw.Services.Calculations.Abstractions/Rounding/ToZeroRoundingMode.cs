@@ -18,6 +18,6 @@ public sealed class ToZeroRoundingMode : RoundingModeBase
         : base("ToZero", "Halves round toward zero.", (MidpointRounding)2)
     {
         // 2 is MidpointRounding.ToZero: this assembly targets netstandard2.0, whose MidpointRounding does not name it, so the value is
-        // stated by number. A test compares every option with MidpointRounding by name on net10.
+        // stated by number. A test compares every option with MidpointRounding by name on net11.
     }
 }

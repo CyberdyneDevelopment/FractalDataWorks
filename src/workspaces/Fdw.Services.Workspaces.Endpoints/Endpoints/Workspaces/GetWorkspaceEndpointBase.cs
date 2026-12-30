@@ -1,8 +1,12 @@
-﻿using System.Threading;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Authorization;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
+using Fdw.Services.Users;
 using Fdw.Services.Workspaces.Abstractions;
 using Fdw.Web.RestEndpoints.Crud;
 using Microsoft.Extensions.Logging;
@@ -15,7 +19,7 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
     private readonly IWorkspaceConfigurationProvider _provider;
     private readonly IWorkspaceAccessPolicy _access;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="GetWorkspaceEndpointBase"/> class.</summary>
     protected GetWorkspaceEndpointBase(ILogger<GetWorkspaceEndpointBase> logger, IWorkspaceConfigurationProvider provider, IWorkspaceAccessPolicy access) : base(logger)
     {
         _provider = provider;
@@ -33,32 +37,45 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
     protected override string GetResourceIdentifier(WorkspaceNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceDetailResponse?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceDetailResponse?>> FindByIdentifier(
         WorkspaceNameRequest request, CancellationToken ct)
     {
         var result = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (result.IsFailure) return result.ToNewResult<WorkspaceDetailResponse?>();
-        if (result.Value is null) return GenericResult<WorkspaceDetailResponse?>.Success(null);
+        if (!result.HasSucceeded(out var resultValue)) return result.PassUp<WorkspaceDetailResponse?>();
+        if (resultValue is null) return Result<WorkspaceDetailResponse?>.NoValue();
 
         // A workspace the caller may not view answers exactly as an absent one (the base's 404). The only
         // other failure is an access decision that could not be made, which is passed on (FDW-937).
-        var permitted = await _access.MayView(result.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        var permitted = await _access.ItemAccess(resultValue, ct).ConfigureAwait(false);
+        if (permitted.IsCancelled) return permitted.PassUp<WorkspaceDetailResponse?>();
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } access)
         {
             return WorkspaceAccessRefusals.Hides(permitted)
-                ? GenericResult<WorkspaceDetailResponse?>.Success(null)
-                : permitted.ToNewResult<WorkspaceDetailResponse?>();
+                ? Result<WorkspaceDetailResponse?>.NoValue()
+                : permitted.PassUp<WorkspaceDetailResponse?>();
         }
 
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
-        if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse?>();
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), resultValue, Logger, ct).ConfigureAwait(false);
+        if (!ownership.HasSucceeded(out var ownershipValue)) return ownership.PassUp<WorkspaceDetailResponse?>();
 
         // The variations a workspace owns are data sets it owns (FDW-3638), so they are among its resources beside the ones attached.
-        var owned = await DataSetVariationQueries.OwnedBy(Resolve<IDataSetVariationConfigurationProvider>(), result.Value.Id, ct).ConfigureAwait(false);
-        if (owned.IsFailure) return owned.ToNewResult<WorkspaceDetailResponse?>();
+        var owned = await DataSetVariationQueries.OwnedBy(Resolve<IDataSetVariationConfigurationProvider>(), resultValue.Id, ct).ConfigureAwait(false);
+        if (!owned.HasSucceeded(out var ownedValue)) return owned.PassUp<WorkspaceDetailResponse?>();
 
-        var detail = WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!);
-        foreach (var variation in owned.Value!)
+        // Where each promoted resource came from, all read together (FDW-8984): a resource never promoted is not in the answer and shows none.
+        var promoted = await Resolve<IPromotionSources>().PromotedFromIn(resultValue, ct).ConfigureAwait(false);
+        if (!promoted.HasSucceeded(out var promotedValue)) return promoted.PassUp<WorkspaceDetailResponse?>();
+
+        var detail = WorkspaceResponseMapper.ToDetail(resultValue, ownershipValue!, access);
+        foreach (var resource in detail.Resources)
+        {
+            if (promotedValue!.TryGetValue((resource.ResourceType, resource.ResourceId), out var from))
+                resource.PromotedFrom = from;
+        }
+
+        foreach (var variation in ownedValue!.Where(_ => access.On(MapKinds.DataSet).MayView))
         {
             detail.Resources.Add(new WorkspaceResourceDto
             {
@@ -69,6 +86,8 @@ public abstract class GetWorkspaceEndpointBase : CrudGetEndpointBase<WorkspaceNa
             });
         }
 
-        return GenericResult<WorkspaceDetailResponse?>.Success(detail);
+        var named = await WorkspacePeople.Fill(
+            detail, Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
+        return !named.IsSuccess ? named.PassUp<WorkspaceDetailResponse?>() : Result<WorkspaceDetailResponse?>.Succeeded(detail);
     }
 }

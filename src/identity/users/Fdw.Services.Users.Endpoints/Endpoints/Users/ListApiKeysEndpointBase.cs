@@ -19,21 +19,15 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class ListApiKeysEndpointBase : Endpoint<UserScopedRequest, List<ApiKeyState>>
 {
     private readonly IUserConfigurationProvider _userProvider;
-    private readonly IPersonalAccessTokenService _tokenService;
-    private readonly IAgentKeyService _agentKeyService;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListApiKeysEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ListApiKeysEndpointBase"/> class.</summary>
     protected ListApiKeysEndpointBase(
-        ILogger logger,
-        IUserConfigurationProvider userProvider,
-        IPersonalAccessTokenService tokenService,
-        IAgentKeyService agentKeyService)
+        ILogger<ListApiKeysEndpointBase> logger,
+        IUserConfigurationProvider userProvider)
     {
         _logger = logger;
         _userProvider = userProvider;
-        _tokenService = tokenService;
-        _agentKeyService = agentKeyService;
     }
 
 
@@ -64,67 +58,36 @@ public abstract class ListApiKeysEndpointBase : Endpoint<UserScopedRequest, List
     public override async Task HandleAsync(UserScopedRequest req, CancellationToken ct)
     {
         var userResult = await UserRouteTarget
-            .Resolve(_userProvider, User, req.IdOrName, ct).ConfigureAwait(false);
+            .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ListApiKeysUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ListApiKeysEndpointBase>.ListApiKeysUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         if (!AccountAuthority.ManagesKeys(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ListApiKeysForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<ListApiKeysEndpointBase>.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ListApiKeysEndpointBase>.ListApiKeysForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var keys = new List<ApiKeyState>();
-
-        var tokens = await _tokenService.ListTokens(user.Id, ct).ConfigureAwait(false);
-        if (tokens.IsSuccess && tokens.Value is not null)
+        var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, user.Id, _logger, ct).ConfigureAwait(false);
+        if (!keys.HasSucceeded(out var keysValue) || keysValue is null)
         {
-            foreach (var token in tokens.Value)
-            {
-                keys.Add(new ApiKeyState
-                {
-                    KeyId = token.TokenId,
-                    Kind = ApiKeyKinds.User,
-                    Label = token.Label,
-                    Prefix = token.Prefix,
-                    CreatedAt = token.CreatedAt,
-                    ExpiresAt = token.ExpiresAt,
-                    LastUsedAt = token.LastUsedAt,
-                });
-            }
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(keys, HttpContext)).ConfigureAwait(false);
+            return;
         }
 
-        var agentKeys = await _agentKeyService.ListKeys(user.Id, ct).ConfigureAwait(false);
-        if (agentKeys.IsSuccess && agentKeys.Value is not null)
-        {
-            foreach (var key in agentKeys.Value)
-            {
-                keys.Add(new ApiKeyState
-                {
-                    KeyId = key.KeyId,
-                    Kind = ApiKeyKinds.Agent,
-                    Label = key.Label,
-                    Prefix = key.Prefix,
-                    CreatedAt = key.CreatedAt,
-                    ExpiresAt = key.ExpiresAt,
-                    LastUsedAt = key.LastUsedAt,
-                });
-            }
-        }
-
-        await Send.OkAsync(keys, ct).ConfigureAwait(false);
+        await Send.OkAsync(keysValue, ct).ConfigureAwait(false);
     }
 }

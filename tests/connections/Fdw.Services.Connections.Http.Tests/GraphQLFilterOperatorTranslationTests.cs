@@ -11,7 +11,7 @@ using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
 using Fdw.Services.Connections.Http.Abstractions.Results;
 using Fdw.Services.Connections.Http.Protocols;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -40,7 +40,7 @@ public sealed class GraphQLFilterOperatorTranslationTests
 
     private static readonly HttpProtocolContext Context = new(
         new Mock<IGenericConfiguration>().Object,
-        new Mock<ILoggerFactory>().Object,
+        NullLoggerFactory.Instance,
         null,
         null,
         null);
@@ -99,7 +99,7 @@ public sealed class GraphQLFilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert — refused, never silently rendered as "eq"
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => IsUnsupportedFilterOperator(m));
     }
 
@@ -151,8 +151,8 @@ public sealed class GraphQLFilterOperatorTranslationTests
 
         // Assert — not just IsSuccess: the rendered key must be the RIGHT one, so a regression that
         // silently mapped e.g. Contains back to "eq" would actually be caught.
-        result.IsSuccess.ShouldBeTrue();
-        var filterJson = await FilterVariableJson(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var filterJson = await FilterVariableJson(resultValue!);
         filterJson.ShouldContain($"\"Name\":{{\"{expectedKey}\":");
     }
 
@@ -176,8 +176,8 @@ public sealed class GraphQLFilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var filterJson = await FilterVariableJson(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var filterJson = await FilterVariableJson(resultValue!);
         filterJson.ShouldContain($"\"Name\":{{\"{expectedKey}\":null}}");
     }
 
@@ -216,8 +216,8 @@ public sealed class GraphQLFilterOperatorTranslationTests
         // Assert — the output is deterministic, so an exact match catches a regression that flattened
         // OR into a sibling of AND, dropped a child, or mapped IsNotNull back to "eq" that three loose
         // substring checks would all miss.
-        result.IsSuccess.ShouldBeTrue();
-        var filterJson = await FilterVariableJson(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var filterJson = await FilterVariableJson(resultValue!);
         filterJson.ShouldBe(
             "{\"AND\":[{\"OR\":[{\"Name\":{\"eq\":\"Patriots\"}},{\"Name\":{\"eq\":\"Jets\"}}]},{\"Active\":{\"ne\":null}}]}");
     }

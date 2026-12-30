@@ -18,7 +18,9 @@ public sealed class DataSetSourceFieldDeriver : ComponentFieldDeriverBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
         PipelineComponentConfiguration component,
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> inputs,
         DescribeContext context,
@@ -30,17 +32,17 @@ public sealed class DataSetSourceFieldDeriver : ComponentFieldDeriverBase
         if (ParameterSettings.IsBound(component, "dataSet") || component.DataSetName is not { } dataSet || ParameterSettings.HoldsParameter(dataSet))
         {
             table["output"] = null;
-            return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Success(table);
+            return Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Succeeded(table);
         }
 
         var read = await context.DataSetFields(dataSet, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>();
+            return read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>();
         }
 
         // Why the origin is set here: this is where a field enters the flow from a data set, so every later node can say which field it came from (FDW-2156).
-        table["output"] = read.Value is { } fields ? [.. fields.Select(field => field with { Origin = new GraphFieldOrigin(dataSet, field.Name) })] : null;
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Success(table);
+        table["output"] = readValue is { } fields ? [.. fields.Select(field => field with { Origin = new GraphFieldOrigin(dataSet, field.Name) })] : null;
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Succeeded(table);
     }
 }

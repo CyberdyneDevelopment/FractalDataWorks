@@ -21,7 +21,7 @@ public abstract class ListDataSetSamplesEndpointBase : Endpoint<DataSetNameReque
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<ListDataSetSamplesEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="ListDataSetSamplesEndpointBase"/> class.</summary>
     /// <remarks>
     /// The rows are configuration rows in the data set store the host declared, so they go through that store's
     /// configuration gateway: the main gateway refuses a request over a host-declared store.
@@ -56,34 +56,46 @@ public abstract class ListDataSetSamplesEndpointBase : Endpoint<DataSetNameReque
     /// <inheritdoc />
     public override async Task HandleAsync(DataSetNameRequest req, CancellationToken ct)
     {
-        DataSetSampleEndpointLog.ListingSamples(_logger, req.Name);
+        DataSetSampleEndpointLog<ListDataSetSamplesEndpointBase>.ListingSamples(_logger, req.Name);
 
         var dataSet = await _dataSets.Get(req.Name, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) { await SendError(dataSet, ct).ConfigureAwait(false); return; }
-        if (dataSet.Value is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(DataSetSampleEndpointLog.ListDataSetSamplesNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
+        if (!dataSet.HasSucceeded(out var dataSetValue)) { await SendError(dataSet.PassUp(), ct).ConfigureAwait(false); return; }
+        if (dataSetValue is null) { await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(DataSetSampleEndpointLog<ListDataSetSamplesEndpointBase>.ListDataSetSamplesNotFound(_logger)), HttpContext)).ConfigureAwait(false); return; }
 
-        var fieldNamesById = dataSet.Value.Fields.ToDictionary(f => f.Id, f => f.Name);
+        var allowed = DataSetFieldAccess.AllowStandIns(dataSetValue, _logger);
+        if (!allowed.IsSuccess) { await SendError(allowed, ct).ConfigureAwait(false); return; }
+
+        var fieldNamesById = dataSetValue.Fields.ToDictionary(f => f.Id, f => f.Name);
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
-        if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
+        if (!gateway.HasSucceeded(out var gatewayValue)) { await SendError(gateway.PassUp(), ct).ConfigureAwait(false); return; }
 
-        var samples = await DataSetSampleReader.ListForDataSet(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, dataSet.Value.Id, fieldNamesById, ct)
-            .ConfigureAwait(false);
-        if (samples.IsFailure)
+        // A sample's description is in the descriptions table, in the language of the caller's tenant (FDW-6208): one read for every sample of the data set.
+        var descriptions = await _dataSets.SampleDescriptions(dataSetValue.Id, ct).ConfigureAwait(false);
+        if (!descriptions.HasSucceeded(out var descriptionsValue) || descriptionsValue is not { } descriptionsById)
         {
-            DataSetSampleEndpointLog.SamplesListFailed(_logger, req.Name);
-            await SendError(samples, ct).ConfigureAwait(false);
+            DataSetSampleEndpointLog<ListDataSetSamplesEndpointBase>.SamplesListFailed(_logger, req.Name);
+            await SendError(descriptions.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        DataSetSampleEndpointLog.SamplesListed(_logger, req.Name, samples.Value!.Count);
-        await Send.OkAsync(samples.Value!, ct).ConfigureAwait(false);
+        var samples = await DataSetSampleReader.ListForDataSet(
+            gatewayValue!, _dataSets.DataStoreName, _dataSets.PathName, dataSetValue.Id, fieldNamesById, descriptionsById, ct)
+            .ConfigureAwait(false);
+        if (!samples.HasSucceeded(out var samplesValue))
+        {
+            DataSetSampleEndpointLog<ListDataSetSamplesEndpointBase>.SamplesListFailed(_logger, req.Name);
+            await SendError(samples.PassUp(), ct).ConfigureAwait(false);
+            return;
+        }
+
+        DataSetSampleEndpointLog<ListDataSetSamplesEndpointBase>.SamplesListed(_logger, req.Name, samplesValue!.Count);
+        await Send.OkAsync(samplesValue!, ct).ConfigureAwait(false);
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

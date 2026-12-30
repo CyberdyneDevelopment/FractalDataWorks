@@ -25,65 +25,75 @@ public sealed class UpsertLoadStepCommandBuilder : LoadStepCommandBuilderBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
     {
         var options = Options(input);
-        if (options.IsFailure)
-            return options.ToNewResult<IReadOnlyList<IDataCommand>>();
+        if (!options.HasSucceeded(out var optionsValue))
+            return options.PassUp<IReadOnlyList<IDataCommand>>();
 
         var soft = SoftDeleteAbsent(input);
-        if (soft.IsFailure)
-            return soft.ToNewResult<IReadOnlyList<IDataCommand>>();
-        if (input.Rows.Count == 0 && soft.Value is not null)
-            return GenericResult<IReadOnlyList<IDataCommand>>.Failure(PipelineRunLog.AbsentSetEmpty(input.Logger, input.Owner));
+        if (!soft.HasSucceeded(out var softValue))
+            return soft.PassUp<IReadOnlyList<IDataCommand>>();
+        if (input.Rows.Count == 0 && softValue is not null)
+            return Failure.From(PipelineRunLog<PipelineLoadExecutor>.AbsentSetEmpty(input.Logger, input.Owner));
         if (input.Rows.Count == 0)
             return Built();
 
-        var shaped = LoadRows.Shape(input.Owner, input.Rows, options.Value!.WriteColumns, [], input.Logger);
-        if (shaped.IsFailure)
-            return shaped.ToNewResult<IReadOnlyList<IDataCommand>>();
+        var shaped = LoadRows.Shape(input.Owner, input.Rows, optionsValue!.WriteColumns, [], input.Logger);
+        if (!shaped.HasSucceeded(out var shapedValue))
+            return shaped.PassUp<IReadOnlyList<IDataCommand>>();
 
-        var commands = new List<IDataCommand> { new BulkUpsertCommand<IDictionary<string, object?>>(shaped.Value!, options.Value) };
-        if (soft.Value is not null)
-            commands.Add(soft.Value);
+        var commands = new List<IDataCommand> { new BulkUpsertCommand<IDictionary<string, object?>>(shapedValue!, optionsValue) };
+        if (softValue is not null)
+            commands.Add(softValue);
         return Built(commands);
     }
 
-    private static IGenericResult<Fdw.Commands.Data.Upserts.UpsertOptions> Options(LoadCommandInput input)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<Fdw.Commands.Data.Upserts.UpsertOptions> Options(LoadCommandInput input)
     {
         var bindings = ValueBindings.Build(input.Row.ValueSources, input.Owner, input.Logger);
-        if (bindings.IsFailure)
-            return bindings.ToNewResult<Fdw.Commands.Data.Upserts.UpsertOptions>();
+        if (!bindings.HasSucceeded(out var bindingsValue))
+            return bindings.PassUp<Fdw.Commands.Data.Upserts.UpsertOptions>();
 
         var options = new Fdw.Commands.Data.Upserts.UpsertOptions(LoadColumns.Keys(input.Row), LoadColumns.Compares(input.Row), LoadColumns.Writes(input.Row))
         {
             Versioning = LoadVersioning.For(input.Row),
-            ValueSources = bindings.Value!.Count == 0 ? null : bindings.Value,
+            ValueSources = bindingsValue!.Count == 0 ? null : bindingsValue,
         };
+        // The command layer's own coded message is the cause, passed up whole; the load's message after it says where (FDW-6952).
         var problem = options.FirstProblem();
         return problem is null
-            ? GenericResult<Fdw.Commands.Data.Upserts.UpsertOptions>.Success(options)
-            : GenericResult<Fdw.Commands.Data.Upserts.UpsertOptions>.Failure(PipelineRunLog.LoadOptionsRefused(input.Logger, input.Owner, LoadKind, problem.Message));
+            ? Result<Fdw.Commands.Data.Upserts.UpsertOptions>.Succeeded(options)
+            : Failure.From(problem).Caused(PipelineRunLog<PipelineLoadExecutor>.LoadOptionsRefused(input.Logger, input.Owner, LoadKind));
     }
 
     // The command layer's upsert carries no soft delete, so the engine follows it with a delete that flags the keys the
     // rows no longer hold: both run in the load's unit of work.
-    private static IGenericResult<DeleteCommand?> SoftDeleteAbsent(LoadCommandInput input)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<DeleteCommand?> SoftDeleteAbsent(LoadCommandInput input)
     {
-        if (string.IsNullOrWhiteSpace(input.Row.SoftDeleteMode))
-            return GenericResult<DeleteCommand?>.Success(null);
+        // A load that stages its keys (FDW-4956) builds no delete per batch: the executor appends the batch's keys to the stage and the sweep runs once.
+        if (string.IsNullOrWhiteSpace(input.Row.SoftDeleteMode) || input.KeysStaged)
+            return Result<DeleteCommand?>.NoValue();
 
         var keys = LoadColumns.Keys(input.Row);
         var keyRows = LoadRows.Shape(input.Owner, input.Rows, keys, [], input.Logger);
-        if (keyRows.IsFailure)
-            return keyRows.ToNewResult<DeleteCommand?>();
+        if (!keyRows.HasSucceeded(out var keyRowsValue))
+            return keyRows.PassUp<DeleteCommand?>();
 
         var absent = new Fdw.Commands.Data.SoftDeletes.AbsentKeySet(
-            keys, keyRows.Value!.Select(row => (IReadOnlyDictionary<string, object?>)new ReadOnlyDictionary<string, object?>(row)).ToList());
+            keys, keyRowsValue!.Select(row => (IReadOnlyDictionary<string, object?>)new ReadOnlyDictionary<string, object?>(row)).ToList());
         var soft = LoadSoftDeletes.Create(input, LoadKind, absentAllowed: true, markerAllowed: false, absent);
-        return soft.IsFailure
-            ? soft.ToNewResult<DeleteCommand?>()
-            : GenericResult<DeleteCommand?>.Success(new DeleteCommand { SoftDelete = soft.Value });
+        return !soft.HasSucceeded(out var softValue)
+            ? soft.PassUp<DeleteCommand?>()
+            : Result<DeleteCommand?>.Succeeded(new DeleteCommand { SoftDelete = softValue });
     }
 
     /// <inheritdoc/>

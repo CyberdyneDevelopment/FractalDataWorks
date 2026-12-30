@@ -110,7 +110,7 @@ public sealed class DataStoreCrossTenantWriteTests
     [Trait("Category", "Security")]
     public async Task AStoreWhoseTenantCannotBeReadIsNeverWrittenAndThePolicyIsNotAsked()
     {
-        var fixture = new Fixture(ActingAs(OtherTenant)) { ReadFailure = GenericResult<IEnumerable<DataStoreTenantConfiguration>>.Failure(new Fdw.Messages.GenericMessage("the store is not reachable")) };
+        var fixture = new Fixture(ActingAs(OtherTenant)) { ReadFailure = Failure.From(new Fdw.Messages.GenericMessage("the store is not reachable")) };
 
         var result = await fixture.Provider.DeleteStore(StoreId, TestContext.Current.CancellationToken);
 
@@ -151,6 +151,44 @@ public sealed class DataStoreCrossTenantWriteTests
         unseen.Policy.Asked.ShouldBeEmpty();
     }
 
+    // FDW-7096: a cancel answered by the read of the store's tenant comes back from each public method as that cancel: the policy is not asked and
+    // nothing is written.
+    [Fact]
+    public async Task PermitWriteWhoseTenantReadWasCancelledPassesTheCancelUp()
+    {
+        var fixture = new Fixture(ActingAs(OtherTenant)) { ReadFailure = Cancels.Of<IEnumerable<DataStoreTenantConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel(await fixture.Provider.PermitWrite(StoreId, TestContext.Current.CancellationToken));
+        fixture.Policy.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnUpdateWhoseTenantReadWasCancelledPassesTheCancelUpAndWritesNothing()
+    {
+        var fixture = new Fixture(ActingAs(OtherTenant)) { ReadFailure = Cancels.Of<IEnumerable<DataStoreTenantConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel(await fixture.Provider.UpdateStore(Store(), TestContext.Current.CancellationToken));
+        fixture.WriteAttempts.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ADeleteWhoseTenantReadWasCancelledPassesTheCancelUpAndWritesNothing()
+    {
+        var fixture = new Fixture(ActingAs(OtherTenant)) { ReadFailure = Cancels.Of<IEnumerable<DataStoreTenantConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel(await fixture.Provider.DeleteStore(StoreId, TestContext.Current.CancellationToken));
+        fixture.WriteAttempts.ShouldBe(0);
+    }
+
+    // TenantOf reads the owner by IsFailure, so a cancel takes the success branch and reads a value the cancel does not carry.
+    [Fact]
+    public async Task TenantOfAStoreWhoseTenantReadWasCancelledPassesTheCancelUp()
+    {
+        var fixture = new Fixture(ActingAs(OtherTenant)) { ReadFailure = Cancels.Of<IEnumerable<DataStoreTenantConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel((await fixture.Provider.TenantOf(StoreId, TestContext.Current.CancellationToken)).WithoutValue());
+    }
+
     private static IAuthenticationContext ActingAs(Guid tenant)
     {
         var caller = new Mock<IAuthenticationContext>();
@@ -180,21 +218,22 @@ public sealed class DataStoreCrossTenantWriteTests
                 .Setup(g => g.Execute<IEnumerable<DataStoreTenantConfiguration>>(
                     It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IDataCommand _, DataStoreTarget _, bool _, CancellationToken _) =>
-                    ReadFailure ?? GenericResult<IEnumerable<DataStoreTenantConfiguration>>.Success(
-                        Owners ?? [new DataStoreTenantConfiguration { Id = StoreId, TenantId = OwnerTenant }]));
+                    ReadFailure ?? Result<IEnumerable<DataStoreTenantConfiguration>>.Succeeded(Owners ?? [new DataStoreTenantConfiguration { Id = StoreId, TenantId = OwnerTenant }]));
             gateway
                 .Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IDataCommand _, DataStoreTarget _, CancellationToken _) =>
                 {
                     WriteAttempts++;
-                    return GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
+                    return Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
                 });
 
             var gateways = new Mock<IConfigurationGatewayProvider>();
-            gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
             Provider = new DataStoreConfigurationProvider(
-                NullLogger<DataStoreConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Accessor, Policy);
+                NullLogger<DataStoreConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Accessor, Policy,
+                DataStoreDescriptionDoubles.Writer(), DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(),
+                DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current), DataStoreDescriptionDoubles.Purposes());
         }
 
         public DataStoreConfigurationProvider Provider { get; }
@@ -207,7 +246,7 @@ public sealed class DataStoreCrossTenantWriteTests
 
         public IReadOnlyList<DataStoreTenantConfiguration>? Owners { get; init; }
 
-        public IGenericResult<IEnumerable<DataStoreTenantConfiguration>>? ReadFailure { get; init; }
+        public Result<IEnumerable<DataStoreTenantConfiguration>>? ReadFailure { get; init; }
     }
 
     private sealed class TestAccessor : IAuthenticationContextAccessor
@@ -224,12 +263,12 @@ public sealed class DataStoreCrossTenantWriteTests
 
         public List<(string ChangeName, Guid OwnerTenantId, Guid? ActorTenantId)> Asked { get; } = [];
 
-        public IGenericResult Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId)
+        public Task<Result> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
         {
             Asked.Add((changeName, ownerTenantId, actorTenantId));
-            return Refuses
-                ? GenericResult.Failure(CrossTenantChangeLog.Refused(NullLogger.Instance, changeName, ownerTenantId, actorTenantId ?? Guid.Empty))
-                : GenericResult.Success();
+            return Task.FromResult(Refuses
+                ? Failure.From(CrossTenantChangeLog<PolicyDouble>.Refused(NullLogger<PolicyDouble>.Instance, changeName, ownerTenantId, actorTenantId ?? Guid.Empty))
+                : Result.Succeeded());
         }
     }
 }

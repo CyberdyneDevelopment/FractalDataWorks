@@ -29,8 +29,6 @@ public sealed class FileEventLogSink : IHostedService, IAsyncDisposable
     /// <summary>Initializes the file event log sink.</summary>
     public FileEventLogSink(IMcpEventBus bus, IOptions<McpEventBusOptions> options, ILogger<FileEventLogSink>? logger = null)
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        ArgumentNullException.ThrowIfNull(options);
         _bus = bus;
         _options = options.Value;
         _logger = logger ?? NullLogger<FileEventLogSink>.Instance;
@@ -39,9 +37,10 @@ public sealed class FileEventLogSink : IHostedService, IAsyncDisposable
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(_options.FileLogDirectory))
         {
-            McpBusLog.FileSinkDisabled(_logger);
+            McpBusLog<FileEventLogSink>.FileSinkDisabled(_logger);
             return Task.CompletedTask;
         }
 
@@ -62,7 +61,7 @@ public sealed class FileEventLogSink : IHostedService, IAsyncDisposable
         {
             // Standard IHostedService pattern: await the long-lived pump we started in StartAsync.
 #pragma warning disable VSTHRD003
-            try { await _pump.ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
+            try { await _pump.WaitAsync(cancellationToken).ConfigureAwait(false); } catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested) { }
 #pragma warning restore VSTHRD003
         }
     }
@@ -86,7 +85,7 @@ public sealed class FileEventLogSink : IHostedService, IAsyncDisposable
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                McpBusLog.FileAppendFailed(_logger, evt.EventId, ex);
+                McpBusLog<FileEventLogSink>.FileAppendFailed(_logger, evt.EventId, ex);
             }
         }
     }

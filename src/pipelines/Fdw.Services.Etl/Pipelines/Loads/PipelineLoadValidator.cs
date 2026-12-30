@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Fdw.Commands.Data.Logging;
 using Fdw.Commands.Data.SoftDeletes;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
@@ -30,15 +31,16 @@ namespace Fdw.Services.Etl.Pipelines.Loads;
 public static class PipelineLoadValidator
 {
 
-    internal static IGenericResult ValidateColumnLists(
+    [ReturnsResultCodeRange(20015, 20020)]
+    internal static Result ValidateColumnLists<TOwner>(
         string owner,
         PipelineLoadStepConfiguration row,
         ILoadOptionShape shape,
         string shapeName,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var columns = ValidateColumns(owner, row.Columns, forValueSource: false, logger);
-        if (columns.IsFailure)
+        if (!columns.IsSuccess)
             return columns;
 
         var keys = 0;
@@ -53,41 +55,43 @@ public static class PipelineLoadValidator
         }
 
         var key = CheckOption(owner, "key columns", keys > 0, shape.UsesKeyColumns, shape.UsesKeyColumns, shapeName, logger);
-        if (key.IsFailure)
+        if (!key.IsSuccess)
             return key;
         var compare = CheckOption(owner, "compare columns", compares > 0, required: false, allowed: shape.UsesCompareColumns, shapeName, logger);
-        return compare.IsFailure
+        return !compare.IsSuccess
             ? compare
             : CheckOption(owner, "write columns", writes > 0, shape.UsesWriteColumns, shape.UsesWriteColumns, shapeName, logger);
     }
 
-    private static IGenericResult CheckOption(
+    [ReturnsResultCodeRange(20015, 20016)]
+    private static Result CheckOption<TOwner>(
         string owner,
         string option,
         bool present,
         bool required,
         bool allowed,
         string shapeName,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (!present)
         {
             return required
-                ? GenericResult.Failure(PipelineLoadLog.LoadStepOptionMissing(logger, owner, option))
-                : GenericResult.Success();
+                ? Failure.From(PipelineLoadLog<TOwner>.LoadStepOptionMissing(logger, owner, option))
+                : Result.Succeeded();
         }
 
         return allowed
-            ? GenericResult.Success()
-            : GenericResult.Failure(PipelineLoadLog.LoadStepOptionNotApplicable(logger, owner, option, shapeName));
+            ? Result.Succeeded()
+            : Failure.From(PipelineLoadLog<TOwner>.LoadStepOptionNotApplicable(logger, owner, option, shapeName));
     }
 
-    internal static IGenericResult ValidateVersioning(
+    [ReturnsResultCodes(20016, 20021)]
+    internal static Result ValidateVersioning<TOwner>(
         string owner,
         PipelineLoadStepConfiguration row,
         ILoadOptionShape shape,
         string shapeName,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var hasAny = Has(row.EffectiveFromColumn)
             || Has(row.EffectiveToColumn)
@@ -95,149 +99,238 @@ public static class PipelineLoadValidator
             || Has(row.InsertOnlyRuleColumn)
             || Has(row.InsertOnlyRuleValue);
         if (!hasAny)
-            return GenericResult.Success();
+            return Result.Succeeded();
         if (!shape.AllowsVersioning)
-            return GenericResult.Failure(PipelineLoadLog.LoadStepOptionNotApplicable(logger, owner, "versioning", shapeName));
+            return Failure.From(PipelineLoadLog<TOwner>.LoadStepOptionNotApplicable(logger, owner, "versioning", shapeName));
 
         var ends = ValidatePair(
             owner, "versioning", nameof(row.EffectiveFromColumn), row.EffectiveFromColumn, nameof(row.EffectiveToColumn), row.EffectiveToColumn, logger);
-        if (ends.IsFailure)
+        if (!ends.IsSuccess)
             return ends;
         var rule = ValidatePair(
             owner, "an insert-only rule", nameof(row.InsertOnlyRuleColumn), row.InsertOnlyRuleColumn, nameof(row.InsertOnlyRuleValue), row.InsertOnlyRuleValue, logger);
-        if (rule.IsFailure)
+        if (!rule.IsSuccess)
             return rule;
         return Has(row.EffectiveFromColumn)
-            ? GenericResult.Success()
-            : GenericResult.Failure(PipelineLoadLog.LoadOptionPairIncomplete(
+            ? Result.Succeeded()
+            : Failure.From(PipelineLoadLog<TOwner>.LoadOptionPairIncomplete(
                 logger, owner, "a current-flag column or an insert-only rule", nameof(row.EffectiveFromColumn)));
     }
 
-    private static IGenericResult ValidatePair(
+    [ReturnsResultCodes(20021)]
+    private static Result ValidatePair<TOwner>(
         string owner,
         string option,
         string firstName,
         string? first,
         string secondName,
         string? second,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var hasFirst = Has(first);
         if (hasFirst == Has(second))
-            return GenericResult.Success();
-        return GenericResult.Failure(PipelineLoadLog.LoadOptionPairIncomplete(logger, owner, option, hasFirst ? secondName : firstName));
+            return Result.Succeeded();
+        return Failure.From(PipelineLoadLog<TOwner>.LoadOptionPairIncomplete(logger, owner, option, hasFirst ? secondName : firstName));
     }
 
-    internal static IGenericResult ValidateSoftDelete(
+    // Whether the row states any soft-delete option: the mode, its flag, time and marker columns, or a stage (FDW-4956). One stated without its mode is refused.
+    private static bool StatesAnySoftDeleteOption(PipelineLoadStepConfiguration row) =>
+        Has(row.SoftDeleteMode)
+        || Has(row.DeletedFlagColumn)
+        || row.DeletedFlagValue is not null
+        || Has(row.DeletedAtColumn)
+        || Has(row.SoftDeleteMarkerColumn)
+        || Has(row.SoftDeleteMarkerValue)
+        || Has(row.StageContainer)
+        || Has(row.StageKeyColumn)
+        || Has(row.SweepRejectedRowsRule);
+
+    // FDW-7335: each reason answers its own code. Where FDW-6952 gave the command layer's soft-delete options a code for the same reason
+    // (CMDDATA-22080, 22083, 22095), that message is the answer, whole; 20023 stays listed so the list is never narrowed.
+    [ReturnsResultCodes(20016, 22080, 22083, 22095)]
+    [ReturnsResultCodeRange(20021, 20023)]
+    [ReturnsResultCodeRange(20037, 20039)]
+    internal static Result ValidateSoftDelete<TOwner>(
         string owner,
         PipelineLoadStepConfiguration row,
         ILoadOptionShape shape,
         string shapeName,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var hasMode = Has(row.SoftDeleteMode);
-        var hasAny = hasMode
-            || Has(row.DeletedFlagColumn)
-            || row.DeletedFlagValue is not null
-            || Has(row.DeletedAtColumn)
-            || Has(row.SoftDeleteMarkerColumn)
-            || Has(row.SoftDeleteMarkerValue);
-        if (!hasAny)
-            return GenericResult.Success();
+        if (!StatesAnySoftDeleteOption(row))
+            return Result.Succeeded();
         if (!shape.AllowsSoftDelete)
-            return GenericResult.Failure(PipelineLoadLog.LoadStepOptionNotApplicable(logger, owner, "a soft delete", shapeName));
+            return Failure.From(PipelineLoadLog<TOwner>.LoadStepOptionNotApplicable(logger, owner, "a soft delete", shapeName));
         if (!hasMode)
-            return GenericResult.Failure(PipelineLoadLog.SoftDeleteOptionsInconsistent(logger, owner, "a soft delete names its mode"));
+            return Failure.From(PipelineLoadLog<TOwner>.SoftDeleteModeMissing(logger, owner));
 
         var mode = SoftDeleteModes.ByName(row.SoftDeleteMode!);
         if (ReferenceEquals(mode, SoftDeleteModes.NotFound))
-            return GenericResult.Failure(PipelineLoadLog.SoftDeleteModeUnknown(logger, owner, row.SoftDeleteMode!));
+            return Failure.From(PipelineLoadLog<TOwner>.SoftDeleteModeUnknown(logger, owner, row.SoftDeleteMode!));
         if (!Has(row.DeletedFlagColumn))
-            return GenericResult.Failure(PipelineLoadLog.SoftDeleteOptionsInconsistent(logger, owner, "a soft delete names its flag column"));
+            return Failure.From(SoftDeleteOptionsLog<TOwner>.FlagColumnUnnamed(logger));
         if (row.DeletedFlagValue is null)
-            return GenericResult.Failure(PipelineLoadLog.SoftDeleteOptionsInconsistent(logger, owner, "a soft delete states the value it sets its flag column to"));
+            return Failure.From(PipelineLoadLog<TOwner>.DeletedFlagValueMissing(logger, owner));
 
         var marker = ValidatePair(
             owner, "a soft delete marker", nameof(row.SoftDeleteMarkerColumn), row.SoftDeleteMarkerColumn, nameof(row.SoftDeleteMarkerValue), row.SoftDeleteMarkerValue, logger);
-        return marker.IsFailure ? marker : ValidateMarkerUse(owner, row, mode, logger);
+        if (!marker.IsSuccess)
+            return marker;
+        if (ReferenceEquals(mode, SoftDeleteModes.AbsentFromStage))
+            return Failure.From(PipelineLoadLog<TOwner>.AbsentFromStageStated(logger, owner));
+        return ValidateMarkerUse(row, mode, logger);
     }
 
-    private static IGenericResult ValidateMarkerUse(string owner, PipelineLoadStepConfiguration row, ISoftDeleteMode mode, ILogger logger)
+    /// <summary>
+    /// Checks the unmatched keys rule of a load (FDW-4988). A load whose kind writes existing rows by key (an update, a delete by key) states what a key that
+    /// matched no row does, Fail or Warn; any other load, and an absent-from-source delete, which matches nothing by key, takes none.
+    /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    /// <param name="owner">What the load is, for messages.</param>
+    /// <param name="row">The load row.</param>
+    /// <param name="kind">The load kind.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>Success, or the refusal that names what is wrong.</returns>
+    [ReturnsResultCodes(20016)]
+    [ReturnsResultCodeRange(20035, 20036)]
+    internal static Result ValidateUnmatchedKeys<TOwner>(string owner, PipelineLoadStepConfiguration row, ILoadStepKind kind, ILogger<TOwner> logger)
+    {
+        if (!MatchesByKey(row, kind))
+        {
+            return Has(row.UnmatchedKeysRule)
+                ? Failure.From(PipelineLoadLog<TOwner>.LoadStepOptionNotApplicable(logger, owner, "an unmatched keys rule", kind.Name))
+                : Result.Succeeded();
+        }
+
+        if (!Has(row.UnmatchedKeysRule))
+            return Failure.From(PipelineLoadLog<TOwner>.UnmatchedKeysRuleMissing(logger, owner, kind.Name));
+        return ReferenceEquals(UnmatchedKeysRules.ByName(row.UnmatchedKeysRule!), UnmatchedKeysRules.NotFound)
+            ? Failure.From(PipelineLoadLog<TOwner>.UnmatchedKeysRuleUnknown(logger, owner, row.UnmatchedKeysRule!))
+            : Result.Succeeded();
+    }
+
+    /// <summary>Whether a load finds existing rows by their keys, so a key can match no row (FDW-4988): its kind does, and it is not an absent-from-source delete.</summary>
+    /// <param name="row">The load row.</param>
+    /// <param name="kind">The load kind.</param>
+    /// <returns><see langword="true"/> when the load can miss a key.</returns>
+    internal static bool MatchesByKey(PipelineLoadStepConfiguration row, ILoadStepKind kind) =>
+        kind.WritesExistingRowsByKey
+        && !(Has(row.SoftDeleteMode) && ReferenceEquals(SoftDeleteModes.ByName(row.SoftDeleteMode!), SoftDeleteModes.AbsentFromSource));
+
+    /// <summary>
+    /// Checks the stage of a load (FDW-4956). A graph destination that writes a database with an AbsentFromSource soft delete stages each batch's keys in a
+    /// container it names and sweeps once at the end, so it holds no rows: its stage container, stage key column and rejected-rows rule are each required.
+    /// Every other load (another mode, a file destination, a load step given its rows whole) stages nothing and takes none of them.
+    /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    /// <param name="owner">What the load is, for messages.</param>
+    /// <param name="row">The load row.</param>
+    /// <param name="stagesKeys">Whether the load stages its keys.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>Success, or the refusal that names what is wrong.</returns>
+    [ReturnsResultCodes(20023, 20034)]
+    [ReturnsResultCodeRange(20040, 20043)]
+    internal static Result ValidateStage<TOwner>(string owner, PipelineLoadStepConfiguration row, bool stagesKeys, ILogger<TOwner> logger)
+    {
+        if (!stagesKeys)
+        {
+            return Has(row.StageContainer) || Has(row.StageKeyColumn) || Has(row.SweepRejectedRowsRule)
+                ? Failure.From(PipelineLoadLog<TOwner>.StageNotTaken(logger, owner))
+                : Result.Succeeded();
+        }
+
+        if (!Has(row.StageContainer))
+            return Failure.From(PipelineLoadLog<TOwner>.StageContainerMissing(logger, owner));
+        if (!Has(row.StageKeyColumn))
+            return Failure.From(PipelineLoadLog<TOwner>.StageKeyColumnMissing(logger, owner));
+        if (!Has(row.SweepRejectedRowsRule))
+            return Failure.From(PipelineLoadLog<TOwner>.SweepRejectedRowsRuleMissing(logger, owner));
+        return ReferenceEquals(SweepRejectedRowsRules.ByName(row.SweepRejectedRowsRule!), SweepRejectedRowsRules.NotFound)
+            ? Failure.From(PipelineLoadLog<TOwner>.SweepRejectedRowsRuleUnknown(logger, owner, row.SweepRejectedRowsRule!))
+            : Result.Succeeded();
+    }
+
+    // FDW-7335: a marker the mode needs and does not get, or gets and does not take, is the reason FDW-6952 coded for the command layer's
+    // options (CMDDATA-22095, 22083), so that message is the answer. The marker pair is checked first, so a missing marker here is a missing pair.
+    [ReturnsResultCodes(20023, 22083, 22095)]
+    private static Result ValidateMarkerUse<TOwner>(PipelineLoadStepConfiguration row, ISoftDeleteMode mode, ILogger<TOwner> logger)
     {
         var hasMarker = Has(row.SoftDeleteMarkerColumn);
         if (mode.RequiresMarker && !hasMarker)
-            return GenericResult.Failure(PipelineLoadLog.SoftDeleteOptionsInconsistent(logger, owner, $"mode {mode.Name} needs a marker column and a marker value"));
+            return Failure.From(SoftDeleteOptionsLog<TOwner>.MarkerIncomplete(logger));
         if (!mode.RequiresMarker && hasMarker)
-            return GenericResult.Failure(PipelineLoadLog.SoftDeleteOptionsInconsistent(logger, owner, $"mode {mode.Name} does not use a marker"));
-        return GenericResult.Success();
+            return Failure.From(SoftDeleteOptionsLog<TOwner>.MarkerNotTaken(logger, mode.Name));
+        return Result.Succeeded();
     }
 
-    private static IGenericResult ValidateColumns(
+    [ReturnsResultCodeRange(20017, 20020)]
+    private static Result ValidateColumns<TOwner>(
         string owner,
         IList<PipelineLoadColumnConfiguration> columns,
         bool forValueSource,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var column in columns)
         {
             var role = PipelineLoadColumnRoles.ByName(column.Role);
             if (ReferenceEquals(role, PipelineLoadColumnRoles.NotFound))
-                return GenericResult.Failure(PipelineLoadLog.LoadColumnRoleUnknown(logger, owner, column.Role));
+                return Failure.From(PipelineLoadLog<TOwner>.LoadColumnRoleUnknown(logger, owner, column.Role));
             if (role.BelongsToValueSource != forValueSource)
-                return GenericResult.Failure(PipelineLoadLog.LoadColumnRoleNotForOwner(
+                return Failure.From(PipelineLoadLog<TOwner>.LoadColumnRoleNotForOwner(
                     logger, owner, column.Role, forValueSource ? "only sequence ordering columns belong to a value source" : "sequence ordering columns belong to a value source"));
             if (string.IsNullOrWhiteSpace(column.ColumnName))
-                return GenericResult.Failure(PipelineLoadLog.LoadColumnNameBlank(logger, owner, column.Role));
+                return Failure.From(PipelineLoadLog<TOwner>.LoadColumnNameBlank(logger, owner, column.Role));
             if (!seen.Add(string.Concat(column.Role, ":", column.Ordinal.ToString(CultureInfo.InvariantCulture))))
-                return GenericResult.Failure(PipelineLoadLog.LoadColumnOrdinalDuplicated(logger, owner, column.Role, column.Ordinal));
+                return Failure.From(PipelineLoadLog<TOwner>.LoadColumnOrdinalDuplicated(logger, owner, column.Role, column.Ordinal));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    internal static IGenericResult ValidateValueSources(
+    [ReturnsResultCodeRange(20017, 20020)]
+    [ReturnsResultCodeRange(20024, 20026)]
+    [ReturnsResultCodeRange(20030, 20031)]
+    internal static Result ValidateValueSources<TOwner>(
         string owner,
         PipelineLoadStepConfiguration row,
-        bool hasSourceDataSet,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var columnsSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var source in row.ValueSources)
         {
-            var result = ValidateValueSource(owner, source, hasSourceDataSet, logger);
-            if (result.IsFailure)
+            var result = ValidateValueSource(owner, source, logger);
+            if (!result.IsSuccess)
                 return result;
             if (!columnsSeen.Add(source.ColumnName))
-                return GenericResult.Failure(PipelineLoadLog.ValueSourceColumnDuplicated(logger, owner, source.ColumnName));
+                return Failure.From(PipelineLoadLog<TOwner>.ValueSourceColumnDuplicated(logger, owner, source.ColumnName));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IGenericResult ValidateValueSource(
+    [ReturnsResultCodes(20030)]
+    [ReturnsResultCodeRange(20017, 20020)]
+    [ReturnsResultCodeRange(20024, 20026)]
+    private static Result ValidateValueSource<TOwner>(
         string owner,
         PipelineLoadValueSourceConfiguration source,
-        bool hasSourceDataSet,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(source.ColumnName))
-            return GenericResult.Failure(PipelineLoadLog.ValueSourceOptionMissing(logger, owner, source.Name, "the target column name"));
+            return Failure.From(PipelineLoadLog<TOwner>.ValueSourceOptionMissing(logger, owner, source.Name, "the target column name"));
 
         var kind = ValueSourceKinds.ByName(source.SourceKind);
         if (ReferenceEquals(kind, ValueSourceKinds.NotFound))
-            return GenericResult.Failure(PipelineLoadLog.ValueSourceKindUnknown(logger, owner, source.ColumnName, source.SourceKind));
-        if (kind.MapsSourceColumn && !hasSourceDataSet)
-            return GenericResult.Failure(PipelineLoadLog.ValueSourceNeedsSourceDataSet(logger, owner, source.ColumnName, kind.Name));
+            return Failure.From(PipelineLoadLog<TOwner>.ValueSourceKindUnknown(logger, owner, source.ColumnName, source.SourceKind));
 
-        var field = CheckValueSourceOption(owner, source, "a source field", Has(source.SourceField), kind.RequiresSourceField, kind.RequiresSourceField, kind, logger);
-        if (field.IsFailure)
-            return field;
         var sequence = ValidateValueSourceSequence(owner, source, kind, logger);
-        return sequence.IsFailure ? sequence : ValidateValueSourceConstant(owner, source, kind, logger);
+        return !sequence.IsSuccess ? sequence : ValidateValueSourceConstant(owner, source, kind, logger);
     }
 
-    private static IGenericResult CheckValueSourceOption(
+    [ReturnsResultCodeRange(20025, 20026)]
+    private static Result CheckValueSourceOption<TOwner>(
         string owner,
         PipelineLoadValueSourceConfiguration source,
         string option,
@@ -245,54 +338,58 @@ public static class PipelineLoadValidator
         bool required,
         bool allowed,
         IValueSourceKind kind,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (present && !allowed)
-            return GenericResult.Failure(PipelineLoadLog.ValueSourceOptionNotApplicable(logger, owner, source.ColumnName, option, kind.Name));
+            return Failure.From(PipelineLoadLog<TOwner>.ValueSourceOptionNotApplicable(logger, owner, source.ColumnName, option, kind.Name));
         return !present && required
-            ? GenericResult.Failure(PipelineLoadLog.ValueSourceOptionMissing(logger, owner, source.ColumnName, option))
-            : GenericResult.Success();
+            ? Failure.From(PipelineLoadLog<TOwner>.ValueSourceOptionMissing(logger, owner, source.ColumnName, option))
+            : Result.Succeeded();
     }
 
-    private static IGenericResult ValidateValueSourceSequence(
+    [ReturnsResultCodeRange(20017, 20020)]
+    [ReturnsResultCodeRange(20025, 20026)]
+    private static Result ValidateValueSourceSequence<TOwner>(
         string owner,
         PipelineLoadValueSourceConfiguration source,
         IValueSourceKind kind,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var name = CheckValueSourceOption(owner, source, "a sequence name", Has(source.SequenceName), kind.RequiresSequenceName, kind.RequiresSequenceName, kind, logger);
-        if (name.IsFailure)
+        if (!name.IsSuccess)
             return name;
         var schema = CheckValueSourceOption(owner, source, "a sequence schema", Has(source.SequenceSchema), required: false, allowed: kind.RequiresSequenceName, kind: kind, logger: logger);
-        if (schema.IsFailure)
+        if (!schema.IsSuccess)
             return schema;
         var database = CheckValueSourceOption(owner, source, "a sequence database", Has(source.SequenceDatabase), required: false, allowed: kind.RequiresSequenceName, kind: kind, logger: logger);
-        if (database.IsFailure)
+        if (!database.IsSuccess)
             return database;
         var order = CheckValueSourceOption(owner, source, "sequence ordering columns", source.SequenceOrderColumns.Count > 0, kind.RequiresSequenceOrder, kind.RequiresSequenceOrder, kind, logger);
-        return order.IsFailure ? order : ValidateColumns(source.ColumnName, source.SequenceOrderColumns, forValueSource: true, logger);
+        return !order.IsSuccess ? order : ValidateColumns(source.ColumnName, source.SequenceOrderColumns, forValueSource: true, logger);
     }
 
-    private static IGenericResult ValidateValueSourceConstant(
+    [ReturnsResultCodes(20030)]
+    [ReturnsResultCodeRange(20025, 20026)]
+    private static Result ValidateValueSourceConstant<TOwner>(
         string owner,
         PipelineLoadValueSourceConfiguration source,
         IValueSourceKind kind,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var hasValue = source.ConstantValue is not null;
         var hasType = Has(source.ConstantDataType);
         if (!kind.RequiresConstant)
         {
             return hasValue || hasType
-                ? GenericResult.Failure(PipelineLoadLog.ValueSourceOptionNotApplicable(logger, owner, source.ColumnName, "a constant", kind.Name))
-                : GenericResult.Success();
+                ? Failure.From(PipelineLoadLog<TOwner>.ValueSourceOptionNotApplicable(logger, owner, source.ColumnName, "a constant", kind.Name))
+                : Result.Succeeded();
         }
 
         if (!hasValue || !hasType)
-            return GenericResult.Failure(PipelineLoadLog.ValueSourceOptionMissing(logger, owner, source.ColumnName, "a constant value and the type that reads it"));
+            return Failure.From(PipelineLoadLog<TOwner>.ValueSourceOptionMissing(logger, owner, source.ColumnName, "a constant value and the type that reads it"));
         return ReferenceEquals(DataTypes.ByName(source.ConstantDataType!), DataTypes.NotFound)
-            ? GenericResult.Failure(PipelineLoadLog.ValueSourceConstantTypeUnknown(logger, owner, source.ColumnName, source.ConstantDataType!))
-            : GenericResult.Success();
+            ? Failure.From(PipelineLoadLog<TOwner>.ValueSourceConstantTypeUnknown(logger, owner, source.ColumnName, source.ConstantDataType!))
+            : Result.Succeeded();
     }
 
     private static bool Has(string? value) => !string.IsNullOrWhiteSpace(value);

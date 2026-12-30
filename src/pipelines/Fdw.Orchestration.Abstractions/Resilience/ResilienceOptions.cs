@@ -12,7 +12,7 @@ public sealed class ResilienceOptions
 {
     /// <summary>
     /// Gets or sets the maximum number of retry attempts. The builder states it from the step's configuration; nothing assumes one
-    /// (FDW-3931: "you are defining a resilience policy. why in the fuck would you have a default?").
+    /// (FDW-3931): a resilience policy has no default.
     /// </summary>
     public int MaxRetryAttempts { get; set; }
 

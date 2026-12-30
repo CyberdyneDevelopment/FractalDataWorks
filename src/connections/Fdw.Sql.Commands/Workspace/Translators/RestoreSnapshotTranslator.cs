@@ -16,25 +16,27 @@ public sealed class RestoreSnapshotTranslator : SqlCommandTranslatorBase<Restore
 {
     public RestoreSnapshotTranslator() : base("RestoreSnapshot", "Restores a snapshot via the workspace.") { }
 
-    public override Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(70001)]
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<MutationResult>> Translate(
         RestoreSnapshotCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<RestoreSnapshotTranslator>.Instance;
-        RestoreSnapshotTranslatorLog.Translating(logger, command.SnapshotId ?? string.Empty);
+        RestoreSnapshotTranslatorLog<RestoreSnapshotTranslator>.Translating(logger, command.SnapshotId ?? string.Empty);
 
         if (string.IsNullOrWhiteSpace(command.SnapshotId))
-            return Task.FromResult<IGenericResult<MutationResult>>(
-                GenericResult<MutationResult>.Failure(RestoreSnapshotTranslatorLog.SnapshotIdRequired(logger)));
+            return Task.FromResult<Result<MutationResult>>(
+                Failure.From(RestoreSnapshotTranslatorLog<RestoreSnapshotTranslator>.SnapshotIdRequired(logger)));
 
         var restored = workspace.RestoreSnapshot(command.SnapshotId);
-        if (!restored.IsSuccess)
-            return Task.FromResult<IGenericResult<MutationResult>>(
-                GenericResult<MutationResult>.Failure(
-                    RestoreSnapshotTranslatorLog.RestoreFailed(logger, command.SnapshotId, restored.FailureReason().Message)));
+        if (!restored.HasSucceeded(out _))
+            return Task.FromResult(
+                restored.Caused(RestoreSnapshotTranslatorLog<RestoreSnapshotTranslator>.RestoreFailed(logger, command.SnapshotId, restored.IsFailure ? restored.FailureReason().Message : restored.CurrentMessage ?? string.Empty)).WithoutValue()
+                .PassUp<MutationResult>());
 
-        RestoreSnapshotTranslatorLog.SnapshotRestored(logger, command.SnapshotId);
-        return Task.FromResult<IGenericResult<MutationResult>>(
-            GenericResult<MutationResult>.Success(
-                new MutationResult($"Restored snapshot '{command.SnapshotId}'", workspace.ScriptPaths)));
+        RestoreSnapshotTranslatorLog<RestoreSnapshotTranslator>.SnapshotRestored(logger, command.SnapshotId);
+        return Task.FromResult<Result<MutationResult>>(
+            Result<MutationResult>.Succeeded(new MutationResult($"Restored snapshot '{command.SnapshotId}'", workspace.ScriptPaths)));
     }
 }

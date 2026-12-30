@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -11,12 +10,15 @@
 
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Why: the scenarios in this project run in this process; the settings file is copied beside the test binary. -->
+    <Content Include="reqnroll.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Why: xunit.v3, Shouldly, Moq, coverlet.collector, and Microsoft.NET.Test.Sdk are
          inherited from tests/Directory.Build.props — not repeated here. -->
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Reqnroll.xunit.v3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +26,26 @@
     <!-- Why: the generator emits the module initializer that registers Fdw.Services.Data's [TypeOption] kinds (Simple, ...) into
          DataSetTypes for this assembly; without it DataSetTypes.ByName("Simple") is NotFound and the read gate refuses every set. -->
     <ProjectReference Include="..\..\..\src\foundation\registration\Fdw.Registration.SourceGenerators\Fdw.Registration.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\src\data\Fdw.Data.Options\Fdw.Data.Options.csproj" />
+    <ProjectReference Include="..\..\connections\Fdw.Services.Connections.TestDouble\Fdw.Services.Connections.TestDouble.csproj" />
+    <ProjectReference Include="..\..\secrets\secretmanagers\Fdw.Services.SecretManagers.TestDouble\Fdw.Services.SecretManagers.TestDouble.csproj" />
+    <ProjectReference Include="..\..\..\src\identity\authorization\Fdw.Services.Authorization\Fdw.Services.Authorization.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Sqlite\Fdw.Data.Sqlite.csproj" />
+    <!-- Why: its Endpoint container type is what the stores of ContainerReadsTests are built with. -->
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Data.Http\Fdw.Data.Http.csproj" />
+    <ProjectReference Include="..\..\..\src\data\Fdw.Services.Data.Etl\Fdw.Services.Data.Etl.csproj" />
+    <ProjectReference Include="..\..\..\src\pipelines\Fdw.Operations\Fdw.Operations.csproj" />
+    <ProjectReference Include="..\..\..\src\pipelines\Fdw.Services.Etl\Fdw.Services.Etl.csproj" />
+    <ProjectReference Include="..\..\..\src\connections\Fdw.Services.Connections.Http\Fdw.Services.Connections.Http.csproj" />
+    <ProjectReference Include="..\..\..\src\schema\Fdw.Schema.Ddl\Fdw.Schema.Ddl.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Shared\SqliteStoreJoin.cs" Link="TestSupport\SqliteStoreJoin.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../../workspaces/Shared/DataWorkspaceContents.cs" Link="Shared/DataWorkspaceContents.cs" />
   </ItemGroup>
 
 </Project>

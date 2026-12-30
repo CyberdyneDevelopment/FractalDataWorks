@@ -57,8 +57,8 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
     /// <param name="basePath">The base path for session storage.</param>
     public FileBasedSessionStore(ILogger<FileBasedSessionStore> logger, string basePath)
     {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _basePath = basePath ?? throw new ArgumentNullException(nameof(basePath));
+        _logger = logger;
+        _basePath = basePath;
     }
 
     /// <inheritdoc />
@@ -83,18 +83,19 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         }
         catch (Exception ex)
         {
-            RoslynWorkspaceLog.SessionLoadFailed(_logger, ex, sessionId, ex.Message);
+            RoslynWorkspaceLog<FileBasedSessionStore>.SessionLoadFailed(_logger, ex, sessionId, ex.Message);
             return null;
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> SaveSession(
+    [ReturnsResultCodeRange(71004, 71005)]
+    public async Task<Result<bool>> SaveSession(
         PersistedSession session,
         CancellationToken cancellationToken = default)
     {
         var ensureResult = EnsureStoreExists();
-        if (!ensureResult.IsSuccess)
+        if (!ensureResult.HasSucceeded(out _))
         {
             return ensureResult;
         }
@@ -105,19 +106,18 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         {
             var json = JsonSerializer.Serialize(session, s_jsonOptions);
             await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
-            RoslynWorkspaceLog.SessionSavedToPath(_logger, session.Id, path);
-            return GenericResult<bool>.Success(true);
+            RoslynWorkspaceLog<FileBasedSessionStore>.SessionSavedToPath(_logger, session.Id, path);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"),
-                ResultDetails.Create().With("SessionId", session.Id.ToString()).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionSaveFailed"), _logger, ResultDetails.Create().With("SessionId", session.Id.ToString()).With("ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> DeleteSession(
+    [ReturnsResultCodes(30000, 71002)]
+    public async Task<Result<bool>> DeleteSession(
         Guid sessionId,
         CancellationToken cancellationToken = default)
     {
@@ -125,21 +125,17 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
 
         if (!File.Exists(path))
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("PersistedSessionNotFound"),
-                ResultDetails.Create().With("SessionId", sessionId.ToString()));
+            return Failure.From(WorkspaceResultCodes.ByName("PersistedSessionNotFound"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
         try
         {
             await Task.Run(() => File.Delete(path), cancellationToken).ConfigureAwait(false);
-            return GenericResult<bool>.Success(true);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionDeleteFailed"),
-                ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionDeleteFailed"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
         }
     }
 
@@ -173,7 +169,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
             }
             catch (Exception ex)
             {
-                RoslynWorkspaceLog.WorkspaceWarning(_logger, ex.Message);
+                RoslynWorkspaceLog<FileBasedSessionStore>.WorkspaceWarning(_logger, ex.Message);
             }
         }
 
@@ -193,20 +189,19 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
     }
 
     /// <inheritdoc />
-    public IGenericResult<bool> EnsureStoreExists()
+    [ReturnsResultCodes(71005)]
+    public Result<bool> EnsureStoreExists()
     {
         var sessionsDir = Path.Combine(_basePath, SessionsDirectory);
 
         try
         {
             Directory.CreateDirectory(sessionsDir);
-            return GenericResult<bool>.Success(true);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("StoreDirectoryCreationFailed"),
-                ResultDetails.Create().With("Path", sessionsDir).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("StoreDirectoryCreationFailed"), _logger, ResultDetails.Create().With("Path", sessionsDir).With("ErrorMessage", ex.Message));
         }
     }
 
@@ -233,20 +228,21 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
 
             if (index is not null)
             {
-                RoslynWorkspaceLog.ProjectIndexLoaded(_logger, projectPath, index.Sessions.Count);
+                RoslynWorkspaceLog<FileBasedSessionStore>.ProjectIndexLoaded(_logger, projectPath, index.Sessions.Count);
             }
 
             return index;
         }
         catch (Exception ex)
         {
-            RoslynWorkspaceLog.WorkspaceWarning(_logger, ex.Message);
+            RoslynWorkspaceLog<FileBasedSessionStore>.WorkspaceWarning(_logger, ex.Message);
             return null;
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> SaveIndex(
+    [ReturnsResultCodes(71000)]
+    public async Task<Result<bool>> SaveIndex(
         string projectPath,
         ProjectSessionIndex index,
         CancellationToken cancellationToken = default)
@@ -259,9 +255,7 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"),
-                ResultDetails.Create().With("ProjectPath", projectPath).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"), _logger, ResultDetails.Create().With("ProjectPath", projectPath).With("ErrorMessage", ex.Message));
         }
 
         var path = GetIndexPath(projectPath);
@@ -270,14 +264,12 @@ public sealed class FileBasedSessionStore : ISessionStore, IProjectIndexStore
         {
             var json = JsonSerializer.Serialize(index, s_jsonOptions);
             await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
-            RoslynWorkspaceLog.ProjectIndexUpdated(_logger, projectPath, index.Sessions.Count);
-            return GenericResult<bool>.Success(true);
+            RoslynWorkspaceLog<FileBasedSessionStore>.ProjectIndexUpdated(_logger, projectPath, index.Sessions.Count);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"),
-                ResultDetails.Create().With("ProjectPath", projectPath).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectIndexUpdateFailed"), _logger, ResultDetails.Create().With("ProjectPath", projectPath).With("ErrorMessage", ex.Message));
         }
     }
 

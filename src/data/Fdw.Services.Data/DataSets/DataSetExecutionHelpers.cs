@@ -9,11 +9,15 @@ using Fdw.Data.DataContainers.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.RowSources.Abstractions;
 using Fdw.Data.Transformations;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Execution;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
 using Fdw.Services.Data.Transformations;
+using Fdw.Configuration;
+using Fdw.Data.DataSets;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data;
 
@@ -24,15 +28,41 @@ namespace Fdw.Services.Data;
 /// </summary>
 internal static class DataSetExecutionHelpers
 {
+    /// <summary>What a run reaches through the sources of a data set of a kind that reads and writes its sources (FDW-8269).</summary>
+    /// <param name="dataSet">The data set, as the data set provider reads it.</param>
+    /// <param name="kind">The kind asked, for the refusal of a record that is not a data set.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns>Each source's data store and the sources that state none; or <c>DataSetKindMismatch</c>.</returns>
+    [ReturnsResultCodes(60003)]
+    internal static Result<DataSetReach> SourceReach(IGenericConfiguration dataSet, string kind, ILogger logger)
+        => dataSet is IDataSetImplementationConfiguration config
+            ? Result<DataSetReach>.Succeeded(DataSetSourceReach.Of(config))
+            : ReachKindMismatch(dataSet, kind, logger);
+
+    /// <summary>The refusal of a kind asked what a run reaches through a record that is not one of its own (FDW-8269).</summary>
+    /// <param name="dataSet">The record asked about.</param>
+    /// <param name="kind">The kind asked.</param>
+    /// <param name="logger">The logger the refusal is written to.</param>
+    /// <returns><c>DataSetKindMismatch</c>, stating the record's id and the kind.</returns>
+    [ReturnsResultCodes(60003)]
+    internal static Result<DataSetReach> ReachKindMismatch(IGenericConfiguration dataSet, string kind, ILogger logger)
+        => Failure.From(DataServiceResultCodes.ByName("DataSetKindMismatch"), logger, ResultDetails.Create("dataSet", dataSet.Id.ToString("D"), "kind", kind));
+
     /// <summary>Refuses a run whose configuration is not of the kind that runs it.</summary>
     /// <param name="ctx">The execution context.</param>
     /// <param name="kind">The kind that was asked to run the data set.</param>
     /// <typeparam name="T">The result type the failure is returned as.</typeparam>
     /// <returns>The failure.</returns>
-    internal static IGenericResult<T> KindMismatch<T>(DataSetExecutionContext ctx, string kind)
-        => GenericResult<T>.Failure(
-            DataServiceResultCodes.ByName("DataSetKindMismatch"), ctx.Logger,
-            ResultDetails.Create("dataSet", ctx.Config.Name, "kind", kind));
+    [ReturnsResultCodes(60003)]
+    internal static Result<T> KindMismatch<T>(DataSetExecutionContext ctx, string kind)
+        => Failure.From(DataServiceResultCodes.ByName("DataSetKindMismatch"), ctx.Logger, ResultDetails.Create("dataSet", ctx.Config.Name, "kind", kind));
+
+    /// <summary>
+    /// Returns the name of the path a source's container is in, as a join or a union states it (FDW-8945): the source's stored path, or null when it states none, which a
+    /// join or union reads as the container's name only.
+    /// </summary>
+    internal static string? GetPathName(DataSetSourceConfiguration source) =>
+        string.IsNullOrEmpty(source.PathValue) ? null : source.PathValue;
 
     /// <summary>
     /// Returns the container name for a source: ContainerName → HttpEndpoint → FilePath → null.
@@ -54,32 +84,38 @@ internal static class DataSetExecutionHelpers
     /// inverted at call time. Returns a new result with renamed rows; unmapped physical keys pass
     /// through unchanged. Only operates on row-enumerable T values.
     /// </summary>
-    internal static IGenericResult<T> ApplyFieldRename<T>(
+    [ReturnsResultCodes(31008)]
+    [ReturnsCodesOfArgument(nameof(sourceResult))]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    internal static Result<T> ApplyFieldRename<T>(
         DataSetExecutionContext ctx,
-        IGenericResult<T> sourceResult,
+        Result<T> sourceResult,
         IReadOnlyDictionary<string, string> fieldMappings,
         string sourceName)
     {
-        if (!sourceResult.IsSuccess || sourceResult.Value == null)
+        if (!sourceResult.HasSucceeded(out var source) || source == null)
             return sourceResult;
 
-        if (sourceResult.Value is string)
+        if (source is string)
             return sourceResult;
-        if (sourceResult.Value is not System.Collections.IEnumerable enumerable)
+        if (source is not System.Collections.IEnumerable enumerable)
             return sourceResult;
 
         var physicalToLogical = PhysicalToLogical(fieldMappings);
 
-        DataGatewayLogger.ApplyingFieldRename(ctx.Logger, physicalToLogical.Count, sourceName);
+        DataGatewayLogger<DataSetExecutionContext>.ApplyingFieldRename(ctx.Logger.ForOwner<DataSetExecutionContext>(), physicalToLogical.Count, sourceName);
 
         var renamedRows = new List<Dictionary<string, object?>>();
         foreach (var item in enumerable)
         {
             if (item == null) continue;
-            var dictResult = ObjectToDictionary(item);
-            if (!dictResult.IsSuccess) continue;
+            var dictResult = ObjectToDictionary(item, ctx.Logger);
+            if (!dictResult.HasSucceeded(out var dict))
+                return dictResult.PassUp<T>();
 
-            var original = dictResult.Value!;
+            var original = dict!;
             var renamed = new Dictionary<string, object?>(original.Count, StringComparer.OrdinalIgnoreCase);
             foreach (var kvp in original)
             {
@@ -108,7 +144,9 @@ internal static class DataSetExecutionHelpers
 
     /// <summary>
     /// Gives records read from a source the data set's logical names (FDW-3629): the schema is rebuilt once with each mapped field under its
-    /// logical name, and the records are pointed at it. Unmapped fields keep their names, as <see cref="ApplyFieldRename{T}"/> does.
+    /// logical name, and the records are pointed at it. Unmapped fields keep their names, as <see cref="ApplyFieldRename{T}"/> does, except one
+    /// whose name is a logical field the mapping gives to another column: it is left out, so it never stands in for that field when the mapped
+    /// column is missing (a join or a union then refuses the field, never reads the wrong column; FDW-6946).
     /// </summary>
     /// <param name="ctx">The execution context, for its logger.</param>
     /// <param name="schema">The schema the source's records carry, in the store's names.</param>
@@ -124,19 +162,28 @@ internal static class DataSetExecutionHelpers
         string sourceName)
     {
         var physicalToLogical = PhysicalToLogical(fieldMappings);
-        DataGatewayLogger.ApplyingFieldRename(ctx.Logger, physicalToLogical.Count, sourceName);
+        DataGatewayLogger<DataSetExecutionContext>.ApplyingFieldRename(ctx.Logger.ForOwner<DataSetExecutionContext>(), physicalToLogical.Count, sourceName);
 
+        var mappedLogical = new HashSet<string>(fieldMappings.Keys, StringComparer.OrdinalIgnoreCase);
         var fields = new List<Fdw.Data.Abstractions.IDataField>(schema.FieldCount);
-        foreach (var field in schema.Fields)
+        var kept = new List<int>(schema.FieldCount);
+        for (var ordinal = 0; ordinal < schema.FieldCount; ordinal++)
         {
-            fields.Add(physicalToLogical.TryGetValue(field.Name, out var logical) ? new RenamedDataField(field, logical) : field);
+            var field = schema.Fields[ordinal];
+            if (physicalToLogical.TryGetValue(field.Name, out var logical))
+                fields.Add(new RenamedDataField(field, logical));
+            else if (!mappedLogical.Contains(field.Name))
+                fields.Add(field);
+            else
+                continue;
+            kept.Add(ordinal);
         }
 
         var logicalSchema = new RecordSchema(fields);
         var renamed = new List<DataRecord>(records.Count);
         foreach (var record in records)
         {
-            renamed.Add(new DataRecord(logicalSchema, record.Values.ToArray()));
+            renamed.Add(new DataRecord(logicalSchema, [.. kept.Select(ordinal => record.Values[ordinal])]));
         }
 
         return (logicalSchema, renamed);
@@ -146,21 +193,23 @@ internal static class DataSetExecutionHelpers
     /// The attached transformation chains of every field across <paramref name="sources"/>, keyed by
     /// logical field name (FDW-877). A data set's logical field names are unique across its sources.
     /// </summary>
-    internal static async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>> ResolveChains(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>> ResolveChains(
         DataSetExecutionContext ctx, IEnumerable<DataSetSourceConfiguration> sources, CancellationToken cancellationToken)
     {
         var merged = new Dictionary<string, IReadOnlyList<ResolvedFieldTransformation>>(StringComparer.Ordinal);
         foreach (var source in sources)
         {
             var chains = await ctx.FieldTransformations.ForSource(source, cancellationToken).ConfigureAwait(false);
-            if (chains.IsFailure)
+            if (!chains.HasSucceeded(out var chainsValue))
                 return chains;
 
-            foreach (var (field, chain) in chains.Value!)
+            foreach (var (field, chain) in chainsValue!)
                 merged[field] = chain;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Success(merged);
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>>>.Succeeded(merged);
     }
 
     /// <summary>
@@ -168,16 +217,21 @@ internal static class DataSetExecutionHelpers
     /// the physical-to-logical rename. A field the read did not select is left alone. Any link that
     /// fails fails the read: returning the untransformed value would present raw data as transformed.
     /// </summary>
-    internal static async Task<IGenericResult<T>> ApplyFieldTransformations<T>(
+    [ReturnsResultCodes(31008)]
+    [ReturnsCodesOfArgument(nameof(sourceResult))]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static async Task<Result<T>> ApplyFieldTransformations<T>(
         DataSetExecutionContext ctx,
-        IGenericResult<T> sourceResult,
+        Result<T> sourceResult,
         IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>> chains,
         string sourceName,
         CancellationToken cancellationToken)
     {
-        if (!sourceResult.IsSuccess || sourceResult.Value == null || chains.Count == 0)
+        if (!sourceResult.HasSucceeded(out var source) || source == null || chains.Count == 0)
             return sourceResult;
-        if (sourceResult.Value is string || sourceResult.Value is not System.Collections.IEnumerable enumerable)
+        if (source is string || source is not System.Collections.IEnumerable enumerable)
             return sourceResult;
 
         var now = DateTimeOffset.UtcNow;
@@ -185,27 +239,27 @@ internal static class DataSetExecutionHelpers
         foreach (var item in enumerable)
         {
             if (item == null) continue;
-            var dictResult = ObjectToDictionary(item);
-            if (!dictResult.IsSuccess)
-                return dictResult.ToNewResult<T>();
+            var dictResult = ObjectToDictionary(item, ctx.Logger);
+            if (!dictResult.HasSucceeded(out var dict))
+                return dictResult.PassUp<T>();
 
-            var row = dictResult.Value!;
+            var row = dict!;
             foreach (var (field, chain) in chains)
             {
                 if (!row.TryGetValue(field, out var value))
                     continue;
 
                 var transformed = await RunChain(ctx, field, chain, value, row, now, cancellationToken).ConfigureAwait(false);
-                if (transformed.IsFailure)
-                    return transformed.ToNewResult<T>();
+                if (!transformed.HasSucceeded(out var transformedValue))
+                    return transformed.PassUp<T>();
 
-                row[field] = transformed.Value;
+                row[field] = transformedValue;
             }
 
             rows.Add(row);
         }
 
-        FieldMappingTransformationResolverLog.Applied(ctx.Logger, chains.Count, rows.Count, sourceName);
+        FieldMappingTransformationResolverLog<DataSetExecutionContext>.Applied(ctx.Logger.ForOwner<DataSetExecutionContext>(), chains.Count, rows.Count, sourceName);
         return ConvertDictionariesToType<T>(ctx, rows);
     }
 
@@ -214,7 +268,10 @@ internal static class DataSetExecutionHelpers
     /// strategy, which joins sources in memory as records. A record is immutable, so each one with a
     /// transformed field is rebuilt over the same schema.
     /// </summary>
-    internal static async Task<IGenericResult<List<DataRecord>>> ApplyFieldTransformations(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static async Task<Result<List<DataRecord>>> ApplyFieldTransformations(
         DataSetExecutionContext ctx,
         List<DataRecord> records,
         IReadOnlyDictionary<string, IReadOnlyList<ResolvedFieldTransformation>> chains,
@@ -222,7 +279,7 @@ internal static class DataSetExecutionHelpers
         CancellationToken cancellationToken)
     {
         if (chains.Count == 0)
-            return GenericResult<List<DataRecord>>.Success(records);
+            return Result<List<DataRecord>>.Succeeded(records);
 
         var now = DateTimeOffset.UtcNow;
         var output = new List<DataRecord>(records.Count);
@@ -237,20 +294,23 @@ internal static class DataSetExecutionHelpers
                     continue;
 
                 var transformed = await RunChain(ctx, field, chain, values[ordinal], current, now, cancellationToken).ConfigureAwait(false);
-                if (transformed.IsFailure)
-                    return transformed.ToNewResult<List<DataRecord>>();
+                if (!transformed.HasSucceeded(out var transformedValue))
+                    return transformed.PassUp<List<DataRecord>>();
 
-                values[ordinal] = transformed.Value;
+                values[ordinal] = transformedValue;
             }
 
             output.Add(new DataRecord(record.Schema, values));
         }
 
-        FieldMappingTransformationResolverLog.Applied(ctx.Logger, chains.Count, output.Count, dataSetName);
-        return GenericResult<List<DataRecord>>.Success(output);
+        FieldMappingTransformationResolverLog<DataSetExecutionContext>.Applied(ctx.Logger.ForOwner<DataSetExecutionContext>(), chains.Count, output.Count, dataSetName);
+        return Result<List<DataRecord>>.Succeeded(output);
     }
 
-    private static async Task<IGenericResult<object?>> RunChain(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static async Task<Result<object?>> RunChain(
         DataSetExecutionContext ctx,
         string field,
         IReadOnlyList<ResolvedFieldTransformation> chain,
@@ -272,13 +332,13 @@ internal static class DataSetExecutionHelpers
                     CancellationToken = cancellationToken,
                 },
                 cancellationToken).ConfigureAwait(false);
-            if (transformed.IsFailure)
-                return GenericResult<object?>.Failure(FieldMappingTransformationResolverLog.TransformFailed(ctx.Logger, link.Name, field));
+            if (!transformed.HasSucceeded(out var transformedValue))
+                return transformed.Caused(FieldMappingTransformationResolverLog<DataSetExecutionContext>.TransformFailed(ctx.Logger.ForOwner<DataSetExecutionContext>(), link.Name, field)).WithoutValue().PassUp<object?>();
 
-            value = transformed.Value;
+            value = transformedValue;
         }
 
-        return GenericResult<object?>.Success(value);
+        return value is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(value);
     }
 
     /// <summary>
@@ -286,45 +346,49 @@ internal static class DataSetExecutionHelpers
     /// row in the result. Only operates on row-enumerable T values; non-collection types return a
     /// failure result.
     /// </summary>
-    internal static IGenericResult<T> ApplyCalculatedFields<T>(
+    [ReturnsResultCodes(31008)]
+    [ReturnsCodesOfArgument(nameof(sourceResult))]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    internal static Result<T> ApplyCalculatedFields<T>(
         DataSetExecutionContext ctx,
-        IGenericResult<T> sourceResult,
+        Result<T> sourceResult,
         List<DataSetFieldConfiguration> calculatedFields,
         string dataSetName)
     {
-        if (!sourceResult.IsSuccess || sourceResult.Value == null)
+        if (!sourceResult.HasSucceeded(out var source) || source == null)
             return sourceResult;
 
-        if (sourceResult.Value is not System.Collections.IEnumerable enumerable)
-            return GenericResult<T>.Failure(DataGatewayLogger.CalculatedResultConversionFailed(ctx.Logger, typeof(T).Name));
+        if (source is not System.Collections.IEnumerable enumerable)
+            return Failure.From(DataGatewayLogger<DataSetExecutionContext>.CalculatedResultConversionFailed(ctx.Logger.ForOwner<DataSetExecutionContext>(), typeof(T).Name));
 
-        var enrichedResults = ProcessRowsWithCalculatedFields(ctx, enumerable, calculatedFields, dataSetName, out var rowCount);
-        if (enrichedResults == null)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("ObjectConversionFailed"));
+        var enriched = ProcessRowsWithCalculatedFields(ctx, enumerable, calculatedFields, dataSetName);
+        if (!enriched.HasSucceeded(out var rows) || rows is null)
+            return enriched.PassUp<T>();
 
-        DataGatewayLogger.CalculatedFieldsApplied(ctx.Logger, rowCount, 0);
-        return ConvertDictionariesToType<T>(ctx, enrichedResults);
+        DataGatewayLogger<DataSetExecutionContext>.CalculatedFieldsApplied(ctx.Logger.ForOwner<DataSetExecutionContext>(), rows.Count, 0);
+        return ConvertDictionariesToType<T>(ctx, rows);
     }
 
-    internal static List<Dictionary<string, object?>>? ProcessRowsWithCalculatedFields(
+    [ReturnsResultCodes(31008, 91003, 91010)]
+    internal static Result<List<Dictionary<string, object?>>> ProcessRowsWithCalculatedFields(
         DataSetExecutionContext ctx,
         System.Collections.IEnumerable enumerable,
         List<DataSetFieldConfiguration> calculatedFields,
-        string dataSetName,
-        out int rowCount)
+        string dataSetName)
     {
         var enrichedResults = new List<Dictionary<string, object?>>();
-        rowCount = 0;
 
         foreach (var item in enumerable)
         {
             if (item == null) continue;
 
-            var dictResult = ObjectToDictionary(item);
-            if (!dictResult.IsSuccess)
-                return null;
+            var dictResult = ObjectToDictionary(item, ctx.Logger);
+            if (!dictResult.HasSucceeded(out var dictResultValue))
+                return dictResult.Chain(DataServiceResultCodes.ByName("ObjectConversionFailed"), ctx.Logger).PassUp<List<Dictionary<string, object?>>>();
 
-            var dict = dictResult.Value!;
+            var dict = dictResultValue!;
             var schema = CreateSchemaFromDictionary(dict);
             var row = DataRow.FromDictionary(schema, dict);
 
@@ -337,35 +401,31 @@ internal static class DataSetExecutionHelpers
                 }
                 catch (Exception ex)
                 {
-                    DataGatewayLogger.CalculatedFieldFailed(ctx.Logger, calcField.Name, dataSetName, ex.Message);
+                    return Failure.From(DataGatewayLogger<DataSetExecutionContext>.CalculatedFieldFailed(ctx.Logger.ForOwner<DataSetExecutionContext>(), calcField.Name, dataSetName, ex.Message));
                 }
             }
 
             enrichedResults.Add(dict);
-            rowCount++;
         }
 
-        return enrichedResults;
+        return Result<List<Dictionary<string, object?>>>.Succeeded(enrichedResults);
     }
 
-    internal static IGenericResult<Dictionary<string, object?>> ObjectToDictionary(object obj)
+    [ReturnsResultCodes(31008)]
+    internal static Result<Dictionary<string, object?>> ObjectToDictionary(object obj, ILogger logger)
     {
         if (obj is IDataRow row)
-            return GenericResult<Dictionary<string, object?>>.Success(
-                new Dictionary<string, object?>(row.AsDictionary(), StringComparer.OrdinalIgnoreCase));
+            return Result<Dictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(row.AsDictionary(), StringComparer.OrdinalIgnoreCase));
 
         if (obj is Dictionary<string, object?> dict)
-            return GenericResult<Dictionary<string, object?>>.Success(
-                new Dictionary<string, object?>(dict, StringComparer.OrdinalIgnoreCase));
+            return Result<Dictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(dict, StringComparer.OrdinalIgnoreCase));
 
         var mapper = PocoMapperCollection.ByName(obj.GetType().Name);
         if (mapper == PocoMapperCollection.NotFound)
-            return GenericResult<Dictionary<string, object?>>.Failure(
-                DataServiceResultCodes.ByName("MapperNotFound"),
+            return Failure.From(DataServiceResultCodes.ByName("MapperNotFound"), logger,
                 ResultDetails.Create("TypeName", obj.GetType().Name));
 
-        return GenericResult<Dictionary<string, object?>>.Success(
-            new Dictionary<string, object?>(mapper.MapToParameters(obj), StringComparer.OrdinalIgnoreCase));
+        return Result<Dictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(mapper.MapToParameters(obj), StringComparer.OrdinalIgnoreCase));
     }
 
     internal static IReadOnlyList<IDataRow> DictionariesToRows(List<Dictionary<string, object?>> dictionaries)
@@ -381,50 +441,59 @@ internal static class DataSetExecutionHelpers
         return DataSchema.FromFields(fields);
     }
 
-    internal static IGenericResult<T> ConvertDictionariesToType<T>(DataSetExecutionContext ctx, List<Dictionary<string, object?>> dictionaries)
+    [ReturnsResultCodes(31008)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    internal static Result<T> ConvertDictionariesToType<T>(DataSetExecutionContext ctx, List<Dictionary<string, object?>> dictionaries)
     {
         var targetType = typeof(T);
 
         if (!targetType.IsGenericType)
-            return GenericResult<T>.Failure(DataGatewayLogger.CalculatedResultConversionFailed(ctx.Logger, targetType.Name));
+            return Failure.From(DataGatewayLogger<DataSetExecutionContext>.CalculatedResultConversionFailed(ctx.Logger.ForOwner<DataSetExecutionContext>(), targetType.Name));
 
         var genericDef = targetType.GetGenericTypeDefinition();
         if (genericDef != typeof(IEnumerable<>) && genericDef != typeof(List<>) && genericDef != typeof(ICollection<>))
-            return GenericResult<T>.Failure(DataGatewayLogger.CalculatedResultConversionFailed(ctx.Logger, targetType.Name));
+            return Failure.From(DataGatewayLogger<DataSetExecutionContext>.CalculatedResultConversionFailed(ctx.Logger.ForOwner<DataSetExecutionContext>(), targetType.Name));
 
         var itemType = targetType.GetGenericArguments()[0];
 
         if (itemType == typeof(IDataRow) || itemType == typeof(DataRow))
-            return GenericResult<T>.Success((T)(object)DictionariesToRows(dictionaries));
+            return Result<T>.Succeeded((T)(object)DictionariesToRows(dictionaries));
 
         if (itemType == typeof(Dictionary<string, object?>) || itemType == typeof(IDictionary<string, object?>))
-            return GenericResult<T>.Success((T)(object)dictionaries);
+            return Result<T>.Succeeded((T)(object)dictionaries);
 
         if (itemType == typeof(object))
-            return GenericResult<T>.Success((T)(object)dictionaries.AsEnumerable());
+            return Result<T>.Succeeded((T)(object)dictionaries.AsEnumerable());
 
-        return ConvertToPocos<T>(dictionaries, itemType);
+        return ConvertToPocos<T>(dictionaries, itemType, ctx.Logger);
     }
 
-    internal static IGenericResult<T> ConvertToPocos<T>(List<Dictionary<string, object?>> dictionaries, Type itemType)
+    [ReturnsResultCodes(31008)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    internal static Result<T> ConvertToPocos<T>(List<Dictionary<string, object?>> dictionaries, Type itemType, ILogger logger)
     {
         var mapper = PocoMapperCollection.ByName(itemType.Name);
         if (mapper == PocoMapperCollection.NotFound)
-            return GenericResult<T>.Failure(
-                DataServiceResultCodes.ByName("MapperNotFound"),
+            return Failure.From(DataServiceResultCodes.ByName("MapperNotFound"), logger,
                 ResultDetails.Create("TypeName", itemType.Name));
 
         var list = mapper.CreateList();
         foreach (var dict in dictionaries)
         {
-            var itemResult = mapper.MapFromDictionary(dict);
-            if (!itemResult.IsSuccess)
-                return GenericResult<T>.Failure(
-                    DataServiceResultCodes.ByName("PocoMappingFailed"),
-                    ResultDetails.Create("TypeName", itemType.Name, "Reason", itemResult.FailureReason().Message));
-            list.Add(itemResult.Value!);
+            var itemResult = mapper.MapFromDictionary(dict, logger);
+            if (itemResult.IsFailure)
+                return itemResult.Chain(DataServiceResultCodes.ByName("PocoMappingFailed"),
+                    logger, ResultDetails.Create("TypeName", itemType.Name, "Reason", itemResult.FailureReason().Message)).PassUp<T>();
+            // A result that is neither a success nor a failure is a cancel: it passes up whole, never as this failure (FDW-6064).
+            if (!itemResult.HasSucceeded(out var item))
+                return itemResult.PassUp<T>();
+            list.Add(item!);
         }
 
-        return GenericResult<T>.Success((T)list);
+        return Result<T>.Succeeded((T)list);
     }
 }

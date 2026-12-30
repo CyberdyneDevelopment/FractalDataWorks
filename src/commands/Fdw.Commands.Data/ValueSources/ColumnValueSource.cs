@@ -3,7 +3,7 @@ using System;
 namespace Fdw.Commands.Data.ValueSources;
 
 /// <summary>
-/// Where a column's value comes from when it is not read from a source row: a source field, a constant, the
+/// Where a column's value comes from when it is not read from a source row: a constant, the
 /// current timestamp, the next value of a sequence, or a new UUIDv7. Usable wherever a command supplies a column value.
 /// </summary>
 /// <remarks>
@@ -23,6 +23,6 @@ public abstract class ColumnValueSource
             : kind;
     }
 
-    /// <summary>Gets the kind name: <c>Column</c>, <c>Constant</c>, <c>CurrentTimestamp</c>, <c>NextSequenceValue</c> or <c>UuidV7</c>.</summary>
+    /// <summary>Gets the kind name: <c>Constant</c>, <c>CurrentTimestamp</c>, <c>NextSequenceValue</c> or <c>UuidV7</c>.</summary>
     public string Kind { get; }
 }

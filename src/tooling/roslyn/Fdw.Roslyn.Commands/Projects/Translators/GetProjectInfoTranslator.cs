@@ -32,22 +32,21 @@ public sealed class GetProjectInfoTranslator : RoslynCommandTranslatorBase<GetPr
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<ProjectInfoResult>>> Translate(
+    [ReturnsResultCodes(31015)]
+    public override Task<Result<QueryResult<ProjectInfoResult>>> Translate(
         GetProjectInfoCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetProjectInfoTranslatorLog.Retrieving(Logger, command.ProjectName);
+        GetProjectInfoTranslatorLog<RoslynCommandTranslatorBase>.Retrieving(Logger, command.ProjectName);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            GetProjectInfoTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
-            return Task.FromResult<IGenericResult<QueryResult<ProjectInfoResult>>>(
-                GenericResult<QueryResult<ProjectInfoResult>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
+            return Task.FromResult<Result<QueryResult<ProjectInfoResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -79,8 +78,8 @@ public sealed class GetProjectInfoTranslator : RoslynCommandTranslatorBase<GetPr
             $"Retrieved info for project {project.Name}",
             result);
 
-        GetProjectInfoTranslatorLog.Retrieved(Logger, project.Name, result.DocumentCount);
+        GetProjectInfoTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, project.Name, result.DocumentCount);
 
-        return Task.FromResult(GenericResult<QueryResult<ProjectInfoResult>>.Success(queryResult));
+        return Task.FromResult(Result<QueryResult<ProjectInfoResult>>.Succeeded(queryResult));
     }
 }

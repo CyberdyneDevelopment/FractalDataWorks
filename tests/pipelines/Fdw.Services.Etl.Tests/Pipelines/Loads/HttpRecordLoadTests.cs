@@ -20,7 +20,6 @@ namespace Fdw.Services.Etl.Tests.Pipelines.Loads;
 public sealed class HttpRecordLoadTests
 {
     private static readonly DateTimeOffset Now = new(2026, 7, 8, 9, 10, 11, TimeSpan.Zero);
-    private static readonly IReadOnlyDictionary<string, object?> NoParameters = new Dictionary<string, object?>();
 
     private readonly Guid _endpoint = Guid.NewGuid();
 
@@ -44,7 +43,7 @@ public sealed class HttpRecordLoadTests
         var writer = new Mock<IHttpRecordWriterConnection>();
         writer
             .Setup(w => w.WriteRecords(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(answers));
+            .ReturnsAsync(Result<int>.Succeeded(answers));
         var combined = writer.As<IGenericConnection>();
         var executor = new PipelineLoadExecutor(
             new LoadTargetResolver(
@@ -52,12 +51,12 @@ public sealed class HttpRecordLoadTests
                 DataStoreProviderOf(("Main", "dbo", "Orders", Container("Orders", _endpoint))).Object),
             ConnectionProviderOf((_endpoint, combined.Object)).Object,
             null,
-            NullLogger.Instance);
+            NullLogger<PipelineLoadExecutor>.Instance);
         return (executor, writer);
     }
 
-    private Task<IGenericResult<int>> Run(PipelineLoadExecutor executor, PipelineLoadStepConfiguration step, int rows) =>
-        executor.Run("copy", [LoadUnit.ForStep(step)], Rows(rows), NoParameters, Now, TestContext.Current.CancellationToken);
+    private static Task<Result<int>> Run(PipelineLoadExecutor executor, PipelineLoadStepConfiguration step, int rows) =>
+        executor.Run("copy", [LoadUnit.ForStep(step)], Rows(rows), Now, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -68,8 +67,8 @@ public sealed class HttpRecordLoadTests
 
         var result = await Run(executor, Step("Insert"), 3);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(3);
         writer.Verify(
             w => w.WriteRecords(It.IsAny<IDataContainer>(), It.Is<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(rows => rows.Count == 3), It.IsAny<CancellationToken>()),
             Times.Once);

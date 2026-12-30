@@ -21,14 +21,14 @@ public static class ScheduleTypeChange
     /// <param name="storedType">The type the schedule is stored under.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when no type is stated or it names the stored type; otherwise a 400-class refusal naming both.</returns>
-    public static IGenericResult Check(string? statedType, string storedType, ILogger logger)
+    [ReturnsResultCodes(21007)]
+    public static Result Check(string? statedType, string storedType, ILogger logger)
     {
         if (statedType is null || string.Equals(statedType, storedType, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
-        return GenericResult.Failure(SchedulingResultCodes.ByName("ScheduleTypeChangeRefused"), logger,
-            ResultDetails.Create("StatedType", statedType, "StoredType", storedType));
+        return Failure.From(SchedulingResultCodes.ByName("ScheduleTypeChangeRefused"), logger, ResultDetails.Create("StatedType", statedType, "StoredType", storedType));
     }
 }

@@ -18,16 +18,13 @@ namespace Fdw.ServiceTypes;
 public static class SingletonResolution
 {
     /// <summary>Resolves every singleton registration.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The registrations the provider was built from.</param>
     /// <param name="provider">The built provider.</param>
     /// <param name="logger">The logger the findings are written to.</param>
     /// <returns>One coded message for each service type whose singletons could not all be resolved; empty when every one resolved.</returns>
-    public static IReadOnlyList<IGenericMessage> ResolveAll(IServiceCollection services, IServiceProvider provider, ILogger logger)
+    public static IReadOnlyList<IGenericMessage> ResolveAll<TOwner>(IServiceCollection services, IServiceProvider provider, ILogger<TOwner> logger)
     {
-        if (services is null) throw new ArgumentNullException(nameof(services));
-        if (provider is null) throw new ArgumentNullException(nameof(provider));
-        if (logger is null) throw new ArgumentNullException(nameof(logger));
-
         var findings = new List<IGenericMessage>();
         var singletonTypes = services
             .Where(d => !d.IsKeyedService && d.Lifetime == ServiceLifetime.Singleton && !d.ServiceType.IsGenericTypeDefinition)
@@ -43,7 +40,7 @@ public static class SingletonResolution
             }
             catch (Exception exception)
             {
-                findings.Add(ServiceTypeLog.SingletonCannotBeResolved(logger, serviceType.ToString(), exception.Message));
+                findings.Add(ServiceTypeLog<TOwner>.SingletonCannotBeResolved(logger, serviceType.ToString(), exception.Message));
             }
         }
 

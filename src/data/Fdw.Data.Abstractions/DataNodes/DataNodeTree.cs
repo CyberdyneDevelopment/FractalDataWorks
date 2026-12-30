@@ -16,7 +16,7 @@ namespace Fdw.Data.Abstractions;
 public class DataNodeTree<TRoot> : IDataNodeTree<TRoot>
     where TRoot : IDataNode
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<DataNodeTree<TRoot>> _logger;
     private readonly Dictionary<string, TRoot> _index;
 
     /// <summary>
@@ -24,10 +24,10 @@ public class DataNodeTree<TRoot> : IDataNodeTree<TRoot>
     /// </summary>
     /// <param name="roots">The root nodes of this tree.</param>
     /// <param name="logger">Logger for navigation diagnostics. Defaults to <see cref="NullLogger.Instance"/>.</param>
-    public DataNodeTree(IReadOnlyList<TRoot> roots, ILogger? logger = null)
+    public DataNodeTree(IReadOnlyList<TRoot> roots, ILogger<DataNodeTree<TRoot>>? logger = null)
     {
-        Roots = roots ?? throw new ArgumentNullException(nameof(roots));
-        _logger = logger ?? NullLogger.Instance;
+        Roots = roots;
+        _logger = logger ?? NullLogger<DataNodeTree<TRoot>>.Instance;
 
         _index = new Dictionary<string, TRoot>(StringComparer.Ordinal);
         for (var i = 0; i < roots.Count; i++)
@@ -40,11 +40,12 @@ public class DataNodeTree<TRoot> : IDataNodeTree<TRoot>
     public IReadOnlyList<TRoot> Roots { get; }
 
     /// <inheritdoc />
-    public IGenericResult<TRoot> Node(string name)
+    [ReturnsResultCodes(31038)]
+    public Result<TRoot> Node(string name)
     {
         if (_index.TryGetValue(name, out var root))
-            return GenericResult<TRoot>.Success(root);
+            return Result<TRoot>.Succeeded(root);
 
-        return GenericResult<TRoot>.Failure(DataNodeTreeLog.RootNodeNotFound(_logger, name));
+        return Failure.From(DataNodeTreeLog<DataNodeTree<TRoot>>.RootNodeNotFound(_logger, name));
     }
 }

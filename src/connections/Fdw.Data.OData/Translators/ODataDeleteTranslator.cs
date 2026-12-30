@@ -10,7 +10,9 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Data.OData;
@@ -47,58 +49,65 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
     /// </summary>
     /// <param name="command">The data command to translate.</param>
     /// <param name="container">The container with schema metadata.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the HttpRequestMessage.</returns>
-    public override Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodes(21000, 21006, 91000, 21004, 21005, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    public override Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                ODataDeleteTranslatorLog.ContainerNull(NullLogger<ODataDeleteTranslator>.Instance);
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("ContainerNull")));
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("ContainerNull"), logger));
             }
 
-            ODataDeleteTranslatorLog.Translating(NullLogger<ODataDeleteTranslator>.Instance, container.Name);
+            ODataDeleteTranslatorLog<ODataDeleteTranslator>.Translating(logger.ForOwner<ODataDeleteTranslator>(), container.Name);
+
+            // A condition on related rows would be left out of the request, and the write would reach rows it was to leave alone (FDW-8143).
+            if (command is IFilterableCommand filtered && RefusedOtherResource(filtered.Filter, [], container.Name, logger) is { IsSuccess: false } refused)
+                return Task.FromResult(refused.PassUp<HttpRequestMessage>());
 
             // Get filter from metadata (REQUIRED for safety)
             if (command.Metadata == null || !command.Metadata.TryGetValue("Filter", out var filterObj))
             {
-                ODataDeleteTranslatorLog.DeleteFilterRequired(
-                    NullLogger<ODataDeleteTranslator>.Instance, container.Name);
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("DeleteFilterRequired")));
+                ODataDeleteTranslatorLog<ODataDeleteTranslator>.DeleteFilterRequired(
+                    logger.ForOwner<ODataDeleteTranslator>(), container.Name);
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("DeleteFilterRequired"), logger));
             }
 
             var filter = filterObj as IFilterExpression;
             if (filter == null || filter.Root == null)
             {
-                ODataDeleteTranslatorLog.DeleteFilterInvalid(
-                    NullLogger<ODataDeleteTranslator>.Instance, container.Name);
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("DeleteFilterInvalid")));
+                ODataDeleteTranslatorLog<ODataDeleteTranslator>.DeleteFilterInvalid(
+                    logger.ForOwner<ODataDeleteTranslator>(), container.Name);
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("DeleteFilterInvalid"), logger));
             }
 
-            // Extract resource ID from filter
-            var resourceId = ExtractResourceId(filter, container);
-            if (resourceId == null)
+            // A resource is addressed by one id. A composite primary key is refused rather than matched on its first column, which would
+            // address every resource that shares that value (FDW-6309).
+            if (container.PrimaryKeyFieldNames().Count > 1)
             {
-                ODataDeleteTranslatorLog.DeleteResourceIdNotFound(
-                    NullLogger<ODataDeleteTranslator>.Instance, container.Name);
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("DeleteResourceIdNotFound")));
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("CompositePrimaryKeyNotSupported"), logger, ResultDetails.Create("Container", container.Name)));
+            }
+
+            if (!SelectsOneByKey(WriteFilters(command), container.GetPrimaryKeyFieldName(), out var resourceId))
+            {
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("WriteFilterNotOneKeyEquality"), logger, ResultDetails.Create("ContainerName", container.Name)));
             }
 
             // Build relative path with resource ID
-            var basePath = container.Name.StartsWith('/')
+            var basePath = container.Name.AsSpan().StartsWith('/')
                 ? container.Name
                 : $"/{container.Name}";
             var relativePath = $"{basePath}/{resourceId}";
@@ -106,73 +115,17 @@ public sealed class ODataDeleteTranslator : ODataCommandTranslatorBase
             // Get HTTP DELETE request
             var request = new HttpRequestMessage(HttpMethod.Delete, relativePath);
 
-            ODataDeleteTranslatorLog.Translated(NullLogger<ODataDeleteTranslator>.Instance, container.Name);
+            ODataDeleteTranslatorLog<ODataDeleteTranslator>.Translated(logger.ForOwner<ODataDeleteTranslator>(), container.Name);
 
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Success(request));
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Result<HttpRequestMessage>.Succeeded(request));
         }
         catch (Exception ex)
         {
-            ODataDeleteTranslatorLog.DeleteTranslationFailed(
-                NullLogger<ODataDeleteTranslator>.Instance, ex, container.Name, ex.Message);
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Failure(
-                    ODataResultCodes.ByName("DeleteTranslationFailed"),
-                    ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            ODataDeleteTranslatorLog<ODataDeleteTranslator>.DeleteTranslationFailed(
+                logger.ForOwner<ODataDeleteTranslator>(), ex, container.Name, ex.Message);
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Failure.From(ODataResultCodes.ByName("DeleteTranslationFailed"), logger, ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
-    }
-
-    /// <summary>
-    /// Extracts the resource ID from filter expression by traversing hierarchical filter tree.
-    /// </summary>
-    private static object? ExtractResourceId(IFilterExpression filter, IStorageContainer container)
-    {
-        if (filter.Root == null)
-        {
-            return null;
-        }
-
-        var pkFieldName = container.GetPrimaryKeyFieldName();
-
-        // Recursively search for the ID condition
-        return FindIdValue(filter.Root, pkFieldName);
-    }
-
-    /// <summary>
-    /// Recursively searches for ID value in filter node tree.
-    /// </summary>
-    private static object? FindIdValue(IFilterNode node, string? pkFieldName)
-    {
-        if (node is FilterCondition condition)
-        {
-            // Check if this condition matches primary key or common ID field names
-            if (pkFieldName != null && string.Equals(condition.PropertyName, pkFieldName, StringComparison.OrdinalIgnoreCase))
-            {
-                return condition.Value;
-            }
-
-            if (string.Equals(condition.PropertyName, "Id", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(condition.PropertyName, "ID", StringComparison.OrdinalIgnoreCase))
-            {
-                return condition.Value;
-            }
-
-            return null;
-        }
-
-        if (node is FilterGroup group)
-        {
-            // Search all child nodes
-            foreach (var childNode in group.Nodes)
-            {
-                var value = FindIdValue(childNode, pkFieldName);
-                if (value != null)
-                {
-                    return value;
-                }
-            }
-        }
-
-        return null;
     }
 }

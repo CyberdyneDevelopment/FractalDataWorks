@@ -11,6 +11,7 @@ using Fdw.Services.Credentials.Abstractions.Outcomes;
 using Fdw.Services.Users.Configuration;
 using Fdw.Services.Users.Services;
 using Fdw.Services.Users.Tests.TestSupport;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Services.Configuration;
 using Moq;
@@ -114,7 +115,7 @@ public class UserCredentialServiceTests
     {
         var mock = new Mock<ICredentialServiceProvider>();
         mock.Setup(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialService>.Success(service));
+            .ReturnsAsync(Result<ICredentialService>.Succeeded(service));
         return mock;
     }
 
@@ -122,7 +123,8 @@ public class UserCredentialServiceTests
         ICredentialServiceProvider credentialServiceProvider,
         UserConfigurationProvider userProvider,
         UsersServiceImplementationConfiguration? policy = null,
-        string? credentialServiceName = "Vault")
+        string? credentialServiceName = "Vault",
+        ILogger<UserCredentialService>? logger = null)
     {
         var configuration = policy ?? new UsersServiceImplementationConfiguration();
         configuration.CredentialServiceName = credentialServiceName;
@@ -144,7 +146,20 @@ public class UserCredentialServiceTests
             ConfigurationStore.UsersService(configuration).Provider,
             userProvider,
             new Fdw.Services.Authentication.Abstractions.Security.AuthenticationContextAccessor(),
-            NullLogger<UserCredentialService>.Instance);
+            logger ?? NullLogger<UserCredentialService>.Instance);
+    }
+
+    /// <summary>Keeps the text of every log line.</summary>
+    private sealed class Lines<T> : ILogger<T>
+    {
+        public List<string> Written { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Written.Add(formatter(state, exception));
     }
 
     // ── Verify — guard branches (secret type / policy validity) ────────────────
@@ -160,7 +175,7 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "ApiKey", "irrelevant", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => m.Code == "USERS-61002");
         providerMock.Verify(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -178,16 +193,16 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
 
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "password", "secret", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("Match");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("Match");
     }
 
     [Fact]
@@ -202,7 +217,7 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "secret", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => m.Code == "USERS-61003");
         providerMock.Verify(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -220,7 +235,7 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "secret", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => m.Code == "USERS-61000");
         providerMock.Verify(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -234,12 +249,12 @@ public class UserCredentialServiceTests
         var providerMock = new Mock<ICredentialServiceProvider>();
         providerMock
             .Setup(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialService>.Failure(new GenericMessage("vault unreachable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("vault unreachable")));
         var service = MakeService(providerMock.Object, MakeUserStore().Provider);
 
         var result = await service.Verify(userId, "Password", "secret", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => m.Code == "USERS-61001");
     }
 
@@ -252,12 +267,12 @@ public class UserCredentialServiceTests
         var providerMock = new Mock<ICredentialServiceProvider>();
         providerMock
             .Setup(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialService>.Success(null!));
+            .ReturnsAsync(Result<ICredentialService>.NoValue());
         var service = MakeService(providerMock.Object, MakeUserStore().Provider);
 
         var result = await service.Verify(userId, "Password", "secret", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => m.Code == "USERS-61001");
     }
 
@@ -270,7 +285,8 @@ public class UserCredentialServiceTests
     {
         var userId = Guid.NewGuid();
         var userStore = MakeUserStore();
-        SetupUserStoreUnreadable(userStore, new GenericMessage("security lookup blew up"));
+        var lookupMessage = new GenericMessage("security lookup blew up");
+        SetupUserStoreUnreadable(userStore, lookupMessage);
 
         var credentialServiceMock = new Mock<ICredentialService>();
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
@@ -278,8 +294,9 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
-        result.Messages.ShouldContain(m => m.Code == "USERS-71035");
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.ShouldContain(m => ReferenceEquals(m, lookupMessage));
+        result.FailureReason().Code.ShouldBe("USERS-71035");
         credentialServiceMock.Verify(
             s => s.Validate(It.IsAny<Guid>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -301,10 +318,10 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
-        result.Value.GrantsAccess.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
+        resultValue.GrantsAccess.ShouldBeFalse();
         credentialServiceMock.Verify(
             s => s.Validate(It.IsAny<Guid>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -325,9 +342,9 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
         credentialServiceMock.Verify(
             s => s.Validate(It.IsAny<Guid>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -348,9 +365,9 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
     }
 
     [Fact]
@@ -369,9 +386,9 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
     }
 
     // ── Verify — stored algorithm resolution ────────────────────────────────────
@@ -392,7 +409,7 @@ public class UserCredentialServiceTests
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => m.Code == "USERS-31000");
         credentialServiceMock.Verify(
             s => s.Validate(It.IsAny<Guid>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -414,13 +431,13 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Failure(vaultMessage));
+            .ReturnsAsync(Failure.From(vaultMessage));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => ReferenceEquals(m, vaultMessage));
     }
 
@@ -437,14 +454,14 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(null!));
+            .ReturnsAsync(Result<ICredentialOutcome>.NoValue());
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "Password", "whatever", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     // ── Verify — lockout window (§7) ─────────────────────────────────────────────
@@ -462,16 +479,16 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("TooManyAttempts");
-        result.Value.GrantsAccess.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("TooManyAttempts");
+        resultValue.GrantsAccess.ShouldBeFalse();
         userStore.Implementations.Verify(
             p => p.Save(It.IsAny<IUserImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -490,15 +507,15 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("Match");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("Match");
         userCfg.FailedLoginCount.ShouldBe(0);
         userCfg.LockoutEnd.ShouldBeNull();
         userStore.Implementations.Verify(
@@ -519,15 +536,15 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("Match");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("Match");
         userStore.Implementations.Verify(
             p => p.Save(It.IsAny<IUserImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -548,17 +565,17 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { PasswordMaxAgeDays = 90 };
         var service = MakeService(providerMock.Object, userStore.Provider, policy);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("Expired");
-        result.Value.GrantsAccess.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("Expired");
+        resultValue.GrantsAccess.ShouldBeFalse();
     }
 
     [Fact]
@@ -574,16 +591,16 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { PasswordMaxAgeDays = 90 };
         var service = MakeService(providerMock.Object, userStore.Provider, policy);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("Match");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("Match");
     }
 
     [Fact]
@@ -602,16 +619,16 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { PasswordMaxAgeDays = 90 };
         var service = MakeService(providerMock.Object, userStore.Provider, policy);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("Expired");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("Expired");
     }
 
     [Fact]
@@ -627,16 +644,16 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("MustChange");
-        result.Value.GrantsAccess.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("MustChange");
+        resultValue.GrantsAccess.ShouldBeFalse();
     }
 
     // ── Verify — wrong password / lockout escalation ────────────────────────────
@@ -654,17 +671,17 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: false)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: false)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { MaxFailedLoginAttempts = 5, LockoutDurationMinutes = 15 };
         var service = MakeService(providerMock.Object, userStore.Provider, policy);
 
         var result = await service.Verify(userId, "Password", "wrong-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
-        result.Value.GrantsAccess.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
+        resultValue.GrantsAccess.ShouldBeFalse();
         userCfg.FailedLoginCount.ShouldBe(1);
         userCfg.LockoutEnd.ShouldBeNull();
     }
@@ -682,7 +699,7 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: false)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: false)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { MaxFailedLoginAttempts = 5, LockoutDurationMinutes = 15 };
         var service = MakeService(providerMock.Object, userStore.Provider, policy);
@@ -691,10 +708,10 @@ public class UserCredentialServiceTests
         var result = await service.Verify(userId, "Password", "wrong-password", TestContext.Current.CancellationToken);
         var after = DateTimeOffset.UtcNow;
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("TooManyAttempts");
-        result.Value.GrantsAccess.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("TooManyAttempts");
+        resultValue.GrantsAccess.ShouldBeFalse();
         userCfg.FailedLoginCount.ShouldBe(5);
         userCfg.LockoutEnd.ShouldNotBeNull();
         userCfg.LockoutEnd!.Value.ShouldBeInRange(before.AddMinutes(15), after.AddMinutes(15));
@@ -713,16 +730,16 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: false)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: false)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { MaxFailedLoginAttempts = 0, LockoutDurationMinutes = 0 };
         var service = MakeService(providerMock.Object, userStore.Provider, policy);
 
         var result = await service.Verify(userId, "Password", "wrong-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
         userCfg.FailedLoginCount.ShouldBe(1000);
         userCfg.LockoutEnd.ShouldBeNull();
     }
@@ -733,6 +750,7 @@ public class UserCredentialServiceTests
     public async Task VerifyWhenLockoutCounterWriteFailsStillReturnsNoMatch()
     {
         var userId = Guid.NewGuid();
+        var lines = new Lines<UserCredentialService>();
         var userCfg = MakeUserConfig(userId, failedLoginCount: 0, lockoutEnd: null);
         var userStore = MakeUserStore();
         SetupGetUser(userStore, userId, userCfg);
@@ -741,16 +759,17 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: false)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: false)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { MaxFailedLoginAttempts = 5, LockoutDurationMinutes = 15 };
-        var service = MakeService(providerMock.Object, userStore.Provider, policy);
+        var service = MakeService(providerMock.Object, userStore.Provider, policy, logger: lines);
 
         var result = await service.Verify(userId, "Password", "wrong-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
+        lines.Written.ShouldContain(line => line.Contains("lockout counter", StringComparison.Ordinal) && line.Contains("write conflict", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -767,15 +786,15 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: true)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: true)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, userStore.Provider);
 
         var result = await service.Verify(userId, "Password", "correct-password", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("Match");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("Match");
     }
 
     // ── Store ────────────────────────────────────────────────────────────────
@@ -805,7 +824,7 @@ public class UserCredentialServiceTests
         var providerMock = new Mock<ICredentialServiceProvider>();
         providerMock
             .Setup(p => p.Get(It.IsAny<CredentialServiceRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialService>.Failure(new GenericMessage("vault unreachable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("vault unreachable")));
         var service = MakeService(providerMock.Object, MakeUserStore().Provider);
 
         var result = await service.Store(userId, "Password", "newpassword", TestContext.Current.CancellationToken);
@@ -843,7 +862,7 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Create(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(vaultMessage));
+            .ReturnsAsync(Failure.From(vaultMessage));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var service = MakeService(providerMock.Object, MakeUserStore().Provider);
 
@@ -862,7 +881,7 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Create(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
 
         var userStore = MakeUserStore();
@@ -880,13 +899,13 @@ public class UserCredentialServiceTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task StoreWhenPostCreateUserLookupReturnsNullWithoutMessagesReturnsFailureWithVaultStoreFailed()
+    public async Task StoreWhenThereIsNoSuchUserAfterTheCreateFailsAsMissing()
     {
         var userId = Guid.NewGuid();
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Create(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
 
         var userStore = MakeUserStore();
@@ -897,7 +916,8 @@ public class UserCredentialServiceTests
         var result = await service.Store(userId, "Password", "newpassword", TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
-        result.Messages.ShouldContain(m => m.Code == "USERS-71033");
+        FailureCategory.IsMissing(result).ShouldBeTrue();
+        userStore.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -909,7 +929,7 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Create(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
 
         var userStore = MakeUserStore();
@@ -935,7 +955,7 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Create(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
 
         var userStore = MakeUserStore();
@@ -978,7 +998,7 @@ public class UserCredentialServiceTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task ForcePasswordChangeWhenUserLookupReturnsNullWithoutMessagesReturnsFailure()
+    public async Task ForcePasswordChangeWhenThereIsNoSuchUserFailsAsMissing()
     {
         var userId = Guid.NewGuid();
         var userStore = MakeUserStore();
@@ -988,7 +1008,8 @@ public class UserCredentialServiceTests
         var result = await service.ForcePasswordChange(userId, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
-        result.Messages.ShouldContain(m => m.Code == "USERS-71011");
+        FailureCategory.IsMissing(result).ShouldBeTrue();
+        userStore.Writes.ShouldBeEmpty();
     }
 
     [Fact]
@@ -1011,24 +1032,25 @@ public class UserCredentialServiceTests
     }
 
     // ── The user's row is gone after the read (FDW-3179) ─────────────────────────
-    // A database reset between the service's read and its write removes the row. The write must fail as missing; it must not create
-    // a user under the same name (the second 'admin' with no roles that a sign-in during a reset once made).
+    // A database reset between the read and the write removes the row. The write must fail; it must not create a user under the same
+    // name (the second 'admin' with no roles that a sign-in during a reset once made). The read is now the change's own first step
+    // (FDW-8366): a row gone before it is missing, and one gone after it is a conflict.
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task ForcePasswordChangeWhenTheRowIsGoneAfterTheReadFailsAsMissingAndCreatesNoUser()
+    public async Task ForcePasswordChangeWhenTheRowIsGoneAfterTheReadIsAConflictAndCreatesNoUser()
     {
         var userId = Guid.NewGuid();
         var userStore = MakeUserStore();
         SetupGetUser(userStore, userId, MakeUserConfig(userId));
-        userStore.LosesTheRowAfterItIsRead(userId);
+        userStore.AfterVersionIsRead = () => userStore.RemovedElsewhere(userId);
         var service = MakeService(new Mock<ICredentialServiceProvider>().Object, userStore.Provider);
 
         var result = await service.ForcePasswordChange(userId, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
-        FailureCategory.IsMissing(result).ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "SERVICES-41062");
         userStore.Writes.ShouldBeEmpty();
         userStore.Implementations.Verify(
             p => p.Save(It.IsAny<IUserImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),
@@ -1048,7 +1070,7 @@ public class UserCredentialServiceTests
         var credentialServiceMock = new Mock<ICredentialService>();
         credentialServiceMock
             .Setup(s => s.Validate(userId, It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICredentialOutcome>.Success(MakeVaultOutcome(grantsAccess: false)));
+            .ReturnsAsync(Result<ICredentialOutcome>.Succeeded(MakeVaultOutcome(grantsAccess: false)));
         var providerMock = MakeResolvingProvider(credentialServiceMock.Object);
         var policy = new UsersServiceImplementationConfiguration { MaxFailedLoginAttempts = 5, LockoutDurationMinutes = 15 };
         var service = MakeService(providerMock.Object, userStore.Provider, policy);
@@ -1056,9 +1078,9 @@ public class UserCredentialServiceTests
         var result = await service.Verify(userId, "Password", "wrong-password", TestContext.Current.CancellationToken);
 
         // The refusal still stands: the lockout write failing never turns a wrong password into a grant. What it must not do is write.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("NoMatch");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("NoMatch");
         userStore.Writes.ShouldBeEmpty();
         userStore.Implementations.Verify(
             p => p.Save(It.IsAny<IUserImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()),

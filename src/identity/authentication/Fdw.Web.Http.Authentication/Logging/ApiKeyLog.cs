@@ -8,8 +8,9 @@ using Microsoft.Extensions.Logging;
 /// MessageLogging for API key HTTP handler operations.
 /// EventId range: 4430-4435
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION2")]
-public static partial class ApiKeyLog
+public static partial class ApiKeyLog<T>
 {
     /// <summary>
     /// Logged at Trace level when an API key is attached to an outgoing request.
@@ -19,7 +20,7 @@ public static partial class ApiKeyLog
         Level = LogLevel.Trace,
         Message = "API key attached to request for {path}")]
     public static partial IGenericMessage ApiKeyAttached(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary>
@@ -31,6 +32,6 @@ public static partial class ApiKeyLog
         Level = LogLevel.Warning,
         Message = "No API key available for request to {path}")]
     public static partial IGenericMessage NoApiKeyAvailable(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 }

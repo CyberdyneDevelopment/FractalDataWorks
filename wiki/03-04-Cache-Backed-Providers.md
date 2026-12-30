@@ -38,7 +38,7 @@ There are two cache-control knobs on `IDataGateway.Execute<T>`:
 | `DataGatewayResultCache` | **Singleton** — owns IMemoryCache + tag sidecar; implements `ICacheInvalidator`. Never instantiated per-request. |
 
 Inject the domain provider. Call `Get(name)`, `Get(id)`, or `Get()` (all items) — each returns an
-`IGenericResult<…>`. There is one record per name; no merge and no precedence.
+`Result<…>`. There is one record per name; no merge and no precedence.
 
 ## The IOptionsMonitor merge
 

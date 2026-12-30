@@ -22,7 +22,7 @@ public abstract class CrudCreateEndpointBase<TCreateRequest, TDetail> : Endpoint
     where TDetail : class
 {
     /// <summary>Initializes a new instance of the <see cref="CrudCreateEndpointBase{TCreateRequest, TDetail}"/> class.</summary>
-    protected CrudCreateEndpointBase(ILogger logger)
+    protected CrudCreateEndpointBase(ILogger<CrudCreateEndpointBase<TCreateRequest, TDetail>> logger)
     {
         Logger = logger;
     }
@@ -76,7 +76,7 @@ public abstract class CrudCreateEndpointBase<TCreateRequest, TDetail> : Endpoint
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<CrudCreateEndpointBase<TCreateRequest, TDetail>> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -117,13 +117,13 @@ public abstract class CrudCreateEndpointBase<TCreateRequest, TDetail> : Endpoint
 
             // Check for duplicates
             var existsResult = await CheckExists(req, ct).ConfigureAwait(false);
-            if (!existsResult.IsSuccess)
+            if (!existsResult.HasSucceeded(out var exists))
             {
-                await SendErrorResponse(existsResult, "check existence", ct).ConfigureAwait(false);
+                await SendErrorResponse(existsResult.PassUp(), "check existence", ct).ConfigureAwait(false);
                 return;
             }
 
-            if (existsResult.Value)
+            if (exists)
             {
                 OnAlreadyExists(resourceName);
                 ThrowError(DuplicateMessage(req), 409);
@@ -140,18 +140,18 @@ public abstract class CrudCreateEndpointBase<TCreateRequest, TDetail> : Endpoint
 
             // Perform creation
             var createResult = await Create(req, ct).ConfigureAwait(false);
-            if (!createResult.IsSuccess)
+            if (!createResult.HasSucceeded(out var create))
             {
-                await SendErrorResponse(createResult, "create", ct).ConfigureAwait(false);
+                await SendErrorResponse(createResult.PassUp(), "create", ct).ConfigureAwait(false);
                 return;
             }
 
             OnAfterCreate(resourceName);
-            await SendCreatedResponse(createResult.Value!, ct).ConfigureAwait(false);
+            await SendCreatedResponse(create!, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not ValidationFailureException)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<CrudCreateEndpointBase<TCreateRequest, TDetail>>.EndpointError(Logger, ex, GetType().Name);
             await Send.ResultAsync(TypedResults.Json(new FdwErrorResponse
             {
                 Code = msg.Code ?? EndpointPlaceholders.InternalErrorCode,
@@ -171,7 +171,9 @@ public abstract class CrudCreateEndpointBase<TCreateRequest, TDetail> : Endpoint
     /// <summary>
     /// Checks whether a resource with the same name already exists. Return true for conflict.
     /// </summary>
-    protected abstract Task<IGenericResult<bool>> CheckExists(TCreateRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<bool>> CheckExists(TCreateRequest request, CancellationToken ct);
 
     /// <summary>
     /// Gets the 409 body sent when <see cref="CheckExists"/> reports a conflict. Override when the
@@ -183,14 +185,18 @@ public abstract class CrudCreateEndpointBase<TCreateRequest, TDetail> : Endpoint
     /// <summary>
     /// Performs the actual resource creation. Returns the created detail DTO.
     /// </summary>
-    protected abstract Task<IGenericResult<TDetail>> Create(TCreateRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TDetail>> Create(TCreateRequest request, CancellationToken ct);
 
     /// <summary>
     /// Validates the create request beyond attribute-level validation.
     /// Override for custom business rules. Default returns success.
     /// </summary>
-    protected virtual Task<IGenericResult> ValidateCreate(TCreateRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result> ValidateCreate(TCreateRequest request, CancellationToken ct)
+        => Task.FromResult<Result>(Result.Succeeded());
 
     /// <summary>
     /// Sends the 201 Created response. Override to customize (e.g., add Location header via CreatedAtAsync).
@@ -222,9 +228,9 @@ public abstract class CrudCreateEndpointBase<TCreateRequest, TDetail> : Endpoint
     /// <summary>
     /// Sends an error response for failed operations.
     /// </summary>
-    protected virtual Task SendErrorResponse(IGenericResult result, string operation, CancellationToken ct)
+    protected virtual Task SendErrorResponse(Result result, string operation, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct);
     }
 }

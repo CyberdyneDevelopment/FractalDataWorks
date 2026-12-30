@@ -9,10 +9,11 @@ using Fdw.Results;
 using Fdw.Services.Connections.Http.Abstractions;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes;
 using Fdw.Services.Connections.Http.Abstractions.OptionTypes.HttpProtocolOptions;
-using Microsoft.Extensions.Logging;
+using Fdw.Services.Connections.Http.Abstractions.Results;
 using Moq;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Http.Abstractions.Tests;
 
@@ -27,10 +28,10 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
     public new HttpMethod GetHttpMethod(IDataCommand command, IStorageContainer container, HttpProtocolContext context)
         => base.GetHttpMethod(command, container, context);
 
-    public new IGenericResult<string> GetRequestPath(IDataCommand command, IStorageContainer container, HttpProtocolContext context)
+    public new Result<string> GetRequestPath(IDataCommand command, IStorageContainer container, HttpProtocolContext context)
         => base.GetRequestPath(command, container, context);
 
-    public new Task<IGenericResult<HttpContent?>> BuildRequestBody(
+    public new Task<Result<HttpContent?>> BuildRequestBody(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -44,7 +45,7 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
         HttpProtocolContext context)
         => base.ConfigureRequestHeaders(request, command, container, context);
 
-    public new Task<IGenericResult<object?>> ExtractResult(
+    public new Task<Result<object?>> ExtractResult(
         string content,
         HttpResponseMessage response,
         Type resultType,
@@ -52,7 +53,7 @@ internal sealed class TestHttpProtocol : HttpProtocolBase
         CancellationToken cancellationToken)
         => base.ExtractResult(content, response, resultType, context, cancellationToken);
 
-    public IGenericResult<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container);
+    public Result<object?> ExtractForTest(string content, IStorageContainer container) => ExtractRowsFromContent(content, container, NullLogger.Instance);
 }
 
 public class HttpProtocolBaseTests
@@ -61,7 +62,6 @@ public class HttpProtocolBaseTests
     private readonly Mock<IDataCommand> _mockCommand;
     private readonly Mock<IStorageContainer> _mockContainer;
     private readonly Mock<IGenericConfiguration> _mockConfiguration;
-    private readonly Mock<ILoggerFactory> _mockLoggerFactory;
     private readonly HttpProtocolContext _context;
 
     public HttpProtocolBaseTests()
@@ -70,10 +70,9 @@ public class HttpProtocolBaseTests
         _mockCommand = new Mock<IDataCommand>();
         _mockContainer = new Mock<IStorageContainer>();
         _mockConfiguration = new Mock<IGenericConfiguration>();
-        _mockLoggerFactory = new Mock<ILoggerFactory>();
         _context = new HttpProtocolContext(
             _mockConfiguration.Object,
-            _mockLoggerFactory.Object,
+            NullLoggerFactory.Instance,
             null,
             null,
             null);
@@ -110,7 +109,7 @@ public class HttpProtocolBaseTests
     [InlineData("Insert", "POST")]
     [InlineData("Update", "PUT")]
     [InlineData("Delete", "DELETE")]
-    [InlineData("Unknown", "POST")]
+    [InlineData("Upsert", "POST")]
     public void GetHttpMethodReturnsCorrectMethodForCommandType(string commandType, string expectedMethod)
     {
         // Arrange
@@ -121,6 +120,29 @@ public class HttpProtocolBaseTests
 
         // Assert
         method.Method.ShouldBe(expectedMethod);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public void GetHttpMethodRefusesACommandTypeWithNoVerb()
+    {
+        _mockCommand.Setup(c => c.CommandType).Returns("Unknown");
+
+        Should.Throw<InvalidOperationException>(() => _protocol.GetHttpMethod(_mockCommand.Object, _mockContainer.Object, _context));
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    public async Task TranslateRefusesACommandTypeWithNoVerbAsCommandTypeUnsupported()
+    {
+        _mockCommand.Setup(c => c.CommandType).Returns("Unknown");
+
+        var result = await _protocol.Translate(_mockCommand.Object, _mockContainer.Object, _context, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBe(HttpResultCodes.ByName("CommandTypeUnsupported"));
     }
 
     [Fact]
@@ -137,8 +159,8 @@ public class HttpProtocolBaseTests
         var path = _protocol.GetRequestPath(_mockCommand.Object, _mockContainer.Object, _context);
 
         // Assert
-        path.IsSuccess.ShouldBeTrue();
-        path.Value.ShouldBe("/test/path");
+        path.HasSucceeded(out var pathValue).ShouldBeTrue();
+        pathValue.ShouldBe("/test/path");
     }
 
     [Fact]
@@ -154,7 +176,7 @@ public class HttpProtocolBaseTests
         var path = _protocol.GetRequestPath(_mockCommand.Object, _mockContainer.Object, _context);
 
         // Assert
-        path.IsSuccess.ShouldBeFalse();
+        path.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -170,7 +192,7 @@ public class HttpProtocolBaseTests
         var path = _protocol.GetRequestPath(_mockCommand.Object, _mockContainer.Object, _context);
 
         // Assert
-        path.IsSuccess.ShouldBeFalse();
+        path.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -189,8 +211,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -209,8 +231,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -231,11 +253,11 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeOfType<StringContent>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeOfType<StringContent>();
 
-        var content = await result.Value!.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var content = await resultValue!.ReadAsStringAsync(TestContext.Current.CancellationToken);
         content.ShouldContain("name");
         content.ShouldContain("Test");
         content.ShouldContain("value");
@@ -263,7 +285,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -301,8 +323,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -323,7 +345,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -345,9 +367,9 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Method.ShouldBe(HttpMethod.Get);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Method.ShouldBe(HttpMethod.Get);
     }
 
     [Fact]
@@ -370,9 +392,9 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Content.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Content.ShouldNotBeNull();
     }
 
     [Fact]
@@ -393,9 +415,9 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Headers.Accept.ShouldNotBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Headers.Accept.ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -419,7 +441,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -443,8 +465,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -467,8 +489,8 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -493,7 +515,7 @@ public class HttpProtocolBaseTests
             TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 }

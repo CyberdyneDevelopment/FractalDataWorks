@@ -44,7 +44,7 @@ public sealed class ScheduleFailureAlertSourceTests
         return item.Object;
     }
 
-    private static Mock<IExecutionTracker> Tracker(Guid id, IGenericResult<IExecutionItem> answer)
+    private static Mock<IExecutionTracker> Tracker(Guid id, Result<IExecutionItem> answer)
     {
         var tracker = new Mock<IExecutionTracker>(MockBehavior.Strict);
         tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -67,12 +67,12 @@ public sealed class ScheduleFailureAlertSourceTests
     public async Task AFailedRunIsAnAlertOfTheTenantItBelongsTo()
     {
         var id = Guid.NewGuid();
-        var tracker = Tracker(id, GenericResult<IExecutionItem>.Success(Item(id, ExecutionItemTypes.Job, ExecutionStateTypes.Failed)));
+        var tracker = Tracker(id, Result<IExecutionItem>.Succeeded(Item(id, ExecutionItemTypes.Job, ExecutionStateTypes.Failed)));
 
         var found = await Source(SignedIn("pipelines:read"), tracker.Object).Find(id, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        var subject = found.Value.ShouldNotBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        var subject = foundValue.ShouldNotBeNull();
         subject.Id.ShouldBe(id);
         subject.TenantId.ShouldBe(Tenant);
     }
@@ -81,24 +81,24 @@ public sealed class ScheduleFailureAlertSourceTests
     public async Task ARunThatHasNotFailedIsNotAnAlert()
     {
         var id = Guid.NewGuid();
-        var tracker = Tracker(id, GenericResult<IExecutionItem>.Success(Item(id, ExecutionItemTypes.Job, ExecutionStateTypes.Running)));
+        var tracker = Tracker(id, Result<IExecutionItem>.Succeeded(Item(id, ExecutionItemTypes.Job, ExecutionStateTypes.Running)));
 
         var found = await Source(SignedIn("pipelines:read"), tracker.Object).Find(id, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue.ShouldBeNull();
     }
 
     [Fact]
     public async Task AFailedStageOfARunIsNotAnAlertBecauseTheListHoldsRuns()
     {
         var id = Guid.NewGuid();
-        var tracker = Tracker(id, GenericResult<IExecutionItem>.Success(Item(id, ExecutionItemTypes.Stage, ExecutionStateTypes.Failed)));
+        var tracker = Tracker(id, Result<IExecutionItem>.Succeeded(Item(id, ExecutionItemTypes.Stage, ExecutionStateTypes.Failed)));
 
         var found = await Source(SignedIn("pipelines:read"), tracker.Object).Find(id, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue.ShouldBeNull();
     }
 
     [Fact]
@@ -108,8 +108,8 @@ public sealed class ScheduleFailureAlertSourceTests
 
         var found = await Source(SignedIn("ui-feedback:read"), tracker.Object).Find(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue.ShouldBeNull();
         tracker.VerifyNoOtherCalls();
     }
 
@@ -120,27 +120,27 @@ public sealed class ScheduleFailureAlertSourceTests
 
         var found = await Source(new StubAccessor(), tracker.Object).Find(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue.ShouldBeNull();
     }
 
     [Fact]
     public async Task AnIdentifierThatNamesNoRunIsNotAnAlertAndNotAFailure()
     {
         var id = Guid.NewGuid();
-        var tracker = Tracker(id, GenericResult<IExecutionItem>.Failure(OperationsLog.ExecutionItemNotFound(NullLogger.Instance, id)));
+        var tracker = Tracker(id, Failure.From(OperationsLog<ScheduleFailureAlertSourceTests>.ExecutionItemNotFound(NullLogger<ScheduleFailureAlertSourceTests>.Instance, id)));
 
         var found = await Source(SignedIn("pipelines:read"), tracker.Object).Find(id, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue.ShouldBeNull();
     }
 
     [Fact]
     public async Task AFailureOfTheTrackerThatIsNotAMissingFailsTheLookup()
     {
         var id = Guid.NewGuid();
-        var tracker = Tracker(id, GenericResult<IExecutionItem>.Failure(OperationsLog.OperationalConnectionNotSet(NullLogger.Instance)));
+        var tracker = Tracker(id, Failure.From(OperationsLog<ScheduleFailureAlertSourceTests>.OperationalConnectionNotSet(NullLogger<ScheduleFailureAlertSourceTests>.Instance)));
 
         var found = await Source(SignedIn("pipelines:read"), tracker.Object).Find(id, TestContext.Current.CancellationToken);
 

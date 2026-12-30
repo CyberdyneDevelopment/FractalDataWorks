@@ -10,6 +10,7 @@ using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Mappers.PocoMappers;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -38,6 +39,12 @@ namespace Fdw.Web.RestEndpoints.Query;
 /// column the record does not have is refused at the first query, loudly, not skipped.
 /// </para>
 /// <para>
+/// A field the provider fills after the rows are read (a description kept in the descriptions table, in the caller's
+/// language, FDW-6208) is declared filled (<see cref="QueryableField.Filled{TRecord}"/>), with a getter in place of a
+/// column. It may be asked for: the page comes through the provider, whose read observer has filled it. A filter or a
+/// sort on it is refused, each with its own code, because the list's table holds no column of it (FDW-6273).
+/// </para>
+/// <para>
 /// This is the answer to what a list <c>GET</c> cannot say: which members, in what order, only these
 /// fields, and how many in all. It carries the same envelope as the list, so a client reads one shape:
 /// <c>skip</c>, <c>take</c>, <c>hasMore</c>, <c>total</c> when asked, and the <c>items</c>, each keyed by
@@ -54,10 +61,10 @@ public abstract class QueryDomainEndpointBase<TDomain>
     /// <summary>Initializes a new instance of the <see cref="QueryDomainEndpointBase{TDomain}"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="records">Reads the page from the domain table.</param>
-    protected QueryDomainEndpointBase(ILogger logger, IDomainRecordProvider<TDomain> records)
+    protected QueryDomainEndpointBase(ILogger<QueryDomainEndpointBase<TDomain>> logger, IDomainRecordProvider<TDomain> records)
     {
-        Logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _records = records ?? throw new ArgumentNullException(nameof(records));
+        Logger = logger;
+        _records = records;
     }
 
     /// <summary>Gets the plural resource name used for routing and policy generation (e.g., "users").</summary>
@@ -83,6 +90,15 @@ public abstract class QueryDomainEndpointBase<TDomain>
     /// </remarks>
     protected virtual IFilterExpression? ScopeFilter => null;
 
+    /// <summary>Gets the predicate every query of this resource is held to, when it depends on who is asking (FDW-9266).</summary>
+    /// <param name="ct">A token to cancel the operation.</param>
+    /// <returns>The predicate, which can only narrow the caller's query; no predicate when the resource is not narrowed for the caller; or the failure that refuses the query.</returns>
+    /// <remarks>By default it is <see cref="ScopeFilter"/>. A resource whose rows are held to the tenants the caller reaches overrides this one and answers its reach.</remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<IFilterExpression?>> ScopeFilterForCaller(CancellationToken ct)
+        => Task.FromResult(ScopeFilter is { } scopeFilter ? Result<IFilterExpression?>.Succeeded(scopeFilter) : Result<IFilterExpression?>.NoValue());
+
     /// <summary>Gets the read policy for this endpoint. Defaults to "{ResourceName}:read", the list's own.</summary>
     protected virtual string ReadPolicy => $"{ResourceName}:read";
 
@@ -90,7 +106,7 @@ public abstract class QueryDomainEndpointBase<TDomain>
     protected virtual string Route => $"/{ResourceName}/query";
 
     /// <summary>Gets the logger instance.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<QueryDomainEndpointBase<TDomain>> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -119,27 +135,27 @@ public abstract class QueryDomainEndpointBase<TDomain>
     public override async Task HandleAsync(ResourceQueryRequest req, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
-        EndpointLogger.ExecutingEndpoint(Logger, GetType().Name, nameof(ResourceQueryRequest));
+        EndpointLogger<QueryDomainEndpointBase<TDomain>>.ExecutingEndpoint(Logger, GetType().Name, nameof(ResourceQueryRequest));
 
         try
         {
             var answer = await Query(req, ct).ConfigureAwait(false);
-            if (answer.IsFailure)
+            if (!answer.HasSucceeded(out var answerValue))
             {
-                await SendErrorResponse(answer, ct).ConfigureAwait(false);
+                await SendErrorResponse(answer.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            var (page, mapper, selected) = answer.Value;
+            var (page, mapper, selected) = answerValue;
             var response = new StreamedPageResponse<IReadOnlyDictionary<string, object?>>(
                 page.Skip, page.Take, page.HasMore, Rows(page, mapper, selected, ct), () => Error(page.Outcome), page.Total);
 
             await Send.ResultAsync(TypedResults.Json(response)).ConfigureAwait(false);
-            EndpointLogger.EndpointExecuted(Logger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            EndpointLogger<QueryDomainEndpointBase<TDomain>>.EndpointExecuted(Logger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
         catch (Exception ex)
         {
-            var msg = EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+            var msg = EndpointLogger<QueryDomainEndpointBase<TDomain>>.EndpointError(Logger, ex, GetType().Name);
 
             // Once the first byte is out the status code is fixed; a cut connection is what tells the
             // client the page is incomplete, where a closed body would read as a whole one.
@@ -149,82 +165,69 @@ public abstract class QueryDomainEndpointBase<TDomain>
                 return;
             }
 
-            await SendErrorResponse(GenericResult.Failure(msg), ct).ConfigureAwait(false);
+            await SendErrorResponse(Failure.From(msg), ct).ConfigureAwait(false);
         }
     }
 
-    private async Task<IGenericResult<(ConfigurationPage<TDomain> Page, IPocoMapper Mapper, IReadOnlyList<QueryableField> Selected)>> Query(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(ConfigurationPage<TDomain> Page, IPocoMapper Mapper, IReadOnlyList<QueryableField> Selected)>> Query(
         ResourceQueryRequest req, CancellationToken ct)
     {
         var mapper = PocoMapperCollection.ByName(typeof(TDomain).Name);
         if (mapper == PocoMapperCollection.NotFound)
-            return GenericResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>.Failure(
-                EndpointLogger.QueryFieldsUnavailable(Logger, ResourceName, typeof(TDomain).Name));
+            return Failure.From(EndpointLogger<QueryDomainEndpointBase<TDomain>>.QueryFieldsUnavailable(Logger, ResourceName, typeof(TDomain).Name));
 
         var declared = QueryableFields;
-        var valid = Validate(declared, mapper);
-        if (valid.IsFailure) return valid.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+        var valid = QueryableFieldDeclarations.Check(ResourceName, typeof(TDomain).Name, declared, mapper, Logger);
+        if (!valid.IsSuccess) return valid.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
-        var refusals = new ResourceQueryRefusals(ResourceName, Logger);
+        // A filled field (a description kept in the descriptions table, FDW-6208) may be asked for, never filtered or sorted on (FDW-6273).
+        var refused = QueryableFieldDeclarations.Refuse(ResourceName, req, declared, Logger);
+        if (!refused.IsSuccess) return refused.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+
+        var refusals = new ResourceQueryRefusals(ResourceName, Logger.ForOwner<ResourceQueryRefusals>());
         var translator = QueryTranslator.Create(declared, ResourceName, refusals);
-        if (translator.IsFailure) return translator.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+        if (!translator.HasSucceeded(out var translatorValue)) return translator.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
         var selected = Selected(req.Fields, declared, refusals);
-        if (selected.IsFailure) return selected.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+        if (!selected.HasSucceeded(out var selectedValue)) return selected.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
-        var paging = PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take);
-        if (paging.IsFailure) return paging.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+        var paging = await PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take, ct).ConfigureAwait(false);
+        if (!paging.HasSucceeded(out var pagingValue)) return paging.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
-        var query = translator.Value!.ToDomainQuery(req, paging.Value!.Take);
-        if (query.IsFailure) return query.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+        var query = translatorValue!.ToDomainQuery(req, pagingValue!.Take);
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
 
-        var page = await _records.Get(Scoped(query.Value!), ct).ConfigureAwait(false);
-        return page.IsFailure
-            ? page.ToNewResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>()
-            : GenericResult<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>.Success(
-                (page.Value!, mapper, selected.Value!));
+        var scope = await ScopeFilterForCaller(ct).ConfigureAwait(false);
+        if (!scope.IsSuccess && !scope.IsNone) return scope.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>();
+
+        // A None holds the caller to nothing more: its filter is null.
+        _ = scope.HasSucceeded(out var scopeFilter);
+        var page = await _records.Get(Scoped(queryValue!, scopeFilter), ct).ConfigureAwait(false);
+        return !page.HasSucceeded(out var pageValue)
+            ? page.PassUp<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>()
+            : Result<(ConfigurationPage<TDomain>, IPocoMapper, IReadOnlyList<QueryableField>)>.Succeeded((pageValue!, mapper, selectedValue!));
     }
 
     // The caller's query held to the resource's own predicate: AND-ed, so the scope can only narrow.
-    private DomainQuery Scoped(DomainQuery query)
+    private static DomainQuery Scoped(DomainQuery query, IFilterExpression? held)
     {
-        if (ScopeFilter?.Root is not { } scope) return query;
+        if (held?.Root is not { } scope) return query;
 
         IFilterNode root = query.Filter?.Root is { } asked
             ? new FilterGroup { Operator = LogicalOperator.And, Nodes = [asked, scope] }
             : scope;
-        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal);
-    }
-
-    // A declaration that does not fit the record is the resource's defect, not the caller's: it is refused
-    // as a failure of the resource, never narrowed to the fields that do fit.
-    private IGenericResult Validate(IReadOnlyList<QueryableField> declared, IPocoMapper mapper)
-    {
-        if (declared.Count == 0)
-            return GenericResult.Failure(EndpointLogger.QueryableFieldsInvalid(Logger, ResourceName, "it declares none"));
-
-        var columns = mapper.GetPropertyNames();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var field in declared)
-        {
-            if (!columns.Contains(field.Column, StringComparer.Ordinal))
-                return GenericResult.Failure(EndpointLogger.QueryableFieldsInvalid(
-                    Logger, ResourceName, $"'{field.Name}' names column '{field.Column}', which {typeof(TDomain).Name} does not have"));
-
-            if (!seen.Add(field.Name))
-                return GenericResult.Failure(EndpointLogger.QueryableFieldsInvalid(
-                    Logger, ResourceName, $"'{field.Name}' is declared more than once"));
-        }
-
-        return GenericResult.Success();
+        return new DomainQuery(new FilterExpression { Root = root }, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search);
     }
 
     // The fields the caller asked for, or every declared field when it asked for none.
-    private IGenericResult<IReadOnlyList<QueryableField>> Selected(
+    [ReturnsResultCodes(20001)]
+    private Result<IReadOnlyList<QueryableField>> Selected(
         IReadOnlyList<string?>? asked, IReadOnlyList<QueryableField> declared, ResourceQueryRefusals refusals)
     {
         if (asked is not { Count: > 0 })
-            return GenericResult<IReadOnlyList<QueryableField>>.Success(declared);
+            return Result<IReadOnlyList<QueryableField>>.Succeeded(declared);
 
         var picked = new List<QueryableField>();
         foreach (var name in asked)
@@ -236,7 +239,7 @@ public abstract class QueryDomainEndpointBase<TDomain>
                 picked.Add(field);
         }
 
-        return GenericResult<IReadOnlyList<QueryableField>>.Success(picked);
+        return Result<IReadOnlyList<QueryableField>>.Succeeded(picked);
     }
 
     private static async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> Rows(
@@ -245,23 +248,17 @@ public abstract class QueryDomainEndpointBase<TDomain>
         IReadOnlyList<QueryableField> selected,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        // A filled field is read off the record the provider's read observer filled for the page; a column through the mapper (FDW-6273).
         await foreach (var record in page.Items.WithCancellation(ct).ConfigureAwait(false))
-        {
-            var values = mapper.MapToParameters(record);
-            var row = new Dictionary<string, object?>(selected.Count, StringComparer.Ordinal);
-            foreach (var field in selected)
-                row[field.Name] = values[field.Column];
-
-            yield return row;
-        }
+            yield return QueryableFieldDeclarations.Row(record, mapper, selected);
     }
 
-    private Microsoft.AspNetCore.Mvc.ProblemDetails? Error(IGenericResult outcome)
-        => outcome.IsFailure ? ResultHttpStatusMapper.Map(outcome, HttpContext).Response : null;
+    private Microsoft.AspNetCore.Mvc.ProblemDetails? Error(Result outcome)
+        => !outcome.IsSuccess ? ResultHttpStatusMapper.Map(outcome, HttpContext).Response : null;
 
-    private async Task SendErrorResponse(IGenericResult result, CancellationToken ct)
+    private async Task SendErrorResponse(Result result, CancellationToken ct)
     {
         var (statusCode, problem) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

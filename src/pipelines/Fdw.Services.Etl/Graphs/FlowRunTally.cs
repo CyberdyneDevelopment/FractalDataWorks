@@ -32,7 +32,7 @@ public sealed class FlowRunTally : IFlowExecutor, IFlowRunCounts
     /// <param name="inner">The executor that runs each graph.</param>
     public FlowRunTally(IFlowExecutor inner)
     {
-        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+        _inner = inner;
     }
 
     /// <summary>Gets the rows that left a component with no inputs, across the run, including those of the graphs running now.</summary>
@@ -48,19 +48,19 @@ public sealed class FlowRunTally : IFlowExecutor, IFlowRunCounts
     public long Rejected => Interlocked.Read(ref _rejected) + Running(pending => pending.Rejected);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
     {
         var outcome = await Execute(graph, options, cancellationToken).ConfigureAwait(false);
-        return outcome.Result.IsFailure || outcome.Report is not { } report
-            ? outcome.Result.ToNewResult<FlowRunReport>()
-            : GenericResult<FlowRunReport>.Success(report);
+        return !outcome.Result.IsSuccess || outcome.Report is not { } report
+            ? outcome.Result.PassUp<FlowRunReport>()
+            : Result<FlowRunReport>.Succeeded(report);
     }
 
     /// <inheritdoc />
     public async Task<FlowRunOutcome> Execute(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(options);
         var pending = new Pending();
         lock (_running)
         {

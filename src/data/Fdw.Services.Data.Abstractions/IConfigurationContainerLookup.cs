@@ -15,6 +15,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// Lazy&lt;IReadOnlyList&lt;IDataStore&gt;&gt; tree and matches by container Name (table) and,
 /// for ByCategory, by container SectionPath discriminator metadata.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationContainerLookup
 {
     /// <summary>
@@ -25,15 +27,15 @@ public interface IConfigurationContainerLookup
     /// Matched case-insensitively against <see cref="IDataNode.Name"/>.
     /// </param>
     /// <returns>
-    /// Success with the matching container; or failure if not found.
+    /// Success with the matching container; or a failure when none matches or a declared connection's gateway cannot be had.
     /// </returns>
-    IGenericResult<IDataContainer> Get(string configTypeName);
+    Result<IDataContainer> Get(string configTypeName);
 
     /// <summary>
     /// Returns all <see cref="IDataContainer"/> nodes across all stores and paths.
     /// </summary>
-    /// <returns>All containers in the ctrl-tier data store tree.</returns>
-    IReadOnlyList<IDataContainer> All();
+    /// <returns>All containers in the ctrl-tier data store tree, or the failure of a declared connection's gateway that cannot be had.</returns>
+    Result<IReadOnlyList<IDataContainer>> All();
 
     /// <summary>
     /// Returns all <see cref="IDataContainer"/> nodes whose <c>SectionPath</c> metadata matches
@@ -42,6 +44,6 @@ public interface IConfigurationContainerLookup
     /// <param name="sectionPath">
     /// The IConfiguration section path (e.g., "Connections", "DataSets") to filter by.
     /// </param>
-    /// <returns>All matching containers, or an empty list if none match.</returns>
-    IReadOnlyList<IDataContainer> ByCategory(string sectionPath);
+    /// <returns>All matching containers, an empty list if none match, or the failure of a declared connection's gateway that cannot be had.</returns>
+    Result<IReadOnlyList<IDataContainer>> ByCategory(string sectionPath);
 }

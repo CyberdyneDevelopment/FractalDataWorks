@@ -6,6 +6,7 @@ using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Services.Authentication.Logging;
 using Fdw.ServiceTypes;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Authentication.Flow;
 
@@ -44,5 +45,6 @@ public abstract class AuthenticationStepTypeBase<TService, TFactory> :
     /// Here rather than in each step's own log so that every step reports the same failure with the same
     /// code, and so a step in another package does not need access to an internal log.
     /// </remarks>
-    protected IGenericMessage NotInitialized(ILogger logger) => StepLog.NotInitialized(logger, Name);
+    [ReturnsResultCodes(91143)]
+    protected IGenericMessage NotInitialized(ILogger<AuthenticationStepTypeBase<TService, TFactory>> logger) => StepLog<AuthenticationStepTypeBase<TService, TFactory>>.NotInitialized(logger, Name);
 }

@@ -30,35 +30,30 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>> Translate(
+    [ReturnsResultCodes(21004, 31001, 31011, 91003, 91009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<ImplementationInfo>>>> Translate(
         FindImplementationsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.FilePath))
         {
-            FindImplementationsTranslatorLog.FilePathRequired(Logger);
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FilePathRequired"));
+            return Failure.From(RoslynResultCodes.ByName("FilePathRequired"), Logger);
         }
 
-        FindImplementationsTranslatorLog.Finding(Logger, command.FilePath, command.Position);
+        FindImplementationsTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Position);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindImplementationsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindImplementationsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -66,9 +61,7 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindImplementationsTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var token = syntaxRoot.FindToken(command.Position);
@@ -76,9 +69,7 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
 
         if (symbol is null)
         {
-            FindImplementationsTranslatorLog.NoSymbolFoundAtOffset(Logger, command.FilePath, command.Position);
-            return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Failure(
-                RoslynResultCodes.ByName("NoSymbolFoundAtOffset"),
+            return Failure.From(RoslynResultCodes.ByName("NoSymbolFoundAtOffset"), Logger,
                 ResultDetails.Create().With("Position", command.Position));
         }
 
@@ -128,8 +119,8 @@ public sealed class FindImplementationsTranslator : RoslynCommandTranslatorBase<
         var summary = $"Found {implementations.Count} implementations of '{symbol.Name}'";
         var result = new QueryResult<IReadOnlyList<ImplementationInfo>>(summary, implementations);
 
-        FindImplementationsTranslatorLog.Found(Logger, symbol.Name, implementations.Count);
+        FindImplementationsTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, symbol.Name, implementations.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<ImplementationInfo>>>.Success(result, summary);
+        return Result<QueryResult<IReadOnlyList<ImplementationInfo>>>.Succeeded(result);
     }
 }

@@ -25,7 +25,8 @@ public sealed class PhysicalKeyType : KeyTypeBase
             isPrimaryKey: true,
             hasConstraint: true,
             isReference: false,
-            isSystemGenerated: true)
+            isSystemGenerated: true,
+            allowsDataSetKey: false)
     {
     }
 

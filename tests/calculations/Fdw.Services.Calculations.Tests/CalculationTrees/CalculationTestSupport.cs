@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Generic;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Fluency;
@@ -15,11 +16,11 @@ internal static class CalculationTestSupport
 
     public static CompiledCalculation Compile(CalculationArrayBuilder builder)
     {
-        var built = builder.Build(Limits);
-        built.IsSuccess.ShouldBeTrue();
-        var compiled = new CalculationCompiler().Compile(built.Value!, Limits);
-        compiled.IsSuccess.ShouldBeTrue();
-        return compiled.Value!;
+        var built = builder.Build(Limits, NullLogger.Instance);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue();
+        var compiled = new CalculationCompiler().Compile(builtValue!, Limits);
+        compiled.HasSucceeded(out var compiledValue).ShouldBeTrue();
+        return compiledValue!;
     }
 
     public static decimal[] Evaluate(CompiledCalculation compiled, Dictionary<string, object?> record)
@@ -38,7 +39,9 @@ internal static class CalculationTestSupport
         return outcome.Code.Name;
     }
 
-    public static string RefusalOf(IGenericResult result)
+    public static string RefusalOf<T>(Result<T> result) => RefusalOf(result.WithoutValue());
+
+    public static string RefusalOf(Result result)
     {
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldNotBeNull();

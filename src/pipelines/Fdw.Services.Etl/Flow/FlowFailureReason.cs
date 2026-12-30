@@ -20,7 +20,7 @@ internal static class FlowFailureReason
     /// <param name="step">The name of the step or component.</param>
     /// <param name="dataStore">The name of the data store the script ran on.</param>
     /// <returns>The reason.</returns>
-    internal static string Of(IGenericResult failed, ILogger logger, string step, string dataStore)
+    internal static string Of(Result failed, ILogger<Graphs.Building.FlowBuildContext> logger, string step, string dataStore)
     {
         if (failed.FirstFailureMessage() is { } coded)
         {
@@ -30,7 +30,7 @@ internal static class FlowFailureReason
         var carried = failed.Messages.Count == 0
             ? "no messages"
             : string.Join("; ", failed.Messages.Select(message => string.Concat(message.Code is { Length: > 0 } code ? code : "no code", ": ", message.Message)));
-        FlowScriptLog.FailureCarriedNoCodedMessage(logger, step, dataStore, carried);
+        FlowScriptLog<Graphs.Building.FlowBuildContext>.FailureCarriedNoCodedMessage(logger, step, dataStore, carried);
         return string.Concat("the failure carried no coded failure message; it carried ", carried);
     }
 }

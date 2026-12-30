@@ -41,6 +41,36 @@ public class SimplePoco
     }
 
     [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "SourceGen")]
+    public void AnInitOnlyPropertyIsAnsweredAsAFailureBySetValueAndStatedAsInitOnly()
+    {
+        var source = @"
+using Fdw.Data;
+
+namespace Test;
+
+[GenerateMapper]
+public class InitOnlyPoco
+{
+    public int Id { get; set; }
+    public string Label { get; init; } = string.Empty;
+}
+";
+
+        var (compilation, diagnostics) = CompilationHelper.RunGenerator(source);
+
+        diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        var generated = CompilationHelper.GetGeneratedOutput(compilation, "InitOnlyPocoPocoMapper.g.cs");
+
+        generated.ShouldNotBeNull();
+        generated.ShouldContain("global::Fdw.Results.Result SetValue(object instance, string columnName, object? value)");
+        generated.ShouldContain("case \"Label\": return NotSettable(\"Label\");");
+        generated.ShouldContain("case \"Id\": typed.Id = (int)value!; break;");
+        generated.ShouldContain("_initOnlyPropertyNames = new string[] { \"Label\" }");
+    }
+
+    [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "SourceGen")]
     public void DoesNotGenerateMapperForClassWithoutAttribute()
@@ -382,7 +412,7 @@ public class TestPoco
         generated.ShouldNotBeNull();
         generated.ShouldContain("try");
         generated.ShouldContain("catch (Exception ex)");
-        generated.ShouldContain("GenericResult<object>.Failure");
+        generated.ShouldContain("return global::Fdw.Results.Failure.From(");
     }
 
     [Fact]
@@ -406,7 +436,7 @@ public class TestPoco
         var generated = CompilationHelper.GetGeneratedOutput(compilation, "TestPocoPocoMapper.g.cs");
 
         generated.ShouldNotBeNull();
-        generated.ShouldContain("return GenericResult<object>.Success(instance);");
+        generated.ShouldContain("return global::Fdw.Results.Result<object>.Succeeded(instance);");
     }
 
     #endregion

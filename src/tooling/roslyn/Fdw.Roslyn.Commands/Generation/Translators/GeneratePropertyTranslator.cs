@@ -33,49 +33,41 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21015, 31001, 31013, 91003, 91009)]
+    [ReturnsResultCodeRange(21010, 21011)]
+    public override async Task<Result<MutationResult>> Translate(
         GeneratePropertyCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.PropertyName))
         {
-            GeneratePropertyTranslatorLog.PropertyNameRequired(Logger);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("PropertyNameRequired"));
+            return Failure.From(RoslynResultCodes.ByName("PropertyNameRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.PropertyType))
         {
-            GeneratePropertyTranslatorLog.PropertyTypeRequired(Logger);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("PropertyTypeRequired"));
+            return Failure.From(RoslynResultCodes.ByName("PropertyTypeRequired"), Logger);
         }
 
         if (!command.HasGetter && !command.HasSetter)
         {
-            GeneratePropertyTranslatorLog.PropertyMustHaveGetterOrSetter(Logger);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("PropertyMustHaveGetterOrSetter"));
+            return Failure.From(RoslynResultCodes.ByName("PropertyMustHaveGetterOrSetter"), Logger);
         }
 
-        GeneratePropertyTranslatorLog.Generating(Logger, command.PropertyName, command.PropertyType, command.FilePath, command.Line, command.Column);
+        GeneratePropertyTranslatorLog<RoslynCommandTranslatorBase>.Generating(Logger, command.PropertyName, command.PropertyType, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            GeneratePropertyTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            GeneratePropertyTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -84,9 +76,7 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            GeneratePropertyTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -99,9 +89,7 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
 
         if (typeDecl is null)
         {
-            GeneratePropertyTranslatorLog.NoTypeDeclarationFoundAtPosition(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"));
+            return Failure.From(RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         PropertyDeclarationSyntax property;
@@ -173,10 +161,9 @@ public sealed class GeneratePropertyTranslator : RoslynCommandTranslatorBase<Gen
             }
         };
 
-        GeneratePropertyTranslatorLog.Generated(Logger, command.PropertyName, command.PropertyType);
+        GeneratePropertyTranslatorLog<RoslynCommandTranslatorBase>.Generated(Logger, command.PropertyName, command.PropertyType);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Generated property '{command.PropertyName}' of type '{command.PropertyType}'",
                 newSolution,
                 fileChanges));

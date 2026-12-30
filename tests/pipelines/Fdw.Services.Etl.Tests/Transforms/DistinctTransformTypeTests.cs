@@ -41,6 +41,19 @@ public sealed class DistinctTransformTypeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
+    public async Task ACancelledTokenStopsTheStageInsteadOfFinishingTheWholeInput()
+    {
+        // FDW-7428: this stage holds the whole input, so the loop over it is where a cancel can land.
+        var inputs = new List<IDictionary<string, object?>> { Row("a", "a1"), Row("b", "b1"), Row("A", "a2") };
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => _sut.TransformBatch(inputs, CreateConfig("Key"), CreateContext(), cancelled.Token));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
     public async Task TransformBatchKeepsTheFirstRowOfEachKeyInInputOrder()
     {
         // Arrange
@@ -50,8 +63,8 @@ public sealed class DistinctTransformTypeTests
         var result = await _sut.TransformBatch(inputs, CreateConfig("Key"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert: keys compare ignoring case, as the Aggregate transform groups
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Select(r => r["Label"]).ShouldBe(new object?[] { "a1", "b1", "c1" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Select(r => r["Label"]).ShouldBe(new object?[] { "a1", "b1", "c1" });
     }
 
     [Fact]
@@ -67,7 +80,7 @@ public sealed class DistinctTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value!.Count().ShouldBe(2);
+        result.ShouldHaveSucceeded()!.Count().ShouldBe(2);
     }
 
     [Fact]
@@ -82,7 +95,7 @@ public sealed class DistinctTransformTypeTests
         var result = await _sut.TransformBatch(inputs, CreateConfig("Key"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value!.Select(r => r["Label"]).ShouldBe(new object?[] { "n1", "empty" });
+        result.ShouldHaveSucceeded()!.Select(r => r["Label"]).ShouldBe(new object?[] { "n1", "empty" });
     }
 
     [Fact]

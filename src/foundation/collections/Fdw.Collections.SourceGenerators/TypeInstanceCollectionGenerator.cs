@@ -7,7 +7,6 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Fdw.Collections.SourceGenerators.Shared;
-using Fdw.Conventions;
 
 namespace Fdw.Collections.SourceGenerators;
 
@@ -141,6 +140,9 @@ public class TypeInstanceCollectionGenerator : IIncrementalGenerator
                 .Where(o => string.Equals(o.CollectionMatchKey, collection.MatchKey, StringComparison.Ordinal))
                 .ToImmutableArray();
 
+            // A name that is not a C# identifier gets no member; TypeOptionExtensionGenerator reports TC016 for it (FDW-9813)
+            options = OptionNameIdentifier.KeepIdentifiers(options);
+
             // Find child collections for this parent
             var childCollections = collections
                 .Where(c => string.Equals(c.ParentCollectionMatchKey, collection.MatchKey, StringComparison.Ordinal) && c.ChildName != null)
@@ -154,10 +156,8 @@ public class TypeInstanceCollectionGenerator : IIncrementalGenerator
                 CodeGeneration.ReportSentinelHostileParameters(context, collection.ClassName, collection.BaseConstructorParameters);
 
             // Look up the type symbols to extract abstract members
-            var baseTypeSymbol = compilation.GetTypeByMetadataName(collection.BaseTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.BaseTypeName);
-            var interfaceTypeSymbol = compilation.GetTypeByMetadataName(collection.InterfaceTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.InterfaceTypeName);
+            var baseTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.BaseTypeName);
+            var interfaceTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.InterfaceTypeName);
 
             var abstractMembers = CodeGeneration.ExtractAbstractMembers(baseTypeSymbol, interfaceTypeSymbol);
 
@@ -220,7 +220,8 @@ public class TypeInstanceCollectionGenerator : IIncrementalGenerator
         DeclaredIdValidation.Report(context, collection.ClassName, options);
     }
 
-    [ConventionOverride(MaxMethodLines = 127)]  // Code generation template for TypeInstanceCollection — sequential string building
+    // Why no ConventionOverride: this project sets FDW_MaxMethodLines and FDW_MaxCyclomaticComplexity for all of its methods (its csproj), and the
+    // generator cannot reference Fdw.Abstractions, which declares the attribute and uses this generator itself (FDW-8476). Code generation template for TypeInstanceCollection: sequential string building.
     private static string GenerateCode(
         TypeCollectionModel collection,
         ImmutableArray<TypeOptionModel> options,
@@ -255,6 +256,11 @@ public class TypeInstanceCollectionGenerator : IIncrementalGenerator
         // RegisterFactory method (internal)
         sb.AppendLine($"        private static void RegisterFactory(int id, string name, Func<{collection.InterfaceTypeName}> factory)");
         sb.AppendLine("        {");
+        // Both keys are checked before either dictionary is written, so a refused factory leaves nothing behind (FDW-3494)
+        sb.AppendLine("            if (_factoriesById.TryGetValue(id, out var heldById))");
+        sb.AppendLine($"                throw new InvalidOperationException($\"{collection.ClassName} already holds {{heldById().GetType().FullName}} under id {{id}}; it refuses {{factory().GetType().FullName}}.\");");
+        sb.AppendLine("            if (_factoriesByName.TryGetValue(name, out var heldByName))");
+        sb.AppendLine($"                throw new InvalidOperationException($\"{collection.ClassName} already holds {{heldByName().GetType().FullName}} under the name '{{name}}'; it refuses {{factory().GetType().FullName}}.\");");
         sb.AppendLine("            _factoriesById[id] = factory;");
         sb.AppendLine("            _factoriesByName[name] = factory;");
         sb.AppendLine("            _registeredTypeNames.Add(name);");

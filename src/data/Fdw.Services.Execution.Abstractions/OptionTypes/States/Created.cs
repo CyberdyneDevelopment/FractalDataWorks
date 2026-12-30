@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 
 namespace Fdw.Services.Execution.Abstractions.OptionTypes.States;
 
@@ -16,4 +17,7 @@ public sealed class Created : ProcessStateBase
     public Created() : base("Created", isTerminal: false, isError: false, isActive: false, isInitial: true)
     {
     }
+
+    /// <inheritdoc />
+    public override IExecutionStateType ClosesWith => ExecutionStateTypes.Completed;
 }

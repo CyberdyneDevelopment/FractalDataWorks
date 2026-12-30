@@ -35,7 +35,7 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
 {
     private readonly IUserConfigurationProvider _userProvider;
     private readonly IPasswordLinkService _linkService;
-    private readonly ILogger _logger;
+    private readonly ILogger<CreatePasswordLinkEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CreatePasswordLinkEndpointBase"/> class.
@@ -46,7 +46,7 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
     protected CreatePasswordLinkEndpointBase(
         IUserConfigurationProvider userProvider,
         IPasswordLinkService linkService,
-        ILogger logger)
+        ILogger<CreatePasswordLinkEndpointBase> logger)
     {
         _userProvider = userProvider;
         _linkService = linkService;
@@ -83,8 +83,8 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
     {
         if (!Resolve<ISystemRoleConfiguration>().IsPlatformAdmin(User))
         {
-            UserEndpointLog.PasswordLinkRequiresPlatformAdmin(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkRequiresPlatformAdmin(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -98,8 +98,8 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
         }
         catch (Exception ex)
         {
-            UserEndpointLog.OperationFailed(_logger, ex, "password-link", req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<CreatePasswordLinkEndpointBase>.OperationFailed(_logger, ex, "password-link", req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -108,58 +108,61 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
         var userResult = Guid.TryParse(req.IdOrName, out var requestedId)
             ? await _userProvider.Get(requestedId, ct).ConfigureAwait(false)
             : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false);
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Credentials key on the user's durable id -- the Users domain row's.
-        var user = userResult.Value;
+        var user = userResultValue;
         if (!await PasswordUsable(user.Id, req.IdOrName, ct).ConfigureAwait(false))
             return;
 
-        if (ReadSettings() is not { } settings)
+        var read = await ReadSettings(ct).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkPasswordLinksAreNotConfigured(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;
         }
 
+        var settings = readValue;
+
         if (CallerId() is not { } createdBy)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkTheAdministratorCreatingTheLink(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkTheAdministratorCreatingTheLink(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var created = await _linkService
             .CreateLink(user.Id, createdBy, DateTimeOffset.UtcNow.AddMinutes(settings.LifetimeMinutes), ct)
             .ConfigureAwait(false);
-        if (created.IsFailure)
+        if (!created.HasSucceeded(out var createdValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(created, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (created.Value is null)
+        if (createdValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        UserEndpointLog.PasswordLinkCreated(_logger, user.Name, created.Value.ExpiresAt);
+        UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkCreated(_logger, user.Name, createdValue.ExpiresAt);
 
         // The token goes in the fragment: a browser never sends it to a server, so it stays out of
         // access logs and Referer headers.
         var response = new PasswordLinkResponse
         {
-            Link = $"{settings.Url}#token={Uri.EscapeDataString(created.Value.RawToken)}",
-            ExpiresAt = created.Value.ExpiresAt,
+            Link = $"{settings.Url}#token={Uri.EscapeDataString(createdValue.RawToken)}",
+            ExpiresAt = createdValue.ExpiresAt,
         };
 
         if (req.Send)
@@ -173,17 +176,17 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
     private async Task<bool> PasswordUsable(Guid userId, string idOrName, CancellationToken ct)
     {
         var usable = await PasswordAdmission.Check(Resolve<ISignInMethodAdmission>(), userId, ct).ConfigureAwait(false);
-        if (usable.IsFailure)
+        if (!usable.HasSucceeded(out var usableValue))
         {
-            UserEndpointLog.PasswordAdmissionUndecided(_logger, idOrName);
+            UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordAdmissionUndecided(_logger, idOrName);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(usable, HttpContext)).ConfigureAwait(false);
             return false;
         }
 
-        if (!usable.Value)
+        if (!usableValue)
         {
-            UserEndpointLog.PasswordNotUsable(_logger, "create a password link", idOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreatePasswordLinkNoEnabledPasswordSignIn(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordNotUsable(_logger, "create a password link", idOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkNoEnabledPasswordSignIn(_logger)), HttpContext)).ConfigureAwait(false);
             return false;
         }
 
@@ -191,26 +194,38 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
     }
 
     // The two settings a link needs. Neither has a default: a missing one is named in the log and the
-    // request is refused.
-    private (int LifetimeMinutes, string Url)? ReadSettings()
+    // request is refused, and one that cannot be read is answered with the read's own failure (FDW-8119).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<(int LifetimeMinutes, string Url)>> ReadSettings(CancellationToken ct)
     {
         var settings = Resolve<IEffectiveSettingsProvider>();
 
-        var lifetimeMinutes = settings.GetEffectiveValue<int>(SettingDefinitions.PasswordLinkLifetimeMinutes);
-        if (lifetimeMinutes <= 0)
+        var lifetime = await settings.Read<int>(SettingDefinitions.PasswordLinkLifetimeMinutes, null, null, ct).ConfigureAwait(false);
+        if (!lifetime.HasSucceeded(out var lifetimeValue) || lifetimeValue is not { } lifetimeStated)
         {
-            UserEndpointLog.PasswordLinkSettingMissing(_logger, SettingDefinitions.PasswordLinkLifetimeMinutes);
-            return null;
+            return lifetime.PassUp<(int LifetimeMinutes, string Url)>();
         }
 
-        var url = settings.GetEffectiveValue<string>(SettingDefinitions.PasswordLinkUrl);
-        if (string.IsNullOrWhiteSpace(url))
+        if (!lifetimeStated.TryGetValue(out var lifetimeMinutes) || lifetimeMinutes <= 0)
         {
-            UserEndpointLog.PasswordLinkSettingMissing(_logger, SettingDefinitions.PasswordLinkUrl);
-            return null;
+            UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkSettingMissing(_logger, SettingDefinitions.PasswordLinkLifetimeMinutes);
+            return Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkPasswordLinksAreNotConfigured(_logger));
         }
 
-        return (lifetimeMinutes, url);
+        var address = await settings.Read<string>(SettingDefinitions.PasswordLinkUrl, null, null, ct).ConfigureAwait(false);
+        if (!address.HasSucceeded(out var addressValue) || addressValue is not { } addressStated)
+        {
+            return address.PassUp<(int LifetimeMinutes, string Url)>();
+        }
+
+        if (!addressStated.TryGetValue(out var url) || string.IsNullOrWhiteSpace(url))
+        {
+            UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkSettingMissing(_logger, SettingDefinitions.PasswordLinkUrl);
+            return Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.CreatePasswordLinkPasswordLinksAreNotConfigured(_logger));
+        }
+
+        return Result<(int LifetimeMinutes, string Url)>.Succeeded((lifetimeMinutes, url));
     }
 
     // The administrator making the request, recorded on the link as who allowed it.
@@ -225,22 +240,31 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
     {
         var sent = await SendEmail(user, response, ct).ConfigureAwait(false);
         response.Sent = sent.IsSuccess;
-        if (sent.IsFailure)
+        if (!sent.IsSuccess)
+        {
+            // The link is made, and the caller is told in the response why it was not emailed.
+            sent.LogAndEnd(reason => UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkAnsweredNotSent(_logger, user.Name, reason.Message));
             response.NotSentReason = sent.CurrentMessage;
+        }
     }
 
-    private async Task<IGenericResult> SendEmail(IUserImplementationConfiguration user, PasswordLinkResponse response, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SendEmail(IUserImplementationConfiguration user, PasswordLinkResponse response, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(user.Email))
-            return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, "the user has no email address"));
+            return Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkNotSent(_logger, user.Name, "the user has no email address"));
 
         // Why a setting: the channel is configured data, as a notification rule's is; no name is assumed.
-        var channel = Resolve<IEffectiveSettingsProvider>().GetEffectiveValue<string>(SettingDefinitions.PasswordLinkNotificationChannel);
-        if (string.IsNullOrWhiteSpace(channel))
-            return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, $"the setting '{SettingDefinitions.PasswordLinkNotificationChannel}' is not set"));
+        var read = await Resolve<IEffectiveSettingsProvider>().Read<string>(SettingDefinitions.PasswordLinkNotificationChannel, null, null, ct).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
+            return read.PassUp<string>().WithoutValue();
+
+        if (!stated.TryGetValue(out var channel) || string.IsNullOrWhiteSpace(channel))
+            return Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkNotSent(_logger, user.Name, $"the setting '{SettingDefinitions.PasswordLinkNotificationChannel}' is not set"));
 
         if (TryResolve<INotificationDispatcher>() is not { } dispatcher)
-            return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, "this host has no notification dispatcher"));
+            return Failure.From(UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkNotSent(_logger, user.Name, "this host has no notification dispatcher"));
 
         var sent = await dispatcher
             .Send(
@@ -253,10 +277,14 @@ public abstract class CreatePasswordLinkEndpointBase : Endpoint<CreatePasswordLi
                     NotificationPriorities.Normal),
                 ct)
             .ConfigureAwait(false);
-        if (sent.IsFailure)
-            return GenericResult.Failure(UserEndpointLog.PasswordLinkNotSent(_logger, user.Name, "the email channel did not send it"));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (sent.IsCancelled)
+            return sent.WithoutValue();
 
-        UserEndpointLog.PasswordLinkSent(_logger, user.Name);
-        return GenericResult.Success();
+        if (!sent.HasSucceeded(out _))
+            return sent.Caused(UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkNotSent(_logger, user.Name, "the email channel did not send it")).WithoutValue();
+
+        UserEndpointLog<CreatePasswordLinkEndpointBase>.PasswordLinkSent(_logger, user.Name);
+        return Result.Succeeded();
     }
 }

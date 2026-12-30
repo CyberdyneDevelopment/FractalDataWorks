@@ -19,7 +19,6 @@ public sealed class DataSetRuntimeField : IDataField
     /// <param name="config">The field configuration record.</param>
     public DataSetRuntimeField(DataSetFieldConfiguration config)
     {
-        ArgumentNullException.ThrowIfNull(config);
         Name = config.Name;
         Description = config.Description;
         ExplicitType = null;
@@ -50,7 +49,7 @@ public sealed class DataSetRuntimeField : IDataField
     public IReadOnlyList<IDataNode> Nodes => [];
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) =>
-        GenericResult<IDataNode>.Failure(
-            DataStoreLoaderLog.LeafFieldHasNoChild(NullLogger.Instance, Name, name));
+    [ReturnsResultCodes(31574)]
+    public Result<IDataNode> Node(string name) =>
+        Failure.From(DataStoreLoaderLog<DataSetRuntimeField>.LeafFieldHasNoChild(NullLogger<DataSetRuntimeField>.Instance, Name, name));
 }

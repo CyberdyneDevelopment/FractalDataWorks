@@ -17,16 +17,16 @@ public sealed class SetBaselineTranslator : SqlCommandTranslatorBase<SetBaseline
 {
     public SetBaselineTranslator() : base("SetBaseline", "Marks current state as baseline.") { }
 
-    public override Task<IGenericResult<QueryResult<int>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<int>>> Translate(
         SetBaselineCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<SetBaselineTranslator>.Instance;
-        SetBaselineTranslatorLog.Translating(logger);
+        SetBaselineTranslatorLog<SetBaselineTranslator>.Translating(logger);
 
         workspace.SetBaseline();
-        SetBaselineTranslatorLog.BaselineSet(logger, workspace.ScriptPaths.Count);
-        return Task.FromResult<IGenericResult<QueryResult<int>>>(
-            GenericResult<QueryResult<int>>.Success(
-                new QueryResult<int>($"Baseline set with {workspace.ScriptPaths.Count} script(s)", workspace.ScriptPaths.Count)));
+        SetBaselineTranslatorLog<SetBaselineTranslator>.BaselineSet(logger, workspace.ScriptPaths.Count);
+        return Task.FromResult<Result<QueryResult<int>>>(
+            Result<QueryResult<int>>.Succeeded(new QueryResult<int>($"Baseline set with {workspace.ScriptPaths.Count} script(s)", workspace.ScriptPaths.Count)));
     }
 }

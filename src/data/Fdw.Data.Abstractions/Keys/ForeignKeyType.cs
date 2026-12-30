@@ -26,7 +26,8 @@ public sealed class ForeignKeyType : KeyTypeBase
             isPrimaryKey: false,
             hasConstraint: true,
             isReference: true,
-            isSystemGenerated: false)
+            isSystemGenerated: false,
+            allowsDataSetKey: false)
     {
     }
 

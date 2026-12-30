@@ -24,7 +24,7 @@ namespace Fdw.Services.Workspaces.Endpoints;
 /// set: the query is the one <c>POST /data/{DataSetName}</c> runs
 /// (<see cref="DataQueryEndpointBase{TRequest, TResponse}"/>), and this route decides only which data
 /// set the name reaches (FDW-975). Any signed-in caller may ask; two gates decide, in order:
-/// <see cref="IWorkspaceAccessPolicy.MayRead"/> (the owner, an in-effect membership whose role reads,
+/// <see cref="IWorkspaceAccessPolicy.MayReadItems"/> (the owner, an in-effect membership whose role reads,
 /// <c>workspaces:query</c>, or <c>workspaces/{id}:query</c>), then the data set must be attached to
 /// this workspace as a <c>DataSet</c> resource. Membership in the workspace is the grant: it reaches
 /// every data set attached to it and nothing else. There is no platform permission of its own
@@ -61,7 +61,7 @@ public abstract class QueryWorkspaceDataSetEndpointBase
         IFilterCalculations? calculations = null)
         : base(logger ?? NullLogger<QueryWorkspaceDataSetEndpointBase>.Instance, dataGateways, calculations)
     {
-        _workspaces = workspaces ?? throw new ArgumentNullException(nameof(workspaces));
+        _workspaces = workspaces;
     }
 
     /// <inheritdoc />
@@ -92,18 +92,20 @@ public abstract class QueryWorkspaceDataSetEndpointBase
     /// Which data set the name reaches is the workspace read service's decision, shared with every other
     /// way of reading through a workspace; the query that runs is the base's.
     /// </remarks>
-    protected override async Task<IGenericResult<IDataSetImplementationConfiguration>> ResolveDataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<IDataSetImplementationConfiguration>> ResolveDataSet(
         QueryWorkspaceDataSetRequest req, CancellationToken ct)
     {
         var resolved = await _workspaces.DataSet(req.WorkspaceName, req.DataSetName, ct).ConfigureAwait(false);
-        if (resolved.IsFailure)
+        if (!resolved.HasSucceeded(out var resolvedValue))
         {
-            EndpointLogger.AuthorizationFailed(Logger, GetType().Name, "WorkspaceDataSetNotReadable");
-            return resolved.ToNewResult<IDataSetImplementationConfiguration>();
+            EndpointLogger<DataQueryEndpointBase<QueryWorkspaceDataSetRequest, WorkspaceDataSetQueryResponse>>.AuthorizationFailed(Logger, GetType().Name, "WorkspaceDataSetNotReadable");
+            return resolved.PassUp<IDataSetImplementationConfiguration>();
         }
 
-        EndpointLogger.AuthorizationSucceeded(Logger, GetType().Name);
-        return GenericResult<IDataSetImplementationConfiguration>.Success(resolved.Value!.ExecutionTarget);
+        EndpointLogger<DataQueryEndpointBase<QueryWorkspaceDataSetRequest, WorkspaceDataSetQueryResponse>>.AuthorizationSucceeded(Logger, GetType().Name);
+        return Result<IDataSetImplementationConfiguration>.Succeeded(resolvedValue!.ExecutionTarget);
     }
 
     /// <inheritdoc />
@@ -113,12 +115,30 @@ public abstract class QueryWorkspaceDataSetEndpointBase
     /// none, which is true of it and not a missing value. The name was resolved a moment ago for this same request, so
     /// this read repeats what the first found, from the provider's cache.
     /// </remarks>
-    protected override async Task<IGenericResult<QueryFilterNode?>> ScopeFilter(QueryWorkspaceDataSetRequest req, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<QueryFilterNode?>> ScopeFilter(QueryWorkspaceDataSetRequest req, CancellationToken ct)
     {
         var resolved = await _workspaces.DataSet(req.WorkspaceName, req.DataSetName, ct).ConfigureAwait(false);
-        return resolved.IsFailure
-            ? resolved.ToNewResult<QueryFilterNode?>()
-            : DataSetVariationScope.Of(resolved.Value!.ViewFilters, resolved.Value.Name, Logger);
+        return !resolved.HasSucceeded(out var resolvedValue)
+            ? resolved.PassUp<QueryFilterNode?>()
+            : DataSetVariationScope.Of(resolvedValue!.ViewFilters, resolvedValue.Name, Logger);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The name the data set is attached or owned under in the workspace, which for a variation is its own name (FDW-5446): the data set that is read is the
+    /// variation's root, and its name is not told to a person who holds only the variation. Resolved again, as the scope filter is, from the provider's cache.
+    /// </remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<string>> AnswerName(
+        QueryWorkspaceDataSetRequest req, IDataSetImplementationConfiguration dataSet, CancellationToken ct)
+    {
+        var resolved = await _workspaces.DataSet(req.WorkspaceName, req.DataSetName, ct).ConfigureAwait(false);
+        return !resolved.HasSucceeded(out var resolvedValue)
+            ? resolved.PassUp<string>()
+            : Result<string>.Succeeded(resolvedValue!.Name);
     }
 
     /// <inheritdoc />

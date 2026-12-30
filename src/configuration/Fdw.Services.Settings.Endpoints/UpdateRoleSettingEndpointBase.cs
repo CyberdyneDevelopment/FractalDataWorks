@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
@@ -18,7 +16,7 @@ public abstract class UpdateRoleSettingEndpointBase : CrudUpdateEndpointBase<Upd
 {
     private readonly IRoleSettingConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="UpdateRoleSettingEndpointBase"/> class.</summary>
     protected UpdateRoleSettingEndpointBase(ILogger<UpdateRoleSettingEndpointBase> logger, IRoleSettingConfigurationProvider provider) : base(logger)
     {
         _provider = provider;
@@ -38,14 +36,20 @@ public abstract class UpdateRoleSettingEndpointBase : CrudUpdateEndpointBase<Upd
         => $"{request.TenantId}/{request.RoleName}/{request.SettingName}";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<RoleSettingSummaryDto?>> FindForUpdate(UpdateRoleSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<RoleSettingSummaryDto?>> FindForUpdate(UpdateRoleSettingRequest request, CancellationToken ct)
     {
-        var setting = await FindRoleSetting(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var setting))
+        {
+            return found.PassUp<RoleSettingSummaryDto?>();
+        }
 
         if (setting is null)
         {
-            SettingsEndpointLog.RoleSettingNotFound(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
-            return GenericResult<RoleSettingSummaryDto?>.Success(null);
+            SettingsEndpointLog<CrudUpdateEndpointBase<UpdateRoleSettingRequest, RoleSettingSummaryDto>>.RoleSettingNotFound(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
+            return Result<RoleSettingSummaryDto?>.NoValue();
         }
 
         var dto = new RoleSettingSummaryDto
@@ -58,33 +62,38 @@ public abstract class UpdateRoleSettingEndpointBase : CrudUpdateEndpointBase<Upd
             IsActive = setting.IsActive
         };
 
-        return GenericResult<RoleSettingSummaryDto?>.Success(dto);
+        return Result<RoleSettingSummaryDto?>.Succeeded(dto);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<RoleSettingSummaryDto>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<RoleSettingSummaryDto>> Update(
         UpdateRoleSettingRequest request,
         RoleSettingSummaryDto existing,
         CancellationToken ct)
     {
-        var setting = await FindRoleSetting(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        var found = await _provider.OwnRow(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var setting))
+        {
+            return found.PassUp<RoleSettingSummaryDto>();
+        }
 
         if (setting is null)
         {
-            return GenericResult<RoleSettingSummaryDto>.Failure(
-                SettingsEndpointLog.RoleSettingNotFound(Logger, request.SettingName, request.RoleName, request.TenantId.ToString()));
+            return Failure.From(SettingsEndpointLog<CrudUpdateEndpointBase<UpdateRoleSettingRequest, RoleSettingSummaryDto>>.RoleSettingNotFound(Logger, request.SettingName, request.RoleName, request.TenantId.ToString()));
         }
 
         if (request.SettingValue is not null) setting.SettingValue = request.SettingValue;
         if (request.IsActive.HasValue) setting.IsActive = request.IsActive.Value;
 
         var saveResult = await _provider.Update(setting, "RoleSetting", "RoleSetting", setting.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        if (!saveResult.IsSuccess)
         {
-            return saveResult.ToNewResult<RoleSettingSummaryDto>();
+            return saveResult.PassUp<RoleSettingSummaryDto>();
         }
 
-        SettingsEndpointLog.UpdatedRoleSetting(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
+        SettingsEndpointLog<CrudUpdateEndpointBase<UpdateRoleSettingRequest, RoleSettingSummaryDto>>.UpdatedRoleSetting(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
 
         var dto = new RoleSettingSummaryDto
         {
@@ -96,17 +105,6 @@ public abstract class UpdateRoleSettingEndpointBase : CrudUpdateEndpointBase<Upd
             IsActive = setting.IsActive
         };
 
-        return GenericResult<RoleSettingSummaryDto>.Success(dto);
-    }
-
-    private async Task<IRoleSettingImplementationConfiguration?> FindRoleSetting(
-        Guid tenantId, string roleName, string settingName, CancellationToken ct)
-    {
-        var roleSettingsResult = await _provider.Get(ct).ConfigureAwait(false);
-        var roleSettings = roleSettingsResult.IsSuccess ? roleSettingsResult.Value! : (IReadOnlyList<IRoleSettingImplementationConfiguration>)[];
-        return roleSettings
-            .FirstOrDefault(s => s.TenantId == tenantId
-                                 && string.Equals(s.RoleName, roleName, StringComparison.OrdinalIgnoreCase)
-                                 && string.Equals(s.SettingName, settingName, StringComparison.OrdinalIgnoreCase));
+        return Result<RoleSettingSummaryDto>.Succeeded(dto);
     }
 }

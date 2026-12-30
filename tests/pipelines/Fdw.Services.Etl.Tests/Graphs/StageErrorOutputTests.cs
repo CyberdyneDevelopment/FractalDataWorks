@@ -58,7 +58,7 @@ public sealed class StageErrorOutputTests
         var graph = GraphOf(ValidateStage("Reject", "bad"));
         var built = GraphFlowBuilder.Build(graph, Context(graph, new PagedSourceGateway([], [])));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
     }
 
     [Fact]
@@ -69,6 +69,6 @@ public sealed class StageErrorOutputTests
         var graph = GraphOf(ValidateStage("Fail", null));
         var built = GraphFlowBuilder.Build(graph, Context(graph, new PagedSourceGateway([], [])));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
     }
 }

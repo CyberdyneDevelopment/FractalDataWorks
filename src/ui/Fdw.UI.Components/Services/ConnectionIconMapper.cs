@@ -14,21 +14,22 @@ public static class ConnectionIconMapper
     /// <summary>
     /// Gets icon metadata for a connection type.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connectionType">The connection type name (e.g., "MsSql", "PostgreSql").</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A <see cref="ConnectionIcon"/> with category, icon key, and label.</returns>
-    public static ConnectionIcon FromType(string? connectionType, ILogger? logger = null)
+    public static ConnectionIcon FromType<TOwner>(string? connectionType, ILogger<TOwner>? logger = null)
     {
-        var effectiveLogger = logger ?? NullLogger.Instance;
-        ConnectionIconMapperLog.MappingConnectionType(effectiveLogger, connectionType);
+        var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+        ConnectionIconMapperLog<TOwner>.MappingConnectionType(effectiveLogger, connectionType);
 
         var icon = ResolveIcon(connectionType, effectiveLogger);
 
-        ConnectionIconMapperLog.MappedConnectionType(effectiveLogger, connectionType, icon.IconKey, icon.IconCategory);
+        ConnectionIconMapperLog<TOwner>.MappedConnectionType(effectiveLogger, connectionType, icon.IconKey, icon.IconCategory);
         return icon;
     }
 
-    private static ConnectionIcon ResolveIcon(string? connectionType, ILogger effectiveLogger)
+    private static ConnectionIcon ResolveIcon<TOwner>(string? connectionType, ILogger<TOwner> effectiveLogger)
     {
         if (string.IsNullOrEmpty(connectionType))
         {
@@ -76,7 +77,7 @@ public static class ConnectionIconMapper
             return new ConnectionIcon("Storage", "cloud", "storage");
         }
 
-        ConnectionIconMapperLog.UnrecognizedConnectionType(effectiveLogger, connectionType);
+        ConnectionIconMapperLog<TOwner>.UnrecognizedConnectionType(effectiveLogger, connectionType);
         return new ConnectionIcon(connectionType, "database", connectionType.ToLowerInvariant());
     }
 }

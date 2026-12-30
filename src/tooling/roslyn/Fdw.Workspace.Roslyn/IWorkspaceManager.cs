@@ -71,7 +71,9 @@ public interface IWorkspaceManager : IDisposable
     /// </remarks>
     /// <param name="workspaceId">The workspace ID.</param>
     /// <returns>A result containing the workspace, or a failure message if not found.</returns>
-    IGenericResult<IRoslynWorkspace> GetWorkspaceSync(string workspaceId);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IRoslynWorkspace> GetWorkspaceSync(string workspaceId);
 
     /// <summary>
     /// Gets a workspace by solution path, waking it if necessary.

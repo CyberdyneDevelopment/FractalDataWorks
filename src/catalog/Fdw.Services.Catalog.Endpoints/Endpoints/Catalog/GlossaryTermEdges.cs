@@ -14,16 +14,18 @@ internal static class GlossaryTermEdges
     /// <param name="provider">The glossary term configuration provider.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The edges, or the failure of the read.</returns>
-    internal static async Task<IGenericResult<List<CatalogEdge>>> Read(IGlossaryTermConfigurationProvider provider, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<CatalogEdge>>> Read(IGlossaryTermConfigurationProvider provider, CancellationToken cancellationToken)
     {
         var read = await provider.Get(ConfigurationLevels.WholeAggregate, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<List<CatalogEdge>>();
+            return read.PassUp<List<CatalogEdge>>();
         }
 
         var edges = new List<CatalogEdge>();
-        foreach (var term in read.Value!)
+        foreach (var term in readValue!)
         {
             foreach (var link in term.LinkedDataSets)
             {
@@ -34,6 +36,6 @@ internal static class GlossaryTermEdges
             }
         }
 
-        return GenericResult<List<CatalogEdge>>.Success(edges);
+        return Result<List<CatalogEdge>>.Succeeded(edges);
     }
 }

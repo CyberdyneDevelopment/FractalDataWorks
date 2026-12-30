@@ -58,8 +58,8 @@ public sealed class GatewayCacheInvalidationTests
         var cache = new DataGatewayResultCache(memory, loggerFactory: null);
         var tag = CacheKeyBuilder.TagFor(Target);
 
-        cache.Set("key-a", GenericResult<int>.Success(1), new[] { tag }, TimeSpan.FromMinutes(5));
-        cache.Set("key-b", GenericResult<int>.Success(2), new[] { tag }, TimeSpan.FromMinutes(5));
+        cache.Set("key-a", Result<int>.Succeeded(1), new[] { tag }, TimeSpan.FromMinutes(5));
+        cache.Set("key-b", Result<int>.Succeeded(2), new[] { tag }, TimeSpan.FromMinutes(5));
 
         cache.InvalidateByTag(tag);
 
@@ -76,16 +76,17 @@ public sealed class GatewayCacheInvalidationTests
         var cache = new DataGatewayResultCache(memory, loggerFactory: null);
         var other = new DataStoreTarget("PlatformConfiguration", "sec", "SecretManager");
 
-        cache.Set("conn-key", GenericResult<int>.Success(1),
+        cache.Set("conn-key", Result<int>.Succeeded(1),
             new[] { CacheKeyBuilder.TagFor(Target) }, TimeSpan.FromMinutes(5));
-        cache.Set("sec-key", GenericResult<int>.Success(2),
+        cache.Set("sec-key", Result<int>.Succeeded(2),
             new[] { CacheKeyBuilder.TagFor(other) }, TimeSpan.FromMinutes(5));
 
         cache.InvalidateByTag(CacheKeyBuilder.TagFor(Target));
 
         cache.TryGet<int>("conn-key", out _).ShouldBeFalse();
         cache.TryGet<int>("sec-key", out var survivor).ShouldBeTrue();
-        survivor!.Value.ShouldBe(2);
+        survivor.HasSucceeded(out var survivorValue).ShouldBeTrue();
+        survivorValue.ShouldBe(2);
     }
 
     [Fact]

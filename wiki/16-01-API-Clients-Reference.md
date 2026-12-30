@@ -20,18 +20,18 @@ Consumer (.NET app / TUI)
 Every typed API client:
 
 1. **Inherits from `ApiClientBase`** — shared HTTP methods with JSON serialization, structured error handling, and logging.
-2. **Returns `IGenericResult<T>`** — railway-oriented results that carry either a value or a structured error message. Never throws for business-logic failures.
+2. **Returns `Result<T>`** — railway-oriented results that carry either a value or a structured error message. Never throws for business-logic failures.
 3. **Registers via `ApiClientTypes`** — each client package contains a `[Implementation(typeof(ApiClientTypes), "...")]` class inheriting `ApiClientTypeBase<TClient>` that is registered automatically by `Registration.SourceGenerators`.
 
 ## ApiClientBase
 
-Located in `Fdw.Web.Clients/ApiClientBase.cs` (namespace `Fdw.Web.Clients.Abstractions`), the base class provides protected HTTP methods that wrap `HttpClient` calls with three catch blocks (`HttpRequestException`, `JsonException`, `Exception`) and emit structured logging via `ClientLog`. Every method returns `IGenericResult` or `IGenericResult<T>` — no exceptions cross the client boundary for business-logic failures. Its `RequestUri(path)` helper resolves the ABSOLUTE URI (base address + path) for every log call — a relative path alone hides which host/port the client actually hit, which is exactly the detail needed when a misconfigured base address is the fault.
+Located in `Fdw.Web.Clients/ApiClientBase.cs` (namespace `Fdw.Web.Clients.Abstractions`), the base class provides protected HTTP methods that wrap `HttpClient` calls with three catch blocks (`HttpRequestException`, `JsonException`, `Exception`) and emit structured logging via `ClientLog`. Every method returns `Result` or `Result<T>` — no exceptions cross the client boundary for business-logic failures. Its `RequestUri(path)` helper resolves the ABSOLUTE URI (base address + path) for every log call — a relative path alone hides which host/port the client actually hit, which is exactly the detail needed when a misconfigured base address is the fault.
 
 See `public/src/endpoints/Fdw.Web.Clients/ApiClientBase.cs` for the authoritative method signatures.
 
 ## ClientLog (EventIds 11000-11002, 71000-71002, 91000-91003)
 
-`ClientLog` is a `[MessageLogging]` class in `Fdw.Web.Clients` (namespace `Fdw.Web.Clients.Abstractions`) that provides structured logging for all HTTP operations: sending request — Trace (11000), response received — Debug (11001), request completed — Information (11002), non-success status — Warning (71000), non-success status with response body — Warning (71001), HTTP transport error — Error (71002), deserialization failure — Error (91000), unexpected error — Error (91001), null response body — Error (91002), unrecognized list-response shape — Error (91003). Every message reports the ABSOLUTE request URI via `RequestUri`, and every exception-carrying message inlines the flattened `Exception.Message` as `{error}` so the single failure line names its cause. Every request is traced before sending, every response is logged with its status code, and every completion or failure produces a structured message that is both logged AND returned inside the `IGenericResult`.
+`ClientLog` is a `[MessageLogging]` class in `Fdw.Web.Clients` (namespace `Fdw.Web.Clients.Abstractions`) that provides structured logging for all HTTP operations: sending request — Trace (11000), response received — Debug (11001), request completed — Information (11002), non-success status — Warning (71000), non-success status with response body — Warning (71001), HTTP transport error — Error (71002), deserialization failure — Error (91000), unexpected error — Error (91001), null response body — Error (91002), unrecognized list-response shape — Error (91003). Every message reports the ABSOLUTE request URI via `RequestUri`, and every exception-carrying message inlines the flattened `Exception.Message` as `{error}` so the single failure line names its cause. Every request is traced before sending, every response is logged with its status code, and every completion or failure produces a structured message that is both logged AND returned inside the `Result`.
 
 ## ApiClientTypes Registration
 
@@ -63,7 +63,7 @@ The full client-package inventory is large (30+ packages) and changes over time.
 - Each `Clients` directory contains a `Registration/*ClientType.cs` declaring the `ApiClientTypes` registration
 
 Every client follows the same shape:
-- `XxxApiClient : ApiClientBase` — typed methods returning `IGenericResult<T>`
+- `XxxApiClient : ApiClientBase` — typed methods returning `Result<T>`
 - `XxxClientType : ApiClientTypeBase<XxxApiClient>` — `[Implementation(typeof(ApiClientTypes), "...")]`
 - DTOs / requests / responses live in the matching `Abstractions` package
 

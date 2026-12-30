@@ -23,17 +23,19 @@ internal sealed class ConfiguredTokenIssuer : ITokenIssuer
     /// <param name="resolver">Resolves the configured issuer.</param>
     public ConfiguredTokenIssuer(JwtIssuanceResolver resolver)
     {
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _resolver = resolver;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IssuedToken>> Issue(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IssuedToken>> Issue(
         IssuanceRequest request, CancellationToken cancellationToken = default)
     {
         var issuer = await _resolver.Issuer(cancellationToken).ConfigureAwait(false);
 
-        return issuer.IsFailure || issuer.Value is not { } resolved
-            ? issuer.ToNewResult<IssuedToken>()
+        return !issuer.HasSucceeded(out var issuerValue) || issuerValue is not { } resolved
+            ? issuer.PassUp<IssuedToken>()
             : await resolved.Issue(request, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -18,7 +18,7 @@ namespace Fdw.Operations.Endpoints.AgentActions;
 public abstract class ApproveAgentActionEndpointBase : Endpoint<AgentActionIdRequest>
 {
     private readonly IAgentActionService _agentActionService;
-    private readonly ILogger _logger;
+    private readonly ILogger<ApproveAgentActionEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ApproveAgentActionEndpointBase"/> class.
@@ -51,25 +51,31 @@ public abstract class ApproveAgentActionEndpointBase : Endpoint<AgentActionIdReq
         var userIdClaim = CallerClaims.UserId(HttpContext.User);
         if (userIdClaim is null)
         {
-            OperationsEndpointLog.AgentActionUserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ApproveAgentActionNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<ApproveAgentActionEndpointBase>.AgentActionUserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ApproveAgentActionEndpointBase>.ApproveAgentActionNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OperationsEndpointLog.ReviewingAgentAction(_logger, req.ActionId, "Approved");
+        OperationsEndpointLog<ApproveAgentActionEndpointBase>.ReviewingAgentAction(_logger, req.ActionId, "Approved");
 
         try
         {
             var result = await _agentActionService.Approve(req.ActionId, userIdClaim, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (result.IsCancelled)
             {
-                OperationsEndpointLog.ReviewAgentActionFailed(_logger, req.ActionId, "Approved", result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            OperationsEndpointLog.AgentActionReviewed(_logger, req.ActionId, "Approved", userIdClaim);
+            if (!result.IsSuccess)
+            {
+                OperationsEndpointLog<ApproveAgentActionEndpointBase>.ReviewAgentActionFailed(_logger, req.ActionId, "Approved", result.CurrentMessage!);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            OperationsEndpointLog<ApproveAgentActionEndpointBase>.AgentActionReviewed(_logger, req.ActionId, "Approved", userIdClaim);
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -78,8 +84,8 @@ public abstract class ApproveAgentActionEndpointBase : Endpoint<AgentActionIdReq
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.ReviewAgentActionFailed(_logger, req.ActionId, "Approved", ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ApproveAgentActionFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<ApproveAgentActionEndpointBase>.ReviewAgentActionFailed(_logger, req.ActionId, "Approved", ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ApproveAgentActionEndpointBase>.ApproveAgentActionFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

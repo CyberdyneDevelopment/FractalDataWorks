@@ -8,6 +8,8 @@ namespace Fdw.Services.Credentials.Abstractions;
 /// <summary>
 /// Provider for configured credential service instances.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICredentialServiceProvider : IDomainServiceProvider<ICredentialService, ICredentialServiceImplementationConfiguration>
 {
     /// <summary>
@@ -16,5 +18,5 @@ public interface ICredentialServiceProvider : IDomainServiceProvider<ICredential
     /// </summary>
     /// <param name="request">The typed credential service lookup request.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken cancellationToken = default);
+    Task<Result<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken cancellationToken = default);
 }

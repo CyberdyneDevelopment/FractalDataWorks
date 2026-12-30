@@ -8,6 +8,7 @@ using Fdw.Calculations.Abstractions.CalculationTypeOptions;
 using Fdw.Collections.Attributes;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.ResultCodes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Abstractions.CalculationSources;
 
@@ -26,7 +27,8 @@ public sealed class DefaultCalculationSource : CalculationSourceTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<IReadOnlyList<CalculationCatalogItem>>> List(
+    [ReturnsResultCodes]
+    public override Task<Result<IReadOnlyList<CalculationCatalogItem>>> List(
         CalculationSourceContext context,
         CancellationToken cancellationToken = default)
     {
@@ -34,12 +36,13 @@ public sealed class DefaultCalculationSource : CalculationSourceTypeBase
             .Select(ToCatalogItem)
             .ToList();
 
-        return Task.FromResult<IGenericResult<IReadOnlyList<CalculationCatalogItem>>>(
-            GenericResult<IReadOnlyList<CalculationCatalogItem>>.Success(items));
+        return Task.FromResult<Result<IReadOnlyList<CalculationCatalogItem>>>(
+            Result<IReadOnlyList<CalculationCatalogItem>>.Succeeded(items));
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodes(30000)]
+    public override Task<Result<CalculationCatalogItem>> Resolve(
         string name,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default)
@@ -47,25 +50,24 @@ public sealed class DefaultCalculationSource : CalculationSourceTypeBase
         var operatorType = CalculationTypes.ByName(name);
         if (operatorType == CalculationTypes.NotFound)
         {
-            return Task.FromResult<IGenericResult<CalculationCatalogItem>>(
-                GenericResult<CalculationCatalogItem>.Failure(
-                    CalculationEntityResultCodes.ByName("CalculationNotFound"),
+            return Task.FromResult<Result<CalculationCatalogItem>>(
+                Failure.From(CalculationEntityResultCodes.ByName("CalculationNotFound"), context.LoggerFactory.CreateLogger<DefaultCalculationSource>(),
                     ResultDetails.Create("Name", name)));
         }
 
-        return Task.FromResult<IGenericResult<CalculationCatalogItem>>(
-            GenericResult<CalculationCatalogItem>.Success(ToCatalogItem(operatorType)));
+        return Task.FromResult<Result<CalculationCatalogItem>>(
+            Result<CalculationCatalogItem>.Succeeded(ToCatalogItem(operatorType)));
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodes(30000)]
+    public override Task<Result<CalculationCatalogItem>> Resolve(
         Guid id,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult<CalculationCatalogItem>>(
-            GenericResult<CalculationCatalogItem>.Failure(
-                CalculationEntityResultCodes.ByName("CalculationNotFound"),
+        return Task.FromResult<Result<CalculationCatalogItem>>(
+            Failure.From(CalculationEntityResultCodes.ByName("CalculationNotFound"), context.LoggerFactory.CreateLogger<DefaultCalculationSource>(),
                 ResultDetails.Create("Name", id.ToString())));
     }
 

@@ -55,6 +55,9 @@ public partial class DataContainerConfiguration : IGenericConfiguration
     /// <summary>
     /// Gets or sets the optional description for this container.
     /// </summary>
+    // Why [NotStored]: the description is kept in the descriptions table in the language of the caller's tenant, owned by the data store (FDW-6589), which this
+    // table cannot hold, so the column is gone; the data store provider fills it on every read that composes it. Off the mapper, it is no list field either.
+    [NotStored]
     public string? Description { get; set; }
 
     /// <summary>
@@ -62,6 +65,12 @@ public partial class DataContainerConfiguration : IGenericConfiguration
     /// level. <c>NotYetClassified</c> until someone picks one; never empty. Maps to <c>ClassificationId</c> (FDW-938).
     /// </summary>
     public int ClassificationId { get; set; } = DataClassifications.NotYetClassified.Id;
+
+    /// <summary>
+    /// Gets or sets the permission a caller has to hold to read this container, for example <c>payroll:read</c>. Maps to
+    /// <c>data.DataContainer.RequiredPermission</c>. Null means the container asks for none. The data gateway checks it before every read.
+    /// </summary>
+    public string? RequiredPermission { get; set; }
 
     /// <summary>
     /// Gets or sets the serialization format discriminator this container's payload is (de)serialized
@@ -181,6 +190,20 @@ public partial class DataContainerConfiguration : IGenericConfiguration
     public string? WriteContentType { get; set; }
 
     /// <summary>
+    /// Gets or sets how this container pages its rows when it pages differently from its connection (FDW-5562): the name of an <c>HttpPagingStyles</c>
+    /// option. Maps to <c>data.DataContainer.PagingStyle</c>. Null means the container takes its connection's style.
+    /// </summary>
+    public string? PagingStyle { get; set; }
+
+    /// <summary>Gets or sets whether each row of the container is a configuration instance. Null means it is not.</summary>
+    /// <remarks>
+    /// Set in a host's <c>configurationSchema.json</c> only, so it is no column of <c>data.DataContainer</c>. Never set it on a container about a person,
+    /// such as users or sessions: the configuration instance routes list every row of a marked container.
+    /// </remarks>
+    [NotStored]
+    public bool? HoldsConfigurationInstances { get; set; }
+
+    /// <summary>
     /// Gets or sets the fields (columns) within this container.
     /// </summary>
     /// <remarks>
@@ -192,6 +215,12 @@ public partial class DataContainerConfiguration : IGenericConfiguration
     /// </remarks>
 #pragma warning disable MA0016 // Prefer collection abstraction — List<T> required for provider assignment
     public List<DataContainerFieldConfiguration> Fields { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the paging settings this container states, each overriding its connection's value for one key of the container's effective paging style (FDW-5562).
+    /// Loaded as a child collection from <c>data.DataContainerPagingSetting</c>. A key left out takes the connection's value, or the style's declared default.
+    /// </summary>
+    public List<DataContainerPagingSettingConfiguration> PagingSettings { get; set; } = [];
 
     /// <summary>
     /// Gets or sets the keys (PrimaryKey, Surrogate, Natural, Foreign, Unique) for this container.

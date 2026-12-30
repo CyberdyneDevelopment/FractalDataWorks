@@ -30,7 +30,7 @@ public sealed class RunningFlows
     {
         var live = new RunLive(() => End(executionId));
         _runs[executionId] = live;
-        FlowLog.LiveRunOpened(_logger, executionId);
+        FlowLog<RunningFlows>.LiveRunOpened(_logger, executionId);
         return live;
     }
 
@@ -49,7 +49,7 @@ public sealed class RunningFlows
     {
         if (_runs.TryRemove(executionId, out _))
         {
-            FlowLog.LiveRunClosed(_logger, executionId);
+            FlowLog<RunningFlows>.LiveRunClosed(_logger, executionId);
         }
     }
 }

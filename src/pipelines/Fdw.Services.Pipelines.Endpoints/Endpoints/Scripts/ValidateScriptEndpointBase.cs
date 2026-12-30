@@ -12,7 +12,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// <summary>Checks a stored script draft without saving it (FDW-1442).</summary>
 public abstract class ValidateScriptEndpointBase : Endpoint<ScriptPayload, ScriptValidationPayload>
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ValidateScriptEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ValidateScriptEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -44,9 +44,9 @@ public abstract class ValidateScriptEndpointBase : Endpoint<ScriptPayload, Scrip
     /// <inheritdoc />
     public override async Task HandleAsync(ScriptPayload req, CancellationToken ct)
     {
-        ScriptEndpointLog.DraftCheckStarted(_logger, req.Name);
+        ScriptEndpointLog<ValidateScriptEndpointBase>.DraftCheckStarted(_logger, req.Name);
         var problems = ScriptChecker.Problems(req);
-        ScriptEndpointLog.DraftCheckFinished(_logger, req.Name, problems.Count);
+        ScriptEndpointLog<ValidateScriptEndpointBase>.DraftCheckFinished(_logger, req.Name, problems.Count);
         await Send.OkAsync(new ScriptValidationPayload { IsValid = problems.Count == 0, Problems = [.. problems] }, ct).ConfigureAwait(false);
     }
 }

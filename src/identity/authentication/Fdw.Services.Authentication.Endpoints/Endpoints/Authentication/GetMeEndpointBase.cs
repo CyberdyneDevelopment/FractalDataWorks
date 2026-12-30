@@ -24,12 +24,12 @@ namespace Fdw.Services.Authentication.Endpoints;
 public abstract class GetMeEndpointBase<TResponse> : EndpointWithoutRequest<TResponse>
     where TResponse : GetMePayload, new()
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<GetMeEndpointBase<TResponse>> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetMeEndpointBase{TResponse}"/> class.
     /// </summary>
-    protected GetMeEndpointBase(ILogger logger)
+    protected GetMeEndpointBase(ILogger<GetMeEndpointBase<TResponse>> logger)
     {
         _logger = logger;
     }
@@ -108,29 +108,31 @@ public abstract class GetMeEndpointBase<TResponse> : EndpointWithoutRequest<TRes
         var username = User.Identity?.Name;
         if (string.IsNullOrEmpty(username))
         {
-            AuthenticationEndpointLog.UserIdentityNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.GetMeNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            AuthenticationEndpointLog<GetMeEndpointBase<TResponse>>.UserIdentityNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<GetMeEndpointBase<TResponse>>.GetMeNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthenticationEndpointLog.GettingUserInfo(_logger);
+        AuthenticationEndpointLog<GetMeEndpointBase<TResponse>>.GettingUserInfo(_logger);
 
         try
         {
             var result = await GetUserInfo(username, ct).ConfigureAwait(false);
-            if (!result.IsSuccess)
+            // The lookup's own failure is the answer (FDW-6466): a user it did not find is a not found by its own code, and any other
+            // failure (a refused read, an unreachable store) says what it was.
+            if (!result.HasSucceeded(out var resultValue))
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.GetMeNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            AuthenticationEndpointLog.UserInfoRetrieved(_logger, username);
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            AuthenticationEndpointLog<GetMeEndpointBase<TResponse>>.UserInfoRetrieved(_logger, username);
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            AuthenticationEndpointLog.AuthenticationException(_logger, ex, "get-user-info");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.GetMeFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            AuthenticationEndpointLog<GetMeEndpointBase<TResponse>>.AuthenticationException(_logger, ex, "get-user-info");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<GetMeEndpointBase<TResponse>>.GetMeFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -141,5 +143,7 @@ public abstract class GetMeEndpointBase<TResponse> : EndpointWithoutRequest<TRes
     /// <param name="username">The authenticated username from the claims principal.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the user information response.</returns>
-    protected abstract Task<IGenericResult<TResponse>> GetUserInfo(string username, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TResponse>> GetUserInfo(string username, CancellationToken ct);
 }

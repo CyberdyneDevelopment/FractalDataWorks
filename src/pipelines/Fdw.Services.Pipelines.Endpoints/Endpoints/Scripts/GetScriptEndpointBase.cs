@@ -28,6 +28,8 @@ public abstract class GetScriptEndpointBase : CrudGetEndpointBase<ScriptNameRequ
     protected override string GetResourceIdentifier(ScriptNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ScriptPayload?>> FindByIdentifier(ScriptNameRequest request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ScriptPayload?>> FindByIdentifier(ScriptNameRequest request, CancellationToken ct) =>
         ScriptRead.Find(_provider, request.Name, Logger, ct);
 }

@@ -39,14 +39,16 @@ public sealed class UserPermissions : IUserPermissions
         ILogger<UserPermissions>? logger,
         IOrgAccessProvider orgAccessProvider)
     {
-        _grants = grants ?? throw new ArgumentNullException(nameof(grants));
-        _authContextAccessor = authContextAccessor ?? throw new ArgumentNullException(nameof(authContextAccessor));
+        _grants = grants;
+        _authContextAccessor = authContextAccessor;
         _logger = logger ?? NullLogger<UserPermissions>.Instance;
-        _orgAccessProvider = orgAccessProvider ?? throw new ArgumentNullException(nameof(orgAccessProvider));
+        _orgAccessProvider = orgAccessProvider;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<EffectiveAuthorization>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<EffectiveAuthorization>> Get(
         string userId,
         Guid? tenantId,
         Guid? orgId,
@@ -60,13 +62,17 @@ public sealed class UserPermissions : IUserPermissions
         // what it should do.
         _ = Guid.TryParse(userId, out var subjectId);
         var grantsResult = await _grants.Get(subjectId, cancellationToken).ConfigureAwait(false);
-        if (!grantsResult.IsSuccess || grantsResult.Value is null)
-            return GenericResult<EffectiveAuthorization>.Failure(
-                AuthorizationLog.UserRoleAssignmentLoadFailed(_logger, userId));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (grantsResult.IsCancelled)
+            return grantsResult.PassUp<EffectiveAuthorization>();
 
-        var grants = grantsResult.Value;
+        if (!grantsResult.HasSucceeded(out var grantsResultValue) || grantsResultValue is null)
+            return UpstreamFailure.Of(grantsResult.WithoutValue(), AuthorizationLog<UserPermissions>.UserRoleAssignmentLoadFailed(_logger, userId))
+                .PassUp<EffectiveAuthorization>();
+
+        var grants = grantsResultValue;
         var assignedRoles = grants.Select(g => g.RoleId).Distinct().Count();
-        AuthorizationLog.UserRoleAssignmentsLoaded(_logger, assignedRoles, userId);
+        AuthorizationLog<UserPermissions>.UserRoleAssignmentsLoaded(_logger, assignedRoles, userId);
 
         var permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var roleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -77,7 +83,7 @@ public sealed class UserPermissions : IUserPermissions
 
         if (assignedRoles == 0)
         {
-            AuthorizationLog.UserHasNoRoleAssignments(_logger, userId);
+            AuthorizationLog<UserPermissions>.UserHasNoRoleAssignments(_logger, userId);
         }
         else
         {
@@ -106,12 +112,12 @@ public sealed class UserPermissions : IUserPermissions
         var orgResult = await ApplyOrgTier(
             userId, tenantId, orgId, permissions, cancellationToken).ConfigureAwait(false);
 
-        if (orgResult.IsFailure)
-            return orgResult.ToNewResult<EffectiveAuthorization>();
+        if (!orgResult.HasSucceeded(out var org))
+            return orgResult.PassUp<EffectiveAuthorization>();
 
-        AuthorizationLog.ThreeTierPermissionsResolved(_logger, globalCount, tenantCount, orgResult.Value, permissions.Count, userId);
+        AuthorizationLog<UserPermissions>.ThreeTierPermissionsResolved(_logger, globalCount, tenantCount, org, permissions.Count, userId);
 
-        return GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(permissions, roleNames, validUntil));
+        return Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(permissions, roleNames, validUntil));
     }
 
     private static (int GlobalCount, int TenantCount) ApplyRoleTiers(
@@ -149,7 +155,9 @@ public sealed class UserPermissions : IUserPermissions
         return (globalPermCount, tenantPermCount);
     }
 
-    private async Task<IGenericResult<int>> ApplyOrgTier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> ApplyOrgTier(
         string userId,
         Guid? currentTenantId,
         Guid? orgId,
@@ -158,31 +166,31 @@ public sealed class UserPermissions : IUserPermissions
     {
         if (!orgId.HasValue || !currentTenantId.HasValue)
         {
-            AuthorizationLog.OrgTierSkippedNoOrgContext(_logger, userId);
-            return GenericResult<int>.Success(0);
+            AuthorizationLog<UserPermissions>.OrgTierSkippedNoOrgContext(_logger, userId);
+            return Result<int>.Succeeded(0);
         }
 
         if (!Guid.TryParse(userId, out var userIdGuid))
         {
-            AuthorizationLog.OrgTierSkippedNonGuidUserId(_logger, userId);
-            return GenericResult<int>.Success(0);
+            AuthorizationLog<UserPermissions>.OrgTierSkippedNonGuidUserId(_logger, userId);
+            return Result<int>.Succeeded(0);
         }
 
         var orgGrantsResult = await _orgAccessProvider.Get(
             userIdGuid, currentTenantId.Value, orgId.Value, cancellationToken)
             .ConfigureAwait(false);
 
-        if (orgGrantsResult.IsFailure)
-            return orgGrantsResult.ToNewResult<int>();
-        if (orgGrantsResult.Value is null)
-            return GenericResult<int>.Failure(AuthorizationLog.OrgAccessQueryFailed(_logger, userIdGuid, orgId.Value));
+        if (!orgGrantsResult.HasSucceeded(out var orgGrants))
+            return orgGrantsResult.PassUp<int>();
+        if (orgGrants is null)
+            return Failure.From(AuthorizationLog<UserPermissions>.OrgAccessQueryFailed(_logger, userIdGuid, orgId.Value));
 
         var orgPermCount = 0;
-        foreach (var grant in orgGrantsResult.Value)
+        foreach (var grant in orgGrants)
         {
             orgPermCount += ApplyOrgGrant(grant, permissions);
         }
-        return GenericResult<int>.Success(orgPermCount);
+        return Result<int>.Succeeded(orgPermCount);
     }
 
     /// <summary>Adds the permission an org-tier grant confers.</summary>

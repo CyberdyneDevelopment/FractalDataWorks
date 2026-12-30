@@ -10,7 +10,7 @@ The IDataGateway pattern routes data commands to appropriate connections without
 2. **No Service Wrappers** - Do NOT create domain services that wrap IDataGateway
 3. **Command-Based** - Use concrete data commands (`QueryCommand<T>`, `InsertCommand<T>`, etc.)
 4. **DataStore/Path/Container Routing** - Commands specify DataStoreName, PathName, and ContainerName
-5. **Railway-Oriented** - All operations return `IGenericResult<T>` for consistent error handling
+5. **Railway-Oriented** - All operations return `Result<T>` for consistent error handling
 
 ## DataStore/Path/Container Hierarchy
 
@@ -54,7 +54,7 @@ public interface IDataGateway
     /// <param name="command">The data command containing DataStoreName, PathName, and ContainerName.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default);
 }
 ```
 
@@ -213,7 +213,7 @@ When using IDataGateway in endpoints:
 1. Inject `IDataGateway` via constructor
 2. Create a data command using fluent builders with `DataStore`, `Path`, and `Container`
 3. Execute via `_dataGateway.Execute<T>(command, ct)`
-4. Handle `IGenericResult<T>` (check `IsFailure`, access `Value`)
+4. Handle `Result<T>` (check `IsFailure`, access `Value`)
 
 ## Example: Query with Filter
 
@@ -366,9 +366,9 @@ var query = new QueryCommandBuilder<CustomerDto>("dbo.Customers")
 // WRONG - Don't create service wrappers for IDataGateway
 public interface ICustomerService
 {
-    Task<IGenericResult<Customer>> GetCustomerAsync(int id);
-    Task<IGenericResult<IEnumerable<Customer>>> ListCustomersAsync();
-    Task<IGenericResult<Customer>> CreateCustomerAsync(Customer customer);
+    Task<Result<Customer>> GetCustomerAsync(int id);
+    Task<Result<IEnumerable<Customer>>> ListCustomersAsync();
+    Task<Result<Customer>> CreateCustomerAsync(Customer customer);
 }
 
 public class CustomerService : ICustomerService
@@ -398,7 +398,7 @@ Inject `IDataGateway` directly in endpoints and create data commands in-place. T
 
 ## Result Handling Pattern
 
-All data commands return `IGenericResult<T>`. Always check for failure before accessing the value.
+All data commands return `Result<T>`. Always check for failure before accessing the value.
 
 ### Database Failures → 500 Internal Server Error
 
@@ -407,10 +407,10 @@ When `result.IsSuccess` is `false`, this indicates a **database or infrastructur
 ```csharp
 var result = await _dataGateway.Execute<IEnumerable<Team>>(command, ct);
 
-if (!result.IsSuccess)
+if (!result.HasSucceeded(out var teams))
 {
     // The failed result carries a structured message — use it directly, never a `?? "fallback"`.
-    NflLog.TeamsFetchFailed(_logger, result.CurrentMessage);  // Log AND return
+    NflLog<ListTeamsEndpoint>.TeamsFetchFailed(_logger, result.CurrentMessage);  // Log AND return
     HttpContext.Response.StatusCode = 500;
     await HttpContext.Response.WriteAsJsonAsync(
         new ApiErrorResponse { Error = "Failed to fetch teams", Details = result.CurrentMessage }, ct);
@@ -423,7 +423,7 @@ if (!result.IsSuccess)
 When query succeeds but returns no data, return 200 OK with empty collection (for list endpoints):
 
 ```csharp
-var players = new List<PlayerStat>(result.Value ?? []);
+var players = rows.ToList();   // rows: from result.HasSucceeded(out var rows)
 await Send.OkAsync(players, ct);  // Returns [] if no data
 ```
 
@@ -432,10 +432,10 @@ await Send.OkAsync(players, ct);  // Returns [] if no data
 When querying for a specific item that doesn't exist:
 
 ```csharp
-var team = result.Value?.FirstOrDefault();
+var team = rows.FirstOrDefault();
 if (team == null)
 {
-    NflLog.TeamNotFound(_logger, req.TeamId);
+    NflLog<GetTeamEndpoint>.TeamNotFound(_logger, req.TeamId);
     await Send.NotFoundAsync(ct);
     return;
 }
@@ -459,8 +459,8 @@ public sealed class ApiErrorResponse
 | Condition | HTTP Status | Response |
 |-----------|-------------|----------|
 | `!result.IsSuccess` (DB error) | 500 | `ApiErrorResponse` with error details |
-| `result.Value` is empty list | 200 | Empty array `[]` |
-| `result.Value?.FirstOrDefault()` is null | 404 | Empty response |
+| the rows are an empty list | 200 | Empty array `[]` |
+| `rows.FirstOrDefault()` is null | 404 | Empty response |
 | Success with data | 200 | The data |
 
 ## DataStore/Path/Container Resolution
@@ -523,16 +523,16 @@ var result = await _customerService.GetActiveCustomersAsync();
 ### 3. Always Handle Result Failures
 
 ```csharp
-// CORRECT - check IsFailure before accessing Value
+// CORRECT - read the value and the check in one step
 var result = await _dataGateway.Execute<IEnumerable<Customer>>(command, ct);
-if (result.IsFailure)
+if (!result.HasSucceeded(out var customers))
 {
-    // Handle error
+    // Handle the failure, the cancel or the none
     return;
 }
 
-// WRONG - assuming success
-var customers = result.Value; // Could throw if result failed
+// WRONG - the check is thrown away: customers is null when it did not succeed
+_ = result.HasSucceeded(out var customers);
 ```
 
 ### 4. Use Strongly-Typed Commands
@@ -540,11 +540,11 @@ var customers = result.Value; // Could throw if result failed
 ```csharp
 // CORRECT - type-safe, IntelliSense support
 var result = await _dataGateway.Execute<IEnumerable<Customer>>(command, ct);
-var customers = result.Value; // IEnumerable<Customer>, no casting
+result.HasSucceeded(out var customers); // IEnumerable<Customer>, no casting
 
 // WRONG - dynamic/weakly typed
 var result = await _dataGateway.ExecuteDynamic(command, ct);
-var customers = (List<Customer>)result.Value; // Requires casting, runtime errors
+var customers = (List<Customer>)value; // Requires casting, runtime errors
 ```
 
 ### 5. Specify DataStore/Path/Container Explicitly
@@ -582,7 +582,7 @@ public async Task ExecuteQueryCommandReturnsExpectedResult()
                 cmd.PathName == "dbo" &&
                 cmd.ContainerName == "Customers"),
             It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<IEnumerable<CustomerDto>>.Success([expectedCustomer]));
+        .ReturnsAsync(Result<IEnumerable<CustomerDto>>.Succeeded([expectedCustomer]));
 
     // Act - use fluent builder
     var command = Query.From<CustomerDto>("OrdersDb", "dbo", "Customers")
@@ -591,9 +591,8 @@ public async Task ExecuteQueryCommandReturnsExpectedResult()
     var result = await mockGateway.Object.Execute<IEnumerable<CustomerDto>>(command, CancellationToken.None);
 
     // Assert
-    result.IsSuccess.ShouldBeTrue();
-    result.Value.ShouldNotBeNull();
-    result.Value.First().CustomerName.ShouldBe("Test");
+    result.HasSucceeded(out var customers).ShouldBeTrue();
+    customers.First().CustomerName.ShouldBe("Test");
 }
 ```
 
@@ -619,7 +618,7 @@ The DataGateway pattern in FractalDataWorks provides:
 1. **Direct data access** - No unnecessary abstraction layers
 2. **Command-based operations** - Explicit, type-safe data commands
 3. **DataStore routing** - Automatic routing by DataStoreName/PathName/ContainerName
-4. **Railway-Oriented** - Consistent error handling with IGenericResult
+4. **Railway-Oriented** - Consistent error handling with Result
 5. **Testability** - Mock IDataGateway, verify commands sent
 
 Follow the Reference Solution examples for correct implementation patterns.

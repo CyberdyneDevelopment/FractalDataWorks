@@ -41,28 +41,36 @@ public sealed class ProjectExecutionStatusReader : IProjectExecutionStatusReader
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ProjectExecutionStatusNode>> GetStatusTree(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ProjectExecutionStatusNode>> GetStatusTree(
         Guid projectExecutionItemId,
         CancellationToken cancellationToken = default)
     {
         var itemResult = await _tracker.GetItem(projectExecutionItemId, cancellationToken).ConfigureAwait(false);
-        if (!itemResult.IsSuccess || itemResult.Value is null)
+        if (itemResult.IsCancelled)
+        {
+            return itemResult.PassUp<ProjectExecutionStatusNode>();
+        }
+
+        if (!itemResult.HasSucceeded(out var item) || item is null)
         {
             if (itemResult.Messages.Count > 0)
             {
-                return itemResult.ToNewResult<ProjectExecutionStatusNode>();
+                return itemResult.PassUp<ProjectExecutionStatusNode>();
             }
 
-            var notFoundMessage = ProjectOrchestratorLog.ProjectExecutionItemNotFound(
+            var notFoundMessage = ProjectOrchestratorLog<ProjectExecutionStatusReader>.ProjectExecutionItemNotFound(
                 _logger, projectExecutionItemId);
-            return GenericResult<ProjectExecutionStatusNode>.Failure(notFoundMessage);
+            return Failure.From(notFoundMessage);
         }
 
-        var rootNode = await BuildNode(itemResult.Value, depth: 0, cancellationToken).ConfigureAwait(false);
-        return GenericResult<ProjectExecutionStatusNode>.Success(rootNode);
+        return await BuildNode(item, depth: 0, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<ProjectExecutionStatusNode> BuildNode(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ProjectExecutionStatusNode>> BuildNode(
         IExecutionItem item,
         int depth,
         CancellationToken cancellationToken)
@@ -75,15 +83,20 @@ public sealed class ProjectExecutionStatusReader : IProjectExecutionStatusReader
         };
 
         var childrenResult = await _tracker.GetChildren(item.Id, cancellationToken).ConfigureAwait(false);
-        if (!childrenResult.IsSuccess || childrenResult.Value is null)
+        if (!childrenResult.HasSucceeded(out var children))
         {
-            return node;
+            return childrenResult.PassUp<ProjectExecutionStatusNode>();
         }
 
-        foreach (var child in childrenResult.Value)
+        foreach (var child in children ?? [])
         {
             var childNode = await BuildNode(child, depth + 1, cancellationToken).ConfigureAwait(false);
-            node.Children.Add(childNode);
+            if (!childNode.HasSucceeded(out var built) || built is null)
+            {
+                return childNode;
+            }
+
+            node.Children.Add(built);
         }
 
         if (node.Children.Count > 0)
@@ -91,7 +104,7 @@ public sealed class ProjectExecutionStatusReader : IProjectExecutionStatusReader
             node.RollupState = ComputeRollupState(node.Children);
         }
 
-        return node;
+        return Result<ProjectExecutionStatusNode>.Succeeded(node);
     }
 
     /// <summary>

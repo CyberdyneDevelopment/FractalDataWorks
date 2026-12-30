@@ -26,11 +26,11 @@ public sealed class NotifyTemplateTests
             "Alert",
             "{{PipelineName}} run {{ExecutionId}}: {{RowsExtracted}} read, {{RowsRejected}} rejected, {{RowsLoaded}} loaded",
             Facts(),
-            NullLogger.Instance);
+            NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe("NightlyCopy run 11111111-2222-3333-4444-555555555555: 120 read, 7 rejected, 113 loaded");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe("NightlyCopy run 11111111-2222-3333-4444-555555555555: 120 read, 7 rejected, 113 loaded");
     }
 
     [Fact]
@@ -39,10 +39,10 @@ public sealed class NotifyTemplateTests
     public void ExpandReadsVariablesWithoutRegardToCaseOrInnerSpaces()
     {
         // Act
-        var result = NotifyTemplate.Expand("Alert", "{{ pipelinename }} / {{ROWSLOADED}}", Facts(), NullLogger.Instance);
+        var result = NotifyTemplate.Expand("Alert", "{{ pipelinename }} / {{ROWSLOADED}}", Facts(), NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
 
         // Assert
-        result.Value.ShouldBe("NightlyCopy / 113");
+        result.ShouldHaveSucceeded().ShouldBe("NightlyCopy / 113");
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class NotifyTemplateTests
     public void ExpandRefusesAVariableNoRunHasAndNamesIt()
     {
         // Act
-        var result = NotifyTemplate.Expand("Alert", "{{PipelineName}} lost {{RowsLost}} and {{Mood}}", Facts(), NullLogger.Instance);
+        var result = NotifyTemplate.Expand("Alert", "{{PipelineName}} lost {{RowsLost}} and {{Mood}}", Facts(), NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -78,9 +78,9 @@ public sealed class NotifyTemplateTests
     public void ATextWithNoVariablesIsSentAsWritten()
     {
         // Act
-        var result = NotifyTemplate.Expand("Alert", "the run is over", Facts(), NullLogger.Instance);
+        var result = NotifyTemplate.Expand("Alert", "the run is over", Facts(), NullLogger<Etl.Graphs.Building.FlowBuildContext>.Instance);
 
         // Assert
-        result.Value.ShouldBe("the run is over");
+        result.ShouldHaveSucceeded().ShouldBe("the run is over");
     }
 }

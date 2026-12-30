@@ -11,7 +11,6 @@ namespace Fdw.Services.Resiliency.Tests;
 /// <summary>
 /// Unit tests for ResiliencyPipelineFactory.
 /// </summary>
-[Collection(nameof(ResiliencyTestCollection))]
 public sealed class ResiliencyPipelineFactoryTests
 {
     private readonly Mock<ILogger<ResiliencyPipelineFactory>> _loggerMock;
@@ -26,15 +25,6 @@ public sealed class ResiliencyPipelineFactoryTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
-    public void ConstructorThrowsWhenLoggerIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new ResiliencyPipelineFactory(null!));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
     public void GetOrCreatePipelineByPolicyReturnsPipeline()
     {
         // Arrange
@@ -44,8 +34,8 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreate(policy, "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -57,8 +47,8 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreate("Database", "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -70,7 +60,7 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreate((IResiliencyPolicy)null!, "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -83,7 +73,7 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreate((string)null!, "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -95,7 +85,7 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreate(string.Empty, "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -107,7 +97,7 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreate("NonExistent", "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -123,9 +113,9 @@ public sealed class ResiliencyPipelineFactoryTests
         var result2 = _factory.GetOrCreate(policy, "TestOperation");
 
         // Assert
-        result1.IsSuccess.ShouldBeTrue();
-        result2.IsSuccess.ShouldBeTrue();
-        ReferenceEquals(result1.Value, result2.Value).ShouldBeTrue();
+        result1.HasSucceeded(out var result1Value).ShouldBeTrue();
+        result2.HasSucceeded(out var result2Value).ShouldBeTrue();
+        ReferenceEquals(result1Value, result2Value).ShouldBeTrue();
     }
 
     [Fact]
@@ -140,8 +130,8 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreatePipeline<string>(policy, "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -153,8 +143,8 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreatePipeline<int>("HttpClient", "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -166,7 +156,7 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreatePipeline<string>((IResiliencyPolicy)null!, "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -178,7 +168,7 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreatePipeline<string>("NonExistent", "TestOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -195,8 +185,8 @@ public sealed class ResiliencyPipelineFactoryTests
         var result2 = _factory.GetOrCreate(policy, "TestOperation");
 
         // Assert - after clearing cache, we should get a new instance
-        result1.IsSuccess.ShouldBeTrue();
-        result2.IsSuccess.ShouldBeTrue();
+        result1.HasSucceeded(out _).ShouldBeTrue();
+        result2.HasSucceeded(out _).ShouldBeTrue();
         // Note: After cache clear, a new pipeline is created
         // The pipelines are equal in configuration but different instances
     }
@@ -213,7 +203,7 @@ public sealed class ResiliencyPipelineFactoryTests
         var result = _factory.GetOrCreate(policy, "CustomOperation");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -230,9 +220,9 @@ public sealed class ResiliencyPipelineFactoryTests
         var httpResult = _factory.GetOrCreate(httpPolicy, "TestOperation");
 
         // Assert
-        databaseResult.IsSuccess.ShouldBeTrue();
-        httpResult.IsSuccess.ShouldBeTrue();
-        ReferenceEquals(databaseResult.Value, httpResult.Value).ShouldBeFalse();
+        databaseResult.HasSucceeded(out var database).ShouldBeTrue();
+        httpResult.HasSucceeded(out var http).ShouldBeTrue();
+        ReferenceEquals(database, http).ShouldBeFalse();
     }
 
     [Fact]
@@ -248,8 +238,8 @@ public sealed class ResiliencyPipelineFactoryTests
         var intResult = _factory.GetOrCreatePipeline<int>(policy, "TestOperation");
 
         // Assert
-        stringResult.IsSuccess.ShouldBeTrue();
-        intResult.IsSuccess.ShouldBeTrue();
+        stringResult.HasSucceeded(out _).ShouldBeTrue();
+        intResult.HasSucceeded(out _).ShouldBeTrue();
         // Different generic types should have different cache keys
     }
 }

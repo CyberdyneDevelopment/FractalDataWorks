@@ -21,7 +21,7 @@ public sealed class ListLinksToCommand : DocumentRecordCommandBase<System.Collec
     /// <summary>Initializes a new instance of the <see cref="ListLinksToCommand"/> class.</summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="targetKind">The target kind.</param>
-    /// <param name="targetId">The target's public id.</param>
+    /// <param name="targetId">The target's id.</param>
     public ListLinksToCommand(Guid organizationId, string targetKind, Guid targetId)
         : base("ListLinksTo")
     {
@@ -36,10 +36,10 @@ public sealed class ListLinksToCommand : DocumentRecordCommandBase<System.Collec
     /// <summary>Gets the target kind.</summary>
     public string TargetKind { get; }
 
-    /// <summary>Gets the target's public id.</summary>
+    /// <summary>Gets the target's id.</summary>
     public Guid TargetId { get; }
 
     /// <inheritdoc />
     public override string? FirstProblem() =>
-        First(OrganizationProblem(OrganizationId), string.IsNullOrWhiteSpace(TargetKind) ? "the target kind is not named" : null, IdProblem(TargetId, "LinkTarget"));
+        First(OrganizationProblem(OrganizationId), TargetProblem(TargetKind, TargetId));
 }

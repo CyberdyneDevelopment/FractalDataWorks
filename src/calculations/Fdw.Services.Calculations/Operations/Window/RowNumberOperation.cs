@@ -38,11 +38,12 @@ public sealed class RowNumberOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(91006)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<RowNumberOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
@@ -53,7 +54,7 @@ public sealed class RowNumberOperation : CalculationOperationBase
                 ? of.ToList()
                 : [];
 
-            CalculationOperationLog.WindowOperationStarted(_logger, Name, partitionFields.Count, orderFields.Count);
+            CalculationOperationLog<RowNumberOperation>.WindowOperationStarted(_logger, Name, partitionFields.Count, orderFields.Count);
 
             // Row number assignment is a placeholder — the actual windowing happens
             // when the step executor applies this operation across a data set.
@@ -65,13 +66,12 @@ public sealed class RowNumberOperation : CalculationOperationBase
                 ["OrderBy"] = orderFields
             };
 
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success((object)result));
+            CalculationOperationLog<RowNumberOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded((object)result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<RowNumberOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

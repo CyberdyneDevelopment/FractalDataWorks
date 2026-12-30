@@ -26,7 +26,7 @@ public abstract class SetDataSetFieldStandInEndpointBase : Endpoint<SetDataSetFi
     private readonly IConfigurationGatewayProvider _configurationGateways;
     private readonly ILogger<SetDataSetFieldStandInEndpointBase> _logger;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="SetDataSetFieldStandInEndpointBase"/> class.</summary>
     protected SetDataSetFieldStandInEndpointBase(
         DataSetConfigurationProvider dataSets,
         IConfigurationGatewayProvider configurationGateways,
@@ -57,48 +57,46 @@ public abstract class SetDataSetFieldStandInEndpointBase : Endpoint<SetDataSetFi
     /// <inheritdoc />
     public override async Task HandleAsync(SetDataSetFieldStandInRequest req, CancellationToken ct)
     {
-        StandInEndpointLog.SettingStandIn(_logger, req.Name, req.Field, req.Strategy);
+        StandInEndpointLog<SetDataSetFieldStandInEndpointBase>.SettingStandIn(_logger, req.Name, req.Field, req.Strategy);
 
         if (ReferenceEquals(StandInStrategies.ByName(req.Strategy), StandInStrategies.NotFound))
         {
-            await SendError(GenericResult.Failure(
-                DataSetsResultCodes.ByName("StandInStrategyInvalid"), _logger,
-                ResultDetails.Create("name", $"{req.Name}.{req.Field}", "strategy", req.Strategy)), ct).ConfigureAwait(false);
+            await SendError(Failure.From(DataSetsResultCodes.ByName("StandInStrategyInvalid"), _logger, ResultDetails.Create("name", $"{req.Name}.{req.Field}", "strategy", req.Strategy)), ct).ConfigureAwait(false);
             return;
         }
 
-        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req);
-        if (validated.IsFailure) { await SendError(validated, ct).ConfigureAwait(false); return; }
+        var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req, _logger);
+        if (!validated.IsSuccess) { await SendError(validated, ct).ConfigureAwait(false); return; }
 
-        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, ct).ConfigureAwait(false);
-        if (resolved.IsFailure) { await SendError(resolved, ct).ConfigureAwait(false); return; }
-        if (resolved.Value is not { } found)
+        var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
+        if (!resolved.HasSucceeded(out var resolvedValue)) { await SendError(resolved.PassUp(), ct).ConfigureAwait(false); return; }
+        if (resolvedValue is not { } found)
         {
-            StandInEndpointLog.FieldNotFound(_logger, req.Name, req.Field);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(StandInEndpointLog.SetDataSetFieldStandInNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            StandInEndpointLog<SetDataSetFieldStandInEndpointBase>.FieldNotFound(_logger, req.Name, req.Field);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(StandInEndpointLog<SetDataSetFieldStandInEndpointBase>.SetDataSetFieldStandInNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
-        if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
+        if (!gateway.HasSucceeded(out var gatewayValue)) { await SendError(gateway.PassUp(), ct).ConfigureAwait(false); return; }
 
         var written = await DataSetFieldStandInWriter.Write(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, found.Field.Id, found.Field.Name, req, ct)
+            gatewayValue!, _dataSets.DataStoreName, _dataSets.PathName, found.Field.Id, found.Field.Name, req, _logger, ct)
             .ConfigureAwait(false);
-        if (written.IsFailure)
+        if (!written.HasSucceeded(out var writtenValue))
         {
-            StandInEndpointLog.StandInWriteFailed(_logger, req.Name, req.Field);
-            await SendError(written, ct).ConfigureAwait(false);
+            StandInEndpointLog<SetDataSetFieldStandInEndpointBase>.StandInWriteFailed(_logger, req.Name, req.Field);
+            await SendError(written.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        StandInEndpointLog.StandInSet(_logger, req.Name, req.Field, req.Strategy);
-        await Send.OkAsync(written.Value!, ct).ConfigureAwait(false);
+        StandInEndpointLog<SetDataSetFieldStandInEndpointBase>.StandInSet(_logger, req.Name, req.Field, req.Strategy);
+        await Send.OkAsync(writtenValue!, ct).ConfigureAwait(false);
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

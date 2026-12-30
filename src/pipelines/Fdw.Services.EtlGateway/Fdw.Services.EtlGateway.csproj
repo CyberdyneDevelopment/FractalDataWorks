@@ -1,16 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>Fdw.Services.EtlGateway</RootNamespace>
     <PackageId>Fdw.Services.EtlGateway</PackageId>
     <Title>Fdw ETL Gateway</Title>
-    <Description>The ETL host's own path to a data store's connection, built for running pipelines rather than serving a console: it resolves the connection and runs the command on it, without the data gateway's per-call caching, limit counting or request authorization. Scripted commands first.</Description>
+    <Description>The ETL host's own path to a data store's connection, built for running pipelines rather than serving a console: it resolves the connection and runs the command on it, without the data gateway's per-call caching, limit counting or request authorization. It runs scripts and maintenance commands.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
     <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
 
   <ItemGroup>

@@ -42,22 +42,21 @@ public partial class ScheduledExecutionHandlerTypes
     /// runs an engine needs a handler, so the engine asks -- a host that merely references the
     /// scheduling packages does not. Resolving the handlers also proves their dependencies are wired.
     /// </remarks>
-    public static IGenericResult RequireSingleHandler(IServiceProvider services, string schedulerName, ILogger logger)
+    [ReturnsResultCodeRange(61001, 61002)]
+    public static Result RequireSingleHandler(IServiceProvider services, string schedulerName, ILogger<ScheduledExecutionHandlerTypes> logger)
     {
-        if (services is null) throw new ArgumentNullException(nameof(services));
-
         using var scope = services.CreateScope();
         var handlers = scope.ServiceProvider.GetServices<IGenericScheduledExecutionHandler>().ToList();
 
         if (handlers.Count == 0)
-            return GenericResult.Failure(SchedulingLog.NoScheduledExecutionHandler(logger, schedulerName));
+            return Failure.From(SchedulingLog<ScheduledExecutionHandlerTypes>.NoScheduledExecutionHandler(logger, schedulerName));
 
         if (handlers.Count > 1)
         {
-            return GenericResult.Failure(SchedulingLog.MultipleScheduledExecutionHandlers(
+            return Failure.From(SchedulingLog<ScheduledExecutionHandlerTypes>.MultipleScheduledExecutionHandlers(
                 logger, schedulerName, handlers.Count, string.Join(", ", handlers.Select(h => h.GetType().Name))));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

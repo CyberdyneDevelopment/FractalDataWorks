@@ -31,41 +31,44 @@ public sealed class CalculationCatalogProvider : ICalculationCatalogProvider
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<CalculationCatalogItem>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<CalculationCatalogItem>>> Get(
         CancellationToken cancellationToken = default)
     {
         try
         {
-            CalculationCatalogLog.CatalogRequested(_logger);
+            CalculationCatalogLog<CalculationCatalogProvider>.CatalogRequested(_logger);
 
             var sources = CalculationSourceTypes.All();
             var items = new List<CalculationCatalogItem>();
             foreach (var source in sources)
             {
                 var listResult = await source.List(_context, cancellationToken).ConfigureAwait(false);
-                if (!listResult.IsSuccess)
+                if (!listResult.HasSucceeded(out var list))
                 {
-                    CalculationCatalogLog.SourceListFailed(_logger, source.Name);
-                    return listResult.ToNewResult<IReadOnlyList<CalculationCatalogItem>>();
+                    CalculationCatalogLog<CalculationCatalogProvider>.SourceListFailed(_logger, source.Name);
+                    return listResult.PassUp<IReadOnlyList<CalculationCatalogItem>>();
                 }
 
-                var sourceItems = listResult.Value ?? [];
-                CalculationCatalogLog.SourceCatalogListed(_logger, source.Name, sourceItems.Count);
+                var sourceItems = list ?? [];
+                CalculationCatalogLog<CalculationCatalogProvider>.SourceCatalogListed(_logger, source.Name, sourceItems.Count);
                 items.AddRange(sourceItems);
             }
 
-            CalculationCatalogLog.CatalogAssembled(_logger, items.Count, sources.Count);
-            return GenericResult<IReadOnlyList<CalculationCatalogItem>>.Success(items);
+            CalculationCatalogLog<CalculationCatalogProvider>.CatalogAssembled(_logger, items.Count, sources.Count);
+            return Result<IReadOnlyList<CalculationCatalogItem>>.Succeeded(items);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<CalculationCatalogItem>>.Failure(
-                CalculationCatalogLog.CatalogAssemblyFailed(_logger, ex));
+            return Failure.From(CalculationCatalogLog<CalculationCatalogProvider>.CatalogAssemblyFailed(_logger, ex));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<CalculationCatalogItem>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<CalculationCatalogItem>> Get(
         Guid id,
         CancellationToken cancellationToken = default)
     {
@@ -74,22 +77,26 @@ public sealed class CalculationCatalogProvider : ICalculationCatalogProvider
             foreach (var source in CalculationSourceTypes.All())
             {
                 var result = await source.Resolve(id, _context, cancellationToken).ConfigureAwait(false);
-                if (result.IsSuccess)
+                if (result.HasSucceeded(out _))
+                    return result;
+
+                // A source that does not hold the id answers a failure, and the next is asked; a cancel passes up whole (FDW-6830).
+                if (!result.IsFailure)
                     return result;
             }
 
-            return GenericResult<CalculationCatalogItem>.Failure(
-                CalculationCatalogLog.CalculationCatalogItemNotFound(_logger, "(any source)", id.ToString()));
+            return Failure.From(CalculationCatalogLog<CalculationCatalogProvider>.CalculationCatalogItemNotFound(_logger, "(any source)", id.ToString()));
         }
         catch (Exception ex)
         {
-            return GenericResult<CalculationCatalogItem>.Failure(
-                CalculationCatalogLog.CatalogAssemblyFailed(_logger, ex));
+            return Failure.From(CalculationCatalogLog<CalculationCatalogProvider>.CatalogAssemblyFailed(_logger, ex));
         }
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<CalculationCatalogItem>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<CalculationCatalogItem>> Get(
         string source,
         string name,
         CancellationToken cancellationToken = default)
@@ -97,9 +104,8 @@ public sealed class CalculationCatalogProvider : ICalculationCatalogProvider
         var sourceType = CalculationSourceTypes.ByName(source);
         if (sourceType == CalculationSourceTypes.NotFound)
         {
-            return Task.FromResult<IGenericResult<CalculationCatalogItem>>(
-                GenericResult<CalculationCatalogItem>.Failure(
-                    CalculationCatalogLog.CalculationCatalogItemNotFound(_logger, source, name)));
+            return Task.FromResult<Result<CalculationCatalogItem>>(
+                Failure.From(CalculationCatalogLog<CalculationCatalogProvider>.CalculationCatalogItemNotFound(_logger, source, name)));
         }
 
         return sourceType.Resolve(name, _context, cancellationToken);

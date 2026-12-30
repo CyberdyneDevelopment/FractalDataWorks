@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Abstractions;
+using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -40,13 +41,25 @@ public abstract class EtlPipelineBase : IEtlPipeline
     public abstract bool IsExecuting { get; }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IEtlPipelineExecutionResult>> Execute(CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(PipelineExecutionOptions options, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IEtlPipelineExecutionResult>> Execute(PipelineExecutionOptions options, CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
-    public abstract IGenericResult Validate();
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Evaluated<IEtlPipelineExecutionResult>> Evaluate(PipelineExecutionOptions options, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Validate();
 
     #region IGenericService Explicit Implementation
 
@@ -57,17 +70,17 @@ public abstract class EtlPipelineBase : IEtlPipeline
     bool IPlatformService.IsAvailable => !IsExecuting;
 
     /// <inheritdoc />
-    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+    [ReturnsResultCodes(90004)]
+    Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
     {
-        return Task.FromResult(GenericResult<T>.Failure(
-            EtlLog.CommandExecutionNotSupported(_logger, Name)));
+        return Task.FromResult<Result<T>>(Failure.From(EtlLog<EtlPipelineBase>.CommandExecutionNotSupported(_logger, Name)));
     }
 
     /// <inheritdoc />
-    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+    [ReturnsResultCodes(90004)]
+    Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
     {
-        return Task.FromResult((IGenericResult)GenericResult.Failure(
-            EtlLog.CommandExecutionNotSupported(_logger, Name)));
+        return Task.FromResult<Result>(Failure.From(EtlLog<EtlPipelineBase>.CommandExecutionNotSupported(_logger, Name)));
     }
 
     #endregion

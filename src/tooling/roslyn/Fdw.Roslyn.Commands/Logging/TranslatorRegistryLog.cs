@@ -14,8 +14,9 @@ namespace Fdw.Roslyn.Commands.Logging;
 /// question that previously required reading source: which translators exist, which command type each
 /// claims, which one won a contested key, and which ones can never log at all.
 /// </remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("REGISTRY")]
-public static partial class TranslatorRegistryLog
+public static partial class TranslatorRegistryLog<T>
 {
     /// <summary>Trace: a translator was registered and given a logger.</summary>
     /// <param name="logger">The logger.</param>
@@ -28,7 +29,7 @@ public static partial class TranslatorRegistryLog
     /// </remarks>
     [MessageLogging(EventId = 12520, Level = LogLevel.Trace,
         Message = "Registered translator {translator} for command type {commandType}")]
-    public static partial IGenericMessage TranslatorRegistered(ILogger logger, string translator, string commandType);
+    public static partial IGenericMessage TranslatorRegistered(ILogger<T> logger, string translator, string commandType);
 
     /// <summary>Warning: a second translator claimed a command type already registered.</summary>
     /// <param name="logger">The logger.</param>
@@ -43,7 +44,7 @@ public static partial class TranslatorRegistryLog
     /// </remarks>
     [MessageLogging(EventId = 12521, Level = LogLevel.Warning,
         Message = "Translator for {commandType} replaced: {previous} -> {replacement}")]
-    public static partial IGenericMessage TranslatorReplaced(ILogger logger, string commandType, string previous, string replacement);
+    public static partial IGenericMessage TranslatorReplaced(ILogger<T> logger, string commandType, string previous, string replacement);
 
     /// <summary>Warning: a registered translator cannot be given a logger.</summary>
     /// <param name="logger">The logger.</param>
@@ -57,5 +58,5 @@ public static partial class TranslatorRegistryLog
     /// </remarks>
     [MessageLogging(EventId = 61040, Level = LogLevel.Warning,
         Message = "Translator {translator} does not derive from RoslynCommandTranslatorBase, so it cannot be given a logger and will run silently")]
-    public static partial IGenericMessage TranslatorCannotReceiveLogger(ILogger logger, string translator);
+    public static partial IGenericMessage TranslatorCannotReceiveLogger(ILogger<T> logger, string translator);
 }

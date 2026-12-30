@@ -8,6 +8,7 @@ using Fdw.Services.Connections.MsSql.Authentication;
 using Fdw.Services.Connections.Results;
 using Shouldly;
 using Xunit;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Connections.Tests;
 
@@ -31,19 +32,19 @@ public sealed class ConnectionCredentialSecretNameTests
     {
         foreach (var field in DeclaredFields())
         {
-            var minted = ConnectionCredentialSecretName.Mint("Warehouse", field);
+            var minted = ConnectionCredentialSecretName.Mint("Warehouse", field, NullLogger.Instance);
 
-            minted.IsSuccess.ShouldBeTrue(field);
-            Accepted.IsMatch(minted.Value!).ShouldBeTrue($"{field}: {minted.Value}");
-            ConnectionCredentialSecretName.IsStorable(minted.Value!).ShouldBeTrue(field);
+            minted.HasSucceeded(out var mintedValue).ShouldBeTrue(field);
+            Accepted.IsMatch(mintedValue!).ShouldBeTrue($"{field}: {mintedValue}");
+            ConnectionCredentialSecretName.IsStorable(mintedValue!).ShouldBeTrue(field);
         }
     }
 
     [Fact]
     public void ANameIsTheConnectionPrefixAFreshIdAndTheField()
     {
-        var first = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName").Value!;
-        var second = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName").Value!;
+        var first = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName", NullLogger.Instance).ShouldHaveSucceeded()!;
+        var second = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName", NullLogger.Instance).ShouldHaveSucceeded()!;
 
         first.ShouldStartWith("Connection-");
         first.ShouldEndWith("-PasswordSecretName");
@@ -57,7 +58,7 @@ public sealed class ConnectionCredentialSecretNameTests
     [InlineData("PasswordKey/1")]
     public void AFieldWithACharacterASecretNameCannotHoldIsRefusedNamingIt(string field)
     {
-        var minted = ConnectionCredentialSecretName.Mint("Warehouse", field);
+        var minted = ConnectionCredentialSecretName.Mint("Warehouse", field, NullLogger.Instance);
 
         minted.IsFailure.ShouldBeTrue();
         minted.Code!.Name.ShouldBe("CredentialFieldNameRefused");
@@ -70,7 +71,7 @@ public sealed class ConnectionCredentialSecretNameTests
     [Fact]
     public void AFieldThatMakesTheNamePassTheLimitIsRefused()
     {
-        var minted = ConnectionCredentialSecretName.Mint("Warehouse", new string('a', ConnectionCredentialSecretName.MaxLength));
+        var minted = ConnectionCredentialSecretName.Mint("Warehouse", new string('a', ConnectionCredentialSecretName.MaxLength), NullLogger.Instance);
 
         minted.IsFailure.ShouldBeTrue();
         minted.Code!.Name.ShouldBe("CredentialFieldNameRefused");
@@ -80,7 +81,7 @@ public sealed class ConnectionCredentialSecretNameTests
     public void ANameTheStoreMintedIsRecognisedAsMinted()
     {
         foreach (var field in DeclaredFields())
-            ConnectionCredentialSecretName.IsMinted(ConnectionCredentialSecretName.Mint("Warehouse", field).Value!).ShouldBeTrue(field);
+            ConnectionCredentialSecretName.IsMinted(ConnectionCredentialSecretName.Mint("Warehouse", field, NullLogger.Instance).ShouldHaveSucceeded()!).ShouldBeTrue(field);
     }
 
     [Theory]

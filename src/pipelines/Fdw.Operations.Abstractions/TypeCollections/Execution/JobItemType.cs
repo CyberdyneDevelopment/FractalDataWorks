@@ -20,7 +20,10 @@ public sealed class JobItemType : ExecutionItemTypeBase
             hierarchyLevel: 1,
             canHaveChildren: true,
             canHaveParent: true,
-            canContainSelf: true)
+            canContainSelf: true,
+            subjectKind: ExecutionSubjectKinds.Pipeline,
+            handsWorkOn: false,
+            changePermission: "pipelines:execute")
     {
     }
 }

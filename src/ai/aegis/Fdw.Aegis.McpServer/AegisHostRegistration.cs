@@ -3,6 +3,7 @@ using Fdw.Aegis;
 using Fdw.Aegis.Abstractions;
 using Fdw.Aegis.Configuration;
 using Fdw.Aegis.Targets;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Aegis.Logging;
@@ -12,6 +13,8 @@ using Fdw.Services.Connections.Http;
 using Fdw.Services.Data;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Configuration;
+using Fdw.Services.Descriptions;
+using Fdw.Services.Abstractions;
 using Fdw.ServiceTypes;
 using Fdw.Services.SecretManagers;
 using Fdw.Services.Settings;
@@ -36,44 +39,49 @@ public static class AegisHostRegistration
     /// <c>IDomainServiceProvider&lt;ISecretManager, SecretManagerConfiguration&gt;</c> the
     /// <see cref="AegisInjector"/> resolves secret managers through.
     /// </summary>
-    public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null)
     {
         var logger = Logger(loggerFactory);
-        AegisLog.HostPhaseStarting(logger, nameof(Configure));
+        AegisLog<AegisToolService>.HostPhaseStarting(logger, nameof(Configure));
 
         var result = SecretManagerTypes.Configure(builder, loggerFactory);
         if (result.IsFailure)
         {
-            AegisLog.HostPhaseFailed(logger, nameof(Configure), result.CurrentMessage);
+            AegisLog<AegisToolService>.HostPhaseFailed(logger, nameof(Configure), result.CurrentMessage);
             return result;
         }
 
-        AegisLog.HostPhaseCompleted(logger, nameof(Configure));
+        AegisLog<AegisToolService>.HostPhaseCompleted(logger, nameof(Configure));
         return result;
     }
 
     // The connection the AegisCommand domain's rows are read from: the host's declared platform connection.
     private static string AegisConfigurationConnection => PlatformConnection.Name;
 
-    private static ILogger Logger(ILoggerFactory? loggerFactory) =>
-        loggerFactory?.CreateLogger(typeof(AegisHostRegistration))
-        ?? NullLogger.Instance;
+    // A static class owns no logger, so the lines belong to the service this host exists for; their category stays this class.
+    private static ILogger<AegisToolService> Logger(ILoggerFactory? loggerFactory) =>
+        loggerFactory?.CreateLogger(typeof(AegisHostRegistration)).ForOwner<AegisToolService>()
+        ?? NullLogger<AegisToolService>.Instance;
 
     /// <summary>
     /// Phase 1b (before Build): registers <see cref="SecretManagerTypes"/>' required services, one
     /// named <see cref="System.Net.Http.HttpClient"/> per declared HTTP connection, the AegisCommand
     /// domain with its PreApproved and AdHoc providers, and the Aegis injector pipeline itself.
     /// </summary>
-    public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ConfigurationSchema schema, ILoggerFactory? loggerFactory = null)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ConfigurationSchema schema, ILoggerFactory? loggerFactory = null)
     {
 
         var logger = Logger(loggerFactory);
-        AegisLog.HostPhaseStarting(logger, nameof(Register));
+        AegisLog<AegisToolService>.HostPhaseStarting(logger, nameof(Register));
 
         var secretManagersRegistered = SecretManagerTypes.Register(builder, loggerFactory);
-        if (secretManagersRegistered.IsFailure)
+        if (!secretManagersRegistered.HasSucceeded(out _))
         {
-            AegisLog.HostPhaseFailed(logger, nameof(Register), secretManagersRegistered.CurrentMessage);
+            AegisLog<AegisToolService>.HostPhaseFailed(logger, nameof(Register), secretManagersRegistered.CurrentMessage);
             return secretManagersRegistered;
         }
 
@@ -115,8 +123,8 @@ public static class AegisHostRegistration
         builder.Services.AddScoped<IAegisInjectionTarget, HttpHeaderInjectionTarget>();
         builder.Services.AddScoped<AegisInjector>();
 
-        AegisLog.HostPhaseCompleted(logger, nameof(Register));
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        AegisLog<AegisToolService>.HostPhaseCompleted(logger, nameof(Register));
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -136,20 +144,30 @@ public static class AegisHostRegistration
     /// from a declared connection (FDW-1119), not from a source Aegis owns.
     /// </para>
     /// </remarks>
-    public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null)
     {
         var logger = Logger(loggerFactory);
-        AegisLog.HostPhaseStarting(logger, nameof(Initialize));
+        AegisLog<AegisToolService>.HostPhaseStarting(logger, nameof(Initialize));
 
         var secretManagersInitialized = SecretManagerTypes.Initialize(host, loggerFactory);
-        if (secretManagersInitialized.IsFailure)
+        if (!secretManagersInitialized.HasSucceeded(out _))
         {
-            AegisLog.HostPhaseFailed(logger, nameof(Initialize), secretManagersInitialized.CurrentMessage);
+            AegisLog<AegisToolService>.HostPhaseFailed(logger, nameof(Initialize), secretManagersInitialized.CurrentMessage);
             return secretManagersInitialized;
         }
 
-        AegisLog.HostPhaseCompleted(logger, nameof(Initialize));
-        return GenericResult<IHost>.Success(host);
+        // The command domain Register builds, built here so a refused attach stops the host at start, not at the first command (FDW-8314).
+        var attached = DomainAttachments.Check(host, loggerFactory, [typeof(IAegisCommandConfigurationProvider)], nameof(AegisHostRegistration));
+        if (!attached.HasSucceeded(out _))
+        {
+            AegisLog<AegisToolService>.HostPhaseFailed(logger, nameof(Initialize), attached.CurrentMessage);
+            return attached;
+        }
+
+        AegisLog<AegisToolService>.HostPhaseCompleted(logger, nameof(Initialize));
+        return Result<IHost>.Succeeded(host);
     }
 
     /// <summary>
@@ -173,47 +191,60 @@ public static class AegisHostRegistration
     /// Why the Settings service type is registered too (FDW-4459): the connection and data store domains ask the cross-tenant change policy it registers, and a host without it is refused at
     /// initialization with the domain's own coded message. This host has no tenants, so the policy never reads a setting; it is registered so the domains find the one they ask.
     /// </para>
+    /// <para>
+    /// Why the Descriptions service type is registered too (FDW-6208): the connection and secret manager domains write each description with the descriptions writer it registers, and a host without it is
+    /// refused at initialization with the domain's own coded message (CONNECTIONS-60381, SECRETMGR-60391). This host never saves a connection or a secret manager, so the writer is never called; it is
+    /// registered so the domains find the one they ask. It reads nothing from the configuration store until a description is read or written.
+    /// </para>
     /// </remarks>
     /// <param name="builder">The host application builder.</param>
     /// <param name="schemaFileName">The schema file, resolved against the application base directory.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
     /// <returns>The builder, or the failure of the phase that stopped.</returns>
-    public static IGenericResult<IHostApplicationBuilder> RegisterConfigurationSource(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHostApplicationBuilder> RegisterConfigurationSource(
         IHostApplicationBuilder builder,
         string schemaFileName,
         ILoggerFactory? loggerFactory = null)
     {
         var logger = Logger(loggerFactory);
-        AegisLog.HostPhaseStarting(logger, nameof(RegisterConfigurationSource));
+        AegisLog<AegisToolService>.HostPhaseStarting(logger, nameof(RegisterConfigurationSource));
 
         ConfigurationGatewayTypes.SchemaFileName = schemaFileName;
 
         builder.Services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
 
         var connectionsConfigured = ConnectionTypes.Configure(builder, loggerFactory);
-        var connectionsRegistered = connectionsConfigured.IsFailure
+        var connectionsRegistered = !connectionsConfigured.HasSucceeded(out _)
             ? connectionsConfigured
             : ConnectionTypes.Register(builder, loggerFactory);
-        var gatewayConfigured = connectionsRegistered.IsFailure
+        var gatewayConfigured = !connectionsRegistered.HasSucceeded(out _)
             ? connectionsRegistered
             : ConfigurationGatewayTypes.Configure(builder, loggerFactory);
-        var gatewayRegistered = gatewayConfigured.IsFailure
+        var gatewayRegistered = !gatewayConfigured.HasSucceeded(out _)
             ? gatewayConfigured
             : ConfigurationGatewayTypes.Register(builder, loggerFactory);
-        var settingsConfigured = gatewayRegistered.IsFailure
+        var settingsConfigured = !gatewayRegistered.HasSucceeded(out _)
             ? gatewayRegistered
             : SettingsServiceTypes.Configure(builder, loggerFactory);
-        var settingsRegistered = settingsConfigured.IsFailure
+        var settingsRegistered = !settingsConfigured.HasSucceeded(out _)
             ? settingsConfigured
             : SettingsServiceTypes.Register(builder, loggerFactory);
-        if (settingsRegistered.IsFailure)
+        var descriptionsConfigured = !settingsRegistered.HasSucceeded(out _)
+            ? settingsRegistered
+            : DescriptionServiceTypes.Configure(builder, loggerFactory);
+        var descriptionsRegistered = !descriptionsConfigured.HasSucceeded(out _)
+            ? descriptionsConfigured
+            : DescriptionServiceTypes.Register(builder, loggerFactory);
+        if (descriptionsRegistered.IsFailure)
         {
-            AegisLog.HostPhaseFailed(logger, nameof(RegisterConfigurationSource), settingsRegistered.CurrentMessage);
-            return settingsRegistered;
+            AegisLog<AegisToolService>.HostPhaseFailed(logger, nameof(RegisterConfigurationSource), descriptionsRegistered.CurrentMessage);
+            return descriptionsRegistered;
         }
 
-        AegisLog.HostPhaseCompleted(logger, nameof(RegisterConfigurationSource));
-        return settingsRegistered;
+        AegisLog<AegisToolService>.HostPhaseCompleted(logger, nameof(RegisterConfigurationSource));
+        return descriptionsRegistered;
     }
 
     /// <summary>
@@ -223,22 +254,27 @@ public static class AegisHostRegistration
     /// <param name="host">The built host.</param>
     /// <param name="loggerFactory">Optional logger factory.</param>
     /// <returns>The host, or the failure of the phase that stopped.</returns>
-    public static IGenericResult<IHost> InitializeConfigurationSource(IHost host, ILoggerFactory? loggerFactory = null)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHost> InitializeConfigurationSource(IHost host, ILoggerFactory? loggerFactory = null)
     {
         var logger = Logger(loggerFactory);
-        AegisLog.HostPhaseStarting(logger, nameof(InitializeConfigurationSource));
+        AegisLog<AegisToolService>.HostPhaseStarting(logger, nameof(InitializeConfigurationSource));
 
         var connectionsInitialized = ConnectionTypes.Initialize(host, loggerFactory);
-        var gatewayInitialized = connectionsInitialized.IsFailure
+        var gatewayInitialized = !connectionsInitialized.HasSucceeded(out _)
             ? connectionsInitialized
             : ConfigurationGatewayTypes.Initialize(host, loggerFactory);
-        if (gatewayInitialized.IsFailure)
+        var descriptionsInitialized = !gatewayInitialized.HasSucceeded(out _)
+            ? gatewayInitialized
+            : DescriptionServiceTypes.Initialize(host, loggerFactory);
+        if (descriptionsInitialized.IsFailure)
         {
-            AegisLog.HostPhaseFailed(logger, nameof(InitializeConfigurationSource), gatewayInitialized.CurrentMessage);
-            return gatewayInitialized;
+            AegisLog<AegisToolService>.HostPhaseFailed(logger, nameof(InitializeConfigurationSource), descriptionsInitialized.CurrentMessage);
+            return descriptionsInitialized;
         }
 
-        AegisLog.HostPhaseCompleted(logger, nameof(InitializeConfigurationSource));
-        return gatewayInitialized;
+        AegisLog<AegisToolService>.HostPhaseCompleted(logger, nameof(InitializeConfigurationSource));
+        return descriptionsInitialized;
     }
 }

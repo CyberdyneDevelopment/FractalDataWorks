@@ -36,8 +36,6 @@ public static class TypeDeclarationReader
         Document document,
         CancellationToken cancellationToken = default)
     {
-        if (document is null) throw new ArgumentNullException(nameof(document));
-
         var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (root is null) return Array.Empty<TypeDeclarationInfo>();
 
@@ -81,7 +79,7 @@ public static class TypeDeclarationReader
             .SelectMany(list => list.Attributes)
             .Select(attribute => attribute.Name.ToString())
             .Select(name => name.Contains('.', StringComparison.Ordinal)
-                ? name.Substring(name.LastIndexOf('.') + 1)
+                ? name.Substring(name.AsSpan().LastIndexOf('.') + 1)
                 : name)
             .Any(name => Array.Exists(
                 TypeOptionAttributeNames,

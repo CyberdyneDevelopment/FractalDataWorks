@@ -51,8 +51,8 @@ public sealed class RenameTranslatorSymbolChangeTests
 
         var result = await translator.Translate(command, NewSolution(source, filePath), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldNotBeNull();
         mutation.SymbolChanges.Count.ShouldBe(1);
         return mutation.SymbolChanges[0];
     }

@@ -59,8 +59,6 @@ public sealed class BatchedSessionContext
     /// <returns><see langword="true"/> when <see cref="Attach"/> will accept it.</returns>
     public static bool CanCarry(SqlCommand command)
     {
-        ArgumentNullException.ThrowIfNull(command);
-
         return command.CommandType == CommandType.Text;
     }
 
@@ -76,20 +74,16 @@ public sealed class BatchedSessionContext
     /// without a context failure; a failure, with <paramref name="command"/> left as it was, when the
     /// command is not plain text or already uses a reserved parameter name.
     /// </returns>
-    public static IGenericResult<BatchedSessionContext> Attach(
+    [ReturnsResultCodes(20001)]
+    public static Result<BatchedSessionContext> Attach(
         MsSqlSessionContextBase context,
         SessionContextPlan plan,
         SqlCommand command,
-        ILogger logger)
+        ILogger<BatchedSessionContext> logger)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(command);
-        ArgumentNullException.ThrowIfNull(logger);
-
         if (!CanCarry(command))
         {
-            return GenericResult<BatchedSessionContext>.Failure(
-                MsSqlConnectionLogger.SessionContextInputInvalid(
+            return Failure.From(MsSqlConnectionLogger<BatchedSessionContext>.SessionContextInputInvalid(
                     logger, nameof(command.CommandType), $"{command.CommandType} cannot carry the session context in its batch"));
         }
 
@@ -97,8 +91,7 @@ public sealed class BatchedSessionContext
         {
             if (existing.ParameterName.TrimStart('@').StartsWith(ParameterPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                return GenericResult<BatchedSessionContext>.Failure(
-                    MsSqlConnectionLogger.SessionContextInputInvalid(
+                return Failure.From(MsSqlConnectionLogger<BatchedSessionContext>.SessionContextInputInvalid(
                         logger, existing.ParameterName, $"the '{ParameterPrefix}' prefix is reserved for the session context"));
             }
         }
@@ -111,7 +104,7 @@ public sealed class BatchedSessionContext
             command.Parameters.Add(parameter.ToSqlParameter());
         }
 
-        return GenericResult<BatchedSessionContext>.Success(new BatchedSessionContext(context, plan, logger));
+        return Result<BatchedSessionContext>.Succeeded(new BatchedSessionContext(context, plan, logger));
     }
 
     /// <summary>
@@ -129,8 +122,6 @@ public sealed class BatchedSessionContext
     /// <returns><see langword="true"/> when the context could not be set, so the command never ran.</returns>
     public static bool IsContextFailure(SqlException exception)
     {
-        ArgumentNullException.ThrowIfNull(exception);
-
         foreach (SqlError error in exception.Errors)
         {
             if (IsContextProcedure(error.Procedure))

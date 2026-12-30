@@ -124,9 +124,8 @@ public static class SqlServerErrors
     /// <param name="failure">The failed result.</param>
     /// <param name="line">The line of the statement that failed.</param>
     /// <returns>The error.</returns>
-    public static SqlServerMessage PlatformFailure(IGenericResult failure, int line)
+    public static SqlServerMessage PlatformFailure(Result failure, int line)
     {
-        ArgumentNullException.ThrowIfNull(failure);
         return failure.Code is { } code
             ? new SqlServerMessage(50000, 1, 16, $"The request could not be completed ({code.Code}).", line)
             : new SqlServerMessage(50000, 1, 16, "The request could not be completed.", line);

@@ -30,7 +30,9 @@ public class ConnectionApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of connections.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<ConnectionPayload>>> GetConnections(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ConnectionPayload>>> GetConnections(CancellationToken ct = default)
         => GetList<ConnectionPayload>("connections", ct);
 
     /// <summary>
@@ -38,14 +40,18 @@ public class ConnectionApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of connection types.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<ConnectionTypePayload>>> GetConnectionTypes(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ConnectionTypePayload>>> GetConnectionTypes(CancellationToken ct = default)
         => GetList<ConnectionTypePayload>("connections/types", ct);
 
     /// <summary>Gets the connections declared for a particular connection type.</summary>
     /// <param name="connectionType">The connection type to list connections for.</param>
     /// <param name="ct">A token to cancel the request.</param>
     /// <returns>A result containing the connections of that type.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<ConnectionByTypePayload>>> GetConnectionsByType(string connectionType, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ConnectionByTypePayload>>> GetConnectionsByType(string connectionType, CancellationToken ct = default)
         => GetList<ConnectionByTypePayload>($"connections/by-type/{Uri.EscapeDataString(connectionType)}", ct);
 
     /// <summary>
@@ -54,7 +60,9 @@ public class ConnectionApiClient : ApiClientBase
     /// <param name="name">The connection name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the connection details.</returns>
-    public virtual Task<IGenericResult<ConnectionDetailResponse>> GetConnection(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ConnectionDetailResponse>> GetConnection(string name, CancellationToken ct = default)
         => Get<ConnectionDetailResponse>($"connections/{name}", ct);
 
     /// <summary>
@@ -69,7 +77,9 @@ public class ConnectionApiClient : ApiClientBase
     /// silently drops BaseUrl/Protocol/SecurityType). Dispatch on ServiceType so each type POSTs
     /// its own route with the right typed body.
     /// </remarks>
-    public virtual Task<IGenericResult<ConnectionDetailResponse>> CreateConnection(CreateConnectionClientRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ConnectionDetailResponse>> CreateConnection(CreateConnectionClientRequest request, CancellationToken ct = default)
         => Post<CreateConnectionClientRequest, ConnectionDetailResponse>(ResolveCreateRoute(request.ServiceType), request, ct);
 
     /// <summary>
@@ -118,7 +128,9 @@ public class ConnectionApiClient : ApiClientBase
     /// Why: each connection type has its own typed-body update endpoint. Dispatch on ServiceType so
     /// each type PUTs its own route with the correct typed body — the same pattern as CreateConnection.
     /// </remarks>
-    public virtual Task<IGenericResult<ConnectionDetailResponse>> UpdateConnection(string name, UpdateConnectionClientRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ConnectionDetailResponse>> UpdateConnection(string name, UpdateConnectionClientRequest request, CancellationToken ct = default)
         => Patch<UpdateConnectionClientRequest, ConnectionDetailResponse>($"{ResolveUpdateRoute(request.ServiceType)}/{name}", request, ct);
 
     /// <summary>
@@ -161,7 +173,9 @@ public class ConnectionApiClient : ApiClientBase
     /// <param name="name">The connection name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating whether the deletion succeeded.</returns>
-    public virtual Task<IGenericResult> DeleteConnection(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> DeleteConnection(string name, CancellationToken ct = default)
         => Delete($"connections/{name}", ct);
 
     /// <summary>
@@ -170,7 +184,9 @@ public class ConnectionApiClient : ApiClientBase
     /// <param name="name">The connection name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the test result.</returns>
-    public virtual Task<IGenericResult<TestConnectionClientResponse>> TestConnection(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<TestConnectionClientResponse>> TestConnection(string name, CancellationToken ct = default)
         => PostWithResponse<TestConnectionClientResponse>($"connections/{name}/test", ct);
 
     /// <summary>
@@ -180,7 +196,9 @@ public class ConnectionApiClient : ApiClientBase
     /// <param name="request">The connection configuration to test.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the test result.</returns>
-    public virtual Task<IGenericResult<TestConnectionClientResponse>> TestConnectionConfig(CreateConnectionClientRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<TestConnectionClientResponse>> TestConnectionConfig(CreateConnectionClientRequest request, CancellationToken ct = default)
         => Post<CreateConnectionClientRequest, TestConnectionClientResponse>("connections/test-config", request, ct);
 
     /// <summary>
@@ -190,7 +208,9 @@ public class ConnectionApiClient : ApiClientBase
     /// <param name="request">The generate DDL request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the generated DDL.</returns>
-    public virtual Task<IGenericResult<GenerateDdlResponse>> GenerateDdl(string connectionName, GenerateDdlRequestPayload request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<GenerateDdlResponse>> GenerateDdl(string connectionName, GenerateDdlRequestPayload request, CancellationToken ct = default)
         => Post<GenerateDdlRequestPayload, GenerateDdlResponse>($"connections/{connectionName}/generate-ddl", request, ct);
 
     /// <summary>
@@ -200,7 +220,9 @@ public class ConnectionApiClient : ApiClientBase
     /// <param name="request">The execute DDL request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the execution result.</returns>
-    public virtual Task<IGenericResult<ExecuteDdlConnectionResponse>> ExecuteDdl(string connectionName, ExecuteDdlConnectionRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ExecuteDdlConnectionResponse>> ExecuteDdl(string connectionName, ExecuteDdlConnectionRequest request, CancellationToken ct = default)
         => Post<ExecuteDdlConnectionRequest, ExecuteDdlConnectionResponse>($"connections/{connectionName}/execute-ddl", request, ct);
 
     /// <summary>
@@ -212,7 +234,9 @@ public class ConnectionApiClient : ApiClientBase
     /// A result containing the capabilities DTO, with empty lists for capabilities not declared
     /// by the connection type.
     /// </returns>
-    public virtual Task<IGenericResult<ConnectionTypeCapabilitiesPayload>> GetCapabilities(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ConnectionTypeCapabilitiesPayload>> GetCapabilities(
         string connectionTypeName, CancellationToken cancellationToken = default)
         => Get<ConnectionTypeCapabilitiesPayload>(
             $"connection-types/{Uri.EscapeDataString(connectionTypeName)}/capabilities", cancellationToken);

@@ -27,12 +27,12 @@ public sealed class DataQueryGroupingTests
             Aggregates = [new DataQueryAggregate { Function = "Sum", Field = "absences", As = "total" }],
         }, 12);
 
-        query.IsSuccess.ShouldBeTrue();
-        var aggregation = query.Value!.Command.Aggregation!;
+        query.HasSucceeded(out var queryValue).ShouldBeTrue();
+        var aggregation = queryValue!.Command.Aggregation!;
         aggregation.GroupByFields.ToArray().ShouldBe(new[] { "grade" });
         aggregation.Aggregations["total"].ShouldBe("SUM(absences)");
         aggregation.IncludeGroupCount.ShouldBeTrue();
-        query.Value.Command.Paging!.Take.ShouldBe(13);
+        queryValue.Command.Paging!.Take.ShouldBe(13);
     }
 
     [Fact]
@@ -49,9 +49,9 @@ public sealed class DataQueryGroupingTests
             ],
         }, 5);
 
-        query.Value!.Columns.Select(c => $"{c.Name}:{c.DataType}").ToArray()
+        query.ShouldHaveSucceeded()!.Columns.Select(c => $"{c.Name}:{c.DataType}").ToArray()
             .ShouldBe(new[] { "district:String", "total:Decimal", "rows:Int64", "worst:Int64" });
-        query.Value.Command.Aggregation!.Aggregations["rows"].ShouldBe("COUNT(*)");
+        query.ShouldHaveSucceeded().Command.Aggregation!.Aggregations["rows"].ShouldBe("COUNT(*)");
     }
 
     [Fact]
@@ -63,9 +63,9 @@ public sealed class DataQueryGroupingTests
             Aggregates = [new DataQueryAggregate { Function = "Sum", Field = "absences", As = "total" }],
         }, 5);
 
-        query.IsSuccess.ShouldBeTrue();
-        query.Value!.Command.Aggregation!.GroupByFields.ShouldBeEmpty();
-        query.Value.Command.Aggregation.IncludeGroupCount.ShouldBeFalse();
+        query.HasSucceeded(out var queryValue).ShouldBeTrue();
+        queryValue!.Command.Aggregation!.GroupByFields.ShouldBeEmpty();
+        queryValue.Command.Aggregation.IncludeGroupCount.ShouldBeFalse();
     }
 
     [Fact]
@@ -78,8 +78,8 @@ public sealed class DataQueryGroupingTests
             Sort = [new QuerySort { Field = "TOTAL", Direction = "Descending" }],
         }, 5);
 
-        query.IsSuccess.ShouldBeTrue();
-        query.Value!.Command.Ordering!.OrderedFields.Single().PropertyName.ShouldBe("total");
+        query.HasSucceeded(out var queryValue).ShouldBeTrue();
+        queryValue!.Command.Ordering!.OrderedFields.Single().PropertyName.ShouldBe("total");
     }
 
     [Fact]
@@ -91,8 +91,8 @@ public sealed class DataQueryGroupingTests
             Filter = new QueryFilterNode { Field = "district", Operator = "Equal", Value = Json("\"7\"") },
         }, 5);
 
-        query.IsSuccess.ShouldBeTrue();
-        query.Value!.Command.Filter!.Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("district");
+        query.HasSucceeded(out var queryValue).ShouldBeTrue();
+        queryValue!.Command.Filter!.Root.ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("district");
     }
 
     private static IEnumerable<DataQueryRequest> Refused() =>
@@ -152,7 +152,7 @@ public sealed class DataQueryGroupingTests
         Aggregates = [new DataQueryAggregate { Function = "Sum", Field = field, As = name }],
     };
 
-    private static Fdw.Results.IGenericResult<GroupedQuery> Grouped(DataQueryRequest request, int take)
+    private static Fdw.Results.Result<GroupedQuery> Grouped(DataQueryRequest request, int take)
         => DataQueryTranslator.Create(
                 [
                     Field("grade", 1, DatumTypes.Categorical),
@@ -163,7 +163,7 @@ public sealed class DataQueryGroupingTests
                     new DataSetFieldConfiguration { Name = "margin", Ordinal = 6, TypeName = "Decimal", CalculationName = "Margin", DatumTypeId = DatumTypes.Measure.Id },
                 ],
                 "Attendance", NullLogger.Instance)
-            .Value!.TranslateGrouped(request, take);
+            .ShouldHaveSucceeded()!.TranslateGrouped(request, take);
 
     private static DataSetFieldConfiguration Field(string name, int ordinal, IDatumType datum, string typeName = "String")
         => new() { Name = name, Ordinal = ordinal, TypeName = typeName, DatumTypeId = datum.Id };

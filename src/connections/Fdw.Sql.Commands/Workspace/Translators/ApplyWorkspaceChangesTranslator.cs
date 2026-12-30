@@ -17,19 +17,20 @@ public sealed class ApplyWorkspaceChangesTranslator : SqlCommandTranslatorBase<A
 {
     public ApplyWorkspaceChangesTranslator() : base("ApplyWorkspaceChanges", "Writes pending edits to disk.") { }
 
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<string>>>> Translate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<QueryResult<IReadOnlyList<string>>>> Translate(
         ApplyWorkspaceChangesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<ApplyWorkspaceChangesTranslator>.Instance;
-        ApplyWorkspaceChangesTranslatorLog.Translating(logger);
+        ApplyWorkspaceChangesTranslatorLog<ApplyWorkspaceChangesTranslator>.Translating(logger);
 
         var applied = await workspace.ApplyChanges(cancellationToken).ConfigureAwait(false);
-        if (!applied.IsSuccess)
-            return GenericResult<QueryResult<IReadOnlyList<string>>>.Failure(
-                ApplyWorkspaceChangesTranslatorLog.ApplyFailed(logger, applied.FailureReason().Message));
-        var paths = applied.Value ?? [];
-        ApplyWorkspaceChangesTranslatorLog.ChangesApplied(logger, paths.Count);
-        return GenericResult<QueryResult<IReadOnlyList<string>>>.Success(
-            new QueryResult<IReadOnlyList<string>>($"Wrote {paths.Count} script(s) to disk", paths));
+        if (!applied.HasSucceeded(out var appliedValue))
+            return applied.Caused(ApplyWorkspaceChangesTranslatorLog<ApplyWorkspaceChangesTranslator>.ApplyFailed(logger, applied.IsFailure ? applied.FailureReason().Message : applied.CurrentMessage ?? string.Empty)).WithoutValue()
+                .PassUp<QueryResult<IReadOnlyList<string>>>();
+        var paths = appliedValue ?? [];
+        ApplyWorkspaceChangesTranslatorLog<ApplyWorkspaceChangesTranslator>.ChangesApplied(logger, paths.Count);
+        return Result<QueryResult<IReadOnlyList<string>>>.Succeeded(new QueryResult<IReadOnlyList<string>>($"Wrote {paths.Count} script(s) to disk", paths));
     }
 }

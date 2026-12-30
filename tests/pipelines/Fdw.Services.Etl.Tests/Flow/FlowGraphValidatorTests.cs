@@ -18,7 +18,7 @@ public sealed class FlowGraphValidatorTests
 
     private static void Refused(FlowGraph graph, string reason)
     {
-        var result = FlowGraphValidator.Validate(graph, NullLogger.Instance);
+        var result = FlowGraphValidator.Validate(graph, NullLogger<FlowGraphValidatorTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain(reason);
@@ -29,7 +29,7 @@ public sealed class FlowGraphValidatorTests
     [Trait("Category", "Etl")]
     public void ASourceLinkedToADestinationIsValid()
     {
-        var result = FlowGraphValidator.Validate(Graph([Src(), Dst()], [Link("src", "dst")]), NullLogger.Instance);
+        var result = FlowGraphValidator.Validate(Graph([Src(), Dst()], [Link("src", "dst")]), NullLogger<FlowGraphValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
     }
@@ -96,7 +96,7 @@ public sealed class FlowGraphValidatorTests
         Refused(Graph([Src(), split], links), "neither linked nor dropped");
 
         var dropped = FlowGraphValidator.Validate(
-            Graph([Src(), split], links, new FlowDroppedOutput("mid", "output")), NullLogger.Instance);
+            Graph([Src(), split], links, new FlowDroppedOutput("mid", "output")), NullLogger<FlowGraphValidatorTests>.Instance);
         dropped.IsSuccess.ShouldBeTrue(dropped.CurrentMessage);
     }
 

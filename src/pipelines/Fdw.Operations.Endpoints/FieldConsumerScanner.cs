@@ -42,58 +42,63 @@ namespace Fdw.Operations.Endpoints;
 internal static class FieldConsumerScanner
 {
     /// <summary>Consumers of each of <paramref name="fieldNames"/>, keyed by field name (case-insensitive).</summary>
-    public static async Task<IGenericResult<FieldConsumerScan>> Scan(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<FieldConsumerScan>> Scan(
         string dataSetName,
         IReadOnlyCollection<string> fieldNames,
         DataSetConfigurationProvider dataSets,
         ICalculationConfigurationProvider calculations,
         IPipelineConfigurationProvider pipelines,
-        ILogger logger,
+        ILogger<GetDataSetLineageEndpointBase> logger,
         CancellationToken ct)
     {
         var fields = new HashSet<string>(fieldNames, StringComparer.OrdinalIgnoreCase);
         var consumers = fields.ToDictionary(f => f, _ => new List<FieldConsumerResponse>(), StringComparer.OrdinalIgnoreCase);
 
         var fromDataSets = await AddDataSetConsumers(dataSetName, fields, consumers, dataSets, ct).ConfigureAwait(false);
-        if (fromDataSets.IsFailure)
-            return fromDataSets.ToNewResult<FieldConsumerScan>();
+        if (!fromDataSets.IsSuccess)
+            return fromDataSets.PassUp<FieldConsumerScan>();
 
         var fromCalculations = await AddCalculationConsumers(dataSetName, fields, consumers, calculations, ct).ConfigureAwait(false);
-        if (fromCalculations.IsFailure)
-            return fromCalculations.ToNewResult<FieldConsumerScan>();
+        if (!fromCalculations.IsSuccess)
+            return fromCalculations.PassUp<FieldConsumerScan>();
 
         // A graph that cannot be read fails the scan too: an empty list must not hide a pipeline the read broke on.
         var graphs = await PipelineLineageLoader.ReadGraphs(pipelines, ct).ConfigureAwait(false);
-        if (graphs.IsFailure)
-            return graphs.ToNewResult<FieldConsumerScan>();
+        if (!graphs.HasSucceeded(out var graphsValue))
+            return graphs.PassUp<FieldConsumerScan>();
 
         var notFollowed = await GraphFieldConsumers.Add(
-            dataSetName, fields, consumers, graphs.Value!, (name, token) => ReadFields(dataSets, name, token), logger, ct).ConfigureAwait(false);
+            dataSetName, fields, consumers, graphsValue!, (name, token) => ReadFields(dataSets, name, token), logger, ct).ConfigureAwait(false);
 
-        FieldConsumerScanLog.Scanned(logger, dataSetName, fields.Count, consumers.Values.Sum(c => c.Count));
-        return GenericResult<FieldConsumerScan>.Success(new FieldConsumerScan(consumers, notFollowed));
+        FieldConsumerScanLog<GetDataSetLineageEndpointBase>.Scanned(logger, dataSetName, fields.Count, consumers.Values.Sum(c => c.Count));
+        return Result<FieldConsumerScan>.Succeeded(new FieldConsumerScan(consumers, notFollowed));
     }
 
     // The fields of a data set the way a graph is described (FDW-1396): in the order the data set states them, the deleted ones left out.
-    private static async Task<IGenericResult<IReadOnlyList<GraphField>>> ReadFields(DataSetConfigurationProvider dataSets, string name, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<GraphField>>> ReadFields(DataSetConfigurationProvider dataSets, string name, CancellationToken ct)
     {
         var read = await dataSets.Get(name, ConfigurationLevels.Children, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
-            return read.ToNewResult<IReadOnlyList<GraphField>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.PassUp<IReadOnlyList<GraphField>>();
 
-        return GenericResult<IReadOnlyList<GraphField>>.Success(
-            [.. read.Value.Fields.Where(field => !field.IsDeleted).OrderBy(field => field.Ordinal).Select(field => new GraphField(field.Name, field.TypeName))]);
+        return Result<IReadOnlyList<GraphField>>.Succeeded([.. readValue.Fields.Where(field => !field.IsDeleted).OrderBy(field => field.Ordinal).Select(field => new GraphField(field.Name, field.TypeName))]);
     }
 
-    private static async Task<IGenericResult> AddDataSetConsumers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> AddDataSetConsumers(
         string dataSetName, HashSet<string> fields, Dictionary<string, List<FieldConsumerResponse>> consumers,
         DataSetConfigurationProvider dataSets, CancellationToken ct)
     {
         var all = await dataSets.Get(ct).ConfigureAwait(false);
-        if (all.IsFailure)
-            return all;
+        if (!all.HasSucceeded(out var allValue))
+            return all.PassUp();
 
-        foreach (var other in all.Value!.Where(d => !string.Equals(d.Name, dataSetName, StringComparison.OrdinalIgnoreCase)))
+        foreach (var other in allValue!.Where(d => !string.Equals(d.Name, dataSetName, StringComparison.OrdinalIgnoreCase)))
         {
             foreach (var source in other.Sources.Where(s => string.Equals(s.SourceDataSetName, dataSetName, StringComparison.OrdinalIgnoreCase)))
             {
@@ -107,20 +112,22 @@ internal static class FieldConsumerScanner
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static async Task<IGenericResult> AddCalculationConsumers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> AddCalculationConsumers(
         string dataSetName, HashSet<string> fields, Dictionary<string, List<FieldConsumerResponse>> consumers,
         ICalculationConfigurationProvider calculations, CancellationToken ct)
     {
         // Each implementation holds its inputs and steps in its own tables, so they are read through
         // the composed calculations, never from one table.
         var all = await calculations.Get(ct).ConfigureAwait(false);
-        if (all.IsFailure)
-            return all;
+        if (!all.HasSucceeded(out var allValue))
+            return all.PassUp();
 
-        foreach (var calculation in all.Value!)
+        foreach (var calculation in allValue!)
         {
             foreach (var input in calculation.Inputs.Where(i => string.Equals(i.DataSetName, dataSetName, StringComparison.OrdinalIgnoreCase)))
             {
@@ -136,6 +143,6 @@ internal static class FieldConsumerScanner
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

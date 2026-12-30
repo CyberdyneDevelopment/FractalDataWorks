@@ -5,6 +5,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.DataStores.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Sqlite;
 
@@ -31,7 +32,7 @@ public sealed class SqliteDatabasePath : PathBase, IDataPath<IStorageContainer>,
         IEnumerable<IStorageContainer>? containers = null)
         : base("SqliteDatabasePath")
     {
-        ObjectName = objectName ?? throw new ArgumentNullException(nameof(objectName));
+        ObjectName = objectName;
         _containers = containers?.ToList() ?? [];
     }
 
@@ -53,7 +54,7 @@ public sealed class SqliteDatabasePath : PathBase, IDataPath<IStorageContainer>,
     /// <summary>
     /// Gets the quoted identifier for SQLite: <c>"ObjectName"</c>.
     /// </summary>
-    public string QuotedIdentifier => $"\"{ObjectName}\"";
+    public string QuotedIdentifier => SqliteDialect.Instance.QuoteIdentifier(ObjectName);
 
     // IDatabasePath explicit implementation
     string? IDatabasePath.Database => null;
@@ -96,8 +97,9 @@ public sealed class SqliteDatabasePath : PathBase, IDataPath<IStorageContainer>,
 
     Fdw.Data.DataStores.Abstractions.IDataPath Fdw.Data.DataStores.Abstractions.IDataPath.ResolveParameters(IDictionary<string, object> parameters) => this;
 
-    IGenericResult Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters) =>
-        GenericResult.Success();
+    [ReturnsResultCodes]
+    Result Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters, ILogger logger) =>
+        Result.Succeeded();
 
     Fdw.Data.DataStores.Abstractions.IDataPath? Fdw.Data.DataStores.Abstractions.IDataPath.GetParent() => null;
 

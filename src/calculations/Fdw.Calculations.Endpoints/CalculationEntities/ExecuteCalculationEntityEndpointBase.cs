@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Calculations;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -51,38 +52,39 @@ public abstract class ExecuteCalculationEntityEndpointBase : Endpoint<ExecuteCal
         var stopwatch = Stopwatch.StartNew();
 
         var entityResult = await _service.GetCalculationById(req.Id, ct).ConfigureAwait(false);
-        if (entityResult.IsFailure)
+        if (!entityResult.HasSucceeded(out var entityResultValue))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationsAnswerLog.ExecuteCalculationEntityNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            // Why Caused: the read passes up whole, so a cancel answers as a cancel, never as this not-found (FDW-6830).
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(entityResult.Caused(CalculationsAnswerLog<ExecuteCalculationEntityEndpointBase>.ExecuteCalculationEntityNotFound(Logger.ForOwner<ExecuteCalculationEntityEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var entity = entityResult.Value!;
-        var rowCap = PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger);
-        if (rowCap.IsFailure)
+        var entity = entityResultValue!;
+        var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger.ForOwner<ExecuteCalculationEntityEndpointBase>(), ct).ConfigureAwait(false);
+        if (!rowCap.HasSucceeded(out var rowCapValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                rowCap.ToNewResult<ExecuteCalculationEntityResponse>(), HttpContext)).ConfigureAwait(false);
+                rowCap.PassUp<ExecuteCalculationEntityResponse>(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var context = CreateExecutionContext(rowCap.Value);
+        var context = CreateExecutionContext(rowCapValue);
 
         var result = await _service.ExecuteCalculation(entity.Name, context, ct).ConfigureAwait(false);
 
         stopwatch.Stop();
 
-        if (result.IsFailure)
+        if (!result.HasSucceeded(out var resultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                result.ToNewResult<ExecuteCalculationEntityResponse>(), HttpContext)).ConfigureAwait(false);
+                result.PassUp<ExecuteCalculationEntityResponse>(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(new ExecuteCalculationEntityResponse
         {
             CalculationName = entity.Name,
-            ResultJson = result.Value ?? string.Empty,
+            ResultJson = resultValue ?? string.Empty,
             DurationMs = stopwatch.ElapsedMilliseconds
         }, ct).ConfigureAwait(false);
     }

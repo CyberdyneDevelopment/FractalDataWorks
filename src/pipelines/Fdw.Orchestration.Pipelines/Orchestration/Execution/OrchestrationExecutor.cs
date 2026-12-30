@@ -12,6 +12,7 @@ using Fdw.Orchestration.Abstractions.Results;
 using Fdw.Orchestration.Abstractions.TypeCollections.BackoffStrategyOptions;
 using Fdw.Orchestration.Abstractions.TypeCollections.ErrorHandlingModeOptions;
 using Fdw.Orchestration.Abstractions.TypeCollections.ExecutionStatusOptions;
+using Fdw.Orchestration.Caching;
 using Fdw.Results;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -67,29 +68,28 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         IOrchestrationCache? cache = null,
         ILogger<OrchestrationExecutor>? logger = null)
     {
-        _resilienceFactory = resilienceFactory ?? throw new ArgumentNullException(nameof(resilienceFactory));
-        _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+        _resilienceFactory = resilienceFactory;
+        _serviceProvider = serviceProvider;
         _cache = cache;
         _logger = logger ?? NullLogger<OrchestrationExecutor>.Instance;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IOrchestrationResult>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IOrchestrationResult>> Execute(
         IOrchestration orchestration,
         IOrchestrationContext context,
         CancellationToken cancellationToken = default)
     {
-        if (orchestration == null) throw new ArgumentNullException(nameof(orchestration));
-        if (context == null) throw new ArgumentNullException(nameof(context));
-
-        OrchestrationLogger.OrchestrationStarted(
+        OrchestrationLogger<OrchestrationExecutor>.OrchestrationStarted(
             _logger,
             context.ExecutionId.ToString(),
             orchestration.OrchestrationId,
             orchestration.Name);
 
         var validationResult = await ValidateOrchestration(orchestration, context, cancellationToken).ConfigureAwait(false);
-        if (!validationResult.IsSuccess)
+        if (!validationResult.HasSucceeded(out _))
             return validationResult;
 
         var (state, result) = InitializeExecution(context, orchestration);
@@ -114,7 +114,8 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         }
     }
 
-    private async Task<IGenericResult<IOrchestrationResult>> ExecuteOrchestrationCore(
+    [ReturnsResultCodes]
+    private async Task<Result<IOrchestrationResult>> ExecuteOrchestrationCore(
         IOrchestration orchestration,
         IOrchestrationContext context,
         ExecutionState state,
@@ -131,36 +132,38 @@ public class OrchestrationExecutor : IOrchestrationExecutor
             cancellationToken).ConfigureAwait(false);
 
         if (stepResults == null)
-            return GenericResult<IOrchestrationResult>.Success(result);
+            return Result<IOrchestrationResult>.Succeeded(result);
 
         if (context is OrchestrationExecutionContext finalContext)
             finalContext.SetCurrentStep(null);
 
         CompleteFinalResult(result, stepResults, context);
 
-        return GenericResult<IOrchestrationResult>.Success(result);
+        return Result<IOrchestrationResult>.Succeeded(result);
     }
 
-    private IGenericResult<IOrchestrationResult> HandleCancellation(
+    [ReturnsResultCodes]
+    private Result<IOrchestrationResult> HandleCancellation(
         OrchestrationResult result,
         IOrchestrationContext context,
         IOrchestration orchestration)
     {
-        OrchestrationLogger.OrchestrationCancelled(_logger, context.ExecutionId.ToString(), orchestration.OrchestrationId);
+        OrchestrationLogger<OrchestrationExecutor>.OrchestrationCancelled(_logger, context.ExecutionId.ToString(), orchestration.OrchestrationId);
         result.Complete(
             ExecutionStatuses.ByName("Cancelled"),
             "Execution was cancelled");
 
-        return GenericResult<IOrchestrationResult>.Success(result);
+        return Result<IOrchestrationResult>.Succeeded(result);
     }
 
-    private IGenericResult<IOrchestrationResult> HandleExecutionException(
+    [ReturnsResultCodes(70001)]
+    private Result<IOrchestrationResult> HandleExecutionException(
         OrchestrationResult result,
         IOrchestrationContext context,
         IOrchestration orchestration,
         Exception ex)
     {
-        OrchestrationLogger.OrchestrationFailed(
+        OrchestrationLogger<OrchestrationExecutor>.OrchestrationFailed(
             _logger,
             ex,
             context.ExecutionId.ToString(),
@@ -173,32 +176,30 @@ public class OrchestrationExecutor : IOrchestrationExecutor
             ex.Message,
             ex);
 
-        return GenericResult<IOrchestrationResult>.Failure(
-            OrchestrationResultCodes.ByName("ExecutionFailed"),
-            ResultDetails.Create().With("ErrorMessage", ex.Message));
+        return Failure.From(OrchestrationResultCodes.ByName("ExecutionFailed"),
+            _logger, ResultDetails.Create().With("ErrorMessage", ex.Message));
     }
 
-    private async Task<IGenericResult<IOrchestrationResult>> ValidateOrchestration(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IOrchestrationResult>> ValidateOrchestration(
         IOrchestration orchestration,
         IOrchestrationContext context,
         CancellationToken cancellationToken)
     {
         var validationResult = await orchestration.Validate(cancellationToken).ConfigureAwait(false);
-        if (!validationResult.IsSuccess)
+        if (validationResult.IsCancelled)
         {
-            OrchestrationLogger.OrchestrationFailed(
-                _logger,
-                null,
-                context.ExecutionId.ToString(),
-                orchestration.OrchestrationId,
-                null,
-                $"Validation failed: {validationResult.CurrentMessage}");
-            return GenericResult<IOrchestrationResult>.Failure(
-                OrchestrationResultCodes.ByName("ValidationFailed"),
-                ResultDetails.Create().With("ValidationMessage", validationResult.CurrentMessage));
+            return validationResult.PassUp<IOrchestrationResult>();
         }
 
-        return GenericResult<IOrchestrationResult>.Success(null!);
+        if (!validationResult.IsSuccess)
+        {
+            return validationResult.Chain(OrchestrationResultCodes.ByName("ValidationFailed"),
+                _logger, ResultDetails.Create().With("ValidationMessage", validationResult.CurrentMessage)).PassUp<IOrchestrationResult>();
+        }
+
+        return Result<IOrchestrationResult>.NoValue();
     }
 
     private (ExecutionState State, OrchestrationResult Result) InitializeExecution(
@@ -266,7 +267,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         if (!cancellationToken.IsCancellationRequested && !state.IsCancellationRequested)
             return false;
 
-        OrchestrationLogger.OrchestrationCancelled(_logger, context.ExecutionId.ToString(), result.OrchestrationId);
+        OrchestrationLogger<OrchestrationExecutor>.OrchestrationCancelled(_logger, context.ExecutionId.ToString(), result.OrchestrationId);
         result.Complete(ExecutionStatuses.ByName("Cancelled"), "Execution was cancelled");
         return true;
     }
@@ -323,7 +324,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         var skippedResult = OrchestrationStepResult.Skipped(step.StepId, step.Name, reason);
         stepResults.Add(skippedResult);
         result.AddStepResult(skippedResult);
-        OrchestrationLogger.StepSkipped(_logger, context.ExecutionId.ToString(), step.StepId, reason);
+        OrchestrationLogger<OrchestrationExecutor>.StepSkipped(_logger, context.ExecutionId.ToString(), step.StepId, reason);
     }
 
     private static void UpdateExecutionState(
@@ -351,7 +352,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         if (!stepResult.Status.IsFailure || errorHandling.ContinuesExecution)
             return false;
 
-        OrchestrationLogger.OrchestrationFailed(
+        OrchestrationLogger<OrchestrationExecutor>.OrchestrationFailed(
             _logger,
             stepResult.Exception,
             context.ExecutionId.ToString(),
@@ -384,7 +385,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         result.Output = lastOutput;
         result.Complete(finalStatus);
 
-        OrchestrationLogger.OrchestrationCompleted(
+        OrchestrationLogger<OrchestrationExecutor>.OrchestrationCompleted(
             _logger,
             context.ExecutionId.ToString(),
             finalStatus.Name,
@@ -488,7 +489,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
     {
         var startTime = DateTimeOffset.UtcNow;
 
-        OrchestrationLogger.StepStarted(_logger, context.ExecutionId.ToString(), step.StepId, step.Name, 1);
+        OrchestrationLogger<OrchestrationExecutor>.StepStarted(_logger, context.ExecutionId.ToString(), step.StepId, step.Name, 1);
 
         try
         {
@@ -538,7 +539,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         {
             return OrchestrationStepResult.Failure(
                 step.StepId, step.Name, startTime,
-                OrchestrationLogger.StepRetryCountNotStated(_logger, context.ExecutionId.ToString(), step.StepId).Message);
+                OrchestrationLogger<OrchestrationExecutor>.StepRetryCountNotStated(_logger, context.ExecutionId.ToString(), step.StepId).Message);
         }
 
         if (resilienceOptions.MaxRetryAttempts > 0)
@@ -559,7 +560,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         DateTimeOffset startTime,
         Exception ex)
     {
-        OrchestrationLogger.StepFailed(
+        OrchestrationLogger<OrchestrationExecutor>.StepFailed(
             _logger, ex, context.ExecutionId.ToString(), step.StepId, 1, ex.Message);
 
         return OrchestrationStepResult.Failure(
@@ -575,13 +576,20 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         if (!step.IsCacheable || _cache == null)
             return null;
 
-        var cacheKey = BuildStepCacheKey(context.ExecutionId.ToString(), step.StepId, stepContext.InputData);
+        var key = OrchestrationStepCacheKey.Build(context, step.StepId, stepContext.InputData, _logger);
+        if (!key.HasSucceeded(out var keyValue) || keyValue is not { } cacheKey)
+        {
+            // The step runs without the cache; Build has logged the reason.
+            key.LogAndEnd(reason => reason);
+            return null;
+        }
+
         var cachedResult = await _cache.Get<IOrchestrationStepResult>(cacheKey, cancellationToken)
             .ConfigureAwait(false);
 
         if (cachedResult != null)
         {
-            OrchestrationLogger.CacheHit(_logger, cacheKey, "StepResult");
+            OrchestrationLogger<OrchestrationExecutor>.CacheHit(_logger, cacheKey, "StepResult");
             return new OrchestrationStepResult(
                 step.StepId,
                 step.Name,
@@ -675,7 +683,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         int retryAttempts,
         CancellationToken cancellationToken)
     {
-        OrchestrationLogger.StepFailed(
+        OrchestrationLogger<OrchestrationExecutor>.StepFailed(
             _logger, ex, context.ExecutionId.ToString(), step.StepId, retryAttempts + 1, ex.Message);
 
         var errorResult = await errorHandling.HandleError(ex, stepContext, cancellationToken)
@@ -689,10 +697,13 @@ public class OrchestrationExecutor : IOrchestrationExecutor
                 retryAttempts: retryAttempts);
         }
 
-        return OrchestrationStepResult.Failure(
-            step.StepId, step.Name, startTime,
-            // Why two sources: the error handler's own failure, when it failed, says why the step failed; otherwise the exception does.
-            errorResult.IsFailure ? errorResult.FailureReason().Message : ex.Message, ex, retryAttempts);
+        // The error handler's own failure or cancel, when it did not succeed, is why the step failed; otherwise the exception is.
+        if (!errorResult.IsSuccess)
+        {
+            return OrchestrationStepResult.Failure(step.StepId, step.Name, startTime, errorResult, ex, retryAttempts);
+        }
+
+        return OrchestrationStepResult.Failure(step.StepId, step.Name, startTime, ex.Message, ex, retryAttempts);
     }
 
     /// <summary>
@@ -715,7 +726,7 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         }
 
         // Without an executor the step cannot run, so it fails: a null output would be recorded as a success for work nothing did.
-        throw new InvalidOperationException(OrchestrationLogger.NoStepExecutorFound(
+        throw new InvalidOperationException(OrchestrationLogger<OrchestrationExecutor>.NoStepExecutorFound(
             _logger,
             context.OrchestrationContext.ExecutionId.ToString(),
             step.StepId).Message);
@@ -732,12 +743,18 @@ public class OrchestrationExecutor : IOrchestrationExecutor
         var result = await executor.Execute(step, context.OrchestrationContext, input, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            throw new InvalidOperationException(result.FailureReason().Message);
+            // A cancelled step is thrown as a cancel, which the step's handling takes as one (FDW-6065); only a failure is thrown as the step's failure.
+            if (result.IsCancelled)
+            {
+                throw new OperationCanceledException(result.CurrentMessage, cancellationToken);
+            }
+
+            throw new UnsuccessfulResultException(result.PassUp());
         }
 
-        return result.Value?.Output;
+        return resultValue?.Output;
     }
 
     /// <summary>
@@ -788,7 +805,14 @@ public class OrchestrationExecutor : IOrchestrationExecutor
             return;
         }
 
-        var cacheKey = BuildStepCacheKey(context.ExecutionId.ToString(), step.StepId, stepContext.InputData);
+        var key = OrchestrationStepCacheKey.Build(context, step.StepId, stepContext.InputData, _logger);
+        if (!key.HasSucceeded(out var keyValue) || keyValue is not { } cacheKey)
+        {
+            // The step has its result, which is not cached; Build has logged the reason.
+            key.LogAndEnd(reason => reason);
+            return;
+        }
+
         var cacheDuration = context.Policy.ResultCacheDuration ?? DefaultResultCacheDuration;
 
         await _cache.Set(
@@ -799,36 +823,24 @@ public class OrchestrationExecutor : IOrchestrationExecutor
     }
 
     /// <summary>
-    /// Builds a cache key for a step result.
-    /// </summary>
-    private static string BuildStepCacheKey(
-        string executionId,
-        string stepId,
-        IReadOnlyDictionary<string, object?> inputData)
-    {
-        // Create a simple hash of input data for cache key
-        var inputHash = inputData.GetHashCode();
-        return $"orchestration:step:{stepId}:input:{inputHash}";
-    }
-
-    /// <summary>
     /// Pauses execution of an orchestration.
     /// </summary>
     /// <param name="executionId">The execution ID to pause.</param>
     /// <returns>Result indicating success or failure.</returns>
-    public IGenericResult Pause(string executionId)
+    [ReturnsResultCodes(31000)]
+    public Result Pause(string executionId)
     {
         if (_activeExecutions.TryGetValue(executionId, out var state))
         {
             state.IsPaused = true;
-            return GenericResult.Success(OrchestrationLogger.OrchestrationPaused(
+            return Result.Succeeded(OrchestrationLogger<OrchestrationExecutor>.OrchestrationPaused(
                 _logger,
                 executionId,
                 state.OrchestrationId,
                 state.CurrentStepId));
         }
 
-        return GenericResult.Failure(OrchestrationLogger.ExecutionNotFound(_logger, executionId));
+        return Failure.From(OrchestrationLogger<OrchestrationExecutor>.ExecutionNotFound(_logger, executionId));
     }
 
     /// <summary>
@@ -836,19 +848,20 @@ public class OrchestrationExecutor : IOrchestrationExecutor
     /// </summary>
     /// <param name="executionId">The execution ID to resume.</param>
     /// <returns>Result indicating success or failure.</returns>
-    public IGenericResult Resume(string executionId)
+    [ReturnsResultCodes(31000)]
+    public Result Resume(string executionId)
     {
         if (_activeExecutions.TryGetValue(executionId, out var state))
         {
             state.IsPaused = false;
-            return GenericResult.Success(OrchestrationLogger.OrchestrationResumed(
+            return Result.Succeeded(OrchestrationLogger<OrchestrationExecutor>.OrchestrationResumed(
                 _logger,
                 executionId,
                 state.OrchestrationId,
                 state.CurrentStepId));
         }
 
-        return GenericResult.Failure(OrchestrationLogger.ExecutionNotFound(_logger, executionId));
+        return Failure.From(OrchestrationLogger<OrchestrationExecutor>.ExecutionNotFound(_logger, executionId));
     }
 
     /// <summary>
@@ -856,18 +869,19 @@ public class OrchestrationExecutor : IOrchestrationExecutor
     /// </summary>
     /// <param name="executionId">The execution ID to cancel.</param>
     /// <returns>Result indicating success or failure.</returns>
-    public IGenericResult Cancel(string executionId)
+    [ReturnsResultCodes(31000)]
+    public Result Cancel(string executionId)
     {
         if (_activeExecutions.TryGetValue(executionId, out var state))
         {
             state.IsCancellationRequested = true;
-            return GenericResult.Success(OrchestrationLogger.CancellationRequested(
+            return Result.Succeeded(OrchestrationLogger<OrchestrationExecutor>.CancellationRequested(
                 _logger,
                 executionId,
                 state.OrchestrationId));
         }
 
-        return GenericResult.Failure(OrchestrationLogger.ExecutionNotFound(_logger, executionId));
+        return Failure.From(OrchestrationLogger<OrchestrationExecutor>.ExecutionNotFound(_logger, executionId));
     }
 
     /// <summary>

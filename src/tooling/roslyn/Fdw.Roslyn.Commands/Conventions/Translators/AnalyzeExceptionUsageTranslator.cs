@@ -31,12 +31,13 @@ public sealed class AnalyzeExceptionUsageTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ExceptionUsageAnalysisData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<ExceptionUsageAnalysisData>>> Translate(
         AnalyzeExceptionUsageCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AnalyzeExceptionUsageTranslatorLog.Analyzing(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
+        AnalyzeExceptionUsageTranslatorLog<RoslynCommandTranslatorBase>.Analyzing(Logger, command.ProjectFilter ?? RoslynReportPlaceholders.All);
 
         var throwStatements = new List<ThrowStatementInfo>();
         var tryCatchBlocks = new List<TryCatchBlockInfo>();
@@ -129,9 +130,9 @@ public sealed class AnalyzeExceptionUsageTranslator
             $"Found {throwStatements.Count} throw statements and {tryCatchBlocks.Count} try-catch blocks",
             data);
 
-        AnalyzeExceptionUsageTranslatorLog.Analyzed(Logger, throwStatements.Count, tryCatchBlocks.Count);
+        AnalyzeExceptionUsageTranslatorLog<RoslynCommandTranslatorBase>.Analyzed(Logger, throwStatements.Count, tryCatchBlocks.Count);
 
-        return GenericResult<QueryResult<ExceptionUsageAnalysisData>>.Success(result);
+        return Result<QueryResult<ExceptionUsageAnalysisData>>.Succeeded(result);
     }
 
     private static string CategorizeException(string exceptionType)

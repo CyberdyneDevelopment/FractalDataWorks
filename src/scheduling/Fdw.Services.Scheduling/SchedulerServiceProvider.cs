@@ -28,6 +28,14 @@ public sealed class SchedulerServiceProvider
         ISchedulerConfigurationProvider>,
       ISchedulerServiceProvider
 {
+    /// <summary>Gets how this provider reads the configuration it builds a service from.</summary>
+    /// <remarks>
+    /// This domain fills no member another domain supplies, so nothing is lost by reading without them, and the read
+    /// then costs no description query and needs no DescriptionLanguage setting -- which a scheduler host resolving its
+    /// service at start must not depend on (FDW-7354, FDW-10803).
+    /// </remarks>
+    protected override ConfigurationReadOptions ReadOptions => ConfigurationReadOptions.WithoutFilledMembers;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SchedulerServiceProvider"/> class.
     /// </summary>

@@ -38,23 +38,24 @@ public sealed class CoalesceFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is not null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(input));
+            return Task.FromResult(Result<object?>.Succeeded(input));
         }
 
         if (!context.Parameters.TryGetValue("fallbackField", out var fallbackField))
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         context.CurrentRecord.TryGetValue(fallbackField, out var fallbackValue);
 
-        return Task.FromResult(GenericResult<object?>.Success(fallbackValue));
+        return Task.FromResult(fallbackValue is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(fallbackValue));
     }
 }

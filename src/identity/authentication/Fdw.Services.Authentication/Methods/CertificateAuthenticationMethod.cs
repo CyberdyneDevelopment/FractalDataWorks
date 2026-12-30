@@ -9,7 +9,7 @@ namespace Fdw.Services.Authentication;
 /// Certificate-based authentication method.
 /// </summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(AuthenticationMethods), "Certificate", RestrictToCurrentCompilation = true)]
+[TypeOption(typeof(AuthenticationMethods), "Certificate")]
 public sealed class CertificateAuthenticationMethod : AuthenticationMethodBase
 {
     /// <summary>

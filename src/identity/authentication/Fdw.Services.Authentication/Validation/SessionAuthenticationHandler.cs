@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Abstractions.Sessions;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authentication.Sessions;
@@ -34,7 +35,7 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
 {
     private readonly IAuthenticationServiceConfigurationProvider _configuration;
     private readonly ISessionAuthenticator _sessions;
-    private readonly ILogger _log;
+    private readonly ILogger<SessionAuthenticationHandler> _log;
 
     private AuthenticationScheme? _scheme;
     private HttpContext? _context;
@@ -48,16 +49,16 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
         ISessionAuthenticator sessions,
         ILogger<SessionAuthenticationHandler>? logger = null)
     {
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+        _configuration = configuration;
+        _sessions = sessions;
         _log = logger ?? NullLogger<SessionAuthenticationHandler>.Instance;
     }
 
     /// <inheritdoc />
     public Task InitializeAsync(AuthenticationScheme scheme, HttpContext context)
     {
-        _scheme = scheme ?? throw new ArgumentNullException(nameof(scheme));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _scheme = scheme;
+        _context = context;
         return Task.CompletedTask;
     }
 
@@ -70,7 +71,12 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
         var cancellationToken = _context.RequestAborted;
 
         var configuration = await ReadConfiguration(cancellationToken).ConfigureAwait(false);
-        if (configuration.IsFailure || configuration.Value is not { } service)
+        if (configuration.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!configuration.HasSucceeded(out var configurationValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(configuration.WithoutValue()));
+
+        if (configurationValue is not { } service)
             return AuthenticateResult.Fail("Session service is not usable.");
 
         if (_context.Request.Cookies[service.CookieName] is not { Length: > 0 } sessionId)
@@ -79,7 +85,12 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
         // Expiry, revocation and the principal are the authenticator's, shared with every other transport
         // that holds a session; only the cookie and CSRF below are this scheme's own.
         var authenticated = await _sessions.Authenticate(sessionId, ServiceName, _scheme.Name, cancellationToken).ConfigureAwait(false);
-        if (authenticated.IsFailure || authenticated.Value is not { } live)
+        if (authenticated.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!authenticated.HasSucceeded(out var authenticatedValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(authenticated.WithoutValue()));
+
+        if (authenticatedValue is not { } live)
             return AuthenticateResult.Fail("Session is not valid.");
 
         var session = live.Session;
@@ -104,7 +115,7 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
         if (forged is not null)
             return forged;
 
-        SessionLog.SessionAccepted(_log, session.Id, ServiceName, session.UserId);
+        SessionLog<SessionAuthenticationHandler>.SessionAccepted(_log, session.Id, ServiceName, session.UserId);
         return AuthenticateResult.Success(new AuthenticationTicket(principal, _scheme.Name));
     }
 
@@ -118,13 +129,22 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
             return null;
 
         var protection = SessionAuthenticationType.CsrfProtectionOf(service, _log);
-        if (protection.IsFailure)
-            return AuthenticateResult.Fail("Session service is not usable.");
+        if (protection.IsCancelled) return AuthenticateResult.NoResult();
 
-        var verified = await protection.Value!.Verify(request, session, service, _log, cancellationToken).ConfigureAwait(false);
-        return verified.IsFailure
-            ? AuthenticateResult.Fail("Request failed CSRF protection.")
-            : null;
+        if (!protection.HasSucceeded(out var protectionValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(protection.WithoutValue()));
+
+        var verified = await protectionValue!.Verify(request, session, service, _log, cancellationToken).ConfigureAwait(false);
+        if (verified.IsSuccess)
+            return null;
+
+        // A cancel is no refusal: the scheme gives no answer.
+        if (verified is not Failure refusal) return AuthenticateResult.NoResult();
+
+        // The request is signed in and was refused for what it sent, not for who it is: the refusal goes on the request so the host answers 403 with its
+        // message, where the failed authenticate alone would be challenged as a missing sign-in (FDW-8861).
+        AuthenticationRefusals.Record(_context!.Items, refusal);
+        return AuthenticateResult.Fail(new UnsuccessfulResultException(verified));
     }
 
     private static bool IsWrite(string method)
@@ -148,15 +168,17 @@ internal sealed class SessionAuthenticationHandler : IAuthenticationHandler
         return Task.CompletedTask;
     }
 
-    private async Task<IGenericResult<ISessionAuthenticationConfiguration>> ReadConfiguration(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ISessionAuthenticationConfiguration>> ReadConfiguration(CancellationToken cancellationToken)
     {
         var entry = await _configuration.Get(ServiceName, cancellationToken).ConfigureAwait(false);
-        if (entry.IsFailure)
-            return entry.ToNewResult<ISessionAuthenticationConfiguration>();
+        if (!entry.HasSucceeded(out var entryValue))
+            return entry.PassUp<ISessionAuthenticationConfiguration>();
 
-        return entry.Value is ISessionAuthenticationConfiguration session
-            ? GenericResult<ISessionAuthenticationConfiguration>.Success(session)
-            : GenericResult<ISessionAuthenticationConfiguration>.Failure(SessionLog.SessionServiceInvalid(
+        return entryValue is ISessionAuthenticationConfiguration session
+            ? Result<ISessionAuthenticationConfiguration>.Succeeded(session)
+            : Failure.From(SessionLog<SessionAuthenticationHandler>.SessionServiceInvalid(
                 _log, ServiceName, "its row is not a Session implementation"));
     }
 

@@ -9,6 +9,7 @@ using Fdw.Roslyn.Commands.Abstractions;
 using Fdw.Roslyn.Commands.Abstractions.Results;
 using Fdw.Roslyn.Commands.Analysis.Commands;
 using Fdw.Roslyn.Commands.Analysis.Results;
+using Fdw.Roslyn.Commands.Analysis.Severities;
 using Fdw.Roslyn.Commands.Logging;
 using Microsoft.CodeAnalysis;
 
@@ -30,18 +31,26 @@ public sealed class GetDiagnosticsTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<DiagnosticsData>>> Translate(
+    [ReturnsResultCodes(21028, 31001, 91009)]
+    public override async Task<Result<QueryResult<DiagnosticsData>>> Translate(
         GetDiagnosticsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        if (!Enum.TryParse<DiagnosticSeverity>(command.Severity, ignoreCase: true, out var minSeverity))
+        // The level the request names, matched ignoring case as the severity names always were. A name that is no level is refused:
+        // the request is never read at a level it did not state.
+        var level = DiagnosticSeverityLevels.All()
+            .FirstOrDefault(option => string.Equals(option.Name, command.Severity, StringComparison.OrdinalIgnoreCase));
+        if (level is null)
         {
-            GetDiagnosticsTranslatorLog.InvalidSeverityFallback(Logger, command.Severity);
-            minSeverity = DiagnosticSeverity.Warning;
+            var accepted = string.Join(", ", DiagnosticSeverityLevels.All().Select(option => option.Name));
+            return Failure.From(RoslynResultCodes.ByName("SeverityNotKnown"),
+                Logger, ResultDetails.Create().With("Severity", command.Severity).With("Accepted", accepted));
         }
 
-        GetDiagnosticsTranslatorLog.Retrieving(Logger, command.FilePath ?? string.Empty, command.ProjectName ?? string.Empty, minSeverity.ToString());
+        var minSeverity = level.Severity;
+
+        GetDiagnosticsTranslatorLog<RoslynCommandTranslatorBase>.Retrieving(Logger, command.FilePath ?? string.Empty, command.ProjectName ?? string.Empty, minSeverity.ToString());
 
         var diagnostics = new List<DiagnosticInfo>();
 
@@ -50,18 +59,14 @@ public sealed class GetDiagnosticsTranslator
             var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
             if (documentId is null)
             {
-                GetDiagnosticsTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-                return GenericResult<QueryResult<DiagnosticsData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+                return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
             }
 
             var document = solution.GetDocument(documentId);
             if (document is null)
             {
-                GetDiagnosticsTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-                return GenericResult<QueryResult<DiagnosticsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+                return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
             }
 
             var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -82,8 +87,7 @@ public sealed class GetDiagnosticsTranslator
 
             foreach (var project in projects)
             {
-                if (cancellationToken.IsCancellationRequested)
-                    break;
+                cancellationToken.ThrowIfCancellationRequested();
 
                 var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
                 if (compilation is not null)
@@ -112,9 +116,9 @@ public sealed class GetDiagnosticsTranslator
             $"Found {diagnostics.Count} diagnostics",
             data);
 
-        GetDiagnosticsTranslatorLog.Retrieved(Logger, diagnostics.Count);
+        GetDiagnosticsTranslatorLog<RoslynCommandTranslatorBase>.Retrieved(Logger, diagnostics.Count);
 
-        return GenericResult<QueryResult<DiagnosticsData>>.Success(result);
+        return Result<QueryResult<DiagnosticsData>>.Succeeded(result);
     }
 
     private static DiagnosticInfo CreateDiagnosticInfo(Diagnostic diagnostic)

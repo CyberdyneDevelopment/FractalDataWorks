@@ -32,19 +32,27 @@ public abstract class UpdateByPropertyEndpointBase<TBody, TResource, TKey>
     protected override string Route => $"/{ResourceName}/{{Key}}";
 
     /// <summary>Find existing resource by key (null inside result => 404).</summary>
-    protected abstract Task<IGenericResult<TResource?>> FindByKey(TKey key, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TResource?>> FindByKey(TKey key, CancellationToken ct);
 
     /// <summary>Apply the update payload to the existing resource and persist.</summary>
-    protected abstract Task<IGenericResult<TResource>> UpdateByKey(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<TResource>> UpdateByKey(
         TKey key, TBody body, TResource existing, CancellationToken ct);
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<TResource?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<TResource?>> FindForUpdate(
         UpdateByPropertyRequest<TKey, TBody> request, CancellationToken ct)
         => FindByKey(request.Key, ct);
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<TResource>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<TResource>> Update(
         UpdateByPropertyRequest<TKey, TBody> request, TResource existing, CancellationToken ct)
         => UpdateByKey(request.Key, request.Body, existing, ct);
 

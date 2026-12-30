@@ -14,7 +14,9 @@ public interface ICompiledCalculationSet
     /// <param name="scalars">The single values the calculation reads by name.</param>
     /// <param name="tables">The rows of each table input, by the table's name.</param>
     /// <returns>The tables written, or the first coded refusal.</returns>
-    IGenericResult<CalculationSetResult> Evaluate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<CalculationSetResult> Evaluate(
         IReadOnlyDictionary<string, object?> scalars,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> tables);
 
@@ -23,7 +25,9 @@ public interface ICompiledCalculationSet
     /// <param name="tables">The rows of each table input, by the table's name.</param>
     /// <param name="onRowFailure">Called once for each row that cannot be built.</param>
     /// <returns>The tables written, or the refusal of a row the handler did not drop, or of a failure that belongs to the whole set.</returns>
-    IGenericResult<CalculationSetResult> Evaluate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<CalculationSetResult> Evaluate(
         IReadOnlyDictionary<string, object?> scalars,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> tables,
         SetRowFailureHandler onRowFailure);

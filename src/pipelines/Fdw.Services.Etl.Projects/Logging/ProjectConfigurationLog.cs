@@ -9,8 +9,9 @@ namespace Fdw.Services.Etl.Projects.Logging;
 /// MessageLogging for ETL project orchestration configuration operations.
 /// EventId range: 6532–6565 (extends Config Writers 6500–6531).
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("PROJECTS")]
-public static partial class ProjectConfigurationLog
+public static partial class ProjectConfigurationLog<T>
 {
     /// <summary>Validation failed before persisting a project, stage, or step configuration.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -21,9 +22,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 21002,
         Level = LogLevel.Warning,
-        Message = "Validation failed for '{configurationType}' '{name}': {errors}")]
+        Message = "Validation failed for '{configurationType}' '{name}': {errors}", ClientMessage = "Validation failed for '{configurationType}' '{name}'")]
     public static partial IGenericMessage ValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name,
         string errors);
@@ -39,9 +40,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 41006,
         Level = LogLevel.Warning,
-        Message = "Policy elevation violation for '{configurationType}' '{name}': field '{field}' — child value '{childValue}' is less strict than parent effective '{parentValue}'")]
+        Message = "Policy elevation violation for '{configurationType}' '{name}': field '{field}' — child value '{childValue}' is less strict than parent effective '{parentValue}'", ClientMessage = "Policy elevation violation for '{configurationType}' '{name}': field '{field}' — child value '{childValue}' is less strict than parent effective '{parentValue}'")]
     public static partial IGenericMessage PolicyElevationViolation(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name,
         string field,
@@ -55,9 +56,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 31006,
         Level = LogLevel.Warning,
-        Message = "Project '{projectName}' not found")]
+        Message = "Project '{projectName}' not found", ClientMessage = "Project '{projectName}' not found")]
     public static partial IGenericMessage ProjectNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string projectName);
 
     /// <summary>A stage configuration was not found by name or id.</summary>
@@ -68,9 +69,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 31007,
         Level = LogLevel.Warning,
-        Message = "Stage '{stageName}' not found in project '{projectName}'")]
+        Message = "Stage '{stageName}' not found in project '{projectName}'", ClientMessage = "Stage '{stageName}' not found in project '{projectName}'")]
     public static partial IGenericMessage StageNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string stageName,
         string projectName);
 
@@ -82,9 +83,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 31008,
         Level = LogLevel.Warning,
-        Message = "Step '{stepName}' not found in stage '{stageName}'")]
+        Message = "Step '{stepName}' not found in stage '{stageName}'", ClientMessage = "Step '{stepName}' not found in stage '{stageName}'")]
     public static partial IGenericMessage StepNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string stepName,
         string stageName);
 
@@ -96,9 +97,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 41007,
         Level = LogLevel.Error,
-        Message = "Prerequisite cycle detected in step '{stepName}': pipeline '{pipelineId}' is part of a cycle")]
+        Message = "Prerequisite cycle detected in step '{stepName}': pipeline '{pipelineId}' is part of a cycle", ClientMessage = "Prerequisite cycle detected in step '{stepName}': pipeline '{pipelineId}' is part of a cycle")]
     public static partial IGenericMessage PrerequisiteCycleDetected(
-        ILogger logger,
+        ILogger<T> logger,
         string stepName,
         Guid pipelineId);
 
@@ -110,9 +111,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 31009,
         Level = LogLevel.Error,
-        Message = "Pipeline membership reference '{pipelineId}' in step '{stepName}' does not resolve to an existing pipeline")]
+        Message = "Pipeline membership reference '{pipelineId}' in step '{stepName}' does not resolve to an existing pipeline", ClientMessage = "Pipeline membership reference '{pipelineId}' in step '{stepName}' does not resolve to an existing pipeline")]
     public static partial IGenericMessage PipelineMembershipMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string stepName,
         Guid pipelineId);
 
@@ -125,9 +126,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 71002,
         Level = LogLevel.Error,
-        Message = "Failed to save project '{projectName}': {error}")]
+        Message = "Failed to save project '{projectName}': {error}", ClientMessage = "Failed to save project '{projectName}'")]
     public static partial IGenericMessage ProjectSaveFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string projectName,
         string error);
@@ -141,9 +142,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 71003,
         Level = LogLevel.Error,
-        Message = "Failed to save stage '{stageName}': {error}")]
+        Message = "Failed to save stage '{stageName}': {error}", ClientMessage = "Failed to save stage '{stageName}'")]
     public static partial IGenericMessage StageSaveFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string stageName,
         string error);
@@ -157,9 +158,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 71004,
         Level = LogLevel.Error,
-        Message = "Failed to save step '{stepName}': {error}")]
+        Message = "Failed to save step '{stepName}': {error}", ClientMessage = "Failed to save step '{stepName}'")]
     public static partial IGenericMessage StepSaveFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string stepName,
         string error);
@@ -174,9 +175,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 61001,
         Level = LogLevel.Critical,
-        Message = "The ServerPolicyDefault domain holds {count} current row(s); exactly one is required. The server has no policy baseline, so the host does not start.")]
+        Message = "The ServerPolicyDefault domain holds {count} current row(s); exactly one is required. The server has no policy baseline, so the host does not start.", ClientMessage = "The ServerPolicyDefault domain holds {count} current row(s); exactly one is required. The server has no policy baseline, so the host does not start.")]
     public static partial IGenericMessage ServerPolicyDefaultsMissing(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -189,9 +190,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 61002,
         Level = LogLevel.Critical,
-        Message = "The ServerPolicyDefault domain could not be read: {reason}. The server has no policy baseline, so the host does not start.")]
+        Message = "The ServerPolicyDefault domain could not be read: {reason}. The server has no policy baseline, so the host does not start.", ClientMessage = "The ServerPolicyDefault domain could not be read. The server has no policy baseline, so the host does not start.")]
     public static partial IGenericMessage ServerPolicyDefaultsUnreadable(
-        ILogger logger,
+        ILogger<T> logger,
         string reason);
 
     /// <summary>A resilience policy name set on a configuration does not resolve in the registry.</summary>
@@ -203,9 +204,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 31010,
         Level = LogLevel.Warning,
-        Message = "Resilience policy name '{resiliencePolicyName}' on '{configurationType}' '{name}' is not null or whitespace but was not provided as a valid non-empty string")]
+        Message = "Resilience policy name '{resiliencePolicyName}' on '{configurationType}' '{name}' is not null or whitespace but was not provided as a valid non-empty string", ClientMessage = "Resilience policy name '{resiliencePolicyName}' on '{configurationType}' '{name}' is not null or whitespace but was not provided as a valid non-empty string")]
     public static partial IGenericMessage ResiliencePolicyNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string resiliencePolicyName,
         string configurationType,
         string name);
@@ -216,11 +217,11 @@ public static partial class ProjectConfigurationLog
     /// <param name="name">The name of the configuration whose cross-tenant reference was rejected.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(
-        EventId = 51001,
+        EventId = 101001,
         Level = LogLevel.Warning,
-        Message = "Cross-tenant reference rejected for '{configurationType}' '{name}': AllowCrossTenant is false")]
+        Message = "Cross-tenant reference rejected for '{configurationType}' '{name}': AllowCrossTenant is false", ClientMessage = "Cross-tenant reference rejected for '{configurationType}' '{name}': AllowCrossTenant is false")]
     public static partial IGenericMessage CrossTenantNotAllowed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name);
 
@@ -233,9 +234,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 71005,
         Level = LogLevel.Error,
-        Message = "Failed to delete project with Id '{projectId}': {error}")]
+        Message = "Failed to delete project with Id '{projectId}': {error}", ClientMessage = "Failed to delete project with Id '{projectId}'")]
     public static partial IGenericMessage ProjectDeleteFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         Guid projectId,
         string error);
@@ -249,9 +250,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 71006,
         Level = LogLevel.Error,
-        Message = "Failed to delete stage with Id '{stageId}': {error}")]
+        Message = "Failed to delete stage with Id '{stageId}': {error}", ClientMessage = "Failed to delete stage with Id '{stageId}'")]
     public static partial IGenericMessage StageDeleteFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         Guid stageId,
         string error);
@@ -265,9 +266,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 71007,
         Level = LogLevel.Error,
-        Message = "Failed to delete step with Id '{stepId}': {error}")]
+        Message = "Failed to delete step with Id '{stepId}': {error}", ClientMessage = "Failed to delete step with Id '{stepId}'")]
     public static partial IGenericMessage StepDeleteFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         Guid stepId,
         string error);
@@ -281,7 +282,7 @@ public static partial class ProjectConfigurationLog
         Level = LogLevel.Information,
         Message = "Project provider loaded {count} project(s)")]
     public static partial IGenericMessage ProjectsLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>Stage provider loaded successfully with the given item count.</summary>
@@ -294,7 +295,7 @@ public static partial class ProjectConfigurationLog
         Level = LogLevel.Information,
         Message = "Stage provider loaded {count} stage(s) for project '{projectId}'")]
     public static partial IGenericMessage StagesLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         Guid projectId,
         int count);
 
@@ -308,7 +309,7 @@ public static partial class ProjectConfigurationLog
         Level = LogLevel.Information,
         Message = "Step provider loaded {count} step(s) for stage '{stageId}'")]
     public static partial IGenericMessage StepsLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         Guid stageId,
         int count);
 
@@ -320,9 +321,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 21003,
         Level = LogLevel.Error,
-        Message = "Prerequisite pipeline '{prerequisitePipelineId}' in step '{stepName}' is not a member of the same step")]
+        Message = "Prerequisite pipeline '{prerequisitePipelineId}' in step '{stepName}' is not a member of the same step", ClientMessage = "Prerequisite pipeline '{prerequisitePipelineId}' in step '{stepName}' is not a member of the same step")]
     public static partial IGenericMessage PrerequisiteNotMemberOfStep(
-        ILogger logger,
+        ILogger<T> logger,
         string stepName,
         Guid prerequisitePipelineId);
 
@@ -336,7 +337,7 @@ public static partial class ProjectConfigurationLog
         Level = LogLevel.Information,
         Message = "Project '{projectName}' saved successfully with Id '{projectId}'")]
     public static partial IGenericMessage ProjectSaved(
-        ILogger logger,
+        ILogger<T> logger,
         string projectName,
         Guid projectId);
 
@@ -350,7 +351,7 @@ public static partial class ProjectConfigurationLog
         Level = LogLevel.Information,
         Message = "Stage '{stageName}' saved successfully with Id '{stageId}'")]
     public static partial IGenericMessage StageSaved(
-        ILogger logger,
+        ILogger<T> logger,
         string stageName,
         Guid stageId);
 
@@ -364,7 +365,7 @@ public static partial class ProjectConfigurationLog
         Level = LogLevel.Information,
         Message = "Step '{stepName}' saved successfully with Id '{stepId}'")]
     public static partial IGenericMessage StepSaved(
-        ILogger logger,
+        ILogger<T> logger,
         string stepName,
         Guid stepId);
 
@@ -377,9 +378,9 @@ public static partial class ProjectConfigurationLog
     [MessageLogging(
         EventId = 41008,
         Level = LogLevel.Warning,
-        Message = "Policy elevation validation failed for '{configurationType}' '{name}': {violations}")]
+        Message = "Policy elevation validation failed for '{configurationType}' '{name}': {violations}", ClientMessage = "Policy elevation validation failed for '{configurationType}' '{name}': {violations}")]
     public static partial IGenericMessage PolicyElevationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string configurationType,
         string name,
         string violations);

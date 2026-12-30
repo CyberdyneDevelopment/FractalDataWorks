@@ -5,12 +5,15 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Configuration;
+using Fdw.Services.Configuration;
 
 namespace Fdw.Services.Authorization;
 
 /// <summary>
 /// Reads the role-to-permission grants.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRolePermissionConfigurationProvider 
     : IDomainConfigurationProvider<IRolePermissionImplementationConfiguration>
 {
@@ -24,8 +27,16 @@ public interface IRolePermissionConfigurationProvider
     /// leaves a role holding neither the set it had nor the set it was given. Making the individual
     /// writes transactional does not give this: each would still commit on its own.
     /// </remarks>
-    Task<IGenericResult> ReplacePermissions(
+    Task<Result> ReplacePermissions(
         IReadOnlyList<Guid> retiring,
         IReadOnlyList<IRolePermissionImplementationConfiguration> mappings,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Removes, in <paramref name="unit"/>, every permission grant of a role (FDW-5222).</summary>
+    /// <param name="roleId">The durable Id of the role whose grants go.</param>
+    /// <param name="unit">The unit the removal joins; it commits or rolls back with the rest of the unit.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>How many grants were removed; otherwise the failure of the read or of the first removal that failed.</returns>
+    /// <remarks>For the delete of the role itself, so no grant names a role that no longer exists.</remarks>
+    Task<Result<int>> RemoveGrantsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

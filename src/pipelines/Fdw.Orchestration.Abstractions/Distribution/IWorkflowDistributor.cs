@@ -10,6 +10,8 @@ namespace Fdw.Orchestration.Workflows.Abstractions.Distribution;
 /// Default implementation executes locally; custom implementations
 /// can use message queues, task schedulers, or orchestration platforms.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkflowDistributor
 {
     /// <summary>
@@ -30,7 +32,7 @@ public interface IWorkflowDistributor
     /// <param name="context">The workflow execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the step execution result.</returns>
-    Task<IGenericResult<IWorkflowStepResult>> ExecuteStep(
+    Task<Result<IWorkflowStepResult>> ExecuteStep(
         IWorkflow workflow,
         IWorkflowStep step,
         IWorkflowExecutionContext context,
@@ -49,7 +51,7 @@ public interface IWorkflowDistributor
     /// <param name="stepExecutionId">The step execution ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the step status.</returns>
-    Task<IGenericResult<IWorkflowStepResult>> GetStepStatus(
+    Task<Result<IWorkflowStepResult>> GetStepStatus(
         string stepExecutionId,
         CancellationToken cancellationToken = default);
 }

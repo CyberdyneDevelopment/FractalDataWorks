@@ -8,6 +8,7 @@ using Fdw.Services.Authentication.Abstractions.SignIns;
 using Fdw.Services.Authentication.Logging;
 using Fdw.Services.Authentication.SignIns;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -62,6 +63,11 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
                "API Key",
                "Validates agent keys and personal access tokens this host minted", defaultContainerName: "ApiKeyAuthenticationServiceConfiguration")
     {
+        // Every key's owner is read for its audience (FDW-8366), so a host that takes keys without what that read needs is refused at start
+        // with a coded message. It is never a host that starts and then refuses every key. The users domain registers both services.
+        Requires<IUserConfigurationProvider>(AuthenticationValidationLog<Services.Abstractions.ServiceRequirement>.UsersProviderNotRegistered);
+        Requires<IAuthenticationContextAccessor>(AuthenticationValidationLog<Services.Abstractions.ServiceRequirement>.ContextAccessorNotRegistered);
+
         Registration((builder, loggerFactory) =>
         {
             // Transient for the same reason the other handlers are: the handler holds the scheme and
@@ -69,12 +75,14 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
             builder.Services.TryAddTransient<ApiKeyAuthenticationHandler>();
 
             // The handler records a sign-in for every key request, so the host that takes this type holds the log it records in.
-            builder.Services.TryAddSingleton<ISignInLog, DatabaseSignInLog>();
+            var signIns = SignInLogRegistration.Register(builder.Services, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<ApiKeyAuthenticationType>());
+            if (!signIns.IsSuccess)
+                return signIns.PassUp<IHostApplicationBuilder>();
             builder.Services.AddHttpContextAccessor();
             builder.Services.TryAddSingleton<ISignInCaller, HttpSignInCaller>();
 
             builder.Services.AddSingleton<IApiKeyAuthenticationConfigurationProvider, ApiKeyAuthenticationConfigurationProvider>(sp => new ApiKeyAuthenticationConfigurationProvider(sp.GetRequiredService<ILogger<ApiKeyAuthenticationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthenticationServiceTypes.ConfigurationConnection, PathName, Container));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Initialize, because both providers have to be resolvable: the option is the only thing that
@@ -85,9 +93,12 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
         // never did, so a row naming "ApiKey" could never be read.
         Initialization((host, loggerFactory) =>
         {
-            host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
+            var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IApiKeyAuthenticationConfigurationProvider>());
-            return GenericResult<IHost>.Success(host);
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
+
+            return Result<IHost>.Succeeded(host);
         });
     }
 
@@ -141,22 +152,19 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
     public override bool SupportsTokenCaching => false;
 
     /// <inheritdoc />
-    public override IGenericResult<AuthenticationSchemeBinding> TakeScheme(
+    [ReturnsResultCodes(61101)]
+    public override Result<AuthenticationSchemeBinding> TakeScheme(
         IAuthenticationServiceImplementationConfiguration configuration,
         IAuthenticationSchemeProvider schemes,
         IServiceProvider services,
         ILoggerFactory? loggerFactory)
     {
-        ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentNullException.ThrowIfNull(schemes);
-
         var log = loggerFactory?.CreateLogger<ApiKeyAuthenticationType>()
             ?? NullLogger<ApiKeyAuthenticationType>.Instance;
 
         if (configuration.Name is not { Length: > 0 } serviceName)
         {
-            return GenericResult<AuthenticationSchemeBinding>.Failure(
-                AuthenticationValidationLog.EntryMissingName(log, "(unnamed)"));
+            return Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationType>.EntryMissingName(log, "(unnamed)"));
         }
 
         // No Authority is read from the row. The other options need one because a token names its
@@ -165,7 +173,6 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
         schemes.AddScheme(new AuthenticationScheme(
             SchemeNameFor(serviceName), displayName: null, handlerType: typeof(ApiKeyAuthenticationHandler)));
 
-        return GenericResult<AuthenticationSchemeBinding>.Success(
-            new AuthenticationSchemeBinding(serviceName, OpaqueCredentialIssuer, SchemeNameFor(serviceName)));
+        return Result<AuthenticationSchemeBinding>.Succeeded(new AuthenticationSchemeBinding(serviceName, OpaqueCredentialIssuer, SchemeNameFor(serviceName)));
     }
 }

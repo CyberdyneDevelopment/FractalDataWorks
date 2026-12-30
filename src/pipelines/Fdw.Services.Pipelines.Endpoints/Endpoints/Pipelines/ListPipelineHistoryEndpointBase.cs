@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Endpoints.Logging;
 using Fdw.Results;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -29,7 +30,7 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
         private readonly IDataGatewayProvider _dataGateways;
 
     /// <summary>Initializes a new instance of the <see cref="ListPipelineHistoryEndpointBase"/> class.</summary>
-    protected ListPipelineHistoryEndpointBase(ILogger logger, IDataGatewayProvider dataGateways)
+    protected ListPipelineHistoryEndpointBase(ILogger<ListPipelineHistoryEndpointBase> logger, IDataGatewayProvider dataGateways)
     {
         EndpointLogger = logger;
         _dataGateways = dataGateways;
@@ -39,10 +40,10 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
     /// <summary>Gets the data gateway.</summary>
     // Why resolved here rather than injected: the gateway is scoped and this is not, so holding one
     // would be a captive dependency. The provider is asked when a call is actually being made.
-    protected IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.Main);
+    private IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListPipelineHistoryEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -64,60 +65,53 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
     /// <inheritdoc/>
     public override async Task HandleAsync(ListPipelineHistoryRequest req, CancellationToken ct)
     {
-        var paging = PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize);
-        if (paging.IsFailure)
+        var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
+        if (!paging.HasSucceeded(out var pagingValue))
         {
-            await Refuse(paging).ConfigureAwait(false);
+            await Refuse(paging.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var page = paging.Value!;
+        var page = pagingValue!;
 
         if (req.Success is { } successAsked && !string.IsNullOrWhiteSpace(req.Status))
         {
-            await Refuse(GenericResult.Failure(
-                PipelineEndpointLog.HistorySuccessAndStatusBothGiven(EndpointLogger, successAsked, req.Status))).ConfigureAwait(false);
+            await Refuse(Failure.From(PipelineEndpointLog<ListPipelineHistoryEndpointBase>.HistorySuccessAndStatusBothGiven(EndpointLogger, successAsked, req.Status)), ct).ConfigureAwait(false);
             return;
         }
-
-        // Fails here as well as in the Registration phase: registration proves it for a real host,
-        // and this proves it for anything that reaches the endpoint without having run registration.
-        if (string.IsNullOrWhiteSpace(PipelineServiceTypes.OperationalConnection))
-        {
-            await Send.ResultAsync(TypedResults.Json(new
-                {
-                    Error = "The Pipelines operational connection is not configured",
-                    Details = "The host must set PipelineServiceTypes.OperationalConnection before this endpoint can read execution history."
-                }, statusCode: 500)).ConfigureAwait(false);
-            return;
-        }
-
         OnFetchingExecutionHistory(req.PipelineName);
+
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
+        {
+            await Refuse(reach.PassUp(), ct).ConfigureAwait(false);
+            return;
+        }
 
         var filter = HistoryFilter(req);
 
-        var rows = await PipelineExecutionHistory.Page(DataGateway, EndpointLogger, filter, page.Skip, page.Take, ct).ConfigureAwait(false);
-        if (rows.IsFailure)
+        var rows = await PipelineExecutionHistory.Page(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, filter, page.Skip, page.Take, ct).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue))
         {
             OnExecutionHistoryFetchFailed(rows.CurrentMessage);
-            await Refuse(rows).ConfigureAwait(false);
+            await Refuse(rows.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var total = await PipelineExecutionHistory.Count(DataGateway, EndpointLogger, filter, ct).ConfigureAwait(false);
-        if (total.IsFailure)
+        var total = await PipelineExecutionHistory.Count(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, filter, ct).ConfigureAwait(false);
+        if (!total.HasSucceeded(out var totalValue))
         {
             OnExecutionHistoryFetchFailed(total.CurrentMessage);
-            await Refuse(total).ConfigureAwait(false);
+            await Refuse(total.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(new PaginatedResponse<PipelineExecutionRecord>
         {
-            Items = rows.Value!.Select(MapToExecutionRecord).ToList(),
+            Items = rowsValue!.Select(MapToExecutionRecord).ToList(),
             Page = req.Page,
             PageSize = page.Take,
-            TotalCount = total.Value
+            TotalCount = totalValue
         }, ct).ConfigureAwait(false);
     }
 
@@ -142,12 +136,7 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
             conditions.Add(Equal("Status", req.Status));
         }
 
-        return conditions.Count switch
-        {
-            0 => null,
-            1 => new FilterExpression { Root = conditions[0] },
-            _ => new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = conditions } }
-        };
+        return FilterGroup.AllOf(conditions) is { } root ? new FilterExpression { Root = root } : null;
     }
 
     private static FilterCondition Equal(string propertyName, string value) => new()
@@ -157,31 +146,16 @@ public abstract class ListPipelineHistoryEndpointBase : Endpoint<ListPipelineHis
         Value = value
     };
 
-    private Task<FastEndpoints.Void> Refuse(IGenericResult failure)
+    private Task<FastEndpoints.Void> Refuse(Result failure, CancellationToken cancellationToken)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(failure, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(cancellationToken);
     }
 
     /// <summary>
     /// Maps a database record to an execution record DTO.
     /// </summary>
-    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => new()
-    {
-        ExecutionId = dbRecord.Id,
-        PipelineName = dbRecord.PipelineName,
-        StartedAt = dbRecord.StartedAt?.UtcDateTime,
-        CompletedAt = dbRecord.CompletedAt?.UtcDateTime,
-        Status = dbRecord.Status,
-        Success = string.Equals(dbRecord.Status, "Succeeded", StringComparison.OrdinalIgnoreCase),
-        ErrorMessage = dbRecord.ErrorMessage,
-        RecordsExtracted = dbRecord.RecordsExtracted,
-        RecordsTransformed = dbRecord.RecordsTransformed,
-        RecordsLoaded = dbRecord.RecordsLoaded,
-        RecordsFailed = dbRecord.RecordsFailed,
-        TotalDurationMs = dbRecord.DurationMs,
-        ExecutedBy = dbRecord.ExecutedBy
-    };
+    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => PipelineExecutionRecordMapping.From(dbRecord);
 
     /// <summary>Called when fetching execution history. Override for custom logging.</summary>
     protected virtual void OnFetchingExecutionHistory(string? pipelineName) { }

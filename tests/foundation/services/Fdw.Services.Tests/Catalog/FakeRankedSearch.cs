@@ -38,7 +38,7 @@ internal sealed class FakeRankedSearch : IRankedSearch
         return this;
     }
 
-    public Task<IGenericResult<SearchPage>> Search(string text, int window, CancellationToken cancellationToken = default)
+    public Task<Result<SearchPage>> Search(string text, int window, CancellationToken cancellationToken = default)
     {
         Windows.Add(window);
         var matching = _hits
@@ -46,14 +46,14 @@ internal sealed class FakeRankedSearch : IRankedSearch
                 || hit.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
                 || (hit.Description?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false))
             .ToList();
-        return Task.FromResult<IGenericResult<SearchPage>>(GenericResult<SearchPage>.Success(new SearchPage(matching.Take(window).ToList(), matching.Count)));
+        return Task.FromResult<Result<SearchPage>>(Result<SearchPage>.Succeeded(new SearchPage(matching.Take(window).ToList(), matching.Count)));
     }
 
-    public Task<IGenericResult<IReadOnlyList<SearchHit>>> Place(IReadOnlyList<SearchHit> hits, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<SearchHit>>> Place(IReadOnlyList<SearchHit> hits, CancellationToken cancellationToken = default)
     {
         Placed += hits.Count;
         var placed = hits.Where(hit => _parents.ContainsKey(hit.Key)).Select(hit => hit.Under(_parents[hit.Key])).ToList();
-        return Task.FromResult<IGenericResult<IReadOnlyList<SearchHit>>>(GenericResult<IReadOnlyList<SearchHit>>.Success(placed));
+        return Task.FromResult<Result<IReadOnlyList<SearchHit>>>(Result<IReadOnlyList<SearchHit>>.Succeeded(placed));
     }
 
     /// <summary>Makes a hit of a field.</summary>

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
@@ -23,50 +24,82 @@ public class ScheduleHttpClient : ApiClientBase, IScheduleClient, IResourceQuery
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<ScheduleTypeSummary>>> GetScheduleTypes(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<ScheduleTypeSummary>>> GetScheduleTypes(CancellationToken cancellationToken = default)
         => GetList<ScheduleTypeSummary>("schedules/types", cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<ScheduleInfoDto>>> List(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<ScheduleInfoDto>>> List(CancellationToken cancellationToken = default)
     {
         return GetList<ScheduleInfoDto>("schedules", cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<ScheduleInfoDto>>> List(IReadOnlyList<string> tags, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<ScheduleInfoDto>>> List(IReadOnlyList<string> tags, CancellationToken cancellationToken = default)
     {
         return GetList<ScheduleInfoDto>(WithRepeatedQuery("schedules", "tag", tags), cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ScheduleInfoDto>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ScheduleInfoDto>> Get(string name, CancellationToken cancellationToken = default)
     {
         return Get<ScheduleInfoDto>($"schedules/{name}", cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<CreateScheduleClientResponse>> CreateSchedule(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<CreateScheduleClientResponse>> CreateSchedule(
         CreateScheduleClientRequest request, CancellationToken cancellationToken = default)
     {
         return Post<CreateScheduleClientRequest, CreateScheduleClientResponse>("schedules", request, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> UpdateSchedule(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> UpdateSchedule(
         string name, UpdateScheduleClientRequest request, CancellationToken cancellationToken = default)
     {
         return Patch<UpdateScheduleClientRequest>($"schedules/{name}", request, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> DeleteSchedule(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> DeleteSchedule(string name, CancellationToken cancellationToken = default)
     {
         return Delete($"schedules/{name}", cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ScheduleInfoDto>> ToggleSchedule(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ScheduleInfoDto>> ToggleSchedule(string name, CancellationToken cancellationToken = default)
     {
         return Post<object, ScheduleInfoDto>($"schedules/{name}/toggle", new { }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> FireSchedule(string name, CancellationToken cancellationToken = default)
+    {
+        return Post($"schedules/{name}/fire", cancellationToken);
+    }
+
+    /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ScheduleEventAnswer>> RaiseScheduleEvent(string eventName, CancellationToken cancellationToken = default)
+    {
+        return PostWithResponse<ScheduleEventAnswer>($"schedules/events/{Uri.EscapeDataString(eventName)}", cancellationToken);
     }
 }

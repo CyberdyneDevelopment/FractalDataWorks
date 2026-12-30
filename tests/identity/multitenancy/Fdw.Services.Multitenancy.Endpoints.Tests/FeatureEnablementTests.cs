@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
@@ -13,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
 using Xunit;
+using Fdw.Services.Tenants.Configuration;
 
 namespace Fdw.Services.Multitenancy.Endpoints.Tests;
 
@@ -31,18 +34,45 @@ public sealed class FeatureEnablementTests
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<TenantFeatureRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantFeatureRow>>.Success(
-                [.. tenantFeatures.Select(feature => new TenantFeatureRow { Id = Guid.NewGuid(), TenantId = Tenant, Feature = feature })]));
+            .ReturnsAsync(Result<IEnumerable<TenantFeatureRow>>.Succeeded([.. tenantFeatures.Select(feature => new TenantFeatureRow { Id = Guid.NewGuid(), TenantId = Tenant, Feature = feature })]));
         gateway.Setup(g => g.Execute<IEnumerable<OrganizationFeatureRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<OrganizationFeatureRow>>.Success(
-                [.. organizationFeatures.Select(feature => new OrganizationFeatureRow { Id = Guid.NewGuid(), TenantId = Tenant, OrganizationId = Finance, Feature = feature })]));
+            .ReturnsAsync(Result<IEnumerable<OrganizationFeatureRow>>.Succeeded([.. organizationFeatures.Select(feature => new OrganizationFeatureRow { Id = Guid.NewGuid(), TenantId = Tenant, OrganizationId = Finance, Feature = feature })]));
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(gatewayFails
-            ? GenericResult<IConfigurationGateway>.Failure(new GenericMessage("the configuration gateway is down"))
-            : GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            ? Failure.From(new GenericMessage("the configuration gateway is down"))
+            : Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return (new FeatureEnablement(gateways.Object, Tables, RetentionTestScope.Scope(true).Object, RetentionTestScope.Authority(true).Object, NullLogger<FeatureEnablement>.Instance), gateway);
+    }
+
+    // The equal conditions of a query, by property, from every group of its filter.
+    private static List<(string Property, object? Value)> Conditions(IDataCommand command)
+    {
+        var found = new List<(string Property, object? Value)>();
+        var pending = new Stack<IFilterNode>();
+        if (command is IQueryCommand { Filter.Root: { } root })
+        {
+            pending.Push(root);
+        }
+
+        while (pending.Count > 0)
+        {
+            var node = pending.Pop();
+            if (node is FilterCondition { Operator: EqualOperator } condition)
+            {
+                found.Add((condition.PropertyName, condition.Value));
+            }
+            else if (node is FilterGroup group)
+            {
+                foreach (var child in group.Nodes)
+                {
+                    pending.Push(child);
+                }
+            }
+        }
+
+        return found;
     }
 
     private static void Writes(Mock<IConfigurationGateway> gateway, Times times)
@@ -54,13 +84,13 @@ public sealed class FeatureEnablementTests
     {
         var (service, _) = Create(["Documents"], []);
 
-        var states = await service.ForTenant(Tenant);
+        var states = await service.ForTenant(Tenant, TestContext.Current.CancellationToken);
 
-        states.IsSuccess.ShouldBeTrue();
-        var documents = states.Value!.Single(state => state.Name == "Documents");
+        states.HasSucceeded(out var statesValue).ShouldBeTrue();
+        var documents = statesValue!.Single(state => state.Name == "Documents");
         documents.Enabled.ShouldBeTrue();
         documents.OffAt.ShouldBeNull();
-        var studio = states.Value!.Single(state => state.Name == "InsightStudio");
+        var studio = statesValue!.Single(state => state.Name == "InsightStudio");
         studio.Enabled.ShouldBeFalse();
         studio.OffAt.ShouldBe(FeatureState.PlatformLevel);
     }
@@ -71,9 +101,9 @@ public sealed class FeatureEnablementTests
     {
         var (service, _) = Create([], ["Documents"]);
 
-        var states = await service.ForOrganization(Finance);
+        var states = await service.ForOrganization(Finance, TestContext.Current.CancellationToken);
 
-        var documents = states.Value!.Single(state => state.Name == "Documents");
+        var documents = states.ShouldHaveSucceeded()!.Single(state => state.Name == "Documents");
         documents.Enabled.ShouldBeFalse();
         documents.OffAt.ShouldBe(FeatureState.PlatformLevel);
     }
@@ -84,9 +114,9 @@ public sealed class FeatureEnablementTests
     {
         var (service, _) = Create(["Documents"], []);
 
-        var states = await service.ForOrganization(Finance);
+        var states = await service.ForOrganization(Finance, TestContext.Current.CancellationToken);
 
-        var documents = states.Value!.Single(state => state.Name == "Documents");
+        var documents = states.ShouldHaveSucceeded()!.Single(state => state.Name == "Documents");
         documents.Enabled.ShouldBeFalse();
         documents.OffAt.ShouldBe(FeatureState.TenantLevel);
     }
@@ -97,9 +127,9 @@ public sealed class FeatureEnablementTests
     {
         var (service, _) = Create(["Documents"], ["Documents"]);
 
-        var states = await service.ForOrganization(Finance);
+        var states = await service.ForOrganization(Finance, TestContext.Current.CancellationToken);
 
-        states.Value!.Single(state => state.Name == "Documents").Enabled.ShouldBeTrue();
+        states.ShouldHaveSucceeded()!.Single(state => state.Name == "Documents").Enabled.ShouldBeTrue();
     }
 
     [Fact]
@@ -108,7 +138,7 @@ public sealed class FeatureEnablementTests
     {
         var (service, gateway) = Create([], []);
 
-        var set = await service.SetForOrganization(Finance, "Documents", true);
+        var set = await service.SetForOrganization(Finance, "Documents", true, TestContext.Current.CancellationToken);
 
         set.IsFailure.ShouldBeTrue();
         Writes(gateway, Times.Never());
@@ -120,10 +150,25 @@ public sealed class FeatureEnablementTests
     {
         var (service, gateway) = Create(["Documents"], []);
 
-        var set = await service.SetForOrganization(Finance, "Documents", true);
+        var set = await service.SetForOrganization(Finance, "Documents", true, TestContext.Current.CancellationToken);
 
-        set.IsSuccess.ShouldBeTrue();
+        set.HasSucceeded(out _).ShouldBeTrue();
         Writes(gateway, Times.Once());
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    public async Task ASwitchThatCannotBeWrittenKeepsTheStoresCodeFirst()
+    {
+        var (service, gateway) = Create(["Documents"], []);
+        gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
+
+        var set = await service.SetForOrganization(Finance, "Documents", true, TestContext.Current.CancellationToken);
+
+        set.IsFailure.ShouldBeTrue();
+        set.Messages[0].Code.ShouldBe("TEST-81010");
+        set.CurrentMessage.ShouldNotBeNull().ShouldContain("could not be written");
     }
 
     [Fact]
@@ -132,9 +177,9 @@ public sealed class FeatureEnablementTests
     {
         var (service, gateway) = Create([], ["Documents"]);
 
-        var set = await service.SetForOrganization(Finance, "Documents", false);
+        var set = await service.SetForOrganization(Finance, "Documents", false, TestContext.Current.CancellationToken);
 
-        set.IsSuccess.ShouldBeTrue();
+        set.HasSucceeded(out _).ShouldBeTrue();
         Writes(gateway, Times.Once());
     }
 
@@ -144,11 +189,11 @@ public sealed class FeatureEnablementTests
     {
         var (service, gateway) = Create(["Documents"], []);
 
-        var on = await service.SetForTenant(Tenant, "Documents", true);
-        var off = await service.SetForTenant(Tenant, "InsightStudio", false);
+        var on = await service.SetForTenant(Tenant, "Documents", true, TestContext.Current.CancellationToken);
+        var off = await service.SetForTenant(Tenant, "InsightStudio", false, TestContext.Current.CancellationToken);
 
-        on.IsSuccess.ShouldBeTrue();
-        off.IsSuccess.ShouldBeTrue();
+        on.HasSucceeded(out _).ShouldBeTrue();
+        off.HasSucceeded(out _).ShouldBeTrue();
         Writes(gateway, Times.Never());
     }
 
@@ -159,8 +204,8 @@ public sealed class FeatureEnablementTests
         var (on, onGateway) = Create([], []);
         var (off, offGateway) = Create(["Documents"], []);
 
-        (await on.SetForTenant(Tenant, "Documents", true)).IsSuccess.ShouldBeTrue();
-        (await off.SetForTenant(Tenant, "Documents", false)).IsSuccess.ShouldBeTrue();
+        (await on.SetForTenant(Tenant, "Documents", true, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await off.SetForTenant(Tenant, "Documents", false, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         Writes(onGateway, Times.Once());
         Writes(offGateway, Times.Once());
@@ -172,10 +217,42 @@ public sealed class FeatureEnablementTests
     {
         var (service, gateway) = Create([], []);
 
-        var set = await service.SetForTenant(Tenant, "Nothing", true);
+        var set = await service.SetForTenant(Tenant, "Nothing", true, TestContext.Current.CancellationToken);
 
         set.IsFailure.ShouldBeTrue();
         Writes(gateway, Times.Never());
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheReadOfATenantTakesOnlyCurrentRowsThatAreNotDeleted()
+    {
+        var (service, gateway) = Create(["Documents"], []);
+
+        (await service.ForTenant(Tenant, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        var read = gateway.Invocations.Single(call => call.Method.Name == nameof(IConfigurationGateway.Execute)
+            && call.Method.GetGenericArguments()[0] == typeof(IEnumerable<TenantFeatureRow>));
+        var conditions = Conditions((IDataCommand)read.Arguments[0]);
+        conditions.ShouldContain(("TenantId", (object?)Tenant));
+        conditions.ShouldContain(("IsCurrent", (object?)true));
+        conditions.ShouldContain(("IsDeleted", (object?)false));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheReadOfAnOrganizationTakesOnlyCurrentRowsThatAreNotDeleted()
+    {
+        var (service, gateway) = Create(["Documents"], ["Documents"]);
+
+        (await service.ForOrganization(Finance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        var read = gateway.Invocations.Single(call => call.Method.Name == nameof(IConfigurationGateway.Execute)
+            && call.Method.GetGenericArguments()[0] == typeof(IEnumerable<OrganizationFeatureRow>));
+        var conditions = Conditions((IDataCommand)read.Arguments[0]);
+        conditions.ShouldContain(("OrganizationId", (object?)Finance));
+        conditions.ShouldContain(("IsCurrent", (object?)true));
+        conditions.ShouldContain(("IsDeleted", (object?)false));
     }
 
     [Fact]
@@ -184,7 +261,7 @@ public sealed class FeatureEnablementTests
     {
         var (service, _) = Create([], [], gatewayFails: true);
 
-        var states = await service.ForTenant(Tenant);
+        var states = await service.ForTenant(Tenant, TestContext.Current.CancellationToken);
 
         states.IsFailure.ShouldBeTrue();
     }

@@ -40,15 +40,15 @@ public abstract class ListOrganizationMembersEndpointBase : Endpoint<Organizatio
     public override async Task HandleAsync(OrganizationRequest req, CancellationToken ct)
     {
         var listed = await _members.List(req.OrganizationId, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(RoleChangeRefusal.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(RoleChangeRefusal.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         await Send.OkAsync(new OrganizationMembersResponse
         {
-            Members = [.. listed.Value.Select(member => new OrganizationMemberResponse { UserId = member.UserId, RoleName = member.RoleName })],
+            Members = [.. listedValue.Select(member => new OrganizationMemberResponse { UserId = member.UserId, RoleName = member.RoleName })],
         }, ct).ConfigureAwait(false);
     }
 }

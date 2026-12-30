@@ -20,21 +20,21 @@ public sealed class EffectivePolicyResolver : IEffectivePolicyResolver
     /// </summary>
     public EffectivePolicyResolver(IServerPolicyDefaultConfigurationProvider serverDefaults)
     {
-        _serverDefaults = serverDefaults ?? throw new ArgumentNullException(nameof(serverDefaults));
+        _serverDefaults = serverDefaults;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ExecutionPolicySnapshot>> ResolveForProject(ProjectConfiguration project, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ExecutionPolicySnapshot>> ResolveForProject(ProjectConfiguration project, CancellationToken cancellationToken = default)
     {
-        if (project == null) throw new ArgumentNullException(nameof(project));
-
         var server = await ServerSnapshot(cancellationToken).ConfigureAwait(false);
-        if (server.IsFailure || server.Value is not { } parent)
+        if (!server.HasSucceeded(out var serverValue) || serverValue is not { } parent)
         {
-            return GenericResult<ExecutionPolicySnapshot>.Failure(server.NoValueReason());
+            return server.PassUp().PassUp<ExecutionPolicySnapshot>();
         }
 
-        return GenericResult<ExecutionPolicySnapshot>.Success(new ExecutionPolicySnapshot(
+        return Result<ExecutionPolicySnapshot>.Succeeded(new ExecutionPolicySnapshot(
             StepFailurePolicy: project.StepFailurePolicy ?? parent.StepFailurePolicy,
             StageFailurePolicy: project.StageFailurePolicy ?? parent.StageFailurePolicy,
             MaxParallelPipelines: project.MaxParallelPipelines ?? parent.MaxParallelPipelines,
@@ -47,9 +47,6 @@ public sealed class EffectivePolicyResolver : IEffectivePolicyResolver
     /// <inheritdoc/>
     public ExecutionPolicySnapshot ResolveForStage(StageConfiguration stage, ExecutionPolicySnapshot parentProjectEffective)
     {
-        if (stage == null) throw new ArgumentNullException(nameof(stage));
-        if (parentProjectEffective == null) throw new ArgumentNullException(nameof(parentProjectEffective));
-
         return new ExecutionPolicySnapshot(
             StepFailurePolicy: stage.StepFailurePolicy ?? parentProjectEffective.StepFailurePolicy,
             StageFailurePolicy: stage.StageFailurePolicy ?? parentProjectEffective.StageFailurePolicy,
@@ -63,9 +60,6 @@ public sealed class EffectivePolicyResolver : IEffectivePolicyResolver
     /// <inheritdoc/>
     public ExecutionPolicySnapshot ResolveForStep(StepConfiguration step, ExecutionPolicySnapshot parentStageEffective)
     {
-        if (step == null) throw new ArgumentNullException(nameof(step));
-        if (parentStageEffective == null) throw new ArgumentNullException(nameof(parentStageEffective));
-
         return new ExecutionPolicySnapshot(
             StepFailurePolicy: step.StepFailurePolicy ?? parentStageEffective.StepFailurePolicy,
             StageFailurePolicy: step.StageFailurePolicy ?? parentStageEffective.StageFailurePolicy,
@@ -79,9 +73,6 @@ public sealed class EffectivePolicyResolver : IEffectivePolicyResolver
     /// <inheritdoc/>
     public ExecutionPolicySnapshot ResolveForNode(IOrchestrationNodeImplementationConfiguration node, ExecutionPolicySnapshot parentEffective)
     {
-        if (node == null) throw new ArgumentNullException(nameof(node));
-        if (parentEffective == null) throw new ArgumentNullException(nameof(parentEffective));
-
         return new ExecutionPolicySnapshot(
             StepFailurePolicy: node.StepFailurePolicy ?? parentEffective.StepFailurePolicy,
             StageFailurePolicy: node.StageFailurePolicy ?? parentEffective.StageFailurePolicy,
@@ -93,26 +84,29 @@ public sealed class EffectivePolicyResolver : IEffectivePolicyResolver
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ExecutionPolicySnapshot>> ResolveForRootNode(IOrchestrationNodeImplementationConfiguration node, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ExecutionPolicySnapshot>> ResolveForRootNode(IOrchestrationNodeImplementationConfiguration node, CancellationToken cancellationToken = default)
     {
-        if (node == null) throw new ArgumentNullException(nameof(node));
-
         var server = await ServerSnapshot(cancellationToken).ConfigureAwait(false);
-        return server.IsFailure || server.Value is not { } parent
-            ? GenericResult<ExecutionPolicySnapshot>.Failure(server.NoValueReason())
-            : GenericResult<ExecutionPolicySnapshot>.Success(ResolveForNode(node, parent));
+        return !server.HasSucceeded(out var serverValue) || serverValue is not { } parent
+            ? server.PassUp().PassUp<ExecutionPolicySnapshot>()
+            : Result<ExecutionPolicySnapshot>.Succeeded(ResolveForNode(node, parent));
     }
 
     // The server's defaults as the parent snapshot of a project or a root node, read from their provider now.
-    private async Task<IGenericResult<ExecutionPolicySnapshot>> ServerSnapshot(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ExecutionPolicySnapshot>> ServerSnapshot(CancellationToken cancellationToken)
     {
         var defaults = await _serverDefaults.GetCurrent(cancellationToken).ConfigureAwait(false);
-        if (defaults.IsFailure || defaults.Value is not { } row)
+        if (!defaults.HasSucceeded(out var defaultsValue) || defaultsValue is not { } row)
         {
-            return GenericResult<ExecutionPolicySnapshot>.Failure(defaults.NoValueReason());
+            // PassUp() first: it makes a failure of a missing value, which PassUp<T>() alone would hand on as a None.
+            return defaults.PassUp().PassUp<ExecutionPolicySnapshot>();
         }
 
-        return GenericResult<ExecutionPolicySnapshot>.Success(new ExecutionPolicySnapshot(
+        return Result<ExecutionPolicySnapshot>.Succeeded(new ExecutionPolicySnapshot(
             StepFailurePolicy: row.StepFailurePolicy,
             StageFailurePolicy: row.StageFailurePolicy,
             MaxParallelPipelines: row.MaxParallelPipelines,

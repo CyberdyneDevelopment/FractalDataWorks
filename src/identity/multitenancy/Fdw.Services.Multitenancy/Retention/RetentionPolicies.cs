@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Extensions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -41,113 +42,127 @@ public sealed class RetentionPolicies : IRetentionPolicies
         IConfigurationGatewayProvider gateways, RetentionTables tables, IOrganizationScope organizations,
         IRetainedDocuments documents, ILogger<RetentionPolicies>? logger)
     {
-        _documents = documents ?? throw new ArgumentNullException(nameof(documents));
+        _documents = documents;
         _logger = logger ?? NullLogger<RetentionPolicies>.Instance;
-        _store = new RetentionStore(gateways, tables, _logger);
-        _scope = organizations ?? throw new ArgumentNullException(nameof(organizations));
+        _store = new RetentionStore(gateways, tables, _logger.ForOwner<RetentionStore>());
+        _scope = organizations;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<RetentionPolicy>>> List(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<RetentionPolicy>>> List(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(RetentionScope.PolicyReadRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<IReadOnlyList<RetentionPolicy>>();
+            return tenant.PassUp<IReadOnlyList<RetentionPolicy>>();
         }
 
-        var rows = await Rows(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        return rows.IsFailure || rows.Value is not { } found
-            ? rows.ToNewResult<IReadOnlyList<RetentionPolicy>>()
-            : GenericResult<IReadOnlyList<RetentionPolicy>>.Success([.. found.Select(Policy)]);
+        var rows = await Rows(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        return !rows.HasSucceeded(out var rowsValue) || rowsValue is not { } found
+            ? rows.PassUp<IReadOnlyList<RetentionPolicy>>()
+            : Result<IReadOnlyList<RetentionPolicy>>.Succeeded([.. found.Select(Policy)]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<RetentionPolicy>> Set(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<RetentionPolicy>> Set(
         Guid organizationId, NewRetentionPolicy policy, CancellationToken cancellationToken = default)
     {
-        if (policy is null)
-        {
-            throw new ArgumentNullException(nameof(policy));
-        }
-
         var tenant = await _scope.TenantOf(RetentionScope.PolicyWriteRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<RetentionPolicy>();
+            return tenant.PassUp<RetentionPolicy>();
         }
 
-        if (await Refused(tenant.Value, organizationId, policy, cancellationToken).ConfigureAwait(false) is { } refused)
+        if (await Refused(tenantValue, organizationId, policy, cancellationToken).ConfigureAwait(false) is { IsSuccess: false } refused)
         {
-            return refused;
+            return refused.PassUp<RetentionPolicy>();
         }
 
-        var rows = await Rows(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is not { } found)
+        var rows = await Rows(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is not { } found)
         {
-            return rows.ToNewResult<RetentionPolicy>();
+            return rows.PassUp<RetentionPolicy>();
         }
 
         var existing = found.FirstOrDefault(row => string.Equals(row.DocumentType, policy.DocumentType, StringComparison.OrdinalIgnoreCase));
         var gateway = _store.Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
+        if (gateway.IsCancelled) return gateway.PassUp<RetentionPolicy>();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
         {
-            return GenericResult<RetentionPolicy>.Failure(RetentionLog.WriteFailed(_logger, What(policy.DocumentType, organizationId), gateway.CurrentMessage));
+            return gateway.Caused(RetentionLog<RetentionPolicies>.WriteFailed(_logger, What(policy.DocumentType, organizationId), gateway.CurrentMessage)).PassUp<RetentionPolicy>();
         }
 
         var id = existing is null ? Guid.CreateVersion7() : existing.Id;
-        var written = await Save(resolved, tenant.Value, organizationId, id, existing is null, policy, cancellationToken).ConfigureAwait(false);
+        var written = await Save(resolved, tenantValue, organizationId, id, existing is null, policy, cancellationToken).ConfigureAwait(false);
+        if (written.IsCancelled) return written.PassUp<RetentionPolicy>();
+
         if (written.IsFailure)
         {
-            return GenericResult<RetentionPolicy>.Failure(RetentionLog.WriteFailed(_logger, What(policy.DocumentType, organizationId), written.CurrentMessage));
+            return written.Caused(RetentionLog<RetentionPolicies>.WriteFailed(_logger, What(policy.DocumentType, organizationId), written.CurrentMessage)).PassUp<RetentionPolicy>();
         }
 
-        RetentionLog.PolicySet(_logger, policy.DocumentType, organizationId, policy.Years, policy.Months, policy.Days, policy.StartField, policy.EndAction);
-        return GenericResult<RetentionPolicy>.Success(
-            new RetentionPolicy(id, organizationId, policy.DocumentType, policy.Years, policy.Months, policy.Days, policy.StartField, policy.EndAction));
+        RetentionLog<RetentionPolicies>.PolicySet(_logger, policy.DocumentType, organizationId, policy.Years, policy.Months, policy.Days, policy.StartField, policy.EndAction);
+        return Result<RetentionPolicy>.Succeeded(new RetentionPolicy(id, organizationId, policy.DocumentType, policy.Years, policy.Months, policy.Days, policy.StartField, policy.EndAction));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Remove(Guid organizationId, string documentType, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(Guid organizationId, string documentType, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(RetentionScope.PolicyWriteRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant;
+            return tenant.PassUp();
         }
 
-        var rows = await Rows(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is not { } found)
+        var rows = await Rows(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is not { } found)
         {
-            return rows;
+            return rows.PassUp();
         }
 
         var existing = found.FirstOrDefault(row => string.Equals(row.DocumentType, documentType, StringComparison.OrdinalIgnoreCase));
         if (existing is null)
         {
-            return GenericResult.Failure(RetentionLog.PolicyNotFound(_logger, documentType, organizationId));
+            return Failure.From(RetentionLog<RetentionPolicies>.PolicyNotFound(_logger, documentType, organizationId));
         }
 
         var gateway = _store.Gateway();
-        if (gateway.IsFailure || gateway.Value is not { } resolved)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (gateway.IsCancelled)
+            return gateway.WithoutValue();
+
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } resolved)
         {
-            return GenericResult.Failure(RetentionLog.WriteFailed(_logger, What(documentType, organizationId), gateway.CurrentMessage));
+            return gateway.Caused(RetentionLog<RetentionPolicies>.WriteFailed(_logger, What(documentType, organizationId), gateway.CurrentMessage)).PassUp();
         }
 
         var removed = await resolved.Execute<int>(
             DeleteCommands.From(_store.Tables.PolicyTable).DataStore(_store.Tables.DataStoreName).Path(_store.Tables.PathName).Where("Id", existing.Id).Build(),
             cancellationToken).ConfigureAwait(false);
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (removed.IsCancelled)
+            return removed.WithoutValue();
+
         if (removed.IsFailure)
         {
-            return GenericResult.Failure(RetentionLog.WriteFailed(_logger, What(documentType, organizationId), removed.CurrentMessage));
+            return removed.Caused(RetentionLog<RetentionPolicies>.WriteFailed(_logger, What(documentType, organizationId), removed.CurrentMessage)).PassUp();
         }
 
-        RetentionLog.PolicyRemoved(_logger, existing.DocumentType, organizationId);
-        return GenericResult.Success();
+        RetentionLog<RetentionPolicies>.PolicyRemoved(_logger, existing.DocumentType, organizationId);
+        return Result.Succeeded();
     }
 
     // Writes a new policy row, or the changed columns of the row a type already has.
-    private Task<IGenericResult<int>> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<int>> Save(
         IConfigurationGateway gateway, Guid tenantId, Guid organizationId, Guid id, bool isNew, NewRetentionPolicy policy, CancellationToken cancellationToken)
         => isNew
             ? gateway.Execute<int>(
@@ -183,25 +198,32 @@ public sealed class RetentionPolicies : IRetentionPolicies
         return PeriodRefusal(policy);
     }
 
-    // The failure that says why a policy cannot be kept, or null when it can: it is stated badly, or it names a start field or end action the
+    // The failure that says why a policy cannot be kept, or a success when it can: it is stated badly, or it names a start field or end action the
     // application does not offer (or the application cannot say what it offers).
-    private async Task<IGenericResult<RetentionPolicy>?> Refused(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Refused(
         Guid tenantId, Guid organizationId, NewRetentionPolicy policy, CancellationToken cancellationToken)
     {
         if (Refusal(policy) is { } refusal)
         {
-            return GenericResult<RetentionPolicy>.Failure(RetentionLog.PolicyInvalid(_logger, refusal));
+            return Failure.From(RetentionLog<RetentionPolicies>.PolicyInvalid(_logger, refusal));
         }
 
         var offered = await _documents.Offers(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        if (offered.IsFailure || offered.Value is not { } offer)
+        if (!offered.HasSucceeded(out var offeredValue))
         {
-            return offered.ToNewResult<RetentionPolicy>();
+            return offered.PassUp();
+        }
+
+        if (offeredValue is not { } offer)
+        {
+            return Failure.From(RetentionLog<RetentionPolicies>.PolicyInvalid(_logger, "the application did not say what it offers"));
         }
 
         return NotOffered(policy, offer) is { } notOffered
-            ? GenericResult<RetentionPolicy>.Failure(RetentionLog.PolicyInvalid(_logger, notOffered))
-            : null;
+            ? Failure.From(RetentionLog<RetentionPolicies>.PolicyInvalid(_logger, notOffered))
+            : Result.Succeeded();
     }
 
     // Why a policy names something the application does not offer, or null when it names only what is offered. A value the application
@@ -230,6 +252,8 @@ public sealed class RetentionPolicies : IRetentionPolicies
         return policy.Years + policy.Months + policy.Days == 0 ? "A period must be longer than zero" : null;
     }
 
-    private Task<IGenericResult<IReadOnlyList<RetentionPolicyRow>>> Rows(Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IReadOnlyList<RetentionPolicyRow>>> Rows(Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
         => _store.Rows<RetentionPolicyRow>(_store.Tables.PolicyTable, tenantId, organizationId, $"The retention policies of organization '{organizationId}'", cancellationToken);
 }

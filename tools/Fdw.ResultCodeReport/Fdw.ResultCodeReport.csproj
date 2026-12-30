@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\tooling\roslyn\Fdw.Workspace.Roslyn\Fdw.Workspace.Roslyn.csproj" />
+    <!-- The fix command runs the analyzers of Fdw.Analyzers and applies the fix of Fdw.CodeFixes as assemblies, so the rules and the fix are written once (FDW-5794). -->
+    <ProjectReference Include="..\..\src\foundation\analyzers\Fdw.Analyzers\Fdw.Analyzers.csproj" />
+    <ProjectReference Include="..\..\src\foundation\analyzers\Fdw.CodeFixes\Fdw.CodeFixes.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Why: Microsoft.Build.Locator refuses (MSBL001) any Microsoft.Build.* PackageReference that
+         lacks ExcludeAssets=runtime/PrivateAssets=all. Transitive pinning materializes exactly
+         such a reference for Microsoft.Build.Framework, so this project opts out, as the other
+         consumers of Fdw.Workspace.Roslyn do. -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>preview</LangVersion>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Fdw.ResultCodeReport</RootNamespace>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+
+  <!-- The analyzer's own reading of a declared list and its covering relation, and the fix's check that a set can be relied on, compiled
+       into the tool by link as Fdw.CodeFixes does: the rule is written once (FDW-5777). -->
+  <ItemGroup>
+    <Compile Include="..\..\src\foundation\analyzers\Fdw.Analyzers\DeclaredResultCodes.cs" Link="Shared\DeclaredResultCodes.cs" />
+    <Compile Include="..\..\src\foundation\analyzers\Fdw.Analyzers\ResultCodeSet.cs" Link="Shared\ResultCodeSet.cs" />
+    <Compile Include="..\..\src\foundation\analyzers\Fdw.Analyzers\ResultCodeSymbols.cs" Link="Shared\ResultCodeSymbols.cs" />
+    <Compile Include="..\..\src\foundation\analyzers\Fdw.Analyzers\ResultTypeOptions.cs" Link="Shared\ResultTypeOptions.cs" />
+    <Compile Include="..\..\src\foundation\analyzers\Fdw.Analyzers\UnionOfFailure.cs" Link="Shared\UnionOfFailure.cs" />
+    <Compile Include="..\..\src\foundation\analyzers\Fdw.CodeFixes\WorkspaceReadiness.cs" Link="Shared\WorkspaceReadiness.cs" />
+  </ItemGroup>
+
+</Project>

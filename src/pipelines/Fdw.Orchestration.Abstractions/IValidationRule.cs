@@ -10,6 +10,8 @@ namespace Fdw.Orchestration.Pipelines.Abstractions;
 /// <summary>
 /// Defines a data validation rule.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IValidationRule
 {
     /// <summary>
@@ -53,7 +55,7 @@ public interface IValidationRule
     /// <param name="record">The record to validate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating whether the record is valid.</returns>
-    Task<IGenericResult<ValidationRuleResult>> Validate(
+    Task<Result<ValidationRuleResult>> Validate(
         IDictionary<string, object?> record,
         CancellationToken cancellationToken = default);
 }

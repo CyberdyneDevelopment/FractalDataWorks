@@ -61,7 +61,7 @@ internal static class StageListApplier
         foreach (var item in items)
         {
             var text = item.Trim();
-            var split = text.LastIndexOf(' ');
+            var split = text.AsSpan().LastIndexOf(' ');
             var field = split > 0 ? text[..split].Trim() : string.Empty;
             var direction = split > 0 ? DirectionOf(text[(split + 1)..]) : null;
             if (field.Length == 0 || direction is null)

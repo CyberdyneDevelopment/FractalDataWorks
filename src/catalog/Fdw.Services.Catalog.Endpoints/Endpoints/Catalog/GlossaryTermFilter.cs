@@ -33,6 +33,7 @@ internal static class GlossaryTermFilter
     ];
 
     /// <summary>Builds the filter of a list request.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="search">The search text, match and identifiers the request asked for.</param>
     /// <param name="acronym">"true" for the acronyms only, "false" for the terms that are not; none for both.</param>
     /// <param name="approved">"true" for the approved acronyms, "false" for the acronyms not approved; none for either.</param>
@@ -40,29 +41,31 @@ internal static class GlossaryTermFilter
     /// <param name="categoryName">The name of the category asked for, for a refusal.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The filter, nothing when the request narrows nothing, or the refusal of a filter that is not true or false or a category too broad to carry.</returns>
-    internal static IGenericResult<IFilterExpression?> Build(
+    [ReturnsResultCodeRange(22734, 22735)]
+    [ReturnsResultCodes(91010)]
+    internal static Result<IFilterExpression?> Build<TOwner>(
         ListSearch search,
         string? acronym,
         string? approved,
         IReadOnlyCollection<Guid>? categories,
         string? categoryName,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var onlyAcronyms = Flag("acronym", acronym, logger);
-        if (onlyAcronyms.IsFailure)
+        if (!onlyAcronyms.HasSucceeded(out var onlyAcronymsValue))
         {
-            return onlyAcronyms.ToNewResult<IFilterExpression?>();
+            return onlyAcronyms.PassUp<IFilterExpression?>();
         }
 
         var onlyApproved = Flag("approved", approved, logger);
-        if (onlyApproved.IsFailure)
+        if (!onlyApproved.HasSucceeded(out var onlyApprovedValue))
         {
-            return onlyApproved.ToNewResult<IFilterExpression?>();
+            return onlyApproved.PassUp<IFilterExpression?>();
         }
 
         if (categories is { Count: > MaxCategories })
         {
-            return GenericResult<IFilterExpression?>.Failure(AcronymLog.CategoryTooBroad(logger, categoryName ?? string.Empty, categories.Count, MaxCategories));
+            return Failure.From(AcronymLog<TOwner>.CategoryTooBroad(logger, categoryName ?? string.Empty, categories.Count, MaxCategories));
         }
 
         var nodes = new List<IFilterNode>();
@@ -71,12 +74,12 @@ internal static class GlossaryTermFilter
             nodes.Add(text);
         }
 
-        if (onlyAcronyms.Value is { } wantAcronym)
+        if (onlyAcronymsValue is { } wantAcronym)
         {
             nodes.Add(Condition(nameof(GlossaryTermDomainConfiguration.StandsFor), wantAcronym ? "IsNotNull" : "IsNull", null));
         }
 
-        if (onlyApproved.Value is { } wantApproved)
+        if (onlyApprovedValue is { } wantApproved)
         {
             nodes.Add(Condition(nameof(GlossaryTermDomainConfiguration.StandsFor), "IsNotNull", null));
             nodes.Add(Condition(nameof(GlossaryTermDomainConfiguration.IsApproved), "Equal", wantApproved));
@@ -87,27 +90,24 @@ internal static class GlossaryTermFilter
             nodes.Add(Condition(nameof(GlossaryTermDomainConfiguration.CategoryId), "In", categories.Cast<object?>().ToList()));
         }
 
-        IFilterExpression? filter = nodes.Count switch
-        {
-            0 => null,
-            1 => new FilterExpression { Root = nodes[0] },
-            _ => new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = nodes } },
-        };
-        return GenericResult<IFilterExpression?>.Success(filter);
+        var root = FilterGroup.AllOf(nodes);
+        IFilterExpression? filter = root is null ? null : new FilterExpression { Root = root };
+        return filter is null ? Result<IFilterExpression?>.NoValue() : Result<IFilterExpression?>.Succeeded(filter);
     }
 
     private static FilterCondition Condition(string property, string operatorName, object? value) =>
         new() { PropertyName = property, Operator = FilterOperators.ByName(operatorName), Value = value };
 
-    private static IGenericResult<bool?> Flag(string filter, string? value, ILogger logger)
+    [ReturnsResultCodes(22734)]
+    private static Result<bool?> Flag<TOwner>(string filter, string? value, ILogger<TOwner> logger)
     {
         if (string.IsNullOrEmpty(value))
         {
-            return GenericResult<bool?>.Success(null);
+            return Result<bool?>.NoValue();
         }
 
         return bool.TryParse(value, out var parsed)
-            ? GenericResult<bool?>.Success(parsed)
-            : GenericResult<bool?>.Failure(AcronymLog.FilterNotBoolean(logger, filter, value));
+            ? Result<bool?>.Succeeded(parsed)
+            : Failure.From(AcronymLog<TOwner>.FilterNotBoolean(logger, filter, value));
     }
 }

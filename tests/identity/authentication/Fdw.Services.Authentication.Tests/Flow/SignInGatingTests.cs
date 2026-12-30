@@ -63,7 +63,7 @@ public class SignInGatingTests
             Flow(Step("resolves"), Step("gate", Gate("signin:password")), Step("authorizes")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         issuer.IssueCount.ShouldBe(1);
     }
 
@@ -75,7 +75,7 @@ public class SignInGatingTests
 
         var result = await runner.Run(Flow(Step("resolves"), Step("authorizes")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         issuer.IssueCount.ShouldBe(1);
     }
 
@@ -117,7 +117,7 @@ public class SignInGatingTests
 
         selected.IsFailure.ShouldBeTrue();
         selected.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("FlowDisabled"));
-        offered.Value!.Select(f => f.Name).ShouldBe(["TenantSwitch"]);
+        offered.ShouldHaveSucceeded()!.Select(f => f.Name).ShouldBe(["TenantSwitch"]);
     }
 
     [Fact]
@@ -152,8 +152,65 @@ public class SignInGatingTests
 
         var result = await provider.Get("PasswordLogin", TestContext.Current.CancellationToken);
 
-        result.Value!.RequiredPermissions.ShouldBe(["signin:password"]);
-        result.Value.Steps.Single(s => s.Name == "gate").Configuration.ShouldBe(Gate("signin:password"));
+        result.ShouldHaveSucceeded()!.RequiredPermissions.ShouldBe(["signin:password"]);
+        result.ShouldHaveSucceeded().Steps.Single(s => s.Name == "gate").Configuration.ShouldBe(Gate("signin:password"));
+    }
+
+    // ---------------------------------------------------------------- return URLs
+
+    // A flow that returns a browser also stores state, so its row names the execution key and the code lifetime beside ReturnUrls.
+    private static AuthenticationFlowImplementationConfiguration BrowserRow(string returnUrls)
+    {
+        var row = Row("PasswordLogin", isEnabled: true, ("resolves", null), ("authorizes", null));
+        row.ReturnUrls = returnUrls;
+        row.CodeLifetime = "PT1M";
+        row.SecretManagerName = "Secrets";
+        row.SecretKeyName = "ExecutionKey";
+        return row;
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task AReturnUrlThatIsALiteralIsKeptAsStated()
+    {
+        var provider = Provider(BrowserRow("https://console.test/auth/callback https://console-internal.test/auth/callback"));
+
+        var result = await provider.Get("PasswordLogin", TestContext.Current.CancellationToken);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ReturnUrls.ShouldBe(["https://console.test/auth/callback", "https://console-internal.test/auth/callback"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task AReturnUrlThatStatesAPlaceholderIsFilledFromTheHostsOwnValue()
+    {
+        Environment.SetEnvironmentVariable("FDW5847_FLOW_CONSOLE", "console-from-host.test");
+        try
+        {
+            var provider = Provider(BrowserRow("https://${FDW5847_FLOW_CONSOLE}/auth/callback"));
+
+            var result = await provider.Get("PasswordLogin", TestContext.Current.CancellationToken);
+
+            result.HasSucceeded(out var resultValue).ShouldBeTrue();
+            resultValue!.ReturnUrls.ShouldBe(["https://console-from-host.test/auth/callback"]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FDW5847_FLOW_CONSOLE", null);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Security")]
+    public async Task AReturnUrlWhosePlaceholderHasNoValueMakesTheFlowKnownInvalidNamingTheKey()
+    {
+        var provider = Provider(BrowserRow("https://${FDW5847_FLOW_NEVER_SET}/auth/callback"));
+
+        var result = await provider.Get("PasswordLogin", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.Select(m => m.Message).ShouldContain(m => m.Contains("FDW5847_FLOW_NEVER_SET", StringComparison.Ordinal));
     }
 
     // ---------------------------------------------------------------- admission
@@ -165,9 +222,9 @@ public class SignInGatingTests
             ("password", null), ("gate", Gate("signin:password")), ("authorizes", null)));
 
         (await Admission(gated, ["signin:password"]).MayUse(PrincipalId, "pwd", TestContext.Current.CancellationToken))
-            .Value.ShouldBeTrue();
+            .ShouldHaveSucceeded().ShouldBeTrue();
         (await Admission(gated, ["datasets:read"]).MayUse(PrincipalId, "pwd", TestContext.Current.CancellationToken))
-            .Value.ShouldBeFalse();
+            .ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -177,7 +234,7 @@ public class SignInGatingTests
 
         var result = await Admission(open, []).MayUse(PrincipalId, "pwd", TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBeTrue();
+        result.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -187,7 +244,7 @@ public class SignInGatingTests
 
         var result = await Admission(off, []).MayUse(PrincipalId, "pwd", TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBeFalse();
+        result.ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -198,9 +255,9 @@ public class SignInGatingTests
         var admission = Admission(gated, []);
 
         (await admission.MayUse(["datasets:read", "SIGNIN:PASSWORD"], "pwd", TestContext.Current.CancellationToken))
-            .Value.ShouldBeTrue();
+            .ShouldHaveSucceeded().ShouldBeTrue();
         (await admission.MayUse(["datasets:read"], "pwd", TestContext.Current.CancellationToken))
-            .Value.ShouldBeFalse();
+            .ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     // ---------------------------------------------------------------- doubles and builders
@@ -247,7 +304,7 @@ public class SignInGatingTests
         var issuer = new RecordingIssuer();
         var runner = new AuthenticationRunner(
             new CountingAcrPolicy(), issuer, new Mock<ISessionStore>(MockBehavior.Strict).Object,
-            new InMemoryExecutions(), new StaticFlowProvider(Flow()), steps.Lookup, new Mock<ITenantProvider>().Object, new RecordingSignIns());
+            new InMemoryExecutions(), new StaticFlowProvider(Flow()), steps.Lookup, new Mock<ITenantProvider>().Object, new Mock<ITenantAccess>().Object, new RecordingSignIns(), new NothingEndedRecheck());
         return (runner, issuer);
     }
 
@@ -274,7 +331,7 @@ public class SignInGatingTests
     {
         var configuration = new Mock<IAuthenticationFlowConfigurationProvider>();
         configuration.Setup(c => c.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Success(rows));
+            .ReturnsAsync(Result<IReadOnlyList<IAuthenticationFlowImplementationConfiguration>>.Succeeded(rows));
         return new AuthenticationFlowProvider(configuration.Object, new AuthenticationContextAccessor(), KnownSteps().Lookup);
     }
 
@@ -282,10 +339,10 @@ public class SignInGatingTests
     {
         var tenants = new Mock<ITenantResolver>();
         tenants.Setup(t => t.TenantFor(PrincipalId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Success(TenantId));
+            .ReturnsAsync(Result<Guid>.Succeeded(TenantId));
         var permissions = new Mock<IUserPermissions>();
         permissions.Setup(p => p.Get(PrincipalId.ToString(), TenantId, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(held, [], validUntil: null)));
+            .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(held, [], validUntil: null)));
         return new SignInMethodAdmission(
             flows, tenants.Object, permissions.Object, new AuthenticationContextAccessor(), KnownSteps().Lookup);
     }
@@ -307,34 +364,34 @@ public class SignInGatingTests
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public IGenericResult ValidateConfiguration(string? configuration)
-            => RequiredPermission(configuration) is { IsSuccess: true } ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("bad settings"));
+        public Result ValidateConfiguration(string? configuration)
+            => RequiredPermission(configuration) is { IsSuccess: true } ? Result.Succeeded() : Failure.From(new GenericMessage("bad settings"));
 
-        public IGenericResult<string> RequiredPermission(string? configuration)
+        public Result<string> RequiredPermission(string? configuration)
         {
             try
             {
                 return configuration is not null
                     && JsonDocument.Parse(configuration).RootElement.TryGetProperty("RequiredPermission", out var p)
                     && p.GetString() is { Length: > 0 } name
-                    ? GenericResult<string>.Success(name)
-                    : GenericResult<string>.Failure(new GenericMessage("no RequiredPermission"));
+                    ? Result<string>.Succeeded(name)
+                    : Failure.From(new GenericMessage("no RequiredPermission"));
             }
             catch (JsonException)
             {
-                return GenericResult<string>.Failure(new GenericMessage("not JSON"));
+                return Failure.From(new GenericMessage("not JSON"));
             }
         }
 
-        public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        public Task<Result<StepOutcome>> Execute(
+            AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new InvalidOperationException("a configured step is always handed its settings");
 
-        public Task<IGenericResult<StepOutcome>> Execute(
-            AuthenticationContext context, string? configuration, ITenantProvider tenants, CancellationToken cancellationToken = default)
+        public Task<Result<StepOutcome>> Execute(
+            AuthenticationContext context, string? configuration, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
         {
             Seen.Add(configuration);
-            var required = RequiredPermission(configuration).Value!;
+            var required = RequiredPermission(configuration).ShouldHaveSucceeded()!;
             var held = context.Claims.Claims.Any(c => c.Type == ClaimDefinitions.perm.Name && c.Value == required);
             StepOutcome outcome = held
                 ? new StepOutcome.Contributed(new ContextContribution())
@@ -342,7 +399,7 @@ public class SignInGatingTests
                 {
                     Decision = new Decision { Permitted = false, Reason = $"lacks {required}" },
                 });
-            return Task.FromResult(GenericResult<StepOutcome>.Success(outcome));
+            return Task.FromResult(Result<StepOutcome>.Succeeded(outcome));
         }
     }
 }

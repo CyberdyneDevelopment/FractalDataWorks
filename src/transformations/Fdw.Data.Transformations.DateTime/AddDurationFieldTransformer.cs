@@ -47,25 +47,24 @@ public sealed class AddDurationFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var duration = ResolveDuration(context.Parameters);
 
-        return Task.FromResult<IGenericResult<object?>>(input switch
-        {
-            DateTimeOffset dto => GenericResult<object?>.Success(dto.Add(duration)),
-            DateTime dt => GenericResult<object?>.Success(dt.Add(duration)),
-            _ => throw new InvalidOperationException(
+        var target = DurationTargetKinds.OfValue(input);
+        return Task.FromResult<Result<object?>>(ReferenceEquals(target, DurationTargetKinds.NotFound)
+            ? throw new InvalidOperationException(
                 $"AddDuration expects DateTime or DateTimeOffset but received '{input.GetType().Name}'.")
-        });
+            : Result<object?>.Succeeded(target.Add(input, duration)));
     }
 
 

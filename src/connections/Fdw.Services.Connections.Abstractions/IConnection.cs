@@ -18,6 +18,8 @@ namespace Fdw.Services.Connections.Abstractions;
 /// beyond basic connection strings. The configuration provides type safety and
 /// validation for connection parameters.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConnection<TConfiguration> : IGenericConnection
     where TConfiguration : IGenericConfiguration
 {
@@ -47,5 +49,5 @@ public interface IConnection<TConfiguration> : IGenericConnection
     /// This method must be called before the connection can be used. It validates
     /// the configuration and prepares the connection for opening.
     /// </remarks>
-    Task<IGenericResult> Initialize(TConfiguration configuration, CancellationToken cancellationToken = default);
+    Task<Result> Initialize(TConfiguration configuration, CancellationToken cancellationToken = default);
 }

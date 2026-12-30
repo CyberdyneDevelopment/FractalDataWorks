@@ -33,12 +33,13 @@ public sealed class SetBaselineTranslator
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<BaselineData>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<MutationResult<BaselineData>>> Translate(
         SetBaselineCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        SetBaselineTranslatorLog.Setting(Logger);
+        SetBaselineTranslatorLog<RoslynCommandTranslatorBase>.Setting(Logger);
 
         // Handler will store the solution as baseline based on this result
         var projectCount = solution.Projects.Count();
@@ -56,9 +57,9 @@ public sealed class SetBaselineTranslator
             solution,
             data);
 
-        SetBaselineTranslatorLog.Set(Logger, projectCount, documentCount);
+        SetBaselineTranslatorLog<RoslynCommandTranslatorBase>.Set(Logger, projectCount, documentCount);
 
-        return Task.FromResult<IGenericResult<MutationResult<BaselineData>>>(
-            GenericResult<MutationResult<BaselineData>>.Success(result));
+        return Task.FromResult<Result<MutationResult<BaselineData>>>(
+            Result<MutationResult<BaselineData>>.Succeeded(result));
     }
 }

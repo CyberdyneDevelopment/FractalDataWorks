@@ -33,26 +33,23 @@ public sealed class GenerateInterfaceTranslator : RoslynCommandTranslatorBase<Ge
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21005, 21007, 31006, 31015, 91010)]
+    public override async Task<Result<MutationResult>> Translate(
         GenerateInterfaceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.InterfaceName))
         {
-            GenerateInterfaceTranslatorLog.InterfaceNameRequired(Logger);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("InterfaceNameRequired"));
+            return Failure.From(RoslynResultCodes.ByName("InterfaceNameRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.Namespace))
         {
-            GenerateInterfaceTranslatorLog.NamespaceRequired(Logger);
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NamespaceRequired"));
+            return Failure.From(RoslynResultCodes.ByName("NamespaceRequired"), Logger);
         }
 
-        GenerateInterfaceTranslatorLog.Generating(Logger, command.InterfaceName, command.Namespace);
+        GenerateInterfaceTranslatorLog<RoslynCommandTranslatorBase>.Generating(Logger, command.InterfaceName, command.Namespace);
 
         var methods = string.IsNullOrEmpty(command.Methods)
             ? Array.Empty<string>()
@@ -108,10 +105,8 @@ public sealed class GenerateInterfaceTranslator : RoslynCommandTranslatorBase<Ge
             targetProject = solution.Projects.FirstOrDefault(p => string.Equals(p.Name, command.ProjectName, StringComparison.Ordinal));
             if (targetProject is null)
             {
-                GenerateInterfaceTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
-                return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
-                ResultDetails.Create().With("ProjectName", command.ProjectName));
+                return Failure.From(RoslynResultCodes.ByName("ProjectNotFound"),
+                Logger, ResultDetails.Create().With("ProjectName", command.ProjectName));
             }
         }
         else
@@ -119,9 +114,7 @@ public sealed class GenerateInterfaceTranslator : RoslynCommandTranslatorBase<Ge
             targetProject = solution.Projects.FirstOrDefault();
             if (targetProject is null)
             {
-                GenerateInterfaceTranslatorLog.NoProjectsFoundInSolution(Logger);
-                return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoProjectsFoundInSolution"));
+                return Failure.From(RoslynResultCodes.ByName("NoProjectsFoundInSolution"), Logger);
             }
         }
 
@@ -138,9 +131,7 @@ public sealed class GenerateInterfaceTranslator : RoslynCommandTranslatorBase<Ge
             var existingDoc = targetProject.GetDocument(existingDocId);
             if (existingDoc is null)
             {
-                GenerateInterfaceTranslatorLog.FailedToLoadExistingDocument(Logger, fileName);
-                return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadExistingDocument"));
+                return Failure.From(RoslynResultCodes.ByName("FailedToLoadExistingDocument"), Logger);
             }
 
             newDocument = existingDoc.WithSyntaxRoot(compilationUnit);
@@ -162,13 +153,13 @@ public sealed class GenerateInterfaceTranslator : RoslynCommandTranslatorBase<Ge
                 TextChangeCount = 1
             }
         };
+        cancellationToken.ThrowIfCancellationRequested();
 
         await Task.CompletedTask.ConfigureAwait(false);
 
-        GenerateInterfaceTranslatorLog.Generated(Logger, command.InterfaceName, memberCount);
+        GenerateInterfaceTranslatorLog<RoslynCommandTranslatorBase>.Generated(Logger, command.InterfaceName, memberCount);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Generated interface '{command.InterfaceName}' with {memberCount} members",
                 newSolution,
                 fileChanges));

@@ -1,3 +1,6 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
@@ -11,6 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Authorization;
 
 /// <summary>Supplies the UserRole configuration.</summary>
+[NotLimitedToTenant("A person can belong to several tenants.")]
 public sealed class UserRoleConfigurationProvider
     : DomainConfigurationProviderBase<IUserRoleImplementationConfiguration>,
       IUserRoleConfigurationProvider
@@ -29,5 +33,23 @@ public sealed class UserRoleConfigurationProvider
         string containerName)
         : base(logger, gatewayProvider, dataStoreName, pathName, containerName)
     {
+    }
+
+    /// <inheritdoc/>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> RemoveAssignmentsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    {
+        var held = await Find<IUserRoleImplementationConfiguration>(assignment => assignment.RoleId == roleId, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null) return held.PassUp<int>();
+
+        var assignments = heldValue;
+        for (var i = 0; i < assignments.Count; i++)
+        {
+            var removed = await Delete(assignments[i].Id, unit, cancellationToken).ConfigureAwait(false);
+            if (!removed.IsSuccess) return removed.PassUp<int>();
+        }
+
+        return Result<int>.Succeeded(assignments.Count);
     }
 }

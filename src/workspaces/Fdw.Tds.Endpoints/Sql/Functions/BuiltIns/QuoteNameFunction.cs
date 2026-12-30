@@ -20,13 +20,15 @@ public sealed class QuoteNameFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var name = call.Text(0);
-        var quote = call.Arguments.Count > 1 ? call.Text(1) : GenericResult<string?>.Success("[");
-        if (name.IsFailure || quote.IsFailure)
+        var quote = call.Arguments.Count > 1 ? call.Text(1) : Result<string?>.Succeeded("[");
+        if (!name.HasSucceeded(out var nameValue) || !quote.HasSucceeded(out var quoteValue))
             return FirstFailure.Of(name, quote);
 
-        return name.Value is null || quote.Value is null ? SqlFunctionCall.Ok(null) : SqlFunctionCall.Ok(TextFunctions.Quote(name.Value, quote.Value));
+        return nameValue is null || quoteValue is null ? SqlFunctionCall.Ok(null) : SqlFunctionCall.Ok(TextFunctions.Quote(nameValue, quoteValue));
     }
 }

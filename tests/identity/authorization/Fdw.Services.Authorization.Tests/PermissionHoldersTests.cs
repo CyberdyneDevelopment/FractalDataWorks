@@ -7,6 +7,7 @@ using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -49,8 +50,8 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([Ana]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([Ana]);
     }
 
     [Fact]
@@ -62,7 +63,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Cy]);
+        result.ShouldHaveSucceeded().ShouldBe([Cy]);
     }
 
     [Fact]
@@ -75,8 +76,8 @@ public sealed class PermissionHoldersTests
         var inA = await holders.Get(Permission, TenantA, Ct);
         var inB = await holders.Get(Permission, TenantB, Ct);
 
-        inA.Value.ShouldBe([Ana]);
-        inB.Value.ShouldBe([Ben]);
+        inA.ShouldHaveSucceeded().ShouldBe([Ana]);
+        inB.ShouldHaveSucceeded().ShouldBe([Ben]);
     }
 
     [Fact]
@@ -92,7 +93,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Ana]);
+        result.ShouldHaveSucceeded().ShouldBe([Ana]);
     }
 
     [Fact]
@@ -104,7 +105,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Ana]);
+        result.ShouldHaveSucceeded().ShouldBe([Ana]);
     }
 
     [Fact]
@@ -116,7 +117,7 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.Get(Permission, TenantA, Ct);
 
-        result.Value.ShouldBe([Ana]);
+        result.ShouldHaveSucceeded().ShouldBe([Ana]);
     }
 
     [Fact]
@@ -128,8 +129,8 @@ public sealed class PermissionHoldersTests
 
         var result = await holders.GetOnPlatform(Permission, Ct);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([Ben]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([Ben]);
     }
 
     [Fact]
@@ -173,6 +174,74 @@ public sealed class PermissionHoldersTests
         result.Messages.ShouldContain(m => m.Code == "AUTHORIZATION-72730");
     }
 
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task ThePeopleAnOrganizationGivesThePermissionAreItsHoldersThere()
+    {
+        var finance = Guid.NewGuid();
+        var legal = Guid.NewGuid();
+        var holders = Build(
+            [Held(Cy, DeveloperA, TenantA)],
+            organizationRows: [Granted(Ana, finance, Permission), Granted(Ana, finance, "ui-feedback:write"), Granted(Ben, legal, Permission), Granted(Cy, finance, "ui-feedback:write")]);
+
+        var result = await holders.GetInOrganization(Permission, TenantA, finance, Ct);
+
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([Ana]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AnOrganizationRowThatGrantsTheResourceWildcardCountsBecauseEnforcementAcceptsIt()
+    {
+        var finance = Guid.NewGuid();
+        var holders = Build([], organizationRows: [Granted(Ben, finance, "ui-feedback:*"), Granted(Cy, finance, "projects:*")]);
+
+        var result = await holders.GetInOrganization(Permission, TenantA, finance, Ct);
+
+        result.ShouldHaveSucceeded().ShouldBe([Ben]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Security")]
+    public async Task AnOrganizationOfAnotherTenantGivesNothing()
+    {
+        var finance = Guid.NewGuid();
+        var holders = Build([], organizationRows: [Granted(Ben, finance, Permission, TenantB)]);
+
+        var result = await holders.GetInOrganization(Permission, TenantA, finance, Ct);
+
+        result.ShouldHaveSucceeded().ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnOrganizationsHoldersOfAPermissionThatDoesNotExistAreAFailure()
+    {
+        var holders = Build([], organizationRows: [Granted(Ben, Guid.NewGuid(), "ui-feedback:nothing")]);
+
+        var result = await holders.GetInOrganization("ui-feedback:nothing", TenantA, Guid.NewGuid(), Ct);
+
+        result.Messages.ShouldContain(m => m.Code == "AUTHORIZATION-32730");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task UnreadableOrganizationRowsAreAFailureAndNotAnEmptyList()
+    {
+        var holders = Build([], organizationReadable: false);
+
+        var result = await holders.GetInOrganization(Permission, TenantA, Guid.NewGuid(), Ct);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(m => m.Code == "AUTHORIZATION-72730");
+    }
+
     private static UserRoleImplementationConfiguration Held(Guid user, Guid roleId, Guid tenant, DateTimeOffset? expiresAt = null, bool isCurrent = true, bool isDeleted = false)
         => Held(user.ToString("D"), roleId, tenant, expiresAt, isCurrent, isDeleted);
 
@@ -188,9 +257,22 @@ public sealed class PermissionHoldersTests
             IsDeleted = isDeleted,
         };
 
+    private static TenantOrgAccessConfiguration Granted(Guid user, Guid organization, string permission, Guid? tenant = null)
+        => new() { UserId = user, TenantId = tenant ?? TenantA, OrgId = organization, RoleName = "DocumentCustodian", PermissionName = permission };
+
     private static PermissionHolders Build(
-        IReadOnlyList<UserRoleImplementationConfiguration> assignments, int globalTenants = 1, bool tenantsReadable = true)
+        IReadOnlyList<UserRoleImplementationConfiguration> assignments,
+        int globalTenants = 1,
+        bool tenantsReadable = true,
+        IReadOnlyList<TenantOrgAccessConfiguration>? organizationRows = null,
+        bool organizationReadable = true)
     {
+        var access = new Mock<TenantOrgAccessConfigurationProvider>(Mock.Of<IConfigurationGatewayProvider>(), NullLogger<TenantOrgAccessConfigurationProvider>.Instance);
+        access.Setup(a => a.Members(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid tenant, Guid organization, CancellationToken _) => organizationReadable
+                ? Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([.. (organizationRows ?? []).Where(row => row.TenantId == tenant && row.OrgId == organization)])
+                : Failure.From(new GenericMessage("the access rows are unreadable")));
+
         var roles = new List<IRoleImplementationConfiguration>
         {
             new RoleImplementationConfiguration { IsTenantScoped = true, Id = DeveloperA, Name = "Developer", TenantId = TenantA },
@@ -218,10 +300,10 @@ public sealed class PermissionHoldersTests
         };
 
         var tenants = new Mock<ITenantProvider>();
-        tenants.Setup(t => t.GetAllTenants(It.IsAny<CancellationToken>()))
+        tenants.Setup(t => t.Get(It.IsAny<CancellationToken>()))
             .ReturnsAsync(tenantsReadable
-                ? GenericResult<IEnumerable<ITenant>>.Success(Tenants(globalTenants))
-                : GenericResult<IEnumerable<ITenant>>.Failure(new GenericMessage("the tenants are unreadable")));
+                ? Result<IEnumerable<ITenant>>.Succeeded(Tenants(globalTenants))
+                : Failure.From(new GenericMessage("the tenants are unreadable")));
 
         return new PermissionHolders(
             ConfigurationCatalog.Roles(roles),
@@ -229,6 +311,7 @@ public sealed class PermissionHoldersTests
             ConfigurationCatalog.RolePermissions(grants),
             ConfigurationCatalog.UserRoles(assignments),
             tenants.Object,
+            access.Object,
             new AuthenticationContextAccessor(),
             NullLogger<PermissionHolders>.Instance);
     }

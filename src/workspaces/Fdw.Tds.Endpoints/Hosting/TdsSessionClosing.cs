@@ -21,16 +21,17 @@ internal static class TdsSessionClosing
     /// <param name="serviceName">The session service it belongs to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once no live session remains, or the failure reading or revoking it.</returns>
-    public static async Task<IGenericResult> Close(ISessionStore sessions, string sessionToken, string serviceName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Close(ISessionStore sessions, string sessionToken, string serviceName, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(sessions);
         var used = await sessions.Use(sessionToken, serviceName, cancellationToken).ConfigureAwait(false);
-        if (used.IsFailure)
-            return used;
+        if (!used.HasSucceeded(out var usedValue))
+            return used.PassUp();
 
         // No live session under the id: nothing is left that opens the platform.
-        if (used.Value is not { } session)
-            return used;
+        if (usedValue is not { } session)
+            return used.WithoutValue();
 
         return await sessions.Revoke(session.Id, cancellationToken).ConfigureAwait(false);
     }

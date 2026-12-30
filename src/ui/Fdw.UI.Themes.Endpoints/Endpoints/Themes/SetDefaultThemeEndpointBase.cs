@@ -47,7 +47,7 @@ public abstract class SetDefaultThemeEndpointBase : Endpoint<SetDefaultThemeRequ
     public override async Task HandleAsync(SetDefaultThemeRequest req, CancellationToken ct)
     {
         var set = await SetDefault(req.Name, ct).ConfigureAwait(false);
-        if (set.IsFailure)
+        if (!set.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(set, HttpContext)).ConfigureAwait(false);
             return;
@@ -60,5 +60,7 @@ public abstract class SetDefaultThemeEndpointBase : Endpoint<SetDefaultThemeRequ
     /// <param name="name">The theme to make the default.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>Success; a not-found failure when no theme carries the name; or the failure to write it.</returns>
-    protected abstract Task<IGenericResult> SetDefault(string name, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> SetDefault(string name, CancellationToken ct);
 }

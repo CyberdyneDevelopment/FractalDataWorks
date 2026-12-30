@@ -19,36 +19,12 @@ public class WriteModeBaseTests
         {
         }
 
-        public override Task<IGenericResult> Validate(
+        public override Task<Result> Validate(
             IGenericConfiguration stageConfiguration,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void ConstructorSetsRequiresExistenceCheck()
-    {
-        var sut = new TestWriteMode("Upsert",
-            requiresExistenceCheck: true,
-            preservesExistingData: true);
-
-        sut.RequiresExistenceCheck.ShouldBeTrue();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "Etl")]
-    public void ConstructorSetsPreservesExistingData()
-    {
-        var sut = new TestWriteMode("Truncate",
-            requiresExistenceCheck: false,
-            preservesExistingData: false);
-
-        sut.PreservesExistingData.ShouldBeFalse();
     }
 
     [Fact]

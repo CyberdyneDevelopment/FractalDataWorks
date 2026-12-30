@@ -13,6 +13,9 @@ public abstract class UpdateScheduleRequestValidator : FdwEndpointValidator<Upda
 {
     private static readonly string MissedFireRuleNames = string.Join(", ", MissedFireRules.All().Select(rule => rule.Name));
 
+    // The scheduler types are read from the collection, as the check reads them, so the message cannot drift from it (it once said OneTime for Once, FDW-8360).
+    private static readonly string SchedulerTypeNames = string.Join(", ", TriggerTypes.All().Select(type => type.Name));
+
     private static bool IsMissedFireRule(string? rule) =>
         MissedFireRules.All().Any(option => string.Equals(option.Name, rule, StringComparison.Ordinal));
 
@@ -73,7 +76,7 @@ public abstract class UpdateScheduleRequestValidator : FdwEndpointValidator<Upda
                 .NotEmpty()
                 .WithMessage("Scheduler type cannot be empty when provided")
                 .Must(type => string.IsNullOrEmpty(type) || CreateScheduleRequestValidator.IsSchedulerType(type))
-                .WithMessage("Scheduler type must be one of: Cron, Interval, Manual, OneTime, Event");
+                .WithMessage($"Scheduler type must be one of: {SchedulerTypeNames}");
         });
 
         // Why no "Cron needs its expression" or "Interval needs its seconds" rule here: an update that states only the type keeps the

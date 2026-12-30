@@ -52,6 +52,19 @@ public sealed class SortTransformTypeTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
+    public async Task ACancelledTokenStopsTheStageInsteadOfFinishingTheWholeInput()
+    {
+        // FDW-7428: this stage holds the whole input, so the loop over it is where a cancel can land.
+        var inputs = Rows(("c", 3), ("a", 1), ("b", 2));
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => _sut.TransformBatch(inputs, CreateConfig(("Points", "Ascending")), CreateContext(), cancelled.Token));
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
     public async Task TransformBatchOrdersAscendingByTheField()
     {
         // Arrange
@@ -62,8 +75,8 @@ public sealed class SortTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        Teams(result.Value!).ShouldBe(new[] { "a", "b", "c" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        Teams(resultValue!).ShouldBe(new[] { "a", "b", "c" });
     }
 
     [Fact]
@@ -79,8 +92,8 @@ public sealed class SortTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        Teams(result.Value!).ShouldBe(new[] { "c", "b", "a" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        Teams(resultValue!).ShouldBe(new[] { "c", "b", "a" });
     }
 
     [Fact]
@@ -96,8 +109,8 @@ public sealed class SortTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        Teams(result.Value!).ShouldBe(new[] { "c", "a", "b", "d" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        Teams(resultValue!).ShouldBe(new[] { "c", "a", "b", "d" });
     }
 
     [Fact]
@@ -113,7 +126,7 @@ public sealed class SortTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Teams(result.Value!).ShouldBe(new[] { "first", "second", "third" });
+        Teams(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "first", "second", "third" });
     }
 
     [Fact]
@@ -131,8 +144,8 @@ public sealed class SortTransformTypeTests
         var down = await _sut.TransformBatch(inputs, descending, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Teams(up.Value!).ShouldBe(new[] { "n", "b", "a" });
-        Teams(down.Value!).ShouldBe(new[] { "a", "b", "n" });
+        Teams(up.ShouldHaveSucceeded()!).ShouldBe(new[] { "n", "b", "a" });
+        Teams(down.ShouldHaveSucceeded()!).ShouldBe(new[] { "a", "b", "n" });
     }
 
     [Fact]
@@ -148,7 +161,7 @@ public sealed class SortTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Teams(result.Value!).ShouldBe(new[] { "int", "decimal", "long", "double" });
+        Teams(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "int", "decimal", "long", "double" });
     }
 
     [Fact]

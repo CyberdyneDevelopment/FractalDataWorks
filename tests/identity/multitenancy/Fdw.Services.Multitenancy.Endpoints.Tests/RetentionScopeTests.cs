@@ -85,7 +85,7 @@ public sealed class RetentionScopeTests
         var listed = await rig.Holds.List(Finance, false, TestContext.Current.CancellationToken);
         var held = await rig.Holds.HeldDocuments(Finance, TestContext.Current.CancellationToken);
 
-        new IGenericResult[] { placed, lifted, listed, held }.ShouldAllBe(result => result.IsFailure);
+        new Result[] { placed.WithoutValue(), lifted.WithoutValue(), listed.WithoutValue(), held.WithoutValue() }.ShouldAllBe(result => result.IsFailure);
         rig.Scope.Verify(s => s.TenantOf("legal-holds:write", Finance, It.IsAny<CancellationToken>()), Times.Exactly(2));
         rig.Scope.Verify(s => s.TenantOf("legal-holds:read", Finance, It.IsAny<CancellationToken>()), Times.Exactly(2));
         rig.NothingRead();

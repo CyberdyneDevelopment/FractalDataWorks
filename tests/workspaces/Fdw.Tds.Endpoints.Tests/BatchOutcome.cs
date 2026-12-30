@@ -7,13 +7,13 @@ namespace Fdw.Tds.Endpoints.Tests;
 /// <summary>What a batch did: the runner's result and the tokens it wrote.</summary>
 internal sealed class BatchOutcome
 {
-    public BatchOutcome(IGenericResult result, ResponseTokens tokens)
+    public BatchOutcome(Result result, ResponseTokens tokens)
     {
         Result = result;
         Tokens = tokens;
     }
 
-    public IGenericResult Result { get; }
+    public Result Result { get; }
 
     public ResponseTokens Tokens { get; }
 

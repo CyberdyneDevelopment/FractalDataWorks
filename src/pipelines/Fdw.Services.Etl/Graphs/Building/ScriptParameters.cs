@@ -23,10 +23,10 @@ public static class ScriptParameters
     /// <param name="setting">The setting the parameters belong to.</param>
     /// <param name="context">What the run builds with.</param>
     /// <returns>The parameters, or the failure that names the one that is incomplete or unreadable.</returns>
-    public static IGenericResult<IReadOnlyList<ScriptParameter>> Of(PipelineComponentConfiguration component, string setting, FlowBuildContext context)
+    [ReturnsResultCodes(20968, 21010, 91010)]
+    [ReturnsResultCodeRange(20958, 20959)]
+    public static Result<IReadOnlyList<ScriptParameter>> Of(PipelineComponentConfiguration component, string setting, FlowBuildContext context)
     {
-        ArgumentNullException.ThrowIfNull(component);
-        ArgumentNullException.ThrowIfNull(context);
         var parameters = new List<ScriptParameter>();
         foreach (var row in component.Fields
             .Where(field => string.Equals(field.SettingName, setting, StringComparison.OrdinalIgnoreCase))
@@ -34,8 +34,7 @@ public static class ScriptParameters
         {
             if (row.SourceField is not null || string.IsNullOrWhiteSpace(row.ConstantType))
             {
-                return GenericResult<IReadOnlyList<ScriptParameter>>.Failure(
-                    GraphLog.FieldMappingIncomplete(context.Logger, component.Name, row.TargetField));
+                return Failure.From(GraphLog<FlowBuildContext>.FieldMappingIncomplete(context.Logger, component.Name, row.TargetField));
             }
 
             // A value may be a run parameter or a variable the pipeline declares, written {{Name}} (FDW-1942); it is read as the type the row states.
@@ -43,23 +42,22 @@ public static class ScriptParameters
             if (ParameterSettings.HoldsParameter(text))
             {
                 var rendered = ComponentParameters.Text(component.Name, row.TargetField, text!, context.Parameters, context.Logger);
-                if (rendered.IsFailure || rendered.Value is null)
+                if (!rendered.HasSucceeded(out var renderedValue) || renderedValue is null)
                 {
-                    return rendered.ToNewResult<IReadOnlyList<ScriptParameter>>();
+                    return rendered.PassUp<IReadOnlyList<ScriptParameter>>();
                 }
 
-                text = rendered.Value;
+                text = renderedValue;
             }
 
             if (!GraphValues.TryRead(row.ConstantType, text, out var value))
             {
-                return GenericResult<IReadOnlyList<ScriptParameter>>.Failure(
-                    GraphLog.ConstantUnreadable(context.Logger, component.Name, row.TargetField, row.ConstantText, row.ConstantType));
+                return Failure.From(GraphLog<FlowBuildContext>.ConstantUnreadable(context.Logger, component.Name, row.TargetField, row.ConstantText, row.ConstantType));
             }
 
             parameters.Add(new ScriptParameter(row.TargetField, value));
         }
 
-        return GenericResult<IReadOnlyList<ScriptParameter>>.Success(parameters);
+        return Result<IReadOnlyList<ScriptParameter>>.Succeeded(parameters);
     }
 }

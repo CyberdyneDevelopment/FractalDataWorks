@@ -16,7 +16,7 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPreferencesRequest>
 {
     private readonly IUserPreferenceConfigurationProvider _preferenceProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<UpdateUserPreferencesEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UpdateUserPreferencesEndpointBase"/> class.
@@ -25,7 +25,7 @@ public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPre
     /// <param name="logger">The logger.</param>
     protected UpdateUserPreferencesEndpointBase(
         IUserPreferenceConfigurationProvider preferenceProvider,
-        ILogger logger)
+        ILogger<UpdateUserPreferencesEndpointBase> logger)
     {
         _preferenceProvider = preferenceProvider;
         _logger = logger;
@@ -65,7 +65,7 @@ public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPre
     {
         if (!PreferenceEndpointIdentity.TryGetUserId(User, out var userId))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UpdateUserPreferencesNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<UpdateUserPreferencesEndpointBase>.UpdateUserPreferencesNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -73,13 +73,13 @@ public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPre
         {
             // A user's preferences are found by the name the row was written under -- the user's id.
             var loadResult = await _preferenceProvider.Get(PreferenceEndpointIdentity.RowName(userId), ct).ConfigureAwait(false);
-            if (!loadResult.IsSuccess)
+            if (!loadResult.HasSucceeded(out var load))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(loadResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var existing = loadResult.Value;
+            var existing = load;
             var record = existing is not null
                 ? existing
                 : new UserPreferencesImplementationConfiguration
@@ -92,7 +92,7 @@ public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPre
                 };
 
             var applied = UserPreferenceChanges.Apply(req, record, _logger);
-            if (applied.IsFailure)
+            if (!applied.IsSuccess)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(applied, HttpContext)).ConfigureAwait(false);
                 return;
@@ -115,8 +115,8 @@ public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPre
         }
         catch (Exception ex)
         {
-            UserEndpointLog.UpdatePreferencesFailed(_logger, ex, userId.ToString());
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.UpdateUserPreferencesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<UpdateUserPreferencesEndpointBase>.UpdatePreferencesFailed(_logger, ex, userId.ToString());
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<UpdateUserPreferencesEndpointBase>.UpdateUserPreferencesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

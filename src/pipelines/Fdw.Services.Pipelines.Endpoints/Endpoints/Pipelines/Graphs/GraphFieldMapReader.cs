@@ -7,6 +7,7 @@ using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs;
+using Microsoft.Extensions.Logging;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
@@ -28,9 +29,11 @@ internal static class GraphFieldMapReader
     /// <param name="setting">The setting, from the component's catalogue.</param>
     /// <param name="value">What the request states for it.</param>
     /// <param name="transformationIds">The id of each transformation the mappings name, by name.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal that names the component, the setting and the mapping.</returns>
-    internal static IGenericResult Read(
-        PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds)
+    [ReturnsResultCodes(20003)]
+    internal static Result Read(
+        PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         var name = setting.Name;
 
@@ -39,22 +42,22 @@ internal static class GraphFieldMapReader
         {
             if (!setting.TakesPairList)
             {
-                return Refused(component, name, "cannot take its field maps from a run parameter");
+                return Refused(component, name, "cannot take its field maps from a run parameter", logger);
             }
 
             component.SettingBindings.Add(new PipelineComponentSettingBindingConfiguration { SettingName = name, ParameterName = parameter });
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (value.ValueKind != JsonValueKind.Array)
         {
-            return Refused(component, name, "must be a list of field mappings");
+            return Refused(component, name, "must be a list of field mappings", logger);
         }
 
         var maps = JsonSerializer.Deserialize<List<GraphFieldMapPayload>>(value.GetRawText(), JsonOptions);
         if (maps is null)
         {
-            return Refused(component, name, "must be a list of field mappings");
+            return Refused(component, name, "must be a list of field mappings", logger);
         }
 
         var kind = ComponentTypes.ByName(component.ComponentType);
@@ -64,13 +67,13 @@ internal static class GraphFieldMapReader
             var map = maps[ordinal];
             if ((map.Source is null) == (map.Constant is null))
             {
-                return Refused(component, name, $"maps '{map.Target}' from either a source field or a constant, not both and not neither");
+                return Refused(component, name, $"maps '{map.Target}' from either a source field or a constant, not both and not neither", logger);
             }
 
             var misplaced = setting.TakesConversions ? InputProblem(kind, map, targets) : null;
             if (misplaced is not null)
             {
-                return Refused(component, name, misplaced);
+                return Refused(component, name, misplaced, logger);
             }
 
             var row = new PipelineComponentFieldConfiguration
@@ -86,13 +89,13 @@ internal static class GraphFieldMapReader
             var refusal = ReadConversion(setting, map, row, transformationIds);
             if (refusal is not null)
             {
-                return Refused(component, name, $"maps '{map.Target}' and {refusal}");
+                return Refused(component, name, $"maps '{map.Target}' and {refusal}", logger);
             }
 
             component.Fields.Add(row);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A mapping names the input it is on (FDW-2013), that input is one the kind has or one the graph's links will name, and each input maps a target once.
@@ -187,6 +190,7 @@ internal static class GraphFieldMapReader
         return null;
     }
 
-    private static IGenericResult Refused(PipelineComponentConfiguration component, string setting, string reason) =>
-        GraphRefusal.Of<bool>($"component '{component.Name}' setting '{setting}' {reason}");
+    [ReturnsResultCodes(20003)]
+    private static Result Refused(PipelineComponentConfiguration component, string setting, string reason, ILogger logger) =>
+        GraphRefusal.Of<bool>($"component '{component.Name}' setting '{setting}' {reason}", logger).WithoutValue();
 }

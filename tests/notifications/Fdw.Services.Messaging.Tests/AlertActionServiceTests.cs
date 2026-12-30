@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Messaging.Abstractions;
@@ -19,6 +20,7 @@ namespace Fdw.Services.Messaging.Tests;
 /// service decides (what it refuses, what it offers, when an alert is hidden and when it returns), and the gateway is a fake that answers every read with the rows
 /// it was seeded with and records which container each write touched.
 /// </summary>
+[Collection(MessagingDefaultsOverrideCollection.Name)]
 public sealed class AlertActionServiceTests
 {
     private static readonly Guid TenantA = Guid.NewGuid();
@@ -52,15 +54,15 @@ public sealed class AlertActionServiceTests
 
         public List<string> Told { get; } = [];
 
-        public IGenericResult? TellFails { get; set; }
+        public Result? TellFails { get; set; }
 
-        public Task<IGenericResult<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<AlertSubject?>>(GenericResult<AlertSubject?>.Success(Alerts.FirstOrDefault(a => a.Id == id)));
+        public Task<Result<AlertSubject?>> Find(Guid id, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<AlertSubject?>>((Alerts.FirstOrDefault(a => a.Id == id)) is { } found ? Result<AlertSubject?>.Succeeded(found) : Result<AlertSubject?>.NoValue());
 
-        public Task<IGenericResult> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
+        public Task<Result> Acted(Guid id, IAlertAction action, CancellationToken cancellationToken = default)
         {
             Told.Add($"{id:D}:{action.Name}");
-            return Task.FromResult(TellFails ?? GenericResult.Success());
+            return Task.FromResult(TellFails ?? Result.Succeeded());
         }
 
         public AlertSubject Add()
@@ -74,44 +76,53 @@ public sealed class AlertActionServiceTests
     private sealed class Fixture
     {
         public Fixture(DateTimeOffset? now = null, params StubSource[] sources)
+            : this(new AlertLimits(MessagingDefaults.Of("MaxAlerts")), now, sources)
+        {
+        }
+
+        public Fixture(AlertLimits limits, DateTimeOffset? now, params StubSource[] sources)
         {
             Sources = sources.Length > 0 ? sources : new[] { new StubSource("Stub", "Acknowledge", "Snooze", "Silence", "Dismiss", "Discard") };
             var gateway = new Mock<IDataGateway>(MockBehavior.Loose);
             gateway
                 .Setup(g => g.Execute<IEnumerable<AlertActionRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<AlertActionRow>>.Success(Mine.ToList()));
+                .ReturnsAsync(() => ActionsReadBringsNothing ? Result<IEnumerable<AlertActionRow>>.NoValue() : Result<IEnumerable<AlertActionRow>>.Succeeded(Mine.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<AlertEveryoneActionRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<AlertEveryoneActionRow>>.Success(Everyone.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<AlertEveryoneActionRow>>.Succeeded(Everyone.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<AlertKindSettingRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<AlertKindSettingRow>>.Success(KindSettings.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<AlertKindSettingRow>>.Succeeded(KindSettings.ToList()));
             gateway
                 .Setup(g => g.Execute<IEnumerable<AlertKindSettingActionRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<AlertKindSettingActionRow>>.Success(KindSettingActions.ToList()));
+                .ReturnsAsync(() => Result<IEnumerable<AlertKindSettingActionRow>>.Succeeded(KindSettingActions.ToList()));
             gateway
                 .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Returns<IDataCommand, DataStoreTarget, CancellationToken>((_, target, _) =>
                 {
                     Writes.Add(target.Container);
-                    return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                    return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
                 });
 
             var messaging = new Mock<IMessagingConfigurationProvider>(MockBehavior.Loose);
+            // Dispatch reads WithoutFilledMembers now (FDW-10803); answer that overload with the by-name setup below.
+            messaging
+                .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
+                .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => messaging.Object.Get(name, ct));
             messaging
                 .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IMessagingImplementationConfiguration>.Success(
-                    new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
+                .ReturnsAsync(Result<IMessagingImplementationConfiguration>.Succeeded(new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
 
             var names = new Mock<IUserNames>(MockBehavior.Loose);
             names
                 .Setup(n => n.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid id, CancellationToken _) => AccountNames.TryGetValue(id, out var name)
-                    ? GenericResult<string>.Success(name)
-                    : GenericResult<string>.Failure(new GenericMessage("the signed-in person has no account")));
+                    ? Result<string>.Succeeded(name)
+                    : Failure.From(new GenericMessage("the signed-in person has no account")));
 
             Service = new AlertActionService(
-                NullLogger<AlertActionService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, Accessor, names.Object, new FixedClock(now ?? Now), Sources);
+                NullLogger<AlertActionService>.Instance, new StubGatewayProvider(gateway.Object), messaging.Object, Accessor, names.Object, new FixedClock(now ?? Now), Sources,
+                limits);
         }
 
         public AlertActionService Service { get; }
@@ -124,6 +135,9 @@ public sealed class AlertActionServiceTests
 
         /// <summary>The actions the signed-in person has taken on alerts; the fake answers every read with these.</summary>
         public List<AlertActionRow> Mine { get; } = [];
+
+        /// <summary>When set, the read of the actions succeeds with no value at all.</summary>
+        public bool ActionsReadBringsNothing { get; set; }
 
         /// <summary>The actions taken for everyone on alerts.</summary>
         public List<AlertEveryoneActionRow> Everyone { get; } = [];
@@ -184,6 +198,21 @@ public sealed class AlertActionServiceTests
     // ── What an alert allows ────────────────────────────────────────────────
 
     [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnActionsReadThatSucceedsWithNoValueIsAnsweredAsTheStoresFailure()
+    {
+        // FDW-7926: the store passes up a cancel whole; a read that succeeded with nothing is still the store's failure, never a success.
+        var fixture = BenSignedIn();
+        var alert = fixture.Source.Add();
+        fixture.ActionsReadBringsNothing = true;
+
+        var listed = await fixture.Service.List([Key(alert)], Ct);
+
+        listed.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Api")]
     public async Task AnAlertOffersTheActionsItsKindNamesInOrderAndHidesDiscardFromAPersonWithoutTheRight()
@@ -193,8 +222,8 @@ public sealed class AlertActionServiceTests
 
         var listed = await fixture.Service.List([Key(alert)], Ct);
 
-        listed.IsSuccess.ShouldBeTrue();
-        var item = listed.Value!.Items.ShouldHaveSingleItem();
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        var item = listedValue!.Items.ShouldHaveSingleItem();
         item.Shown.ShouldBeTrue();
         item.ReturnsAt.ShouldBeNull();
         item.Actions.Select(a => a.Name).ShouldBe(["Acknowledge", "Snooze", "Silence", "Dismiss"]);
@@ -213,7 +242,7 @@ public sealed class AlertActionServiceTests
 
         var listed = await fixture.Service.List([Key(alert)], Ct);
 
-        var discard = listed.Value!.Items.Single().Actions.Single(a => a.Name == "Discard");
+        var discard = listed.ShouldHaveSucceeded()!.Items.Single().Actions.Single(a => a.Name == "Discard");
         discard.ForEveryone.ShouldBeTrue();
     }
 
@@ -228,9 +257,9 @@ public sealed class AlertActionServiceTests
 
         var listed = await fixture.Service.List([Key(seen), Key(hidden)], Ct);
 
-        listed.IsSuccess.ShouldBeTrue();
-        listed.Value!.Items.Select(i => i.Id).ShouldBe([seen.Id]);
-        listed.Value.Missing.Select(m => m.Id).ShouldBe([hidden.Id]);
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue!.Items.Select(i => i.Id).ShouldBe([seen.Id]);
+        listedValue.Missing.Select(m => m.Id).ShouldBe([hidden.Id]);
     }
 
     [Fact]
@@ -244,7 +273,7 @@ public sealed class AlertActionServiceTests
 
         var listed = await fixture.Service.List([Key(second), Key(first), Key(second)], Ct);
 
-        listed.Value!.Items.Select(i => i.Id).ShouldBe([second.Id, first.Id]);
+        listed.ShouldHaveSucceeded()!.Items.Select(i => i.Id).ShouldBe([second.Id, first.Id]);
     }
 
     [Fact]
@@ -257,7 +286,7 @@ public sealed class AlertActionServiceTests
 
         var listed = await fixture.Service.List([new AlertKey("stub", alert.Id)], Ct);
 
-        listed.Value!.Items.ShouldHaveSingleItem().Kind.ShouldBe("Stub");
+        listed.ShouldHaveSucceeded()!.Items.ShouldHaveSingleItem().Kind.ShouldBe("Stub");
     }
 
     [Fact]
@@ -269,13 +298,31 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
 
         var none = await fixture.Service.List([], Ct);
-        var tooMany = await fixture.Service.List([.. Enumerable.Range(0, AlertLimits.MaxAlerts + 1).Select(_ => Key(alert))], Ct);
+        var tooMany = await fixture.Service.List([.. Enumerable.Range(0, fixture.Service.Limits.MaxAlerts + 1).Select(_ => Key(alert))], Ct);
         var unknown = await fixture.Service.List([new AlertKey("Nothing", alert.Id)], Ct);
 
         none.Messages.ShouldContain(m => m.Code == "MESSAGING-21013");
         tooMany.Messages.ShouldContain(m => m.Code == "MESSAGING-21013");
         unknown.Messages.ShouldContain(m => m.Code == "MESSAGING-21010");
         unknown.CurrentMessage!.ShouldContain("Stub");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ListTakesAsManyAlertsAsTheHostConfiguredAndNamesThatNumberWhenAskedMore()
+    {
+        // FDW-7059: the most alerts one question names is configuration, so a host that configures more takes more and one that configures fewer refuses past it.
+        var wide = new Fixture(new AlertLimits(MessagingDefaults.Of("MaxAlerts") + 50), null).SignedInAs(Ben, "Ben");
+        var narrow = new Fixture(new AlertLimits(3), null).SignedInAs(Ben, "Ben");
+        var narrowAlert = narrow.Source.Add();
+
+        var taken = await wide.Service.List([.. Enumerable.Range(0, MessagingDefaults.Of("MaxAlerts") + 1).Select(_ => Key(wide.Source.Add()))], Ct);
+        var refused = await narrow.Service.List([.. Enumerable.Range(0, 4).Select(_ => Key(narrowAlert))], Ct);
+
+        taken.HasSucceeded(out _).ShouldBeTrue(taken.CurrentMessage);
+        refused.Messages.ShouldContain(m => m.Code == "MESSAGING-21013");
+        refused.CurrentMessage!.ShouldContain("at most 3 alerts");
     }
 
     // ── When an alert is shown ──────────────────────────────────────────────
@@ -289,7 +336,7 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
         fixture.Took(alert, "Snooze", Now.AddMinutes(15));
 
-        var during = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var during = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         during.Shown.ShouldBeFalse();
         during.ReturnsAt.ShouldBe(Now.AddMinutes(15));
@@ -299,7 +346,7 @@ public sealed class AlertActionServiceTests
         var later = new Fixture(Now.AddMinutes(16), fixture.Source).SignedInAs(Ben, "Ben");
         later.Took(alert, "Snooze", Now.AddMinutes(15));
 
-        var after = (await later.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var after = (await later.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         after.Shown.ShouldBeTrue();
         after.ReturnsAt.ShouldBeNull();
@@ -316,7 +363,7 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
         fixture.Took(alert, "Dismiss");
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         item.Shown.ShouldBeFalse();
         item.ReturnsAt.ShouldBeNull();
@@ -332,7 +379,7 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
         fixture.Took(alert, "Acknowledge");
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         item.Shown.ShouldBeTrue();
         item.Taken.Single().Action.ShouldBe("Acknowledge");
@@ -349,7 +396,7 @@ public sealed class AlertActionServiceTests
         fixture.Took(alert, "Snooze", Now.AddHours(1));
         fixture.Took(alert, "Silence", Now.AddDays(1));
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         item.Shown.ShouldBeFalse();
         item.ReturnsAt.ShouldBe(Now.AddDays(1));
@@ -365,7 +412,7 @@ public sealed class AlertActionServiceTests
         fixture.Took(alert, "Snooze", Now.AddHours(1));
         fixture.Took(alert, "Dismiss");
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         item.Shown.ShouldBeFalse();
         item.ReturnsAt.ShouldBeNull();
@@ -380,7 +427,7 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
         fixture.TookForEveryone(alert, "Discard");
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         item.Shown.ShouldBeFalse();
         item.Actions.ShouldBeEmpty();
@@ -430,7 +477,7 @@ public sealed class AlertActionServiceTests
 
         var applied = await fixture.Service.Apply("Stub", alert.Id, "Acknowledge", null, Ct);
 
-        applied.IsSuccess.ShouldBeTrue();
+        applied.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBe(["AlertAction", "AlertAction"]);
         fixture.Source.Told.ShouldBe([$"{alert.Id:D}:Acknowledge"]);
     }
@@ -446,7 +493,7 @@ public sealed class AlertActionServiceTests
 
         var applied = await fixture.Service.Apply("Stub", alert.Id, "Acknowledge", null, Ct);
 
-        applied.IsSuccess.ShouldBeTrue();
+        applied.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBeEmpty();
         fixture.Source.Told.ShouldBe([$"{alert.Id:D}:Acknowledge"]);
     }
@@ -462,7 +509,7 @@ public sealed class AlertActionServiceTests
 
         var applied = await fixture.Service.Apply("Stub", alert.Id, "Snooze", "hour", Ct);
 
-        applied.IsSuccess.ShouldBeTrue();
+        applied.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBe(["AlertAction", "AlertAction"]);
     }
 
@@ -558,7 +605,7 @@ public sealed class AlertActionServiceTests
 
         var applied = await fixture.Service.Apply("Stub", alert.Id, "Discard", null, Ct);
 
-        applied.IsSuccess.ShouldBeTrue();
+        applied.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBe(["AlertEveryoneAction", "AlertEveryoneAction"]);
         fixture.Source.Told.ShouldBe([$"{alert.Id:D}:Discard"]);
     }
@@ -574,7 +621,7 @@ public sealed class AlertActionServiceTests
 
         var applied = await fixture.Service.Apply("Stub", alert.Id, "Discard", null, Ct);
 
-        applied.IsSuccess.ShouldBeTrue();
+        applied.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBeEmpty();
     }
 
@@ -588,7 +635,7 @@ public sealed class AlertActionServiceTests
 
         var applied = await fixture.Service.Apply("Stub", alert.Id, "Discard", null, Ct);
 
-        applied.IsSuccess.ShouldBeTrue();
+        applied.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -614,7 +661,7 @@ public sealed class AlertActionServiceTests
     {
         var fixture = BenSignedIn();
         var alert = fixture.Source.Add();
-        fixture.Source.TellFails = GenericResult.Failure(new GenericMessage("the notice could not be marked read"));
+        fixture.Source.TellFails = Failure.From(new GenericMessage("the notice could not be marked read"));
 
         var applied = await fixture.Service.Apply("Stub", alert.Id, "Acknowledge", null, Ct);
 
@@ -651,7 +698,7 @@ public sealed class AlertActionServiceTests
 
         var taken = await fixture.Service.TakeBack("Stub", alert.Id, "Dismiss", Ct);
 
-        taken.IsSuccess.ShouldBeTrue();
+        taken.HasSucceeded(out _).ShouldBeTrue();
         fixture.Writes.ShouldBe(["AlertAction"]);
         fixture.Source.Told.ShouldBeEmpty();
     }
@@ -696,7 +743,7 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
         fixture.CompanyChose("Dismiss", "Acknowledge");
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         item.Actions.Select(a => a.Name).ShouldBe(["Dismiss", "Acknowledge"]);
     }
@@ -710,7 +757,7 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
         fixture.CompanyChose();
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
 
         item.Shown.ShouldBeTrue();
         item.Actions.ShouldBeEmpty();
@@ -732,7 +779,7 @@ public sealed class AlertActionServiceTests
         refused.IsFailure.ShouldBeTrue();
         refused.Messages.ShouldContain(m => m.Code == "MESSAGING-41010");
         writesAfterRefusal.ShouldBe(0);
-        taken.IsSuccess.ShouldBeTrue();
+        taken.HasSucceeded(out _).ShouldBeTrue();
         fixture.Source.Told.ShouldBe([$"{alert.Id:D}:Dismiss"]);
     }
 
@@ -745,11 +792,11 @@ public sealed class AlertActionServiceTests
         var alert = fixture.Source.Add();
         fixture.CompanyChose("Acknowledge", "Dismiss");
 
-        var item = (await fixture.Service.List([Key(alert)], Ct)).Value!.Items.Single();
+        var item = (await fixture.Service.List([Key(alert)], Ct)).ShouldHaveSucceeded()!.Items.Single();
         var taken = await fixture.Service.Apply("Stub", alert.Id, "Dismiss", null, Ct);
 
         item.Actions.Select(a => a.Name).ShouldBe(["Acknowledge", "Dismiss"]);
-        taken.IsSuccess.ShouldBeTrue();
+        taken.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -790,7 +837,7 @@ public sealed class AlertActionServiceTests
 
         var listed = await fixture.Service.List([new AlertKey("Comment", comment.Id), new AlertKey("Failure", failure.Id)], Ct);
 
-        listed.Value!.Items.Select(i => (i.Kind, i.Id)).ShouldBe([("Comment", comment.Id), ("Failure", failure.Id)]);
-        listed.Value.Items[1].Actions.Select(a => a.Name).ShouldBe(["Dismiss"]);
+        listed.ShouldHaveSucceeded()!.Items.Select(i => (i.Kind, i.Id)).ShouldBe([("Comment", comment.Id), ("Failure", failure.Id)]);
+        listed.ShouldHaveSucceeded().Items[1].Actions.Select(a => a.Name).ShouldBe(["Dismiss"]);
     }
 }

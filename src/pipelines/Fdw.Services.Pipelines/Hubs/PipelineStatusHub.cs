@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Services.Pipelines.Logging;
 using Microsoft.Extensions.Logging;
 using Fdw.SignalR;
 
@@ -22,7 +23,7 @@ namespace Fdw.Services.Pipelines.Hubs;
 /// <c>org:{orgId}:pipeline-updates</c>, read from the authenticated principal's <c>orgId</c> claim, so
 /// an "all my pipelines" view receives only its own org's pipeline lifecycle events. The broadcaster
 /// targets the same group using the pipeline's owning <c>OrgId</c>
-/// (the pipe.Pipeline row's OrgId). There is <b>no</b> global (cross-org) firehose: a
+/// (the pipe.Pipeline row's OrganizationId). There is <b>no</b> global (cross-org) firehose: a
 /// connection with no <c>orgId</c> claim joins no firehose (logged; no placeholder org), and a
 /// pipeline with no owning org is broadcast to no firehose. Clients can additionally opt in to
 /// <c>pipeline:{name}</c> / <c>execution:{id}</c> via <see cref="SubscribeToPipeline"/> /
@@ -90,8 +91,11 @@ public class PipelineStatusHub : RealTimeHubBase<IPipelineStatusHubClient>
         }
 
         var item = await _executionTracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
-        return item.IsSuccess
-            && item.Value is { } run
+
+        // The join is refused, and a hub's join answers yes or no.
+        item.LogAndEnd(reason => PipelineStatusHubLog<RealTimeHubBase<IPipelineStatusHubClient>>.ExecutionNotRead(Logger, executionId, reason.Message));
+        return item.HasSucceeded(out var itemValue)
+            && itemValue is { } run
             && string.Equals(run.TenantId.ToString("D"), callerTenant, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -101,15 +105,21 @@ public class PipelineStatusHub : RealTimeHubBase<IPipelineStatusHubClient>
     /// <c>orgId</c> claim. When the connection carries no org claim the join is skipped and logged —
     /// never a global firehose (there is none) and never a substituted placeholder org (NO FALLBACKS).
     /// </remarks>
-    protected override Task OnJoin()
+    protected override async Task OnJoin(CancellationToken cancellationToken = default)
     {
-        if (CallerOrgId is not { } orgId)
+        // Why the person's own group (FDW-6140): the pieces of a run are addressed to the person it is for and reach nobody else; the id is the connection's own sub claim, never a name the client sends.
+        if (CallerUserId is { } person)
         {
-            SignalRLog.HubOrgClaimMissing(Logger, Context.ConnectionId, HubName);
-            return Task.CompletedTask;
+            await JoinScope(HubScopes.User(person), cancellationToken).ConfigureAwait(false);
         }
 
-        return JoinScope(HubScopes.Org(orgId, "pipeline-updates"));
+        if (CallerOrgId is not { } orgId)
+        {
+            SignalRLog<RealTimeHubBase<IPipelineStatusHubClient>>.HubOrgClaimMissing(Logger, Context.ConnectionId, HubName);
+            return;
+        }
+
+        await JoinScope(HubScopes.Org(orgId, "pipeline-updates"), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

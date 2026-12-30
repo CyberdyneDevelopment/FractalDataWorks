@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using System.Globalization;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,15 +31,20 @@ namespace Fdw.Data.RowSources.Json.Abstractions;
 /// (e.g. audit columns from an external seed/import). Callers that need the full-fidelity write MUST
 /// route through the <see cref="IRowWriter"/> surface, not the <see cref="IRecordWriter{T}"/> one.
 /// </para>
+/// <para>
+/// The target writer is not owned: whoever made it and asked the format for this writer disposes it.
+/// </para>
 /// </remarks>
 public sealed class JsonStreamRowWriter : IRowWriter
 {
     private readonly Utf8JsonWriter _writer;
     private readonly MemoryStream _bridge;
+    [SuppressMessage("Reliability", "CA2213:Disposable fields should be disposed", Justification = "Not owned: the target writer; whoever made it and asked the format for this writer (the response sink's DrainingTextWriter, a file writer) disposes it.")]
     private readonly TextWriter _target;
     private readonly System.Text.Decoder _decoder = System.Text.Encoding.UTF8.GetDecoder();
     private byte[] _byteBuffer = new byte[1024];
     private char[] _charBuffer = new char[1024];
+    private readonly bool _lines;
     private bool _arrayStarted;
     private bool _disposed;
 
@@ -50,8 +55,12 @@ public sealed class JsonStreamRowWriter : IRowWriter
     /// <param name="options">JSON writer options.</param>
     public JsonStreamRowWriter(TextWriter target, JsonRowWriterOptions options)
     {
-        _target = target ?? throw new ArgumentNullException(nameof(target));
-        var opts = options ?? throw new ArgumentNullException(nameof(options));
+        _target = target;
+        var opts = options;
+        if (opts.RecordsAreLines && opts.WriteIndented)
+            throw new ArgumentException("JSON Lines writes each record on one line, so it is never indented.", nameof(options));
+
+        _lines = opts.RecordsAreLines;
         _bridge = new MemoryStream();
         _writer = new Utf8JsonWriter(_bridge, new JsonWriterOptions
         {
@@ -63,8 +72,7 @@ public sealed class JsonStreamRowWriter : IRowWriter
     /// <inheritdoc />
     public void Write(IReadOnlyDictionary<string, object?> row)
     {
-        if (row is null) throw new ArgumentNullException(nameof(row));
-        if (!_arrayStarted)
+        if (!_arrayStarted && !_lines)
         {
             _writer.WriteStartArray();
             _arrayStarted = true;
@@ -79,12 +87,17 @@ public sealed class JsonStreamRowWriter : IRowWriter
 
         _writer.WriteEndObject();
         DrainBridge();
+        if (_lines)
+        {
+            // Why the writer is reset after a line: each line is its own JSON value, and the writer refuses a second top-level value.
+            _target.Write('\n');
+            _writer.Reset();
+        }
     }
 
     /// <inheritdoc />
     public void WriteAll(IEnumerable<IReadOnlyDictionary<string, object?>> rows)
     {
-        if (rows is null) throw new ArgumentNullException(nameof(rows));
         foreach (var row in rows)
         {
             Write(row);
@@ -99,7 +112,6 @@ public sealed class JsonStreamRowWriter : IRowWriter
     /// <returns>A task that completes when all rows have been written.</returns>
     public ValueTask WriteAll(IEnumerable<IReadOnlyDictionary<string, object?>> rows, CancellationToken cancellationToken)
     {
-        if (rows is null) throw new ArgumentNullException(nameof(rows));
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -115,7 +127,6 @@ public sealed class JsonStreamRowWriter : IRowWriter
     /// <inheritdoc />
     public void Write(IEnumerable<DataRecord> records)
     {
-        if (records is null) throw new ArgumentNullException(nameof(records));
         foreach (var record in records)
         {
             Write(record);
@@ -125,7 +136,6 @@ public sealed class JsonStreamRowWriter : IRowWriter
     /// <inheritdoc />
     public async ValueTask Write(IAsyncEnumerable<DataRecord> records, CancellationToken cancellationToken = default)
     {
-        if (records is null) throw new ArgumentNullException(nameof(records));
         await foreach (var record in records.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             Write(record);
@@ -135,6 +145,13 @@ public sealed class JsonStreamRowWriter : IRowWriter
     /// <inheritdoc />
     public void Flush()
     {
+        if (_lines)
+        {
+            DrainBridge();
+            _target.Flush();
+            return;
+        }
+
         if (!_arrayStarted)
         {
             _writer.WriteStartArray();
@@ -186,28 +203,13 @@ public sealed class JsonStreamRowWriter : IRowWriter
     // value cannot mean one thing in a CSV export and another in a JSON one.
     private static void WriteValue(Utf8JsonWriter writer, object? value, string columnName)
     {
-        switch (value)
+        if (RecordValueText.IsAbsent(value))
         {
-            case null:
-            case DBNull:
-                writer.WriteNullValue();
-                break;
-            case bool flag:
-                writer.WriteBooleanValue(flag);
-                break;
-            case byte or sbyte or short or ushort or int or uint or long:
-                writer.WriteNumberValue(Convert.ToInt64(value, CultureInfo.InvariantCulture));
-                break;
-            case ulong unsigned:
-                writer.WriteNumberValue(unsigned);
-                break;
-            case float or double or decimal:
-                writer.WriteNumberValue(Convert.ToDecimal(value, CultureInfo.InvariantCulture));
-                break;
-            default:
-                writer.WriteStringValue(RecordValueText.Format(value, columnName));
-                break;
+            writer.WriteNullValue();
+            return;
         }
+
+        RecordValueText.KindOf(value!, columnName).WriteJson(writer, value!);
     }
 
     /// <inheritdoc />

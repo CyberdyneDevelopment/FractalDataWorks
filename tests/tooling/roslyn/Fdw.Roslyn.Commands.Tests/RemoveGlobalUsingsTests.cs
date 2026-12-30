@@ -66,8 +66,8 @@ public sealed class RemoveGlobalUsingsTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
 
         mutation.Data.Repaired.ShouldContain(r => r.Contains("Consumer.cs", StringComparison.Ordinal));
 
@@ -106,8 +106,8 @@ public sealed class RemoveGlobalUsingsTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
 
         var unrelated = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "Unrelated.cs");
@@ -160,10 +160,10 @@ public sealed class RemoveGlobalUsingsTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
 
         // A QueryResult structurally cannot reach the handler's mutation branch or the ledger.
-        var query = result.Value.ShouldBeOfType<QueryResult<RemoveGlobalUsingsData>>();
+        var query = resultValue.ShouldBeOfType<QueryResult<RemoveGlobalUsingsData>>();
         query.Data.WasDryRun.ShouldBeTrue();
         query.Data.Repaired.ShouldNotBeEmpty();
     }
@@ -194,6 +194,28 @@ public sealed class RemoveGlobalUsingsTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "CoreFramework")]
+    public async Task ACommandWithoutAProjectIsRefusedWithTheCodeOfAMissingProject()
+    {
+        // FDW-10263: the refusal asked the collection for a code it does not hold, so the caller got no reason.
+        var (solution, _) = Project(("GlobalUsings.cs", "global using Fdw.Sample.Lib;\n"));
+
+        var result = await new RemoveGlobalUsingsTranslator().Translate(
+            new RemoveGlobalUsingsCommand
+            {
+                Project = string.Empty,
+                Namespaces = new[] { "Fdw.Sample.Lib" },
+                DryRun = true,
+            },
+            solution,
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Code.ShouldNotBeNull().Name.ShouldBe("ProjectNameRequired");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "CoreFramework")]
     public async Task AnEmptiedFileIsReportedAndNotDeleted()
     {
         // Deleting a file is a separate, riskier act than editing one, so it is reported for the caller.
@@ -212,8 +234,8 @@ public sealed class RemoveGlobalUsingsTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
 
         mutation.Data.EmptiedFiles.ShouldContain(f => f.Contains("GlobalUsings.cs", StringComparison.Ordinal));
         mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
@@ -240,8 +262,8 @@ public sealed class RemoveGlobalUsingsTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<RemoveGlobalUsingsData>>();
 
         var consumer = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "Consumer.cs");

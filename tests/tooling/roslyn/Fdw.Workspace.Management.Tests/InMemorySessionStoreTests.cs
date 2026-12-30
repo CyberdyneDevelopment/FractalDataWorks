@@ -2,7 +2,6 @@ using Fdw.Workspace.Management;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class InMemorySessionStoreTests
 {
     [Fact]
@@ -36,10 +35,10 @@ public class InMemorySessionStoreTests
         var result = await store.Load(session.Id, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Id.ShouldBe(session.Id);
-        result.Value.SolutionPath.ShouldBe(session.SolutionPath);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Id.ShouldBe(session.Id);
+        resultValue.SolutionPath.ShouldBe(session.SolutionPath);
     }
 
     [Fact]

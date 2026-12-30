@@ -28,111 +28,123 @@ public static class InMemorySelect
     /// <param name="query">The query as parsed.</param>
     /// <param name="outer">The scope it runs in.</param>
     /// <returns>The result, or the refusal.</returns>
-    public static IGenericResult<SqlSelectOutput> Run(QuerySpecification query, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<SqlSelectOutput> Run(QuerySpecification query, SqlScope outer)
     {
-        ArgumentNullException.ThrowIfNull(query);
         var source = Source(query.FromClause, outer);
-        return source.IsFailure
-            ? source.ToNewResult<SqlSelectOutput>()
-            : SqlProjection.Project(query, source.Value!, outer, ProjectionSteps.All);
+        return !source.HasSucceeded(out var sourceValue)
+            ? source.PassUp<SqlSelectOutput>()
+            : SqlProjection.Project(query, sourceValue!, outer, ProjectionSteps.All);
     }
 
     /// <summary>Runs a subquery and answers its rows.</summary>
     /// <param name="query">The subquery as parsed.</param>
     /// <param name="outer">The enclosing query's scope.</param>
     /// <returns>The rows, or the refusal.</returns>
-    public static IGenericResult<SqlRowSet> Rows(QueryExpression query, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<SqlRowSet> Rows(QueryExpression query, SqlScope outer)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(outer);
         if (query is not QuerySpecification specification)
             return SqlRefusal.Refuse<SqlRowSet>(SqlServerErrors.NotSupported(SqlText.Of(query), query.StartLine), outer.Context.Logger);
 
         var output = Run(specification, outer);
-        if (output.IsFailure)
-            return output.ToNewResult<SqlRowSet>();
+        if (!output.HasSucceeded(out var outputValue))
+            return output.PassUp<SqlRowSet>();
 
-        var columns = output.Value!.Columns.Select(c => new SqlBoundColumn(string.Empty, string.Empty, c.Name, c.Declared, c.IsNullable)).ToList();
-        return GenericResult<SqlRowSet>.Success(new SqlRowSet(columns, output.Value.Rows));
+        var columns = outputValue!.Columns.Select(c => new SqlBoundColumn(string.Empty, string.Empty, c.Name, c.Declared, c.IsNullable)).ToList();
+        return Result<SqlRowSet>.Succeeded(new SqlRowSet(columns, outputValue.Rows));
     }
 
     /// <summary>Runs a subquery that must answer one column, and answers its values.</summary>
     /// <param name="query">The subquery as parsed.</param>
     /// <param name="outer">The enclosing query's scope.</param>
     /// <returns>The values, or error 116 for a subquery of more than one column.</returns>
-    public static IGenericResult<IReadOnlyList<object?>> Column(QueryExpression query, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IReadOnlyList<object?>> Column(QueryExpression query, SqlScope outer)
     {
         var rows = Rows(query, outer);
-        if (rows.IsFailure)
-            return rows.ToNewResult<IReadOnlyList<object?>>();
+        if (!rows.HasSucceeded(out var rowsValue))
+            return rows.PassUp<IReadOnlyList<object?>>();
 
-        if (rows.Value!.Columns.Count != 1)
+        if (rowsValue!.Columns.Count != 1)
         {
             return SqlRefusal.Refuse<IReadOnlyList<object?>>(new SqlServerMessage(116, 1, 16,
                 "Only one expression can be specified in the select list when the subquery is not introduced with EXISTS.", query.StartLine), outer.Context.Logger);
         }
 
-        return GenericResult<IReadOnlyList<object?>>.Success(rows.Value.Rows.Select(r => r[0]).ToList());
+        return Result<IReadOnlyList<object?>>.Succeeded(rowsValue.Rows.Select(r => r[0]).ToList());
     }
 
     /// <summary>Runs a scalar subquery: NULL for no row, its value for one, error 512 for more.</summary>
     /// <param name="subquery">The subquery as parsed.</param>
     /// <param name="outer">The enclosing query's scope.</param>
     /// <returns>The value, or the refusal.</returns>
-    public static IGenericResult<object?> Scalar(ScalarSubquery subquery, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Scalar(ScalarSubquery subquery, SqlScope outer)
     {
-        ArgumentNullException.ThrowIfNull(subquery);
         var values = Column(subquery.QueryExpression, outer);
-        if (values.IsFailure)
-            return values.ToNewResult<object?>();
+        if (!values.HasSucceeded(out var valuesValue))
+            return values.PassUp<object?>();
 
-        return values.Value!.Count switch
-        {
-            0 => GenericResult<object?>.Success(null),
-            1 => GenericResult<object?>.Success(values.Value[0]),
-            _ => SqlRefusal.Refuse<object?>(new SqlServerMessage(512, 1, 16,
-                "Subquery returned more than 1 value. This is not permitted when the subquery follows =, !=, <, <= , >, >= or when the subquery is used as an expression.",
-                subquery.StartLine), outer.Context.Logger),
-        };
+        if (valuesValue!.Count == 0)
+            return Result<object?>.NoValue();
+
+        if (valuesValue.Count == 1)
+            return (valuesValue[0]) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue();
+
+        return SqlRefusal.Refuse<object?>(new SqlServerMessage(512, 1, 16,
+            "Subquery returned more than 1 value. This is not permitted when the subquery follows =, !=, <, <= , >, >= or when the subquery is used as an expression.",
+            subquery.StartLine), outer.Context.Logger);
     }
 
     /// <summary>Reads a FROM clause whose sources are all in memory.</summary>
     /// <param name="from">The clause, or null for a SELECT without one.</param>
     /// <param name="outer">The scope it runs in.</param>
     /// <returns>The rows, or the refusal.</returns>
-    public static IGenericResult<SqlRowSet> Source(FromClause? from, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<SqlRowSet> Source(FromClause? from, SqlScope outer)
     {
-        ArgumentNullException.ThrowIfNull(outer);
         if (from is null || from.TableReferences.Count == 0)
-            return GenericResult<SqlRowSet>.Success(SqlRowSet.SingleEmptyRow());
+            return Result<SqlRowSet>.Succeeded(SqlRowSet.SingleEmptyRow());
 
         var joined = Reference(from.TableReferences[0], outer);
         foreach (var next in from.TableReferences.Skip(1))
         {
-            if (joined.IsFailure)
+            if (!joined.HasSucceeded(out var joinedRows))
                 return joined;
 
             var right = Reference(next, outer);
-            if (right.IsFailure)
+            if (!right.HasSucceeded(out var rightValue))
                 return right;
 
-            joined = GenericResult<SqlRowSet>.Success(SqlRowSet.Join(joined.Value!, right.Value!, keep: null, leftOuter: false));
+            joined = Result<SqlRowSet>.Succeeded(SqlRowSet.Join(joinedRows!, rightValue!, keep: null, leftOuter: false));
         }
 
         return joined;
     }
 
-    private static IGenericResult<SqlRowSet> Reference(TableReference reference, SqlScope outer) => reference switch
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<SqlRowSet> Reference(TableReference reference, SqlScope outer)
     {
-        NamedTableReference named => Named(named, outer),
-        QualifiedJoin join => Qualified(join, outer),
-        UnqualifiedJoin cross when cross.UnqualifiedJoinType == UnqualifiedJoinType.CrossJoin => Cross(cross, outer),
-        QueryDerivedTable derived => Derived(derived, outer),
-        JoinParenthesisTableReference parenthesis => Reference(parenthesis.Join, outer),
-        _ => SqlRefusal.Refuse<SqlRowSet>(SqlServerErrors.NotSupported(SqlText.Of(reference), reference.StartLine), outer.Context.Logger),
-    };
+        var handler = reference is { } known ? TableReferenceHandlers.ByName(known.GetType().Name) : TableReferenceHandlers.NotFound;
+        return ReferenceEquals(handler, TableReferenceHandlers.NotFound)
+            ? Unsupported(reference, outer)
+            : handler.Read(reference, outer);
+    }
 
-    private static IGenericResult<SqlRowSet> Named(NamedTableReference named, SqlScope outer)
+    // A source this endpoint does not read in memory is a statement SQL Server does not support here.
+    [ReturnsResultCodes(20001)]
+    internal static Result<SqlRowSet> Unsupported(TableReference reference, SqlScope outer)
+        => SqlRefusal.Refuse<SqlRowSet>(SqlServerErrors.NotSupported(SqlText.Of(reference), reference.StartLine), outer.Context.Logger);
+
+    [ReturnsResultCodes(20001)]
+    internal static Result<SqlRowSet> Named(NamedTableReference named, SqlScope outer)
     {
         var name = named.SchemaObject;
         var schema = name.SchemaIdentifier?.Value;
@@ -151,65 +163,72 @@ public static class InMemorySelect
         }
 
         var qualifier = named.Alias?.Value is { } alias ? alias : name.BaseIdentifier.Value;
-        return GenericResult<SqlRowSet>.Success(CatalogViews.Read(view, qualifier, context, catalog));
+        return Result<SqlRowSet>.Succeeded(CatalogViews.Read(view, qualifier, context, catalog));
     }
 
     // A table that is not a catalog view is a data set's, or does not exist.
-    private static IGenericResult<SqlRowSet> NotInMemory(NamedTableReference named, SqlScope outer)
+    [ReturnsResultCodes(20001)]
+    private static Result<SqlRowSet> NotInMemory(NamedTableReference named, SqlScope outer)
         => SqlRefusal.Refuse<SqlRowSet>(
             SqlServerErrors.NotSupported($"{SqlText.Of(named.SchemaObject)} in a join or subquery", named.StartLine), outer.Context.Logger);
 
-    private static IGenericResult<SqlRowSet> Qualified(QualifiedJoin join, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<SqlRowSet> Qualified(QualifiedJoin join, SqlScope outer)
     {
         var type = join.QualifiedJoinType;
         if (type is not (QualifiedJoinType.Inner or QualifiedJoinType.LeftOuter))
             return SqlRefusal.Refuse<SqlRowSet>(SqlServerErrors.NotSupported($"{type} JOIN", join.StartLine), outer.Context.Logger);
 
         var left = Reference(join.FirstTableReference, outer);
-        if (left.IsFailure)
+        if (!left.HasSucceeded(out var leftValue))
             return left;
 
         var right = Reference(join.SecondTableReference, outer);
-        if (right.IsFailure)
+        if (!right.HasSucceeded(out var rightValue))
             return right;
 
-        var columns = left.Value!.Columns.Concat(right.Value!.Columns).ToList();
+        var columns = leftValue!.Columns.Concat(rightValue!.Columns).ToList();
         var scope = outer.Enclose(columns);
-        IGenericResult? failure = null;
-        var joined = SqlRowSet.Join(left.Value, right.Value, row =>
+        var failure = Result.Succeeded();
+        var joined = SqlRowSet.Join(leftValue, rightValue, row =>
         {
             var holds = SqlPredicates.Evaluate(join.SearchCondition, scope.Nest(row));
-            if (holds.IsSuccess)
-                return holds.Value == true;
+            if (holds.HasSucceeded(out var holdsValue))
+                return holdsValue == true;
 
             // The first failure is the join's answer; the rows after it are not kept.
-            if (failure is null)
-                failure = holds;
+            if (failure.IsSuccess)
+                failure = holds.WithoutValue();
 
             return false;
         }, leftOuter: type == QualifiedJoinType.LeftOuter);
 
-        return failure is null ? GenericResult<SqlRowSet>.Success(joined) : failure.ToNewResult<SqlRowSet>();
+        return failure.IsSuccess ? Result<SqlRowSet>.Succeeded(joined) : failure.PassUp<SqlRowSet>();
     }
 
-    private static IGenericResult<SqlRowSet> Cross(UnqualifiedJoin cross, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<SqlRowSet> Cross(UnqualifiedJoin cross, SqlScope outer)
     {
         var left = Reference(cross.FirstTableReference, outer);
-        if (left.IsFailure)
+        if (!left.HasSucceeded(out var leftValue))
             return left;
 
         var right = Reference(cross.SecondTableReference, outer);
-        return right.IsFailure ? right : GenericResult<SqlRowSet>.Success(SqlRowSet.Join(left.Value!, right.Value!, keep: null, leftOuter: false));
+        return !right.HasSucceeded(out var rightValue) ? right : Result<SqlRowSet>.Succeeded(SqlRowSet.Join(leftValue!, rightValue!, keep: null, leftOuter: false));
     }
 
-    private static IGenericResult<SqlRowSet> Derived(QueryDerivedTable derived, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<SqlRowSet> Derived(QueryDerivedTable derived, SqlScope outer)
     {
         var rows = Rows(derived.QueryExpression, outer);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
             return rows;
 
         var alias = derived.Alias?.Value is { } name ? name : string.Empty;
-        var columns = rows.Value!.Columns.Select(c => new SqlBoundColumn(alias, string.Empty, c.Name, c.Type, c.IsNullable)).ToList();
-        return GenericResult<SqlRowSet>.Success(new SqlRowSet(columns, rows.Value.Rows));
+        var columns = rowsValue!.Columns.Select(c => new SqlBoundColumn(alias, string.Empty, c.Name, c.Type, c.IsNullable)).ToList();
+        return Result<SqlRowSet>.Succeeded(new SqlRowSet(columns, rowsValue.Rows));
     }
 }

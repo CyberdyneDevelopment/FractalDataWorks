@@ -16,7 +16,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// </summary>
 internal static class BuiltSetVisibility
 {
-    internal static IGenericResult Check(CalculationSetDefinition definition, IEnumerable<string> scalars, ILogger logger)
+    [ReturnsResultCodes(21573)]
+    internal static Result Check(CalculationSetDefinition definition, IEnumerable<string> scalars, ILogger<TransformationKindContext> logger)
     {
         var singles = scalars.Concat(definition.Derived.Select(value => value.Name)).ToList();
         foreach (var output in definition.Outputs)
@@ -25,11 +26,11 @@ internal static class BuiltSetVisibility
             var problem = FirstUnseen(output, visible);
             if (problem is { } found)
             {
-                return GenericResult.Failure(BuiltTransformationEndpointLog.NameNotVisible(logger, output.Name, found.Column, found.Name));
+                return Failure.From(BuiltTransformationEndpointLog<TransformationKindContext>.NameNotVisible(logger, output.Name, found.Column, found.Name));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The columns a row of this output can read: those of the table it is made from, or the group columns, and the position of a count.

@@ -1,11 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
-using Fdw.Commands.Data;
-using Fdw.Data;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Web.RestEndpoints.Extensions;
@@ -15,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Fdw.Services.Pipelines;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Services.Hosts.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
 
@@ -27,7 +24,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
         private readonly IDataGatewayProvider _dataGateways;
 
     /// <summary>Initializes a new instance of the <see cref="GetPipelineExecutionEndpointBase"/> class.</summary>
-    protected GetPipelineExecutionEndpointBase(ILogger logger, IDataGatewayProvider dataGateways)
+    protected GetPipelineExecutionEndpointBase(ILogger<GetPipelineExecutionEndpointBase> logger, IDataGatewayProvider dataGateways)
     {
         EndpointLogger = logger;
         _dataGateways = dataGateways;
@@ -37,10 +34,10 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
     /// <summary>Gets the data gateway.</summary>
     // Why resolved here rather than injected: the gateway is scoped and this is not, so holding one
     // would be a captive dependency. The provider is asked when a call is actually being made.
-    protected IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.Main);
+    private IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetPipelineExecutionEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -61,45 +58,32 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
     /// <inheritdoc/>
     public override async Task HandleAsync(GetPipelineExecutionRequest req, CancellationToken ct)
     {
-        
-        // Fails here as well as in the Registration phase: registration proves it for a real host,
-        // and this proves it for anything that reaches the endpoint without having run registration.
-        if (string.IsNullOrWhiteSpace(PipelineServiceTypes.OperationalConnection))
+        OnFetchingExecutionRecord(req.ExecutionId);
+
+        var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
         {
-            await Send.ResultAsync(TypedResults.Json(new
-                {
-                    Error = "The Pipelines operational connection is not configured",
-                    Details = "The host must set PipelineServiceTypes.OperationalConnection before this endpoint can read execution history."
-                }, statusCode: 500)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OnFetchingExecutionRecord(req.ExecutionId);
+        // A run of a tenant the caller does not reach answers as a run that does not exist.
+        var result = await PipelineExecutionHistory.ById(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, req.ExecutionId, ct).ConfigureAwait(false);
 
-        var command = new QueryCommand<PipelineExecutionDbRecord>
+        if (result.IsCancelled)
         {
-            Filter = new FilterExpression
-            {
-                Root = new FilterCondition
-                {
-                    PropertyName = "Id",
-                    Operator = FilterOperators.ByName("Equal"),
-                    Value = req.ExecutionId
-                }
-            }
-        };
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
-        var result = await DataGateway.Execute<IEnumerable<PipelineExecutionDbRecord>>(
-            command, new DataStoreTarget(PipelineServiceTypes.OperationalConnection, "etl", "PipelineExecution"), ct).ConfigureAwait(false);
-
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
             OnExecutionHistoryFetchFailed(result.FailureReason().Message);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var dbRecord = result.Value?.FirstOrDefault();
+        var dbRecord = resultValue;
         if (dbRecord == null)
         {
             OnExecutionRecordNotFound(req.ExecutionId);
@@ -115,22 +99,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
     /// <summary>
     /// Maps a database record to an execution record DTO.
     /// </summary>
-    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => new()
-    {
-        ExecutionId = dbRecord.Id,
-        PipelineName = dbRecord.PipelineName,
-        StartedAt = dbRecord.StartedAt?.UtcDateTime,
-        CompletedAt = dbRecord.CompletedAt?.UtcDateTime,
-        Status = dbRecord.Status,
-        Success = string.Equals(dbRecord.Status, "Succeeded", StringComparison.OrdinalIgnoreCase),
-        ErrorMessage = dbRecord.ErrorMessage,
-        RecordsExtracted = dbRecord.RecordsExtracted,
-        RecordsTransformed = dbRecord.RecordsTransformed,
-        RecordsLoaded = dbRecord.RecordsLoaded,
-        RecordsFailed = dbRecord.RecordsFailed,
-        TotalDurationMs = dbRecord.DurationMs,
-        ExecutedBy = dbRecord.ExecutedBy
-    };
+    protected virtual PipelineExecutionRecord MapToExecutionRecord(PipelineExecutionDbRecord dbRecord) => PipelineExecutionRecordMapping.From(dbRecord);
 
     /// <summary>Called when fetching execution record. Override for custom logging.</summary>
     protected virtual void OnFetchingExecutionRecord(Guid executionId) { }

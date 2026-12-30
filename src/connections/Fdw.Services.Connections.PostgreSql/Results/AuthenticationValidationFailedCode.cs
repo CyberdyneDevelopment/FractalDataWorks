@@ -16,7 +16,7 @@ public sealed class AuthenticationValidationFailedCode : PostgreSqlResultCodeBas
     /// </summary>
     public AuthenticationValidationFailedCode()
         : base(
-            50000,
+            21037,
             "AuthenticationValidationFailed",
             ResultSeverities.ByName("Error"),
             "PostgreSQL authentication validation failed: {ValidationErrors}",

@@ -4,14 +4,14 @@ using Fdw.Validation.Configuration;
 
 namespace Fdw.Services.Workspaces;
 
-/// <summary>States that <see cref="WorkspaceImplementationConfiguration"/> has no validator, and why (FDW-3541).</summary>
+/// <summary>States that <see cref="WorkspaceConfiguration"/> has no validator, and why (FDW-3541).</summary>
 [ExcludeFromCodeCoverage]
-[TypeOption(typeof(ConfigurationValidators), "WorkspaceImplementationConfiguration")]
-public sealed class WorkspaceConfigurationNoValidation : UnvalidatedConfiguration<WorkspaceImplementationConfiguration>
+[TypeOption(typeof(ConfigurationValidators), "WorkspaceConfiguration")]
+public sealed class WorkspaceConfigurationNoValidation : UnvalidatedConfiguration<WorkspaceConfiguration>
 {
     /// <summary>Initializes a new instance of the <see cref="WorkspaceConfigurationNoValidation"/> class.</summary>
     public WorkspaceConfigurationNoValidation()
-        : base("WorkspaceImplementationConfiguration", "No validator exists for this configuration yet; recorded by the FDW-3541 audit so that writing it is a stated decision. Replace this with a validator when its rules are stated.")
+        : base("WorkspaceConfiguration", "No validator exists for this configuration yet; recorded by the FDW-3541 audit so that writing it is a stated decision. Replace this with a validator when its rules are stated.")
     {
     }
 }

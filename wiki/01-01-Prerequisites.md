@@ -2,14 +2,14 @@
 
 ## Required Software
 
-- **.NET 10 SDK** - [Download](https://dotnet.microsoft.com/download)
+- **.NET 11 SDK** - [Download](https://dotnet.microsoft.com/download)
 - **IDE** - Visual Studio 2022, VS Code with C# extension, or JetBrains Rider
 
 ## Verify Installation
 
 ```bash
 dotnet --version
-# Expected: 10.0.x
+# Expected: 11.0.x
 ```
 
 ## NuGet Packages
@@ -22,7 +22,7 @@ The FractalDataWorks packages are published to nuget.org:
 - `Fdw.Registration.SourceGenerators` - Cross-assembly TypeOption registration via module initializers
 - `Fdw.MessageLogging.Abstractions` - Logging abstractions
 - `Fdw.MessageLogging.SourceGenerators` - Source generators for structured logging
-- `Fdw.Results` - Result pattern implementation (IGenericResult)
+- `Fdw.Results` - Result pattern implementation (Result)
 
 ## Next Steps
 

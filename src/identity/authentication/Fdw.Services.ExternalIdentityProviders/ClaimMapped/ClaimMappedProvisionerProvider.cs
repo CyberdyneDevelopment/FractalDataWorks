@@ -38,10 +38,17 @@ public sealed class ClaimMappedProvisionerProvider
     /// Initializes a new instance of the <see cref="ClaimMappedProvisionerProvider"/> class.
     /// </summary>
     /// <param name="factory">Builds the service.</param>
-    public ClaimMappedProvisionerProvider(IClaimMappedProvisionerFactory factory) => _factory = factory;
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
+    public ClaimMappedProvisionerProvider(IClaimMappedProvisionerFactory factory, ILogger<ClaimMappedProvisionerProvider>? logger = null)
+        : base(logger)
+    {
+        _factory = factory;
+    }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IExternalIdentityProvisioner>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IExternalIdentityProvisioner>> Create(
         IExternalIdentityProvisionerImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

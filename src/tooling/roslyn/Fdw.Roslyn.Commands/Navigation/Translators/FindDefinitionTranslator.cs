@@ -31,28 +31,25 @@ public sealed class FindDefinitionTranslator : RoslynCommandTranslatorBase<FindD
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<SymbolLocationInfo>>>> Translate(
+    [ReturnsResultCodes(31001, 31008, 31010, 91003, 91009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<SymbolLocationInfo>>>> Translate(
         FindDefinitionCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindDefinitionTranslatorLog.Finding(Logger, command.FilePath, command.Line, command.Column);
+        FindDefinitionTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            FindDefinitionTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<SymbolLocationInfo>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            FindDefinitionTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<SymbolLocationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,9 +58,7 @@ public sealed class FindDefinitionTranslator : RoslynCommandTranslatorBase<FindD
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            FindDefinitionTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<IReadOnlyList<SymbolLocationInfo>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -72,10 +67,8 @@ public sealed class FindDefinitionTranslator : RoslynCommandTranslatorBase<FindD
 
         if (symbol is null)
         {
-            FindDefinitionTranslatorLog.NoSymbolFoundAtLineColumn(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<QueryResult<IReadOnlyList<SymbolLocationInfo>>>.Failure(
-                RoslynResultCodes.ByName("NoSymbolFoundAtLineColumn"),
-                ResultDetails.Create().With("Line", command.Line).With("Column", command.Column));
+            return Failure.From(RoslynResultCodes.ByName("NoSymbolFoundAtLineColumn"),
+                Logger, ResultDetails.Create().With("Line", command.Line).With("Column", command.Column));
         }
 
         var definitions = symbol.Locations
@@ -91,9 +84,7 @@ public sealed class FindDefinitionTranslator : RoslynCommandTranslatorBase<FindD
 
         if (definitions.Count == 0)
         {
-            FindDefinitionTranslatorLog.NoSourceDefinitionFound(Logger, symbol.Name);
-            return GenericResult<QueryResult<IReadOnlyList<SymbolLocationInfo>>>.Failure(
-                RoslynResultCodes.ByName("NoSourceDefinitionFound"),
+            return Failure.From(RoslynResultCodes.ByName("NoSourceDefinitionFound"), Logger,
                 ResultDetails.Create().With("SymbolName", symbol.Name));
         }
 
@@ -101,8 +92,8 @@ public sealed class FindDefinitionTranslator : RoslynCommandTranslatorBase<FindD
             $"Found {definitions.Count} definition(s) for '{symbol.Name}'",
             definitions);
 
-        FindDefinitionTranslatorLog.Found(Logger, symbol.Name, definitions.Count);
+        FindDefinitionTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, symbol.Name, definitions.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<SymbolLocationInfo>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<SymbolLocationInfo>>>.Succeeded(result);
     }
 }

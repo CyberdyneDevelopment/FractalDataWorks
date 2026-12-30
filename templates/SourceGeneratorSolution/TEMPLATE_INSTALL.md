@@ -99,7 +99,7 @@ dotnet new sourcegen \
 | `--embed-in`        | `-e`  | Where to embed generator (Runtime/Abstractions/Custom) | Abstractions   |
 | `--use-helpers`     | `-h`  | Include shared helpers                           | true                 |
 | `--enable-debug`    | `-d`  | Enable EmitCompilerGeneratedFiles                | true                 |
-| `--frameworks`      | `-f`  | Target frameworks for Runtime                    | netstandard2.0;net10.0 |
+| `--frameworks`      | `-f`  | Target frameworks for Runtime                    | netstandard2.0;net11.0 |
 
 ## Visual Studio Integration
 

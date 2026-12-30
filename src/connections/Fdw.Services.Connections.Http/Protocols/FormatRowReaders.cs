@@ -10,7 +10,7 @@ namespace Fdw.Services.Connections.Http.Protocols;
 /// Finds and builds the row reader for a container's format, for every HTTP protocol that reads a response as rows.
 /// </summary>
 /// <remarks>
-/// Why one helper (FDW-3823): the protocol base lives in a netstandard2.0 assembly that cannot reach the net10
+/// Why one helper (FDW-3823): the protocol base lives in a netstandard2.0 assembly that cannot reach the net11
 /// <see cref="RecordSourceTypes"/> collection, so it knew only a JSON reader of its own, with the choices it read defaulted in
 /// place. The REST, GraphQL and SOAP protocol bases now all read through this, by the container's format, and the format type
 /// builds its options from the choices the container states, refusing a container that leaves one out.
@@ -27,15 +27,18 @@ internal static class FormatRowReaders
     /// <param name="container">The container carrying the format and the format's choices.</param>
     /// <param name="content">The response content.</param>
     /// <returns>The reader; null when no reader is registered for the format; or the failure naming a choice the container leaves out.</returns>
-    public static IGenericResult<IRowSourceReader?> Create(IStorageContainer container, Stream content)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IRowSourceReader?> Create(IStorageContainer container, Stream content)
     {
         if (!Has(container))
-            return GenericResult<IRowSourceReader?>.Success(null);
+            return Result<IRowSourceReader?>.NoValue();
 
         var sourceType = RecordSourceTypes.ByName(container.Format.Family);
         var options = sourceType.CreateOptions(container);
-        return options.IsFailure
-            ? options.ToNewResult<IRowSourceReader?>()
-            : GenericResult<IRowSourceReader?>.Success(sourceType.CreateReader(content, options.Value!));
+        return !options.HasSucceeded(out var optionsValue)
+            ? options.PassUp<IRowSourceReader?>()
+            : Result<IRowSourceReader?>.Succeeded(sourceType.CreateReader(content, optionsValue!));
     }
 }

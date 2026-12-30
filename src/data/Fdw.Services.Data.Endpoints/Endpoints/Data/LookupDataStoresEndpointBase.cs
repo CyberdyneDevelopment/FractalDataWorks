@@ -46,13 +46,15 @@ public abstract class LookupDataStoresEndpointBase : LookupEndpointBase<DataStor
     protected override string ResourceName => "datastores";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DataStoreDomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DataStoreDomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
     {
         var hostDeclared = HostDeclaredDataStores.Names(_configurationGateways);
-        if (hostDeclared.IsFailure)
-            return hostDeclared.ToNewResult<ConfigurationPage<DataStoreDomainConfiguration>>();
+        if (!hostDeclared.HasSucceeded(out var hostDeclaredValue))
+            return hostDeclared.PassUp<ConfigurationPage<DataStoreDomainConfiguration>>();
 
-        _hostDeclared = hostDeclared.Value!;
+        _hostDeclared = hostDeclaredValue!;
         return await _dataStoreProvider.Get(query, ct).ConfigureAwait(false);
     }
 

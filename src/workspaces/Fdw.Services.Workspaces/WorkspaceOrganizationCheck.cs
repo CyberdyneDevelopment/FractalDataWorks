@@ -27,32 +27,31 @@ public static class WorkspaceOrganizationCheck
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the organization is one of the tenant's; the refusal when not; the read's failure when it could not be answered.</returns>
-    public static async Task<IGenericResult> Check(
-        IOrganizationProvider organizations,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Check(
+        IOrganizationConfigurationProvider organizations,
         string workspaceName,
         Guid organizationId,
         Guid? tenantId,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(organizations);
-        ArgumentNullException.ThrowIfNull(logger);
-
         if (tenantId is not { } tenant)
             return Refuse(workspaceName, organizationId, "cannot be checked because the workspace's tenant is not known", logger);
 
         // An organization the store does not hold answers as missing, which is the same refusal as one of another tenant.
         var read = await organizations.Get(organizationId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure && !FailureCategory.IsMissing(read))
-            return read;
+        // Only a missing organization is the refusal below; any other failure, and a cancel, passes up whole (FDW-6830).
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp();
 
-        return read.IsSuccess && read.Value is { } organization && organization.TenantId == tenant && !organization.IsDeleted
-            ? GenericResult.Success()
+        return readValue is { } organization && organization.TenantId == tenant
+            ? Result.Succeeded()
             : Refuse(workspaceName, organizationId, "is not an organization of this workspace's tenant", logger);
     }
 
-    private static IGenericResult Refuse(string workspaceName, Guid organizationId, string reason, ILogger logger) =>
-        GenericResult.Failure(
-            WorkspacesResultCodes.ByName("WorkspaceOrganizationInvalid"), logger,
-            ResultDetails.Create("name", workspaceName, "value", organizationId.ToString("D", CultureInfo.InvariantCulture), "reason", reason));
+    [ReturnsResultCodes(20011)]
+    private static Result Refuse(string workspaceName, Guid organizationId, string reason, ILogger logger) =>
+        Failure.From(WorkspacesResultCodes.ByName("WorkspaceOrganizationInvalid"), logger, ResultDetails.Create("name", workspaceName, "value", organizationId.ToString("D", CultureInfo.InvariantCulture), "reason", reason));
 }

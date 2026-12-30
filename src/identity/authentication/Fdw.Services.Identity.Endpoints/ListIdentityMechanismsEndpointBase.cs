@@ -40,9 +40,10 @@ public abstract class ListIdentityMechanismsEndpointBase : CrudListEndpointBase<
     /// <summary>Loads all registered identity mechanisms.</summary>
     /// <param name="ct">Propagated cancellation token.</param>
     /// <returns>The registered mechanisms.</returns>
-    protected override Task<IGenericResult<List<IdentityMechanismDto>>> LoadItems(CancellationToken ct)
-        => Task.FromResult(GenericResult<List<IdentityMechanismDto>>.Success(
-            IdentityServiceTypes.All().Select(kvp => MapToDto(kvp.Value)).ToList()));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<IdentityMechanismDto>>> LoadItems(CancellationToken ct)
+        => Task.FromResult(Result<List<IdentityMechanismDto>>.Succeeded(IdentityServiceTypes.All().Select(kvp => MapToDto(kvp.Value)).ToList()));
 
     /// <summary>Maps a single mechanism to a DTO.</summary>
     /// <param name="mechanism">The mechanism to map.</param>

@@ -30,22 +30,21 @@ public sealed class AddProjectReferenceTranslator : RoslynCommandTranslatorBase<
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<AddProjectReferenceResult>>> Translate(
+    [ReturnsResultCodeRange(31015, 31016)]
+    public override Task<Result<MutationResult<AddProjectReferenceResult>>> Translate(
         AddProjectReferenceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AddProjectReferenceTranslatorLog.Adding(Logger, command.ProjectName, command.ReferenceName);
+        AddProjectReferenceTranslatorLog<RoslynCommandTranslatorBase>.Adding(Logger, command.ProjectName, command.ReferenceName);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            AddProjectReferenceTranslatorLog.ProjectNotFound(Logger, command.ProjectName);
-            return Task.FromResult<IGenericResult<MutationResult<AddProjectReferenceResult>>>(
-                GenericResult<MutationResult<AddProjectReferenceResult>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
+            return Task.FromResult<Result<MutationResult<AddProjectReferenceResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -54,17 +53,15 @@ public sealed class AddProjectReferenceTranslator : RoslynCommandTranslatorBase<
 
         if (referenceProject is null)
         {
-            AddProjectReferenceTranslatorLog.ReferenceProjectNotFound(Logger, command.ReferenceName);
-            return Task.FromResult<IGenericResult<MutationResult<AddProjectReferenceResult>>>(
-                GenericResult<MutationResult<AddProjectReferenceResult>>.Failure(
-                RoslynResultCodes.ByName("ReferenceProjectNotFound"),
+            return Task.FromResult<Result<MutationResult<AddProjectReferenceResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ReferenceProjectNotFound"), Logger,
                 ResultDetails.Create().With("ReferenceName", command.ReferenceName)));
         }
 
         // Check if reference already exists
         if (project.ProjectReferences.Any(r => r.ProjectId == referenceProject.Id))
         {
-            AddProjectReferenceTranslatorLog.AlreadyExists(Logger, command.ProjectName, command.ReferenceName);
+            AddProjectReferenceTranslatorLog<RoslynCommandTranslatorBase>.AlreadyExists(Logger, command.ProjectName, command.ReferenceName);
 
             var existingResult = new AddProjectReferenceResult(
                 projectName: command.ProjectName,
@@ -77,7 +74,7 @@ public sealed class AddProjectReferenceTranslator : RoslynCommandTranslatorBase<
                 solution,
                 existingResult);
 
-            return Task.FromResult(GenericResult<MutationResult<AddProjectReferenceResult>>.Success(existingMutationResult));
+            return Task.FromResult(Result<MutationResult<AddProjectReferenceResult>>.Succeeded(existingMutationResult));
         }
 
         // Add the reference
@@ -93,8 +90,8 @@ public sealed class AddProjectReferenceTranslator : RoslynCommandTranslatorBase<
             newSolution,
             result);
 
-        AddProjectReferenceTranslatorLog.Added(Logger, command.ProjectName, command.ReferenceName);
+        AddProjectReferenceTranslatorLog<RoslynCommandTranslatorBase>.Added(Logger, command.ProjectName, command.ReferenceName);
 
-        return Task.FromResult(GenericResult<MutationResult<AddProjectReferenceResult>>.Success(mutationResult));
+        return Task.FromResult(Result<MutationResult<AddProjectReferenceResult>>.Succeeded(mutationResult));
     }
 }

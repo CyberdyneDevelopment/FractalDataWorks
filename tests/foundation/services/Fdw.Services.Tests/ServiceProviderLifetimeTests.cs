@@ -66,14 +66,14 @@ public class ServiceProviderLifetimeTests
             ConfigurationValue = configurationValue;
         }
 
-        public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
         {
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
 
-        public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken)
+        public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken)
         {
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 
@@ -91,7 +91,7 @@ public class ServiceProviderLifetimeTests
 
         public TestServiceFactory Factory { get; }
 
-        public override Task<IGenericResult<ITestService>> Create(
+        public override Task<Result<ITestService>> Create(
             TestServiceConfiguration configuration,
             CancellationToken cancellationToken = default)
             => Task.FromResult(Factory.Create(configuration));
@@ -102,34 +102,34 @@ public class ServiceProviderLifetimeTests
         public int CreateCallCount { get; private set; }
         public Guid FactoryInstanceId { get; } = Guid.NewGuid();
 
-        public IGenericResult<ITestService> Create(IGenericConfiguration configuration)
+        public Result<ITestService> Create(IGenericConfiguration configuration)
         {
             if (configuration is TestServiceConfiguration testConfig)
             {
                 CreateCallCount++;
-                return GenericResult<ITestService>.Success(new TestService(testConfig.Value));
+                return Result<ITestService>.Succeeded(new TestService(testConfig.Value));
             }
-            return GenericResult<ITestService>.Failure(new GenericMessage("Invalid configuration type"));
+            return Failure.From(new GenericMessage("Invalid configuration type"));
         }
 
-        IGenericResult<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
+        Result<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
         {
             var result = Create(configuration);
-            if (result.IsSuccess && result.Value is T typed)
+            if (result.HasSucceeded(out var resultValue) && resultValue is T typed)
             {
-                return GenericResult<T>.Success(typed);
+                return Result<T>.Succeeded(typed);
             }
-            return GenericResult<T>.Failure(result.Messages);
+            return Failure.From(result.Messages);
         }
 
-        IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+        Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
         {
             var result = Create(configuration);
-            if (result.IsSuccess)
+            if (result.HasSucceeded(out var resultValue) && resultValue is not null)
             {
-                return GenericResult<IGenericService>.Success(result.Value!);
+                return Result<IGenericService>.Succeeded(resultValue);
             }
-            return GenericResult<IGenericService>.Failure(result.Messages);
+            return Failure.From(result.Messages);
         }
     }
 
@@ -142,6 +142,10 @@ public class ServiceProviderLifetimeTests
         IServiceFactory<ITestService>,
         IDomainConfigurationProvider<TestServiceConfiguration>>
     {
+        /// <summary>Gets how this provider reads the configuration it builds a service from.</summary>
+        /// <remarks>This domain has no description fill today, so its configuration is read whole (FDW-7354).</remarks>
+        protected override ConfigurationReadOptions ReadOptions => ConfigurationReadOptions.Whole;
+
         public TestServiceProvider(ILogger<TestServiceProvider> logger)
             : base(logger)
         {
@@ -158,74 +162,92 @@ public class ServiceProviderLifetimeTests
             _configs = configs ?? [];
         }
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(string name, CancellationToken ct = default)
-            => Task.FromResult(GenericResult<TestServiceConfiguration>.Success(
-                _configs.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))!));
+        public Task<Result<TestServiceConfiguration>> Get(string name, CancellationToken ct = default)
+            => Task.FromResult((_configs.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) is { } held ? Result<TestServiceConfiguration>.Succeeded(held) : Result<TestServiceConfiguration>.NoValue()));
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, CancellationToken ct = default)
-            => Task.FromResult(GenericResult<TestServiceConfiguration>.Success(
-                _configs.FirstOrDefault(c => c.Id == id)!));
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, CancellationToken ct = default)
+            => Task.FromResult((_configs.FirstOrDefault(c => c.Id == id) is { } held ? Result<TestServiceConfiguration>.Succeeded(held) : Result<TestServiceConfiguration>.NoValue()));
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, DateTimeOffset asOf, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, DateTimeOffset asOf, CancellationToken ct = default)
             => Get(id, ct);
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(string name, int levels, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<IReadOnlyList<TestServiceConfiguration>>> Get(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> Get(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<IReadOnlyList<TestServiceConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
             => Get(id, ct);
 
-        public Task<IGenericResult<ConfigurationPage<TestServiceConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<TestServiceConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support paged reads.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<TestServiceConfiguration>>> Get(int skip, int take, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support paged reads.");
+
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support reads with read options.");
+
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support reads with read options.");
+
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support reads with read options.");
+
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support reads with read options.");
+
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support reads with read options.");
+
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> GetFlat(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Test provider does not support reads with read options.");
+
+        public Task<Result<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support child reads.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support child reads.");
 
-        public Task<IGenericResult<IReadOnlyList<TestServiceConfiguration>>> Get(CancellationToken ct = default)
-            => Task.FromResult(GenericResult<IReadOnlyList<TestServiceConfiguration>>.Success(_configs));
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> Get(CancellationToken ct = default)
+            => Task.FromResult(Result<IReadOnlyList<TestServiceConfiguration>>.Succeeded(_configs));
 
-        public Task<IGenericResult<IReadOnlyList<T>>> Find<T>(Func<T, bool> predicate, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<T>>> Find<T>(Func<T, bool> predicate, CancellationToken ct = default)
             where T : TestServiceConfiguration
-            => Task.FromResult(GenericResult<IReadOnlyList<T>>.Success(
-                (IReadOnlyList<T>)_configs.OfType<T>().Where(predicate).ToList()));
+            => Task.FromResult(Result<IReadOnlyList<T>>.Succeeded((IReadOnlyList<T>)_configs.OfType<T>().Where(predicate).ToList()));
 
-        public Task<IGenericResult> Save<T>(
+        public Task<Result> Save<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : TestServiceConfiguration
             => throw new NotSupportedException("Test provider does not support Save.");
 
-        public Task<IGenericResult> Update<T>(
+        public Task<Result> Update<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : TestServiceConfiguration
             => throw new NotSupportedException("Test provider does not support Update.");
 
-        public Task<IGenericResult> Create<T>(
+        public Task<Result> Create<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : TestServiceConfiguration
             => throw new NotSupportedException("Test provider does not support Create.");
 
-        public Task<IGenericResult> Delete(Guid id, CancellationToken ct = default)
+        public Task<Result> Delete(Guid id, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support Delete.");
 
-        public Task<IGenericResult> Delete(string name, CancellationToken ct = default)
+        public Task<Result> Delete(string name, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support Delete.");
 
-        public IGenericResult Register<T>(string name, T implementationConfigurationProvider)
-            => GenericResult.Success();
+        public Result Register<T>(string name, T implementationConfigurationProvider)
+            => Result.Succeeded();
 
-        public IGenericResult<IImplementationConfigurationProvider<TestServiceConfiguration>> Implementation(string implementationName)
+        public Result<IImplementationConfigurationProvider<TestServiceConfiguration>> Implementation(string implementationName)
             => throw new NotSupportedException("Test provider does not support Implementation.");
     }
 
@@ -242,101 +264,122 @@ public class ServiceProviderLifetimeTests
             _providers = providers;
         }
 
-        public async Task<IGenericResult<TestServiceConfiguration>> Get(string name, CancellationToken ct = default)
+        public async Task<Result<TestServiceConfiguration>> Get(string name, CancellationToken ct = default)
         {
             foreach (var provider in _providers)
             {
                 var result = await provider.Get(name, ct).ConfigureAwait(false);
-                if (result.IsSuccess && result.Value is not null) return result;
+                if (result.HasSucceeded(out var resultValue) && resultValue is not null) return result;
             }
 
-            return GenericResult<TestServiceConfiguration>.Success(default!);
+            return Result<TestServiceConfiguration>.NoValue();
         }
 
-        public async Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, CancellationToken ct = default)
+        public async Task<Result<TestServiceConfiguration>> Get(Guid id, CancellationToken ct = default)
         {
             foreach (var provider in _providers)
             {
                 var result = await provider.Get(id, ct).ConfigureAwait(false);
-                if (result.IsSuccess && result.Value is not null) return result;
+                if (result.HasSucceeded(out var resultValue) && resultValue is not null) return result;
             }
 
-            return GenericResult<TestServiceConfiguration>.Success(default!);
+            return Result<TestServiceConfiguration>.NoValue();
         }
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, DateTimeOffset asOf, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, DateTimeOffset asOf, CancellationToken ct = default)
             => Get(id, ct);
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(string name, int levels, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<IReadOnlyList<TestServiceConfiguration>>> Get(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> Get(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<IReadOnlyList<TestServiceConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<TestServiceConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
             => Get(id, ct);
 
-        public Task<IGenericResult<ConfigurationPage<TestServiceConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<TestServiceConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Aggregate test provider does not support paged reads.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<TestServiceConfiguration>>> Get(int skip, int take, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support paged reads.");
+
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
+
+        public Task<Result<TestServiceConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
+
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
+
+        public Task<Result<TestServiceConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
+
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
+
+        public Task<Result<IReadOnlyList<TestServiceConfiguration>>> GetFlat(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+            => throw new NotSupportedException("Aggregate test provider does not support reads with read options.");
+
+        public Task<Result<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Aggregate test provider does not support child reads.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Aggregate test provider does not support child reads.");
 
-        public async Task<IGenericResult<IReadOnlyList<TestServiceConfiguration>>> Get(CancellationToken ct = default)
+        public async Task<Result<IReadOnlyList<TestServiceConfiguration>>> Get(CancellationToken ct = default)
         {
             var all = new List<TestServiceConfiguration>();
             foreach (var provider in _providers)
             {
                 var result = await provider.Get(ct).ConfigureAwait(false);
-                if (result.IsSuccess && result.Value is not null) all.AddRange(result.Value);
+                if (result.HasSucceeded(out var resultValue) && resultValue is not null) all.AddRange(resultValue);
             }
 
-            return GenericResult<IReadOnlyList<TestServiceConfiguration>>.Success(all);
+            return Result<IReadOnlyList<TestServiceConfiguration>>.Succeeded(all);
         }
 
-        public async Task<IGenericResult<IReadOnlyList<T>>> Find<T>(Func<T, bool> predicate, CancellationToken ct = default)
+        public async Task<Result<IReadOnlyList<T>>> Find<T>(Func<T, bool> predicate, CancellationToken ct = default)
             where T : TestServiceConfiguration
         {
             var all = await Get(ct).ConfigureAwait(false);
-            return all.IsSuccess
-                ? GenericResult<IReadOnlyList<T>>.Success((IReadOnlyList<T>)all.Value!.OfType<T>().Where(predicate).ToList())
-                : all.ToNewResult<IReadOnlyList<T>>();
+            return all.HasSucceeded(out var allValue)
+                ? Result<IReadOnlyList<T>>.Succeeded((IReadOnlyList<T>)allValue!.OfType<T>().Where(predicate).ToList())
+                : all.PassUp<IReadOnlyList<T>>();
         }
 
-        public Task<IGenericResult> Save<T>(
+        public Task<Result> Save<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : TestServiceConfiguration
             => throw new NotSupportedException("Aggregate test provider does not support Save.");
 
-        public Task<IGenericResult> Update<T>(
+        public Task<Result> Update<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : TestServiceConfiguration
             => throw new NotSupportedException("Aggregate test provider does not support Update.");
 
-        public Task<IGenericResult> Create<T>(
+        public Task<Result> Create<T>(
             T implementationConfiguration, string domain, string implementationName, string name, CancellationToken ct = default)
             where T : TestServiceConfiguration
             => throw new NotSupportedException("Aggregate test provider does not support Create.");
 
-        public Task<IGenericResult> Delete(Guid id, CancellationToken ct = default)
+        public Task<Result> Delete(Guid id, CancellationToken ct = default)
             => throw new NotSupportedException("Aggregate test provider does not support Delete.");
 
-        public Task<IGenericResult> Delete(string name, CancellationToken ct = default)
+        public Task<Result> Delete(string name, CancellationToken ct = default)
             => throw new NotSupportedException("Aggregate test provider does not support Delete.");
 
-        public IGenericResult Register<T>(string name, T implementationConfigurationProvider)
-            => GenericResult.Success();
+        public Result Register<T>(string name, T implementationConfigurationProvider)
+            => Result.Succeeded();
 
-        public IGenericResult<IImplementationConfigurationProvider<TestServiceConfiguration>> Implementation(string implementationName)
+        public Result<IImplementationConfigurationProvider<TestServiceConfiguration>> Implementation(string implementationName)
             => throw new NotSupportedException("Test provider does not support Implementation.");
     }
 
@@ -408,7 +451,7 @@ public class ServiceProviderLifetimeTests
         }
 
         // Act - Get service in different scope
-        IGenericResult<ITestService> result;
+        Result<ITestService> result;
         using (var scope2 = rootProvider.CreateScope())
         {
             var provider = scope2.ServiceProvider.GetRequiredService<TestServiceProvider>();
@@ -416,9 +459,7 @@ public class ServiceProviderLifetimeTests
         }
 
         // Assert - Factory and config provider registrations persisted
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.ConfigurationValue.ShouldBe("Value1");
+        result.ShouldHaveSucceeded().ShouldNotBeNull().ConfigurationValue.ShouldBe("Value1");
     }
 
     [Fact]
@@ -447,7 +488,7 @@ public class ServiceProviderLifetimeTests
 
         // Assert - Same factory instance used for both
         factory.CreateCallCount.ShouldBe(2);
-        result1.Value!.InstanceId.ShouldNotBe(result2.Value!.InstanceId); // Different services
+        result1.ShouldHaveSucceeded()!.InstanceId.ShouldNotBe(result2.ShouldHaveSucceeded()!.InstanceId); // Different services
     }
 
     #endregion
@@ -478,8 +519,8 @@ public class ServiceProviderLifetimeTests
         var result2 = await provider.Get("Service1", TestContext.Current.CancellationToken);
 
         // Assert - Both calls get same configuration value
-        result1.Value!.ConfigurationValue.ShouldBe("Initial");
-        result2.Value!.ConfigurationValue.ShouldBe("Initial");
+        result1.ShouldHaveSucceeded()!.ConfigurationValue.ShouldBe("Initial");
+        result2.ShouldHaveSucceeded()!.ConfigurationValue.ShouldBe("Initial");
     }
 
     [Fact]
@@ -538,8 +579,8 @@ public class ServiceProviderLifetimeTests
 
         // Now Service2 exists
         var result3 = await provider.Get("Service2", TestContext.Current.CancellationToken);
-        result3.IsSuccess.ShouldBeTrue();
-        result3.Value!.ConfigurationValue.ShouldBe("Value2");
+        result3.HasSucceeded(out var result3Value).ShouldBeTrue();
+        result3Value!.ConfigurationValue.ShouldBe("Value2");
     }
 
     [Fact]
@@ -623,8 +664,8 @@ public class ServiceProviderLifetimeTests
 
         // New service is now available
         var result = await provider.Get("ServiceB2", TestContext.Current.CancellationToken);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ConfigurationValue.ShouldBe("ValueB2");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ConfigurationValue.ShouldBe("ValueB2");
     }
 
     #endregion
@@ -735,12 +776,12 @@ public class ServiceProviderLifetimeTests
         var apiResult = await provider.Get("ApiConnection", TestContext.Current.CancellationToken);
 
         // Assert
-        dbResult.IsSuccess.ShouldBeTrue();
-        dbResult.Value!.ConfigurationValue.ShouldBe("Server=localhost");
+        dbResult.HasSucceeded(out var db).ShouldBeTrue();
+        db!.ConfigurationValue.ShouldBe("Server=localhost");
         msSqlFactory.CreateCallCount.ShouldBe(1);
 
-        apiResult.IsSuccess.ShouldBeTrue();
-        apiResult.Value!.ConfigurationValue.ShouldBe("https://api.example.com");
+        apiResult.HasSucceeded(out var api).ShouldBeTrue();
+        api!.ConfigurationValue.ShouldBe("https://api.example.com");
         restFactory.CreateCallCount.ShouldBe(1);
     }
 
@@ -767,8 +808,8 @@ public class ServiceProviderLifetimeTests
         var result = await provider.Get(serviceId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ConfigurationValue.ShouldBe("TestValue");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ConfigurationValue.ShouldBe("TestValue");
     }
 
     [Fact]
@@ -796,8 +837,8 @@ public class ServiceProviderLifetimeTests
         var result = await provider.Get("CustomService", TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ConfigurationValue.ShouldBe("CustomValue");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ConfigurationValue.ShouldBe("CustomValue");
     }
 
     [Fact]
@@ -874,7 +915,7 @@ public class ServiceProviderLifetimeTests
         provider.Register("TypeA", () => new TestServiceImplementationProvider(new TestServiceFactory()));
 
         // Act - Get services concurrently using Parallel.For
-        var results = new IGenericResult<ITestService>[configs.Count];
+        var results = new Result<ITestService>[configs.Count];
         Parallel.For(0, configs.Count, i =>
         {
 #pragma warning disable VSTHRD002
@@ -883,8 +924,8 @@ public class ServiceProviderLifetimeTests
         });
 
         // Assert - All should succeed
-        results.ShouldAllBe(r => r.IsSuccess);
-        results.Select(r => r.Value!.ConfigurationValue).Distinct().Count().ShouldBe(100);
+        results.All(r => r.HasSucceeded(out _)).ShouldBeTrue();
+        results.Select(r => r.ShouldHaveSucceeded()!.ConfigurationValue).Distinct().Count().ShouldBe(100);
     }
 
     #endregion
@@ -927,11 +968,11 @@ public class ServiceProviderLifetimeTests
         var result2 = await testProvider.Get("SecondaryService", TestContext.Current.CancellationToken);
 
         // Assert
-        result1.IsSuccess.ShouldBeTrue();
-        result1.Value!.ConfigurationValue.ShouldBe("PrimaryValue");
+        result1.HasSucceeded(out var result1Value).ShouldBeTrue();
+        result1Value!.ConfigurationValue.ShouldBe("PrimaryValue");
 
-        result2.IsSuccess.ShouldBeTrue();
-        result2.Value!.ConfigurationValue.ShouldBe("SecondaryValue");
+        result2.HasSucceeded(out var result2Value).ShouldBeTrue();
+        result2Value!.ConfigurationValue.ShouldBe("SecondaryValue");
     }
 
     [Fact]
@@ -974,8 +1015,8 @@ public class ServiceProviderLifetimeTests
         msSqlFactory.CreateCallCount.ShouldBe(2); // OrdersDb + InventoryDb
         restFactory.CreateCallCount.ShouldBe(2); // PaymentApi + ShippingApi
 
-        ordersResult.Value!.ConfigurationValue.ShouldBe("Server=orders-db");
-        paymentResult.Value!.ConfigurationValue.ShouldBe("https://payment.api");
+        ordersResult.ShouldHaveSucceeded()!.ConfigurationValue.ShouldBe("Server=orders-db");
+        paymentResult.ShouldHaveSucceeded()!.ConfigurationValue.ShouldBe("https://payment.api");
     }
 
     #endregion

@@ -150,4 +150,19 @@ public sealed class RecordDictionaryReaderTests
 
         reader.IsDBNull(reader.GetOrdinal("Description")).ShouldBeTrue();
     }
+
+    // FDW-10370: a value without an offset is not a moment, and neither UTC nor the zone of the host is filled in.
+    [Fact]
+    [Trait("Category", "RowQuery")]
+    [Trait("Category", "Coercion")]
+    public void ADateWithoutAnOffsetIsRefusedAsAMomentNamingTheColumn()
+    {
+        var reader = new RecordDictionaryReader([Row(
+            ("Text", "2026-08-26T10:00:00"), ("Time", new DateTime(2026, 8, 26, 10, 0, 0, DateTimeKind.Unspecified)), ("Zoned", "2026-08-26T10:00:00-05:00"))]);
+        reader.Read().ShouldBeTrue();
+
+        Should.Throw<InvalidCastException>(() => reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("Text"))).Message.ShouldContain("Text");
+        Should.Throw<InvalidCastException>(() => reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("Time"))).Message.ShouldContain("Time");
+        reader.GetFieldValue<DateTimeOffset>(reader.GetOrdinal("Zoned")).ShouldBe(new DateTimeOffset(2026, 8, 26, 10, 0, 0, TimeSpan.FromHours(-5)));
+    }
 }

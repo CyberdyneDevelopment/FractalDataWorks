@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Microsoft.Extensions.Logging;
 using Fdw.Services.Authorization.Abstractions.Logging;
 
@@ -23,8 +24,8 @@ public class AuthorizationLoggerTests
     public void AuthorizationDeniedLogsCorrectly()
     {
         // Act
-        var result = AuthorizationLogger.AuthorizationDenied(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.AuthorizationDenied(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "user123",
             "orders",
             "create");
@@ -34,7 +35,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51000),
+                new EventId(101000),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -47,8 +48,8 @@ public class AuthorizationLoggerTests
     public void AuthorizationGrantedLogsCorrectly()
     {
         // Act
-        var result = AuthorizationLogger.AuthorizationGranted(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.AuthorizationGranted(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "user456",
             "products",
             "read");
@@ -71,8 +72,8 @@ public class AuthorizationLoggerTests
     public void InsufficientPermissionsLogsCorrectly()
     {
         // Act
-        var result = AuthorizationLogger.InsufficientPermissions(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.InsufficientPermissions(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "user789",
             "orders:delete");
 
@@ -81,7 +82,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51001),
+                new EventId(101001),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -94,8 +95,8 @@ public class AuthorizationLoggerTests
     public void RoleRequiredLogsCorrectly()
     {
         // Act
-        var result = AuthorizationLogger.RoleRequired(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.RoleRequired(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "user101",
             "Admin");
 
@@ -104,7 +105,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51002),
+                new EventId(101002),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -120,8 +121,8 @@ public class AuthorizationLoggerTests
         var tenantId = Guid.NewGuid();
 
         // Act
-        var result = AuthorizationLogger.TenantAccessDenied(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.TenantAccessDenied(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "user202",
             tenantId);
 
@@ -130,7 +131,7 @@ public class AuthorizationLoggerTests
         _mockLogger.Verify(
             x => x.Log(
                 LogLevel.Warning,
-                new EventId(51003),
+                new EventId(101003),
                 It.IsAny<It.IsAnyType>(),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
@@ -146,8 +147,8 @@ public class AuthorizationLoggerTests
         var tenantId = Guid.NewGuid();
 
         // Act
-        var result = AuthorizationLogger.TenantContextSet(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.TenantContextSet(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             tenantId,
             "acme-corp");
 
@@ -169,8 +170,8 @@ public class AuthorizationLoggerTests
     public void SecurityAuditLogsCorrectly()
     {
         // Act
-        var result = AuthorizationLogger.SecurityAudit(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.SecurityAudit(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "LoginAttempt",
             "user303",
             "authentication");
@@ -196,8 +197,8 @@ public class AuthorizationLoggerTests
         var tenantId = Guid.NewGuid();
 
         // Act
-        var result = AuthorizationLogger.SecurityAuditWithTenant(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.SecurityAuditWithTenant(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "DataAccess",
             "user404",
             "database",
@@ -221,8 +222,8 @@ public class AuthorizationLoggerTests
     public void CheckingPermissionLogsCorrectly()
     {
         // Act
-        var result = AuthorizationLogger.CheckingPermission(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.CheckingPermission(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "orders:create",
             "user505");
 
@@ -244,8 +245,8 @@ public class AuthorizationLoggerTests
     public void CheckingRoleLogsCorrectly()
     {
         // Act
-        var result = AuthorizationLogger.CheckingRole(
-            _mockLogger.Object,
+        var result = AuthorizationLogger<AuthorizationLoggerTests>.CheckingRole(
+            _mockLogger.Object.ForOwner<AuthorizationLoggerTests>(),
             "Manager",
             "user606");
 

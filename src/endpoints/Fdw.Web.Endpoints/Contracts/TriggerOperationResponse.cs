@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Fdw.Web.Endpoints.Contracts;
 
@@ -33,4 +34,9 @@ public class TriggerOperationResponse
     /// Gets or sets an optional message (e.g., dry-run result description).
     /// </summary>
     public string? Message { get; set; }
+
+    /// <summary>
+    /// Gets or sets what went wrong after the execution was created; empty when nothing did.
+    /// </summary>
+    public IList<string> Warnings { get; set; } = [];
 }

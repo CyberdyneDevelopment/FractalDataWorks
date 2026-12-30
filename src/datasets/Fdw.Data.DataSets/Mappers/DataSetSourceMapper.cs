@@ -17,7 +17,7 @@ namespace Fdw.Data.DataSets;
 [TypeOption(typeof(DataSetSourceMapperTypes), "DataSet")]
 public sealed class DataSetSourceMapper : DataSetSourceMapperTypeBase
 {
-    private static readonly ILogger Logger = NullLogger.Instance;
+    private static readonly ILogger<DataSetSourceMapper> Logger = NullLogger<DataSetSourceMapper>.Instance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DataSetSourceMapper"/> class.
@@ -32,12 +32,12 @@ public sealed class DataSetSourceMapper : DataSetSourceMapperTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> MapRecords(
+    [ReturnsResultCodes(91004)]
+    public override Task<Result<IReadOnlyList<Dictionary<string, object?>>>> MapRecords(
         DataSetSourceMapperContext context,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>>(
-            GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                DataSetSourceMapperLog.DataSetMapperNotYetImplemented(Logger, Name)));
+        return Task.FromResult<Result<IReadOnlyList<Dictionary<string, object?>>>>(
+            Failure.From(DataSetSourceMapperLog<DataSetSourceMapper>.DataSetMapperNotYetImplemented(Logger, Name)));
     }
 }

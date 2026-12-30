@@ -8,14 +8,15 @@ namespace Fdw.Analyzers;
 
 /// <summary>
 /// FDW059: no enums. A domain choice is a TypeCollection, and a library enum is reached through an option that carries
-/// its value; so an enum declaration and a call to <c>Enum.Parse</c> or <c>Enum.TryParse</c> are refused (Mike, 2026-11-05:
-/// enums are "expressly forbidden in fdw"; FDW-4143).
+/// its value; so an enum declaration and a call to <c>Enum.Parse</c> or <c>Enum.TryParse</c> are refused (FDW-4143).
 /// </summary>
 /// <remarks>
-/// Exempt: an enum named MessageSeverity (Mike: "replace all of those other than messageseverity"), and the Roslyn-side code
-/// (Mike: "the roslyn ones are an allowable exception"), meaning an assembly whose name ends in <c>.SourceGenerators</c>,
-/// <c>.Analyzers</c> or <c>.CodeFixes</c>, and a file under <c>/tooling/roslyn/</c>. Using a library enum where the library is
-/// called is not reported; only declaring or parsing one is.
+/// Exempt: an enum named MessageSeverity, and the TypeCollection layer:
+/// the assemblies that define the TypeCollection types and what they depend on (Fdw.Collections, Fdw.Collections.SourceGenerators,
+/// Fdw.Abstractions, Fdw.Results.Abstractions). There are no enums outside type collections; the packages that contain the type
+/// collection types keep theirs, because type collections do not exist before them (FDW-5188, FDW-5194). That
+/// replaces the earlier exemption of the Roslyn-side code. Using a library enum where the library is called is not reported; only
+/// declaring or parsing one is.
 /// </remarks>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoEnumAnalyzer : DiagnosticAnalyzer
@@ -27,9 +28,11 @@ public sealed class NoEnumAnalyzer : DiagnosticAnalyzer
 
     private const string ExemptEnumName = "MessageSeverity";
     private const string EnumTypeName = "System.Enum";
-    private const string RoslynToolingPath = "/tooling/roslyn/";
 
-    private static readonly string[] ExemptAssemblySuffixes = [".SourceGenerators", ".Analyzers", ".CodeFixes"];
+    // The TypeCollection layer: Fdw.Collections defines the TypeCollection types, Fdw.Collections.SourceGenerators generates them,
+    // and the other two are what those reference. Nothing below them can use a TypeCollection.
+    private static readonly string[] TypeCollectionLayer =
+        ["Fdw.Collections", "Fdw.Collections.SourceGenerators", "Fdw.Abstractions", "Fdw.Results.Abstractions"];
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -38,7 +41,7 @@ public sealed class NoEnumAnalyzer : DiagnosticAnalyzer
         "Usage",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "FDW takes no enums. A choice is a TypeCollection whose options carry their behaviour; a library enum at a boundary is carried on an option and read only where the library is called. MessageSeverity and the Roslyn-side projects are exempt.");
+        description: "FDW takes no enums. A choice is a TypeCollection whose options carry their behaviour; a library enum at a boundary is carried on an option and read only where the library is called. MessageSeverity and the TypeCollection layer (Fdw.Collections, Fdw.Collections.SourceGenerators, Fdw.Abstractions, Fdw.Results.Abstractions) are exempt.");
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Rule];
@@ -50,7 +53,7 @@ public sealed class NoEnumAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
-            if (IsExemptAssembly(start.Compilation.AssemblyName))
+            if (IsTypeCollectionLayer(start.Compilation.AssemblyName))
                 return;
 
             start.RegisterSymbolAction(AnalyzeNamedType, SymbolKind.NamedType);
@@ -66,7 +69,7 @@ public sealed class NoEnumAnalyzer : DiagnosticAnalyzer
 
         foreach (var location in type.Locations)
         {
-            if (location.IsInSource && !IsRoslynTooling(location.SourceTree?.FilePath))
+            if (location.IsInSource)
                 context.ReportDiagnostic(Diagnostic.Create(Rule, location, $"enum {type.Name}"));
         }
     }
@@ -75,27 +78,23 @@ public sealed class NoEnumAnalyzer : DiagnosticAnalyzer
     {
         var method = ((IInvocationOperation)context.Operation).TargetMethod;
         if ((!string.Equals(method.Name, "Parse", StringComparison.Ordinal) && !string.Equals(method.Name, "TryParse", StringComparison.Ordinal))
-            || !string.Equals(method.ContainingType?.ToDisplayString(), EnumTypeName, StringComparison.Ordinal)
-            || IsRoslynTooling(context.Operation.Syntax.SyntaxTree.FilePath))
+            || !string.Equals(method.ContainingType?.ToDisplayString(), EnumTypeName, StringComparison.Ordinal))
             return;
 
         context.ReportDiagnostic(Diagnostic.Create(Rule, context.Operation.Syntax.GetLocation(), $"Enum.{method.Name}"));
     }
 
-    private static bool IsExemptAssembly(string? assemblyName)
+    private static bool IsTypeCollectionLayer(string? assemblyName)
     {
         if (assemblyName is null)
             return false;
 
-        foreach (var suffix in ExemptAssemblySuffixes)
+        foreach (var layerAssembly in TypeCollectionLayer)
         {
-            if (assemblyName.EndsWith(suffix, StringComparison.Ordinal))
+            if (string.Equals(assemblyName, layerAssembly, StringComparison.Ordinal))
                 return true;
         }
 
         return false;
     }
-
-    private static bool IsRoslynTooling(string? filePath) =>
-        filePath is not null && filePath.Replace('\\', '/').IndexOf(RoslynToolingPath, StringComparison.Ordinal) >= 0;
 }

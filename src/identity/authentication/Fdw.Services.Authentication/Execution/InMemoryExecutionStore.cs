@@ -30,43 +30,42 @@ public sealed class InMemoryExecutionStore : IAuthenticationExecutionStore
         => _logger = logger ?? NullLogger<InMemoryExecutionStore>.Instance;
 
     /// <inheritdoc />
-    public Task<IGenericResult<string>> Suspend(
+    [ReturnsResultCodes(91134)]
+    public Task<Result<string>> Suspend(
         ExecutionRecord record, CancellationToken cancellationToken = default)
     {
         if (record is null)
-            return Task.FromResult(GenericResult<string>.Failure(ExecutionStoreLog.RecordMissing(_logger)));
+            return Task.FromResult<Result<string>>(Failure.From(ExecutionStoreLog<InMemoryExecutionStore>.RecordMissing(_logger)));
 
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
 
         _records[token] = record;
-        ExecutionStoreLog.Suspended(_logger, record.Id, record.FlowName, record.CurrentStepIndex);
+        ExecutionStoreLog<InMemoryExecutionStore>.Suspended(_logger, record.Id, record.FlowName, record.CurrentStepIndex);
 
-        return Task.FromResult(GenericResult<string>.Success(token));
+        return Task.FromResult(Result<string>.Succeeded(token));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ExecutionRecord>> TryConsume(
+    [ReturnsResultCodes(51132, 91135)]
+    public Task<Result<ExecutionRecord>> TryConsume(
         string resumeToken, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(resumeToken))
-            return Task.FromResult(GenericResult<ExecutionRecord>.Failure(
-                ExecutionStoreLog.TokenMissing(_logger)));
+            return Task.FromResult<Result<ExecutionRecord>>(Failure.From(ExecutionStoreLog<InMemoryExecutionStore>.TokenMissing(_logger)));
 
         if (!_records.TryRemove(resumeToken, out var record))
         {
-            return Task.FromResult(GenericResult<ExecutionRecord>.Failure(
-                ExecutionStoreLog.NotResumable(_logger)));
+            return Task.FromResult<Result<ExecutionRecord>>(Failure.From(ExecutionStoreLog<InMemoryExecutionStore>.NotResumable(_logger)));
         }
 
         if (record.ExpiresAt <= DateTimeOffset.UtcNow)
         {
-            ExecutionStoreLog.Expired(_logger, record.Id);
-            return Task.FromResult(GenericResult<ExecutionRecord>.Failure(
-                ExecutionStoreLog.NotResumable(_logger)));
+            ExecutionStoreLog<InMemoryExecutionStore>.Expired(_logger, record.Id);
+            return Task.FromResult<Result<ExecutionRecord>>(Failure.From(ExecutionStoreLog<InMemoryExecutionStore>.NotResumable(_logger)));
         }
 
-        ExecutionStoreLog.Consumed(_logger, record.Id, record.FlowName);
-        return Task.FromResult(GenericResult<ExecutionRecord>.Success(record));
+        ExecutionStoreLog<InMemoryExecutionStore>.Consumed(_logger, record.Id, record.FlowName);
+        return Task.FromResult(Result<ExecutionRecord>.Succeeded(record));
     }
 
     private static string Base64Url(byte[] bytes)

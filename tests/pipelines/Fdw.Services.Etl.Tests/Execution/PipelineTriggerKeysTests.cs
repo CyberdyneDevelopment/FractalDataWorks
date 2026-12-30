@@ -1,3 +1,4 @@
+using System.Threading;
 using Fdw.Abstractions;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
@@ -10,6 +11,7 @@ using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Fdw.Services.Pipelines;
 
 namespace Fdw.Services.Etl.Tests.Execution;
 
@@ -18,15 +20,15 @@ namespace Fdw.Services.Etl.Tests.Execution;
 /// whose run is not made yet is in progress, and nothing is assumed when the setting or the store is missing.
 /// </summary>
 [Collection(EtlOperationalConnectionCollection.Name)]
-public sealed class PipelineTriggerKeysTests : IDisposable
+public sealed class PipelineTriggerKeysTests
 {
     private static readonly Guid Tenant = Guid.Parse("cccccccc-0000-0000-0000-000000000003");
     private static readonly DateTimeOffset Now = new(2026, 11, 6, 12, 0, 0, TimeSpan.Zero);
     private const string Key = "7a1f0a52-0000-0000-0000-000000000001:2026-11-06T11:59:00.0000000+00:00";
 
-    private readonly string? _before = EtlPipelineTypes.OperationalConnection;
+    private readonly StatedPipelineRuns _pipelineRuns = new("Ops");
     private readonly Mock<IDataGateway> _gateway = new();
-    private readonly Mock<IEffectiveSettingsProvider> _settings = new();
+    private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly List<IDataCommand> _calls = [];
     private readonly PipelineTriggerKeys _keys;
 
@@ -37,27 +39,24 @@ public sealed class PipelineTriggerKeysTests : IDisposable
 
     public PipelineTriggerKeysTests()
     {
-        EtlPipelineTypes.OperationalConnection = "Ops";
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null)).Returns(3600);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(3600)));
         var gateways = new Mock<IDataGatewayProvider>();
-        gateways.Setup(provider => provider.ByName("Main")).Returns(_gateway.Object);
+        gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(_gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(accessor.Object).AddSingleton(_settings.Object).BuildServiceProvider();
-        _keys = new PipelineTriggerKeys(services.GetRequiredService<IServiceScopeFactory>(), new FixedTime(Now));
+        _keys = new PipelineTriggerKeys(services.GetRequiredService<IServiceScopeFactory>(), new FixedTime(Now), _pipelineRuns);
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _calls.Add(command))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
     }
-
-    public void Dispose() => EtlPipelineTypes.OperationalConnection = _before;
 
     private void InsertRefusedAndRowIs(params EtlPipelineTriggerKeyRecord[] rows)
     {
         _gateway.Setup(g => g.Execute<int>(It.Is<IDataCommand>(c => c.GetType().Name.Contains("Insert")), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Failure(new GenericMessage("the key is taken")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the key is taken")));
         _gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineTriggerKeyRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineTriggerKeyRecord>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineTriggerKeyRecord>>.Succeeded(rows));
     }
 
     [Fact]
@@ -67,8 +66,8 @@ public sealed class PipelineTriggerKeysTests : IDisposable
     {
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 
-        claim.IsSuccess.ShouldBeTrue();
-        claim.Value.ShouldNotBeNull().IsNew.ShouldBeTrue();
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue();
+        claimValue.ShouldNotBeNull().IsNew.ShouldBeTrue();
         _calls.Count.ShouldBe(2);
     }
 
@@ -82,9 +81,9 @@ public sealed class PipelineTriggerKeysTests : IDisposable
 
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 
-        claim.IsSuccess.ShouldBeTrue();
-        claim.Value.ShouldNotBeNull().IsNew.ShouldBeFalse();
-        claim.Value.ExecutionId.ShouldBe(run);
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue();
+        claimValue.ShouldNotBeNull().IsNew.ShouldBeFalse();
+        claimValue.ExecutionId.ShouldBe(run);
     }
 
     [Fact]
@@ -129,7 +128,7 @@ public sealed class PipelineTriggerKeysTests : IDisposable
     [Trait("Category", "Etl")]
     public async Task WithNoRetentionSettingNoKeyIsClaimedAndNoNumberIsAssumed()
     {
-        _settings.Setup(s => s.GetEffectiveValue<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null)).Returns(0);
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(0)));
 
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 
@@ -142,7 +141,7 @@ public sealed class PipelineTriggerKeysTests : IDisposable
     [Trait("Category", "Etl")]
     public async Task WithNoOperationalConnectionNoKeyIsClaimed()
     {
-        EtlPipelineTypes.OperationalConnection = null;
+        _pipelineRuns.OperationalConnection = null;
 
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 
@@ -155,7 +154,7 @@ public sealed class PipelineTriggerKeysTests : IDisposable
     [Trait("Category", "Etl")]
     public async Task BindingARunToAKeyWithNoRowIsAFailure()
     {
-        _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<int>.Success(0));
+        _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Succeeded(0));
 
         var bound = await _keys.Bind(Tenant, Key, Guid.NewGuid(), TestContext.Current.CancellationToken);
 

@@ -83,6 +83,8 @@ public sealed class ScheduleDtoMapperTests
         schedule.Description = "Every fifteen minutes";
         schedule.Implementation = "Cron";
         schedule.CronExpression = "0 0/15 * * * ?";
+        schedule.EventName = "FileArrived";
+        schedule.OneTimeDateTime = DateTimeOffset.UtcNow.AddDays(30);
         schedule.TimeZoneId = "Europe/Berlin";
         schedule.MissedFireRule = "FireOnce";
         schedule.NextRunTime = DateTimeOffset.UtcNow.AddMinutes(15);
@@ -93,6 +95,9 @@ public sealed class ScheduleDtoMapperTests
         schedule.ModifyBy = "modifier";
         schedule.CreateOnBehalfOf = "creator-for";
         schedule.ModifyOnBehalfOf = "modifier-for";
+        schedule.RunGrantId = Guid.NewGuid();
+        schedule.PausedAt = DateTimeOffset.UtcNow.AddHours(-1);
+        schedule.PausedReason = "three fires in a row failed to start a run";
         return schedule;
     }
 

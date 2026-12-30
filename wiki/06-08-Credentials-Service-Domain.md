@@ -37,8 +37,8 @@ The credential service surface is deliberately the **canonical `IDataVaultComman
 ```csharp
 public interface ICredentialService : IGenericService
 {
-    Task<IGenericResult<TResult>> Execute<TResult>(IDataVaultCommand<TResult> command, CancellationToken ct = default);
-    Task<IGenericResult>           Execute(IDataVaultCommand command, CancellationToken ct = default);
+    Task<Result<TResult>> Execute<TResult>(IDataVaultCommand<TResult> command, CancellationToken ct = default);
+    Task<Result>           Execute(IDataVaultCommand command, CancellationToken ct = default);
 }
 ```
 
@@ -48,7 +48,7 @@ public interface ICredentialService : IGenericService
 public interface ICredentialServiceProvider : IFdwServiceProvider<ICredentialService>
 {
     // Get(name) / Get(id) / Get() / Get(IGenericConfiguration) / Evict are inherited.
-    Task<IGenericResult<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken ct = default);
+    Task<Result<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken ct = default);
 }
 
 public sealed record CredentialServiceRequest(Guid? Id, string? Name)

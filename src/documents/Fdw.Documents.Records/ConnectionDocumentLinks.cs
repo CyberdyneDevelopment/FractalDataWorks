@@ -25,40 +25,43 @@ internal sealed class ConnectionDocumentLinks : IDocumentLinks
     /// <param name="targets">Answers whether a link's target is there.</param>
     public ConnectionDocumentLinks(DocumentRecordCommandRunner runner, IDocumentDefinitions<ILinkKindDefinition> linkKinds, ILinkTargets targets)
     {
-        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
-        _linkKinds = linkKinds ?? throw new ArgumentNullException(nameof(linkKinds));
-        _targets = targets ?? throw new ArgumentNullException(nameof(targets));
+        _runner = runner;
+        _linkKinds = linkKinds;
+        _targets = targets;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IDocumentLink>>> From(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IDocumentLink>>> From(Guid organizationId, Guid documentId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListLinksFromCommand(organizationId, documentId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IDocumentLink>>> To(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IDocumentLink>>> To(Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListLinksToCommand(organizationId, targetKind, targetId), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<long>> Add(Guid organizationId, IDocumentLink link, long expectedRevision, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<long>> Add(Guid organizationId, IDocumentLink link, long expectedRevision, CancellationToken cancellationToken = default)
     {
-        if (link is null)
-        {
-            throw new ArgumentNullException(nameof(link));
-        }
-
         var linkKinds = await _linkKinds.Rows(_runner.TenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        if (linkKinds.IsFailure || linkKinds.Value is not { } rows)
+        if (!linkKinds.HasSucceeded(out var linkKindsValue) || linkKindsValue is not { } rows)
         {
-            return linkKinds.ToNewResult<long>();
+            return linkKinds.PassUp<long>();
         }
 
-        var checkedLink = await DocumentLinkRule.Check(link, _runner.TenantId, rows, _targets, cancellationToken).ConfigureAwait(false);
-        return checkedLink.IsFailure
-            ? checkedLink.ToNewResult<long>()
+        var checkedLink = await DocumentLinkRule.Check(link, _runner.TenantId, rows, _targets, _runner.Logger, cancellationToken).ConfigureAwait(false);
+        return !checkedLink.IsSuccess
+            ? checkedLink.PassUp<long>()
             : await _runner.Run(organizationId, new AddDocumentLinkCommand(organizationId, link, expectedRevision), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<long>> Remove(Guid organizationId, Guid id, long expectedRevision, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<long>> Remove(Guid organizationId, Guid id, long expectedRevision, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new RemoveDocumentLinkCommand(organizationId, id, expectedRevision), cancellationToken);
 }

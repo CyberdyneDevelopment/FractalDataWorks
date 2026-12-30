@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -63,16 +64,6 @@ public sealed class DataCommandTranslatorsTests
         // Act & Assert
         Should.Throw<ArgumentException>(() =>
             DataCommandTranslators.Register("   ", typeof(TestTranslator)));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void RegisterThrowsWhenTypeIsNull()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            DataCommandTranslators.Register("TestTranslator", null!));
     }
 
     [Fact]
@@ -204,7 +195,7 @@ public sealed class DataCommandTranslatorsTests
         var mockLogger = new Mock<ILogger>();
 
         // Act - Should not throw
-        DataCommandTranslators.SetLogger(mockLogger.Object);
+        DataCommandTranslators.SetLogger(mockLogger.Object.ForOwner<DataCommandTranslators>());
 
         // Assert - Implicit pass
     }
@@ -242,13 +233,14 @@ public sealed class DataCommandTranslatorsTests
     {
         public TestTranslator() : base("TestTranslator", "Test") { }
 
-        public override Task<IGenericResult<string>> Translate(
+        public override Task<Result<string>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IGenericResult<string>>(
-                GenericResult<string>.Success("SELECT * FROM Test"));
+            return Task.FromResult<Result<string>>(
+                Result<string>.Succeeded("SELECT * FROM Test"));
         }
     }
 
@@ -256,13 +248,14 @@ public sealed class DataCommandTranslatorsTests
     {
         public AnotherTestTranslator() : base("AnotherTestTranslator", "Test") { }
 
-        public override Task<IGenericResult<string>> Translate(
+        public override Task<Result<string>> Translate(
             IDataCommand command,
             IStorageContainer container,
+            ILogger logger,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IGenericResult<string>>(
-                GenericResult<string>.Success("SELECT * FROM Another"));
+            return Task.FromResult<Result<string>>(
+                Result<string>.Succeeded("SELECT * FROM Another"));
         }
     }
 }

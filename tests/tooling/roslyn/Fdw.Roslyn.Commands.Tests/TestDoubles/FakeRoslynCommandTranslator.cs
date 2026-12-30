@@ -22,11 +22,11 @@ public sealed class FakeRoslynCommandTranslator : IRoslynCommandTranslator
 
     public Type CommandType => typeof(FakeRoslynCommand);
 
-    public Task<IGenericResult<IRoslynCommandResult>> Execute(
+    public Task<Result<IRoslynCommandResult>> Execute(
         IRoslynCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(GenericResult<IRoslynCommandResult>.Success(new FakeCommandResult()));
+        return Task.FromResult(Result<IRoslynCommandResult>.Succeeded(new FakeCommandResult()));
     }
 }

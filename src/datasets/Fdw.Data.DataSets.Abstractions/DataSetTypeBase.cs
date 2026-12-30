@@ -6,9 +6,11 @@ using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Configuration;
 using Fdw.Results;
 using Fdw.Conventions;
 using Fdw.ServiceTypes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.DataSets.Abstractions;
 
@@ -22,8 +24,7 @@ public abstract class DataSetTypeBase : TypeOptionBase<DataSetTypeBase>, IDataSe
     [PlatformDefault]
     private const string DefaultCategory = "Dataset";
 
-    // The values every data set kind shares (FDW-3956, Mike: "a default value set in the service type option or collection so that in the
-    // registration we can change it"). A kind adds or replaces its own with ServiceTypeDefaults.With; a host changes one with
+    // The values every data set kind shares (FDW-3956), declared on the type so that registration can change them. A kind adds or replaces its own with ServiceTypeDefaults.With; a host changes one with
     // ServiceTypeDefaults.Override; a value the request states wins over both.
     private static readonly IReadOnlyDictionary<string, object> SharedDefaults = new Dictionary<string, object>(StringComparer.Ordinal)
     {
@@ -44,7 +45,6 @@ public abstract class DataSetTypeBase : TypeOptionBase<DataSetTypeBase>, IDataSe
     /// <param name="recordType">The .NET type of records in this dataset.</param>
     /// <param name="fields">The field definitions for this dataset schema.</param>
     /// <param name="category">The optional category for this dataset. Defaults to "Dataset" if not specified.</param>
-    /// <exception cref="ArgumentNullException">Thrown when name, description, recordType, or fields are null.</exception>
     /// <exception cref="ArgumentException">Thrown when fields collection is empty or contains duplicate names.</exception>
     protected DataSetTypeBase(
         string name,
@@ -96,12 +96,15 @@ public abstract class DataSetTypeBase : TypeOptionBase<DataSetTypeBase>, IDataSe
     /// </value>
     public virtual bool AggregatesInStore => false;
 
+    /// <inheritdoc />
+    /// <remarks>Abstract, with no answer of the base's own: whether a kind has a Graph form is a fact of that kind, which each kind states (FDW-7986).</remarks>
+    public abstract bool ConvertsToGraph { get; }
+
     /// <summary>
     /// Gets a field by name.
     /// </summary>
     /// <param name="fieldName">The name of the field to retrieve.</param>
     /// <returns>The field with the specified name.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when fieldName is null.</exception>
     /// <exception cref="ArgumentException">Thrown when no field with the specified name exists.</exception>
     public IDataField Get(string fieldName)
     {
@@ -130,10 +133,8 @@ public abstract class DataSetTypeBase : TypeOptionBase<DataSetTypeBase>, IDataSe
     /// </summary>
     /// <param name="fieldType">The .NET type to filter fields by.</param>
     /// <returns>A collection of fields that match the specified type.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when fieldType is null.</exception>
     public IEnumerable<IDataField> Get(Type fieldType)
     {
-        if (fieldType == null) throw new ArgumentNullException(nameof(fieldType));
         return _fields.Where(f => f.FieldType == fieldType);
     }
 
@@ -177,7 +178,24 @@ public abstract class DataSetTypeBase : TypeOptionBase<DataSetTypeBase>, IDataSe
     public abstract IDataQuery CreateQuery();
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<T>> Execute<T>(IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<T>> Execute<T>(IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default);
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Abstract, with no answer of the base's own (FDW-8269): what a read of a data set uses is a fact of its kind, and the start of a run judges exactly
+    /// that, so a kind that does not state it does not compile. A run is never admitted to a data set whose reads nobody stated.
+    /// </remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Result<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger);
+
+    /// <inheritdoc/>
+    /// <remarks>Abstract for the same reason as <see cref="Reads"/>: what a load of a data set writes is a fact of its kind (FDW-8269).</remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Result<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger);
 
     /// <summary>
     /// Returns a string representation of this dataset.

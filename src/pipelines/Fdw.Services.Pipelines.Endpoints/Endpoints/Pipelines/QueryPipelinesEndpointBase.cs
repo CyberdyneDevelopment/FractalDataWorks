@@ -18,7 +18,7 @@ public abstract class QueryPipelinesEndpointBase : QueryDomainEndpointBase<Domai
     /// <summary>Initializes a new instance of the <see cref="QueryPipelinesEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="pipelineProvider">Reads the page from the pipelines domain table.</param>
-    protected QueryPipelinesEndpointBase(ILogger logger, PipelineServiceConfigurationProvider pipelineProvider)
+    protected QueryPipelinesEndpointBase(ILogger<QueryPipelinesEndpointBase> logger, PipelineServiceConfigurationProvider pipelineProvider)
         : base(logger, pipelineProvider)
     {
     }

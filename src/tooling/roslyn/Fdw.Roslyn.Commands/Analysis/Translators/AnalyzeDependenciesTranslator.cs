@@ -33,28 +33,25 @@ public sealed class AnalyzeDependenciesTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<DependencyAnalysisData>>> Translate(
+    [ReturnsResultCodes(21021, 31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<DependencyAnalysisData>>> Translate(
         AnalyzeDependenciesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AnalyzeDependenciesTranslatorLog.Analyzing(Logger, command.FilePath, command.Line, command.Column, command.IncludeSystemTypes);
+        AnalyzeDependenciesTranslatorLog<RoslynCommandTranslatorBase>.Analyzing(Logger, command.FilePath, command.Line, command.Column, command.IncludeSystemTypes);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            AnalyzeDependenciesTranslatorLog.DocumentNotFound(Logger, command.FilePath);
-            return GenericResult<QueryResult<DependencyAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            AnalyzeDependenciesTranslatorLog.FailedToLoadDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<DependencyAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,9 +60,7 @@ public sealed class AnalyzeDependenciesTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            AnalyzeDependenciesTranslatorLog.FailedToAnalyzeDocument(Logger, command.FilePath);
-            return GenericResult<QueryResult<DependencyAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"));
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -74,9 +69,7 @@ public sealed class AnalyzeDependenciesTranslator
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            AnalyzeDependenciesTranslatorLog.SymbolNotType(Logger, command.FilePath, command.Line, command.Column);
-            return GenericResult<QueryResult<DependencyAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"));
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         var dependencies = new HashSet<string>(StringComparer.Ordinal);
@@ -123,8 +116,8 @@ public sealed class AnalyzeDependenciesTranslator
             $"Found {dependencyDetails.Count} dependencies for '{typeSymbol.Name}'",
             data);
 
-        AnalyzeDependenciesTranslatorLog.Analyzed(Logger, typeSymbol.ToDisplayString(), dependencyDetails.Count);
+        AnalyzeDependenciesTranslatorLog<RoslynCommandTranslatorBase>.Analyzed(Logger, typeSymbol.ToDisplayString(), dependencyDetails.Count);
 
-        return GenericResult<QueryResult<DependencyAnalysisData>>.Success(result);
+        return Result<QueryResult<DependencyAnalysisData>>.Succeeded(result);
     }
 }

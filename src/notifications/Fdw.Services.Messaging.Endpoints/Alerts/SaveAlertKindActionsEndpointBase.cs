@@ -16,7 +16,7 @@ public abstract class SaveAlertKindActionsEndpointBase : Endpoint<SaveAlertKindA
     /// </summary>
     /// <param name="kinds">The alert kind settings service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected SaveAlertKindActionsEndpointBase(IAlertKindSettingsService kinds, ILogger logger)
+    protected SaveAlertKindActionsEndpointBase(IAlertKindSettingsService kinds, ILogger<SaveAlertKindActionsEndpointBase> logger)
     {
         Kinds = kinds;
         EndpointLogger = logger;
@@ -26,7 +26,7 @@ public abstract class SaveAlertKindActionsEndpointBase : Endpoint<SaveAlertKindA
     protected IAlertKindSettingsService Kinds { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SaveAlertKindActionsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -47,12 +47,12 @@ public abstract class SaveAlertKindActionsEndpointBase : Endpoint<SaveAlertKindA
     /// <inheritdoc/>
     public override async Task HandleAsync(SaveAlertKindActionsEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceAlertEndpoint(EndpointLogger, "choose the actions of a kind");
+        MessagingEndpointLog<SaveAlertKindActionsEndpointBase>.TraceAlertEndpoint(EndpointLogger, "choose the actions of a kind");
 
         var saved = await Kinds.Save(req.Kind, req.Actions, ct).ConfigureAwait(false);
-        if (!saved.IsSuccess || saved.Value is not { } kind)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } kind)
         {
-            await Send.ResultAsync(MessagingFailures.Of(saved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(saved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

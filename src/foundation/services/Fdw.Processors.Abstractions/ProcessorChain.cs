@@ -37,7 +37,7 @@ namespace Fdw.Processors;
 /// </example>
 public sealed class ProcessorChain<TCommand>
 {
-    private readonly List<Func<TCommand, IGenericResult<TCommand>>> _processors = [];
+    private readonly List<Func<TCommand, Result<TCommand>>> _processors = [];
 
     /// <summary>
     /// Adds a processor to the chain.
@@ -46,14 +46,10 @@ public sealed class ProcessorChain<TCommand>
     /// <param name="processor">The processor to add.</param>
     /// <param name="context">The context to use when this processor executes.</param>
     /// <returns>This chain for fluent method chaining.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when processor is null.</exception>
     public ProcessorChain<TCommand> Add<TContext>(
         IProcessor<TCommand, TContext> processor,
         TContext context)
     {
-        if (processor == null)
-            throw new ArgumentNullException(nameof(processor));
-
         _processors.Add(cmd => processor.Process(cmd, context));
         return this;
     }
@@ -77,9 +73,6 @@ public sealed class ProcessorChain<TCommand>
     {
         if (condition)
         {
-            if (processor == null)
-                throw new ArgumentNullException(nameof(processor));
-
             _processors.Add(cmd => processor.Process(cmd, context));
         }
         return this;
@@ -109,18 +102,23 @@ public sealed class ProcessorChain<TCommand>
     /// the failure message from the first processor that failed.
     /// </para>
     /// </remarks>
-    public IGenericResult<TCommand> Execute(TCommand command)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<TCommand> Execute(TCommand command)
     {
-        var result = GenericResult<TCommand>.Success(command);
+        if (command is null)
+            return Result<TCommand>.NoValue();
+
+        var result = Result<TCommand>.Succeeded(command);
 
         foreach (var process in _processors)
         {
-            if (!result.IsSuccess || result.Value == null)
+            if (!result.HasSucceeded(out var current) || current is null)
             {
                 return result;
             }
 
-            result = process(result.Value);
+            result = process(current);
         }
 
         return result;

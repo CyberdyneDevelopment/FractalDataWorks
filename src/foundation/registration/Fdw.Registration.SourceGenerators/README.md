@@ -8,6 +8,7 @@ This package is a Roslyn incremental source generator. It is referenced with `Ou
 
 | Type | Kind | Purpose |
 |---|---|---|
+| `BufferedWriterGenerator` | class | Generates `Buffered{Name}` for each interface marked [Buffered] (FDW-9639): a decorator that queues each call and writes the calls, in order, in the background. Generated in the assembly that declares the interface. |
 | `ConfigurationTypeModuleInitializerGenerator` | class | Generates module initializers in ENTRY POINT assemblies to register ConfigurationTypes from REFERENCED… |
 | `PocoMapperModuleInitializerGenerator` | class | Generates module initializers in CONSUMING assemblies to register POCO mappers from REFERENCED… |
 | `ImplementationModuleInitializerGenerator` | class | Generates module initializers to register [Implementation] types cross-assembly. |

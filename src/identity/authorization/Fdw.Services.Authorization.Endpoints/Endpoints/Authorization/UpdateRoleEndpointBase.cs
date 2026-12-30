@@ -28,10 +28,10 @@ public abstract class UpdateRoleEndpointBase : Endpoint<UpdateRoleRequest>
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<UpdateRoleEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="UpdateRoleEndpointBase"/> class.</summary>
-    protected UpdateRoleEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider)
+    protected UpdateRoleEndpointBase(ILogger<UpdateRoleEndpointBase> logger, IRoleConfigurationProvider roleProvider)
     {
         EndpointLogger = logger;
         _roleProvider = roleProvider;
@@ -64,50 +64,50 @@ public abstract class UpdateRoleEndpointBase : Endpoint<UpdateRoleRequest>
     /// <inheritdoc />
     public override async Task HandleAsync(UpdateRoleRequest req, CancellationToken ct)
     {
-        AuthorizationEndpointLog.UpdatingRole(EndpointLogger, req.Name);
+        AuthorizationEndpointLog<UpdateRoleEndpointBase>.UpdatingRole(EndpointLogger, req.Name);
 
         var existing = await _roleProvider.Get(req.Name, ct).ConfigureAwait(false);
 
         // A failed read is not an absent role -- 404 here would tell the caller the role is gone.
-        if (!existing.IsSuccess)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, req.Name, existing.CurrentMessage);
+            AuthorizationEndpointLog<UpdateRoleEndpointBase>.AuthorizationReadFailed(EndpointLogger, req.Name, existing.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(existing, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (existing.Value is null)
+        if (existingValue is null)
         {
-            AuthorizationEndpointLog.RoleNotFound(EndpointLogger, req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.UpdateRoleRoleNotFound(EndpointLogger, req.Name)), HttpContext)).ConfigureAwait(false);
+            AuthorizationEndpointLog<UpdateRoleEndpointBase>.RoleNotFound(EndpointLogger, req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<UpdateRoleEndpointBase>.UpdateRoleRoleNotFound(EndpointLogger, req.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthorizationEndpointLog.RoleResolved(EndpointLogger, req.Name, existing.Value.Id);
+        AuthorizationEndpointLog<UpdateRoleEndpointBase>.RoleResolved(EndpointLogger, req.Name, existingValue.Id);
 
         // Taken before ApplyUpdates: it changes the instance it is given, so the "before" would otherwise read as the "after".
-        var before = RoleChangeAudit.Describe(existing.Value.DisplayName, existing.Value.Description);
+        var before = RoleChangeAudit.Describe(existingValue.DisplayName, existingValue.Description);
 
-        var updated = ApplyUpdates(existing.Value, req);
+        var updated = ApplyUpdates(existingValue, req);
 
         var result = await _roleProvider.Update(updated, RoleDomain, RoleImplementation, updated.Name, ct).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
-            AuthorizationEndpointLog.RoleWriteFailed(EndpointLogger, "update", req.Name, result.CurrentMessage);
+            AuthorizationEndpointLog<UpdateRoleEndpointBase>.RoleWriteFailed(EndpointLogger, "update", req.Name, result.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var audited = await RoleChangeAudit.RecordRole(Resolve<IAdministrativeAudit>(), User, "RoleUpdated", req.Name,
-            before, RoleChangeAudit.Describe(updated.DisplayName, updated.Description), ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            before, RoleChangeAudit.Describe(updated.DisplayName, updated.Description)).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            AuthorizationEndpointLog.RoleDefinitionNotAudited(EndpointLogger, "RoleUpdated", req.Name, audited.CurrentMessage);
+            AuthorizationEndpointLog<UpdateRoleEndpointBase>.RoleDefinitionNotAudited(EndpointLogger, "RoleUpdated", req.Name, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthorizationEndpointLog.RoleUpdated(EndpointLogger, req.Name);
+        AuthorizationEndpointLog<UpdateRoleEndpointBase>.RoleUpdated(EndpointLogger, req.Name);
 
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }

@@ -12,6 +12,8 @@ namespace Fdw.Web.Clients.Abstractions;
 /// </summary>
 /// <typeparam name="TSummary">The summary DTO type returned in list operations.</typeparam>
 /// <typeparam name="TDetail">The detail DTO type returned in get-by-name operations.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IResourceQueryClient<TSummary, TDetail>
 {
     /// <summary>
@@ -19,7 +21,7 @@ public interface IResourceQueryClient<TSummary, TDetail>
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the list of resource summaries.</returns>
-    Task<IGenericResult<IReadOnlyList<TSummary>>> List(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<TSummary>>> List(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets a single resource by name.
@@ -27,5 +29,5 @@ public interface IResourceQueryClient<TSummary, TDetail>
     /// <param name="name">The resource name.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the resource detail.</returns>
-    Task<IGenericResult<TDetail>> Get(string name, CancellationToken cancellationToken = default);
+    Task<Result<TDetail>> Get(string name, CancellationToken cancellationToken = default);
 }

@@ -40,7 +40,9 @@ public interface IHttpRecordWriterConnection
     /// <returns>
     /// A success result carrying the written record count, or a failure carrying the error.
     /// </returns>
-    Task<IGenericResult<int>> WriteRecords(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<int>> WriteRecords(
         IDataContainer container,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
         CancellationToken cancellationToken = default);

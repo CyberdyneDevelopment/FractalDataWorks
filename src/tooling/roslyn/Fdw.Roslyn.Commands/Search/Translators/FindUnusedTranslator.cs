@@ -31,18 +31,20 @@ public sealed class FindUnusedTranslator : RoslynCommandTranslatorBase<FindUnuse
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<UnusedMemberInfo>>>> Translate(
+    [ReturnsResultCodes(91010)]
+    public override async Task<Result<QueryResult<IReadOnlyList<UnusedMemberInfo>>>> Translate(
         FindUnusedCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindUnusedTranslatorLog.Scanning(Logger, command.IncludePrivate, command.IncludeInternal, command.MaxResults);
+        FindUnusedTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.IncludePrivate, command.IncludeInternal, command.MaxResults);
 
         var unusedMembers = new List<UnusedMemberInfo>();
 
         foreach (var project in solution.Projects)
         {
-            if (cancellationToken.IsCancellationRequested || unusedMembers.Count >= command.MaxResults)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (unusedMembers.Count >= command.MaxResults)
                 break;
 
             // Per-project try: a single project with unresolvable analyzer references
@@ -61,7 +63,8 @@ public sealed class FindUnusedTranslator : RoslynCommandTranslatorBase<FindUnuse
 
                 foreach (var syntaxTree in compilation.SyntaxTrees)
                 {
-                    if (cancellationToken.IsCancellationRequested || unusedMembers.Count >= command.MaxResults)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (unusedMembers.Count >= command.MaxResults)
                         break;
 
                     var semanticModel = compilation.GetSemanticModel(syntaxTree);
@@ -81,7 +84,10 @@ public sealed class FindUnusedTranslator : RoslynCommandTranslatorBase<FindUnuse
                             continue;
 
                         var refsResult = await HasReferences(symbol, solution, Logger, cancellationToken).ConfigureAwait(false);
-                        if (!refsResult.IsSuccess || refsResult.Value)
+                        if (!refsResult.HasSucceeded(out var refs))
+                            return refsResult.PassUp<QueryResult<IReadOnlyList<UnusedMemberInfo>>>();
+
+                        if (refs)
                             continue;
 
                         if (symbol.Locations.Length > 0)
@@ -111,26 +117,26 @@ public sealed class FindUnusedTranslator : RoslynCommandTranslatorBase<FindUnuse
         var summary = $"Found {unusedMembers.Count} unused members";
         var result = new QueryResult<IReadOnlyList<UnusedMemberInfo>>(summary, unusedMembers);
 
-        FindUnusedTranslatorLog.Found(Logger, unusedMembers.Count);
+        FindUnusedTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, unusedMembers.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<UnusedMemberInfo>>>.Success(result, summary);
+        return Result<QueryResult<IReadOnlyList<UnusedMemberInfo>>>.Succeeded(result);
     }
 
-    private static async Task<IGenericResult<bool>> HasReferences(
-        ISymbol symbol, Microsoft.CodeAnalysis.Solution solution, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodes]
+    private static async Task<Result<bool>> HasReferences(
+        ISymbol symbol, Microsoft.CodeAnalysis.Solution solution, ILogger<RoslynCommandTranslatorBase> logger, CancellationToken cancellationToken)
     {
         try
         {
             var references = await SymbolFinder.FindReferencesAsync(symbol, solution, cancellationToken).ConfigureAwait(false);
-            return GenericResult<bool>.Success(references.Any(r => r.Locations.Any()));
+            return Result<bool>.Succeeded(references.Any(r => r.Locations.Any()));
         }
 #pragma warning disable CA1031 // best-effort scan — surface exception in the result
-        catch (Exception ex)
+        // A cancel is not a failed reference check: it passes up to RoslynCommandHandler, which returns it as a cancelled result (FDW-6066).
+        catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            FindUnusedTranslatorLog.ReferenceCheckFailed(logger, symbol.Name, ex.GetType().Name);
-            return GenericResult<bool>.Success(true,
-                $"FindReferencesAsync failed for {symbol.Name}: {ex.GetType().Name}: {ex.Message}");
+            return Result<bool>.Succeeded(true, FindUnusedTranslatorLog<RoslynCommandTranslatorBase>.ReferenceCheckFailed(logger, symbol.Name, ex.GetType().Name));
         }
     }
 
@@ -144,7 +150,6 @@ public sealed class FindUnusedTranslator : RoslynCommandTranslatorBase<FindUnuse
         if (symbol.IsImplicitlyDeclared)
             return false;
 
-#pragma warning disable FDW018 // External Roslyn Accessibility enum — cannot convert to TypeCollection
         return symbol.DeclaredAccessibility switch
         {
             Accessibility.Private => includePrivate,
@@ -152,7 +157,6 @@ public sealed class FindUnusedTranslator : RoslynCommandTranslatorBase<FindUnuse
             Accessibility.ProtectedAndInternal => includeInternal,
             _ => false // Don't flag public/protected as unused
         };
-#pragma warning restore FDW018
     }
 
     private static bool IsExcluded(ISymbol symbol)

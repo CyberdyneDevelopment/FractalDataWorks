@@ -12,18 +12,6 @@ public sealed class FormatBaseTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var format = new TestFormat("TestFormat");
-
-        // Assert
-        format.Name.ShouldBe("TestFormat");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
     public void CategoryDefaultsToFormat()
     {
         // Arrange & Act

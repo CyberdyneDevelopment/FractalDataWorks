@@ -26,8 +26,8 @@ public sealed class TranslatorTypeBaseTests
             priority: 75);
         translator.Name.ShouldBe("SqlToRest");
         // Description is passed as 'category' to TypeOptionBase, not 'description'
-        // TypeOptionBase auto-generates description as "Type option: {name}"
-        translator.Description.ShouldBe("Type option: SqlToRest");
+        // An option that states no description has an empty one (FDW-3499)
+        translator.Description.ShouldBe(string.Empty);
         translator.SourceFormat.ShouldBe(sourceFormat);
         translator.TargetFormat.ShouldBe(targetFormat);
         // Compare capabilities properties since Full creates new instances
@@ -174,8 +174,8 @@ public sealed class TranslatorTypeBaseTests
 
         public override TranslationCapabilities Capabilities { get; }
 
-        public override IGenericResult<IGenericCommandTranslator> CreateTranslator(IServiceProvider services)
-            => GenericResult<IGenericCommandTranslator>.Failure(new GenericMessage("Not implemented"));
+        public override Result<IGenericCommandTranslator> CreateTranslator(IServiceProvider services)
+            => Failure.From(new GenericMessage("Not implemented"));
     }
 
 }

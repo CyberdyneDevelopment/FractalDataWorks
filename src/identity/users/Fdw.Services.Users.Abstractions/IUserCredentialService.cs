@@ -10,6 +10,8 @@ namespace Fdw.Services.Users.Abstractions;
 /// Service for managing user credentials stored in auth.UserSecret.
 /// Handles hashing at the service boundary — plaintext never leaves these methods.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IUserCredentialService
 {
     /// <summary>
@@ -24,7 +26,7 @@ public interface IUserCredentialService
     /// MustChange / TooManyAttempts), or a structured failure on a system error. Callers proceed only on
     /// an outcome whose <see cref="ICredentialOutcome.GrantsAccess"/> is true.
     /// </returns>
-    Task<IGenericResult<ICredentialOutcome>> Verify(
+    Task<Result<ICredentialOutcome>> Verify(
         Guid userId,
         string secretType,
         string plaintext,
@@ -38,7 +40,7 @@ public interface IUserCredentialService
     /// <param name="secretType">The secret type.</param>
     /// <param name="plaintext">The plaintext value to hash and store.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult> Store(
+    Task<Result> Store(
         Guid userId,
         string secretType,
         string plaintext,
@@ -54,7 +56,7 @@ public interface IUserCredentialService
     /// The credential is disabled in the vault rather than deleted, so its history stays. The account
     /// keeps every other way in: an external identity or an API key is untouched.
     /// </remarks>
-    Task<IGenericResult> Remove(
+    Task<Result> Remove(
         Guid userId,
         string secretType,
         CancellationToken cancellationToken = default);
@@ -62,7 +64,7 @@ public interface IUserCredentialService
     /// <summary>
     /// Sets the MustChangePasswordOnLogin flag on a user.
     /// </summary>
-    Task<IGenericResult> ForcePasswordChange(
+    Task<Result> ForcePasswordChange(
         Guid userId,
         CancellationToken cancellationToken = default);
 
@@ -77,7 +79,7 @@ public interface IUserCredentialService
     /// <param name="userId">The user ID.</param>
     /// <param name="secretType">The secret type (currently only "Password" is vault-backed).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<bool>> HasCredential(
+    Task<Result<bool>> HasCredential(
         Guid userId,
         string secretType,
         CancellationToken cancellationToken = default);

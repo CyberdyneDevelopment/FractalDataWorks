@@ -43,8 +43,6 @@ public static class GraphPipelineUses
     /// <returns>The uses, in the order the pipeline's components are listed.</returns>
     public static IReadOnlyList<PipelineUse> Of(GraphPipelineConfiguration graph, IReadOnlyDictionary<Guid, string> transformationNames)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(transformationNames);
         var uses = new List<PipelineUse>();
         foreach (var component in graph.Components)
         {
@@ -68,41 +66,49 @@ public static class GraphPipelineUses
     /// <see cref="ComponentParameters"/> the run builds with, so the roles are judged for what the run will reach and not for the
     /// placeholder text. A value the run was not given fails here, naming the component, the setting and the parameter, as it would when the run built.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The pipeline, read whole.</param>
     /// <param name="parameters">The run's typed values by parameter name; the variables the pipeline declares and no component changes render with their starting values (FDW-1942).</param>
     /// <param name="logger">The logger the failures are written to.</param>
     /// <returns>The uses, in the order the pipeline's components are listed, or the failure that names the parameter the run was not given.</returns>
-    public static IGenericResult<IReadOnlyList<PipelineUse>> Of(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
+    [ReturnsResultCodes(20966, 21010, 91010, 90002)]
+    [ReturnsResultCodeRange(20968, 20969)]
+    public static Result<IReadOnlyList<PipelineUse>> Of<TOwner>(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger<TOwner> logger)
     {
-        ArgumentNullException.ThrowIfNull(graph);
-        ArgumentNullException.ThrowIfNull(parameters);
-        ArgumentNullException.ThrowIfNull(logger);
         var scope = GraphScope.RenderValues(graph, parameters, logger);
-        if (scope.IsFailure || scope.Value is null)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is null)
         {
-            return scope.ToNewResult<IReadOnlyList<PipelineUse>>();
+            return scope.PassUp<IReadOnlyList<PipelineUse>>();
         }
 
         var uses = new List<PipelineUse>();
         var noNames = new Dictionary<Guid, string>();
         foreach (var component in graph.Components)
         {
-            if (ComponentTypes.ByName(component.ComponentType).IsAction)
+            // A maintenance step is rendered too, because the store it works on may be bound to a parameter (FDW-10466).
+            if (ComponentTypes.ByName(component.ComponentType) is { IsAction: true } and not IMaintenanceComponentType)
             {
                 AddAction(uses, component);
                 continue;
             }
 
-            var rendered = ComponentParameters.Render(component, scope.Value, logger);
-            if (rendered.IsFailure || rendered.Value is null)
+            var rendered = ComponentParameters.Render(component, scopeValue, logger);
+            if (!rendered.HasSucceeded(out var renderedValue) || renderedValue is null)
             {
-                return rendered.ToNewResult<IReadOnlyList<PipelineUse>>();
+                return rendered.PassUp<IReadOnlyList<PipelineUse>>();
             }
 
-            AddComponent(uses, rendered.Value, noNames);
+            if (ComponentTypes.ByName(component.ComponentType).IsAction)
+            {
+                AddAction(uses, renderedValue);
+            }
+            else
+            {
+                AddComponent(uses, renderedValue, noNames);
+            }
         }
 
-        return GenericResult<IReadOnlyList<PipelineUse>>.Success(uses);
+        return Result<IReadOnlyList<PipelineUse>>.Succeeded(uses);
     }
 
     // An action or loop uses what it names: the pipeline an Execute pipeline starts, the data store an Execute SQL runs against.
@@ -113,9 +119,49 @@ public static class GraphPipelineUses
             Add(uses, new PipelineUse(PipelineUseRelations.Calls, Pipeline, action.TargetPipeline, []));
         }
 
+        // The pipeline an Ask component's answer starts (FDW-6142) is a pipeline it calls: the person's answer runs it.
+        if (DecisionTests.StatedText(action, AskComponentType.ContinuationSetting) is { } continuation)
+        {
+            Add(uses, new PipelineUse(PipelineUseRelations.Calls, Pipeline, continuation, []));
+        }
+
+        // The pipelines a component may start through a variable (FDW-6135) are the pipelines it calls, as far as the graph can say.
+        if (DecisionTests.StatedText(action, ExecutePipelineComponentType.TargetsSetting) is { } targets)
+        {
+            foreach (var target in ExecutePipelineComponentType.TargetsOf(targets))
+            {
+                Add(uses, new PipelineUse(PipelineUseRelations.Calls, Pipeline, target, []));
+            }
+        }
+
+        // Why a read of the options' store and not a use of the store the options are about (FDW-5347): a Read data options step selects from
+        // the store that holds the stored options, as a SQL source selects from its store, and touches nothing on the store the options are about.
+        if (string.Equals(action.ComponentType, "ReadDataOptions", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(action.OptionsDataStore))
+            {
+                Add(uses, new PipelineUse(PipelineUseRelations.Reads, DataStore, action.OptionsDataStore, []));
+            }
+
+            return;
+        }
+
+        // An action that has a container changes its rows (a purge, FDW-10373), so a run is judged on it as on a destination.
+        if (!string.IsNullOrWhiteSpace(action.ContainerName) && !string.IsNullOrWhiteSpace(action.DataStoreName))
+        {
+            Add(uses, new PipelineUse(PipelineUseRelations.Writes, Container, action.ContainerName, ParentsOf(action))
+            {
+                Maintains = ComponentTypes.ByName(action.ComponentType) is IMaintenanceComponentType,
+            });
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(action.DataStoreName))
         {
-            Add(uses, new PipelineUse(PipelineUseRelations.Uses, DataStore, action.DataStoreName, []));
+            Add(uses, new PipelineUse(PipelineUseRelations.Uses, DataStore, action.DataStoreName, [])
+            {
+                Maintains = ComponentTypes.ByName(action.ComponentType) is IMaintenanceComponentType,
+            });
         }
     }
 

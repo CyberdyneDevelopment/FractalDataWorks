@@ -35,7 +35,6 @@ public sealed class FlowForLoop : IFlowStep
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(variable);
-        ArgumentNullException.ThrowIfNull(body);
         if (step == 0)
         {
             throw new ArgumentException("A for loop's step is not zero.", nameof(step));
@@ -58,22 +57,22 @@ public sealed class FlowForLoop : IFlowStep
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
         var round = 0;
         for (var counter = _start; _step > 0 ? counter <= _end : counter >= _end; counter += _step)
         {
             var scope = context.CreateChild();
             scope.Variables.Declare(_variable, counter);
             var ran = await FlowSequence.RunRound(_body, scope, ++round, cancellationToken).ConfigureAwait(false);
-            if (ran.IsFailure)
+            if (!ran.IsSuccess)
             {
                 return ran;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

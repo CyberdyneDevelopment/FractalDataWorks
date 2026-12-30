@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.Abstractions;
 using Fdw.Protocols.Tds;
 using Fdw.Results;
 using Fdw.Tds.Endpoints.Sql.Expressions;
@@ -50,43 +51,44 @@ public static class SqlAggregates
     /// <param name="rows">One scope per row the aggregate runs over.</param>
     /// <param name="outer">The query's scope, for the refusal.</param>
     /// <returns>The aggregate's value (null for NULL), or the refusal.</returns>
-    public static IGenericResult<object?> Compute(FunctionCall call, IReadOnlyList<SqlScope> rows, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Compute(FunctionCall call, IReadOnlyList<SqlScope> rows, SqlScope outer)
     {
-        ArgumentNullException.ThrowIfNull(call);
-        ArgumentNullException.ThrowIfNull(rows);
-        ArgumentNullException.ThrowIfNull(outer);
         var name = call.FunctionName.Value;
         if (!Computers.TryGetValue(name, out var compute) || call.Parameters.Count != 1)
             return SqlRefusal.Refuse<object?>(SqlServerErrors.NotSupported(SqlText.Of(call), call.StartLine), outer.Context.Logger);
 
         if (call.Parameters[0] is ColumnReferenceExpression { ColumnType: ColumnType.Wildcard })
-            return GenericResult<object?>.Success(compute(rows.Select(static _ => (object)true).ToList()));
+            return (compute(rows.Select(static _ => (object)true).ToList())) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue();
 
         var values = Values(call, rows);
-        if (values.IsFailure)
-            return values.ToNewResult<object?>();
+        if (!values.HasSucceeded(out var valuesValue))
+            return values.PassUp<object?>();
 
-        var counted = call.UniqueRowFilter == UniqueRowFilter.Distinct ? Distinct(values.Value!) : values.Value!;
+        var counted = call.UniqueRowFilter == UniqueRowFilter.Distinct ? Distinct(valuesValue!) : valuesValue!;
         var result = compute(counted);
         return result is Refused refused
             ? SqlRefusal.Refuse<object?>(new SqlServerMessage(refused.Number, 1, 16, refused.Text, call.StartLine), outer.Context.Logger)
-            : GenericResult<object?>.Success(result);
+            : result is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(result);
     }
 
-    private static IGenericResult<IReadOnlyList<object>> Values(FunctionCall call, IReadOnlyList<SqlScope> rows)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<object>> Values(FunctionCall call, IReadOnlyList<SqlScope> rows)
     {
         var values = new List<object>(rows.Count);
         foreach (var row in rows)
         {
             var value = SqlExpressions.Evaluate(call.Parameters[0], row);
-            if (value.IsFailure)
-                return value.ToNewResult<IReadOnlyList<object>>();
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<IReadOnlyList<object>>();
 
-            if (value.Value is { } present)
+            if (valueValue is { } present)
                 values.Add(present);
         }
 
-        return GenericResult<IReadOnlyList<object>>.Success(values);
+        return Result<IReadOnlyList<object>>.Succeeded(values);
     }
 
     private static List<object> Distinct(IReadOnlyList<object> values)
@@ -101,44 +103,45 @@ public static class SqlAggregates
         return distinct;
     }
 
-    private static object? Sum(IReadOnlyList<object> values)
+    private static object? Sum(IReadOnlyList<object> values) => Total(values, 1);
+
+    private static object? Average(IReadOnlyList<object> values) => Total(values, values.Count);
+
+    // The total of the values, divided by the divisor in the type the total has: 1 for a sum, the count for an average.
+    private static object? Total(IReadOnlyList<object> values, int divisor)
     {
         if (values.Count == 0)
             return null;
 
         if (values.Any(v => v is double or float))
-            return values.All(SqlValues.IsNumber) ? values.Sum(v => Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)) : NotNumbers("sum");
+            return values.All(SqlValues.IsNumber) ? values.Sum(v => Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)) / divisor : NotNumbers("sum");
 
         if (!values.All(v => v is int or long or short or byte or decimal))
             return NotNumbers("sum");
 
-        var total = values.Aggregate(0m, (sum, v) => sum + Convert.ToDecimal(v, System.Globalization.CultureInfo.InvariantCulture));
-        return Typed(total, values);
-    }
-
-    private static object? Average(IReadOnlyList<object> values)
-    {
-        var sum = Sum(values);
-        return sum switch
-        {
-            null or Refused => sum,
-            double d => d / values.Count,
-            decimal m => m / values.Count,
-            long l => l / values.Count,
-            _ => Convert.ToInt32(sum, System.Globalization.CultureInfo.InvariantCulture) / values.Count,
-        };
+        var total = values.Aggregate(0m, (sum, v) => sum + DecimalValues.From(v));
+        var (typed, problem) = Typed(total, values, divisor);
+        return problem is null ? typed : problem;
     }
 
     // An integer total keeps the integer type: bigint when any input was, else int, which may overflow.
-    private static object Typed(decimal total, IReadOnlyList<object> values)
+    private static (object? Value, Refused? Problem) Typed(decimal total, IReadOnlyList<object> values, int divisor)
     {
         if (values.Any(v => v is decimal))
-            return total;
+            return (total / divisor, null);
 
         if (values.Any(v => v is long))
-            return total is >= long.MinValue and <= long.MaxValue ? (long)total : Overflow("bigint");
+        {
+            if (total is >= long.MinValue and <= long.MaxValue)
+                return ((long)total / divisor, null);
 
-        return total is >= int.MinValue and <= int.MaxValue ? (int)total : Overflow("int");
+            return (null, Overflow("bigint"));
+        }
+
+        if (total is >= int.MinValue and <= int.MaxValue)
+            return ((int)total / divisor, null);
+
+        return (null, Overflow("int"));
     }
 
     private static object? Extreme(IReadOnlyList<object> values, bool smallest)

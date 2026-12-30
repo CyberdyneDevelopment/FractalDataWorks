@@ -18,10 +18,10 @@ public abstract class UnassignOrganizationConnectionEndpointBase : Endpoint<Orga
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<UnassignOrganizationConnectionEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="UnassignOrganizationConnectionEndpointBase"/> class.</summary>
-    protected UnassignOrganizationConnectionEndpointBase(ILogger logger, IConnectionAssignments assignments, IAdministrativeAudit audit)
+    protected UnassignOrganizationConnectionEndpointBase(ILogger<UnassignOrganizationConnectionEndpointBase> logger, IConnectionAssignments assignments, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _assignments = assignments;
@@ -42,18 +42,18 @@ public abstract class UnassignOrganizationConnectionEndpointBase : Endpoint<Orga
     public override async Task HandleAsync(OrganizationConnectionKeyRequest req, CancellationToken ct)
     {
         var removed = await _assignments.Unassign(req.OrganizationId, req.Purpose, ct).ConfigureAwait(false);
-        if (removed.IsFailure || removed.Value is null)
+        if (!removed.HasSucceeded(out var removedValue) || removedValue is null)
         {
-            await Send.ResultAsync(ConnectionStoreProblem.Of(removed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ConnectionStoreProblem.Of(removed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var assignment = removed.Value;
+        var assignment = removedValue;
         var audited = await ConnectionStoreAudit.Assignment(_audit, "ConnectionUnassigned", req.OrganizationId, req.Purpose,
-            ConnectionStoreAudit.Describe(assignment.GrantId, assignment.ConnectionName, assignment.FolderPath, assignment.BaseFolder), null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            ConnectionStoreAudit.Describe(assignment.GrantId, assignment.ConnectionName, assignment.FolderPath, assignment.BaseFolder), null).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            ConnectionStoreEndpointLog.ChangeNotAudited(EndpointLogger, "removal", $"{req.OrganizationId}:{req.Purpose}", audited.CurrentMessage);
+            ConnectionStoreEndpointLog<UnassignOrganizationConnectionEndpointBase>.ChangeNotAudited(EndpointLogger, "removal", $"{req.OrganizationId}:{req.Purpose}", audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

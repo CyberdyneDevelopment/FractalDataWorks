@@ -1,0 +1,49 @@
+using System;
+using Fdw.Configuration;
+using Fdw.Data;
+
+namespace Fdw.Services.Workspaces;
+
+/// <summary>Maps to <c>workspace.WorkspaceItemType</c>: a type of item a workspace may hold.</summary>
+[GenerateMapper]
+public sealed partial class WorkspaceItemTypeConfiguration : IGenericConfiguration
+{
+    /// <summary>Gets or sets the durable logical identity.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>Gets or sets the item type's name: the name of an option of <c>WorkspaceItemTypes</c> that is not a part of another.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the optional tenant scope.</summary>
+    public Guid? TenantId { get; set; }
+
+    /// <summary>Gets or sets the optional row-level visibility group.</summary>
+    public Guid? VisibilityGroupId { get; set; }
+
+    /// <summary>Gets or sets whether this is the current active version of the row.</summary>
+    public bool IsCurrent { get; set; } = true;
+
+    /// <summary>Gets or sets whether the row has been soft-deleted.</summary>
+    public bool IsDeleted { get; set; }
+
+    /// <summary>Gets or sets the original creation date from the source system.</summary>
+    public DateTimeOffset? SrcCreateDate { get; set; }
+
+    /// <summary>Gets or sets the timestamp when the row was created.</summary>
+    public DateTimeOffset CreateDate { get; set; }
+
+    /// <summary>Gets or sets the database user who created the row.</summary>
+    public string CreateBy { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the application user on whose behalf the row was created.</summary>
+    public string CreateOnBehalfOf { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the timestamp when the row was last modified.</summary>
+    public DateTimeOffset ModifyDate { get; set; }
+
+    /// <summary>Gets or sets the database user who last modified the row.</summary>
+    public string ModifyBy { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the application user on whose behalf the row was last modified.</summary>
+    public string ModifyOnBehalfOf { get; set; } = string.Empty;
+}

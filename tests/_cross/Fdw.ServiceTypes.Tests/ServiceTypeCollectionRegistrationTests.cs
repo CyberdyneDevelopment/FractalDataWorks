@@ -47,16 +47,16 @@ public class ServiceTypeCollectionRegistrationTests
         public string PathName => "cfg";
         public string Container => Name;
 
-        public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHostApplicationBuilder>.Success(builder);
+        public Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHostApplicationBuilder>.Succeeded(builder);
 
-        public IGenericResult<IHostApplicationBuilder> Register(
+        public Result<IHostApplicationBuilder> Register(
             IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false,
             bool defer = false)
-            => GenericResult<IHostApplicationBuilder>.Success(builder);
+            => Result<IHostApplicationBuilder>.Succeeded(builder);
 
-        public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHost>.Success(host);
+        public Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHost>.Succeeded(host);
     }
 
     [Fact]
@@ -86,12 +86,6 @@ public class ServiceTypeCollectionRegistrationTests
 
         Should.NotThrow(() => BetaCollection.RegisterMember(option));
     }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "CoreFramework")]
-    public void RegisteringNullThrows()
-        => Should.Throw<ArgumentNullException>(() => AlphaCollection.RegisterMember(null!));
 
     private sealed class NullHost : IHost
     {

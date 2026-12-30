@@ -1,4 +1,5 @@
 using Fdw.Services.Data;
+using Fdw.Services.Data.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Data.Endpoints;
@@ -15,9 +16,10 @@ public abstract class ListDataStorePathContainersEndpointBase : SearchDataStoreC
     /// <summary>Initializes a new instance of the <see cref="ListDataStorePathContainersEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="dataStoreProvider">Reads the store's paths and their containers.</param>
+    /// <param name="containers">Finds the containers a search is answered by through their descriptions, and reads the descriptions of the page's.</param>
     protected ListDataStorePathContainersEndpointBase(
-        ILogger<ListDataStorePathContainersEndpointBase> logger, IDataStoreConfigurationProvider dataStoreProvider)
-        : base(logger, dataStoreProvider)
+        ILogger<ListDataStorePathContainersEndpointBase> logger, IDataStoreConfigurationProvider dataStoreProvider, IDataStoreContainerPages containers)
+        : base(logger, dataStoreProvider, containers)
     {
     }
 

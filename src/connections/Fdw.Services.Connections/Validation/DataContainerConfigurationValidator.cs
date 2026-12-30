@@ -19,7 +19,7 @@ public sealed class DataContainerConfigurationValidator : FdwConfigurationValida
         When(x => x.Description is not null, () =>
         {
             RuleFor(x => x.Description!)
-                .IsSafeString(1000);
+                .HasNoControlCharacters();
         });
     }
 }

@@ -16,46 +16,46 @@ public sealed class StoredViewFiltersTests
     [Fact]
     public void ADataSetHasNoFilter()
     {
-        var result = StoredViewFilters.Of([], "AfcPlayers", NullLogger.Instance);
+        var result = StoredViewFilters.Of([], "AfcPlayers", NullLogger<StoredViewFiltersTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
     public void OneStoredFilterIsTheFilterItself()
     {
-        var result = StoredViewFilters.Of([Grade], "weekly", NullLogger.Instance);
+        var result = StoredViewFilters.Of([Grade], "weekly", NullLogger<StoredViewFiltersTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Field.ShouldBe("grade");
-        result.Value.Nodes.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Field.ShouldBe("grade");
+        resultValue.Nodes.ShouldBeNull();
     }
 
     [Fact]
     public void SeveralStoredFiltersAreCombinedWithAndInTheOrderGiven()
     {
-        var result = StoredViewFilters.Of([Grade, Campus], "weekly-north", NullLogger.Instance);
+        var result = StoredViewFilters.Of([Grade, Campus], "weekly-north", NullLogger<StoredViewFiltersTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Logic.ShouldBe("And");
-        result.Value.Nodes!.Select(node => node.Field).ShouldBe(new[] { "grade", "campus" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Logic.ShouldBe("And");
+        resultValue.Nodes!.Select(node => node?.Field).ShouldBe(new[] { "grade", "campus" });
     }
 
     [Fact]
     public void AStoredFilterThatIsNotAFilterTreeIsRefusedAndNotSkipped()
     {
-        var result = StoredViewFilters.Of([Grade, "{not json"], "weekly", NullLogger.Instance);
+        var result = StoredViewFilters.Of([Grade, "{not json"], "weekly", NullLogger<StoredViewFiltersTests>.Instance);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("weekly");
     }
 
     [Fact]
     public void AStoredFilterThatIsJsonNullIsRefused()
     {
-        var result = StoredViewFilters.Of(["null"], "weekly", NullLogger.Instance);
+        var result = StoredViewFilters.Of(["null"], "weekly", NullLogger<StoredViewFiltersTests>.Instance);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

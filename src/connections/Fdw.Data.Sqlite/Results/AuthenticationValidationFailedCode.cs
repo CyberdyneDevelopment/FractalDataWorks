@@ -16,7 +16,7 @@ public sealed class AuthenticationValidationFailedCode : SqliteDataResultCodeBas
     /// </summary>
     public AuthenticationValidationFailedCode()
         : base(
-            50000,
+            21041,
             "AuthenticationValidationFailed",
             ResultSeverities.ByName("Error"),
             "SQLite authentication validation failed: {ValidationErrors}",

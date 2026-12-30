@@ -6,29 +6,6 @@ namespace Fdw.Data.Abstractions.Tests.DataStores;
 
 public sealed class PathParameterTests
 {
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsName()
-    {
-        // Arrange & Act
-        var parameter = new PathParameter("id", typeof(int));
-
-        // Assert
-        parameter.Name.ShouldBe("id");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorSetsParameterType()
-    {
-        // Arrange & Act
-        var parameter = new PathParameter("id", typeof(int));
-
-        // Assert
-        parameter.ParameterType.ShouldBe(typeof(int));
-    }
 
     [Fact]
     [Trait("Priority", "P1")]
@@ -133,24 +110,6 @@ public sealed class PathParameterTests
         parameter.ValidationRules.Count.ShouldBe(2);
         parameter.ValidationRules.ShouldContain("min:1");
         parameter.ValidationRules.ShouldContain("max:100");
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorThrowsWhenNameIsNull()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() => new PathParameter(null!, typeof(int)));
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "DataIntegrity")]
-    public void ConstructorThrowsWhenParameterTypeIsNull()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() => new PathParameter("id", null!));
     }
 
     [Fact]

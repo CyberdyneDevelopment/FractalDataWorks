@@ -24,7 +24,8 @@ public sealed class ComputeFlowComponentBuilder : StageToolFlowComponentBuilder
     /// <inheritdoc />
     // Why only these routes and sources: a graph passes rows between tools by links, so an output kept under a name for a later stage
     // to read, or a table read from such an output, has no place here. The tool's rows arrive on its input and leave on its output.
-    protected override IGenericResult<IFlowComponent>? Unsupported(PipelineComponentConfiguration component, PipelineTransformConfiguration stage, FlowBuildContext context)
+    [ReturnsResultCodes(20956)]
+    protected override Result Unsupported(PipelineComponentConfiguration component, PipelineTransformConfiguration stage, FlowBuildContext context)
     {
         if (stage.ComputeOutputs.Any(output => !string.Equals(output.Route, ReplaceRoute, StringComparison.Ordinal)))
         {
@@ -37,9 +38,10 @@ public sealed class ComputeFlowComponentBuilder : StageToolFlowComponentBuilder
             return Refuse(component, context, "a table read from an output kept by an earlier stage has no place in a graph; read the stage's rows or a data set");
         }
 
-        return null;
+        return Result.Succeeded();
     }
 
-    private static IGenericResult<IFlowComponent> Refuse(PipelineComponentConfiguration component, FlowBuildContext context, string reason) =>
-        GenericResult<IFlowComponent>.Failure(GraphLog.ComponentInvalid(context.Logger, component.Name, component.ComponentType, reason));
+    [ReturnsResultCodes(20956)]
+    private static Result Refuse(PipelineComponentConfiguration component, FlowBuildContext context, string reason) =>
+        Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(context.Logger, component.Name, component.ComponentType, reason));
 }

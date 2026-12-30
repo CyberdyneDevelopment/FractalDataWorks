@@ -29,7 +29,6 @@ public sealed class FlowSource : IFlowComponent
     public FlowSource(string name, Func<CancellationToken, IAsyncEnumerable<IDictionary<string, object?>>> rows, int batchSize)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(rows);
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         Name = name;
         _rows = rows;
@@ -46,7 +45,8 @@ public sealed class FlowSource : IFlowComponent
     public IReadOnlyList<string> Outputs => [OutputName];
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var output = ports.Output(OutputName);
         var batch = new List<IDictionary<string, object?>>(_batchSize);
@@ -65,6 +65,6 @@ public sealed class FlowSource : IFlowComponent
             await output.Write(new FlowBatch(batch), cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

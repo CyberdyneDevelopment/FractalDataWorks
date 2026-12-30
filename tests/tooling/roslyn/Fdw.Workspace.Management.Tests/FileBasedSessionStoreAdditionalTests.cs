@@ -2,7 +2,6 @@ using Fdw.Workspace.Management;
 
 namespace Fdw.Workspace.Management.Tests;
 
-[Collection(nameof(WorkspaceTestCollection))]
 public class FileBasedSessionStoreAdditionalTests : IDisposable
 {
     private readonly string _testDirectory;
@@ -34,7 +33,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Load(nonExistentId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -51,7 +50,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Load(sessionId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -68,7 +67,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Load(sessionId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -83,7 +82,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Delete(nonExistentId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]

@@ -37,10 +37,17 @@ public sealed class JwtAssertionIdentityProvider
     /// Initializes a new instance of the <see cref="JwtAssertionIdentityProvider"/> class.
     /// </summary>
     /// <param name="factory">Builds the service.</param>
-    public JwtAssertionIdentityProvider(IJwtAssertionIdentityFactory factory) => _factory = factory;
+    /// <param name="logger">The logger the refusals of this provider are written to.</param>
+    public JwtAssertionIdentityProvider(IJwtAssertionIdentityFactory factory, ILogger<JwtAssertionIdentityProvider>? logger = null)
+        : base(logger)
+    {
+        _factory = factory;
+    }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IIdentityService>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IIdentityService>> Create(
         IIdentityServiceImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

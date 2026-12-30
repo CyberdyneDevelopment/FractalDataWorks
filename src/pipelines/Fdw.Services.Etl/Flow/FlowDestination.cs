@@ -19,15 +19,14 @@ public sealed class FlowDestination : IFlowComponent
     /// <summary>The name of the destination's one input node.</summary>
     public const string InputName = "input";
 
-    private readonly Func<FlowBatch, CancellationToken, Task<IGenericResult>> _write;
+    private readonly Func<FlowBatch, CancellationToken, Task<Result>> _write;
 
     /// <summary>Initializes a new instance of the <see cref="FlowDestination"/> class.</summary>
     /// <param name="name">The component's name.</param>
     /// <param name="write">Writes one batch.</param>
-    public FlowDestination(string name, Func<FlowBatch, CancellationToken, Task<IGenericResult>> write)
+    public FlowDestination(string name, Func<FlowBatch, CancellationToken, Task<Result>> write)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(write);
         Name = name;
         _write = write;
     }
@@ -42,18 +41,20 @@ public sealed class FlowDestination : IFlowComponent
     public IReadOnlyList<string> Outputs => [];
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var input = ports.Input(InputName);
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
         {
             var written = await _write(batch, cancellationToken).ConfigureAwait(false);
-            if (written.IsFailure)
+            if (!written.IsSuccess)
             {
                 return written;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

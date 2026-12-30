@@ -26,6 +26,9 @@ namespace Fdw.Data.DataStores.Rest.Tests;
 /// </remarks>
 public sealed class ODataSchemaImporterTests
 {
+    // The importer reads no option on these paths: the caller states options, and these state no filter (FDW-5184).
+    private static readonly SchemaImporterOptions NoFilters = new() { IncludeExtendedProperties = true };
+
     private static ODataSchemaImporter CreateImporter() => new(Mock.Of<ILogger<ODataSchemaImporter>>());
 
     [Fact]
@@ -80,10 +83,10 @@ public sealed class ODataSchemaImporterTests
         var importer = CreateImporter();
 
         // Act
-        var result = await importer.Import(source!, null, TestContext.Current.CancellationToken);
+        var result = await importer.Import(source!, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("ODataServiceUrlRequired");
         result.Code!.Code.ShouldBe("REST-20000");
@@ -104,7 +107,7 @@ public sealed class ODataSchemaImporterTests
         var result = await importer.Validate(source!, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("ODataServiceUrlRequired");
     }
@@ -141,8 +144,8 @@ public sealed class ODataSchemaImporterTests
         var detected = InvokeDetectEdmNamespace(doc);
 
         // Assert
-        detected.IsSuccess.ShouldBeTrue();
-        detected.Value.ShouldBe(edmV4Ns);
+        detected.HasSucceeded(out var detectedValue).ShouldBeTrue();
+        detectedValue.ShouldBe(edmV4Ns);
     }
 
     [Fact]
@@ -160,8 +163,8 @@ public sealed class ODataSchemaImporterTests
         var detected = InvokeDetectEdmNamespace(doc);
 
         // Assert
-        detected.IsSuccess.ShouldBeTrue();
-        detected.Value.ShouldBe(edmV3Ns);
+        detected.HasSucceeded(out var detectedValue).ShouldBeTrue();
+        detectedValue.ShouldBe(edmV3Ns);
     }
 
     [Fact]
@@ -177,7 +180,7 @@ public sealed class ODataSchemaImporterTests
         var detected = InvokeDetectEdmNamespace(doc);
 
         // Assert
-        detected.IsSuccess.ShouldBeFalse();
+        detected.HasSucceeded(out _).ShouldBeFalse();
         detected.Code.ShouldNotBeNull();
         detected.Code!.Name.ShouldBe("ODataNoEntityTypes");
     }
@@ -294,9 +297,9 @@ public sealed class ODataSchemaImporterTests
         var result = InvokeParseEdmxDocument(importer, xml);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Root!.Name.LocalName.ShouldBe("Edmx");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Root!.Name.LocalName.ShouldBe("Edmx");
     }
 
     [Fact]
@@ -312,10 +315,10 @@ public sealed class ODataSchemaImporterTests
         var result = InvokeParseEdmxDocument(importer, malformedXml);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldBeNull();
         result.Messages.ShouldNotBeEmpty();
-        result.Messages[0].Code.ShouldBe("REST-91000");
+        result.Messages[0].Code.ShouldBe("RESTIMPORTER-91000");
     }
 
     [Fact]
@@ -388,7 +391,7 @@ public sealed class ODataSchemaImporterTests
         // Assert
         results.Count.ShouldBe(1);
         results[0].IsSuccess.ShouldBeTrue();
-        var path = results[0].Value!;
+        var path = results[0].ShouldHaveSucceeded()!;
         path.Name.ShouldBe("Widgets");
         path.PathValue.ShouldBe("http://host/odata/Widgets");
         path.PathType.ShouldBe("HttpPath");
@@ -459,9 +462,9 @@ public sealed class ODataSchemaImporterTests
         var result = InvokeCreateEntitySetPath(importer, "http://host/odata", "Widgets", entityType, edmNs, null);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Containers[0].Fields.ShouldBeEmpty();
-        result.Value!.PathValue.ShouldBe("http://host/odata/Widgets");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Containers[0].Fields.ShouldBeEmpty();
+        resultValue!.PathValue.ShouldBe("http://host/odata/Widgets");
     }
 
     private static (string BaseUrl, string MetadataUrl) InvokeNormalizeMetadataUrl(string source)
@@ -471,11 +474,11 @@ public sealed class ODataSchemaImporterTests
         return ((string, string))method.Invoke(null, [source])!;
     }
 
-    private static Fdw.Results.IGenericResult<XNamespace> InvokeDetectEdmNamespace(XDocument edmx)
+    private static Fdw.Results.Result<XNamespace> InvokeDetectEdmNamespace(XDocument edmx)
     {
         var method = typeof(ODataSchemaImporter).GetMethod("DetectEdmNamespace", BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new InvalidOperationException("DetectEdmNamespace not found");
-        return (Fdw.Results.IGenericResult<XNamespace>)method.Invoke(null, [edmx])!;
+        return (Fdw.Results.Result<XNamespace>)method.Invoke(null, [edmx, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance])!;
     }
 
     private static bool InvokeShouldExclude(string containerName, SchemaImporterOptions? options)
@@ -492,11 +495,11 @@ public sealed class ODataSchemaImporterTests
         return (string)method.Invoke(null, [edmType])!;
     }
 
-    private static Fdw.Results.IGenericResult<XDocument> InvokeParseEdmxDocument(ODataSchemaImporter importer, string metadataXml)
+    private static Fdw.Results.Result<XDocument> InvokeParseEdmxDocument(ODataSchemaImporter importer, string metadataXml)
     {
         var method = typeof(ODataSchemaImporter).GetMethod("ParseEdmxDocument", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ParseEdmxDocument not found");
-        return (Fdw.Results.IGenericResult<XDocument>)method.Invoke(importer, [metadataXml])!;
+        return (Fdw.Results.Result<XDocument>)method.Invoke(importer, [metadataXml])!;
     }
 
     private static List<Fdw.Services.Connections.DataContainerFieldConfiguration> InvokeBuildFieldsFromEntityType(XElement entityType, XNamespace edmNamespace)
@@ -506,19 +509,19 @@ public sealed class ODataSchemaImporterTests
         return (List<Fdw.Services.Connections.DataContainerFieldConfiguration>)method.Invoke(null, [entityType, edmNamespace])!;
     }
 
-    private static List<Fdw.Results.IGenericResult<Fdw.Services.Connections.DataPathConfiguration>> InvokeParseEntitySets(
+    private static List<Fdw.Results.Result<Fdw.Services.Connections.DataPathConfiguration>> InvokeParseEntitySets(
         ODataSchemaImporter importer, XDocument edmx, XNamespace edmNamespace, string baseUrl, SchemaImporterOptions? options)
     {
         var method = typeof(ODataSchemaImporter).GetMethod("ParseEntitySets", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("ParseEntitySets not found");
-        return (List<Fdw.Results.IGenericResult<Fdw.Services.Connections.DataPathConfiguration>>)method.Invoke(importer, [edmx, edmNamespace, baseUrl, options])!;
+        return (List<Fdw.Results.Result<Fdw.Services.Connections.DataPathConfiguration>>)method.Invoke(importer, [edmx, edmNamespace, baseUrl, options])!;
     }
 
-    private static Fdw.Results.IGenericResult<Fdw.Services.Connections.DataPathConfiguration> InvokeCreateEntitySetPath(
+    private static Fdw.Results.Result<Fdw.Services.Connections.DataPathConfiguration> InvokeCreateEntitySetPath(
         ODataSchemaImporter importer, string baseUrl, string entitySetName, XElement entityType, XNamespace edmNamespace, SchemaImporterOptions? options)
     {
         var method = typeof(ODataSchemaImporter).GetMethod("CreateEntitySetPath", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("CreateEntitySetPath not found");
-        return (Fdw.Results.IGenericResult<Fdw.Services.Connections.DataPathConfiguration>)method.Invoke(importer, [baseUrl, entitySetName, entityType, edmNamespace, options])!;
+        return (Fdw.Results.Result<Fdw.Services.Connections.DataPathConfiguration>)method.Invoke(importer, [baseUrl, entitySetName, entityType, edmNamespace, options])!;
     }
 }

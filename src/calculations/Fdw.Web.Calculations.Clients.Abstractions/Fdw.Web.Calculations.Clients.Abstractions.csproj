@@ -1,12 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>$(FdwAbstractionsTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>Fdw.Web.Calculations.Clients</RootNamespace>
     <PackageId>Fdw.Web.Calculations.Clients.Abstractions</PackageId>
     <Title>Fdw Calculations Client Abstractions</Title>
     <Description>DTO models for calculation and formula API client operations.</Description>
+    <!-- FDW083 (FDW-8839, FDW-9187): a code-based Failure or Chain with no log line is an error in this project -->
+    <FDW_RequireFailureLogger>true</FDW_RequireFailureLogger>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\endpoints\Fdw.Web.Clients.Abstractions\Fdw.Web.Clients.Abstractions.csproj" />

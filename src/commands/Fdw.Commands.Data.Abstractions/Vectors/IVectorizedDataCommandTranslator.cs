@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Fdw.Collections;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Commands.Data.Abstractions;
 
@@ -17,10 +18,15 @@ public interface IVectorizedDataCommandTranslator<TCommand> : ITypeOption<int>
     /// </summary>
     /// <param name="command">The vectorized command.</param>
     /// <param name="container">The container it runs against, with its schema.</param>
+    /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The connection's command, or why it could not be translated.</returns>
-    Task<IGenericResult<TCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<TCommand>> Translate(
         IVectorizedDataCommand command,
         IStorageContainer container,
+        ILogger logger,
         CancellationToken cancellationToken = default);
 }

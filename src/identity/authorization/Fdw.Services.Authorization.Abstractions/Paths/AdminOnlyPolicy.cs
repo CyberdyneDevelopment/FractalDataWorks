@@ -17,12 +17,12 @@ public sealed class AdminOnlyPolicy : PathAuthorizationPolicyBase
     public AdminOnlyPolicy() : base("AdminOnly") { }
 
     /// <inheritdoc />
-    public override IGenericResult<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
+    [ReturnsResultCodes]
+    public override Result<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
     {
         if (context.IsPlatformAdmin)
-            return GenericResult<IPathAuthorizationDecision>.Success(PathAuthorizationDecision.Allow(Name));
+            return Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Allow(Name));
 
-        return GenericResult<IPathAuthorizationDecision>.Success(
-            PathAuthorizationDecision.Deny(Name, "Platform administrator required."));
+        return Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Deny(Name, "Platform administrator required."));
     }
 }

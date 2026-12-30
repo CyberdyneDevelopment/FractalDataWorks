@@ -22,5 +22,6 @@ public sealed class SetStatisticsHandler : SqlStatementHandlerBase<SetStatistics
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(SetStatisticsStatement statement, SqlExecutionContext context, CancellationToken cancellationToken) => Ran();
+    [ReturnsResultCodes]
+    protected override Task<Result<SqlStatementOutcome>> Run(SetStatisticsStatement statement, SqlExecutionContext context, CancellationToken cancellationToken) => Ran();
 }

@@ -40,6 +40,7 @@ public sealed class CalculationNotifier
         return BroadcastToGroups(
             evt,
             (client, e) => client.CalculationStarted(e),
+            ct,
             $"calc:{calculationId}",
             $"user:{requestedBy}",
             "all-calculations");
@@ -65,7 +66,7 @@ public sealed class CalculationNotifier
         return BroadcastToGroup(
             evt,
             (client, e) => client.CalculationProgress(e),
-            $"calc:{calculationId}");
+            $"calc:{calculationId}", ct);
     }
 
     /// <inheritdoc/>
@@ -85,6 +86,7 @@ public sealed class CalculationNotifier
         return BroadcastToGroups(
             evt,
             (client, e) => client.CalculationCompleted(e),
+            ct,
             $"calc:{calculationId}",
             "all-calculations");
     }
@@ -106,6 +108,7 @@ public sealed class CalculationNotifier
         return BroadcastToGroups(
             evt,
             (client, e) => client.CalculationFailed(e),
+            ct,
             $"calc:{calculationId}",
             "all-calculations");
     }
@@ -118,6 +121,6 @@ public sealed class CalculationNotifier
         return BroadcastToGroup(
             stats,
             (client, e) => client.CacheStatisticsUpdated(e),
-            "all-calculations");
+            "all-calculations", ct);
     }
 }

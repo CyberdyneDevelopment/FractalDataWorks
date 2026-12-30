@@ -53,7 +53,6 @@ public class ServiceFactoryTests
         var result = factory.Create(null!);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
         result.Code?.Name.ShouldBe("ConfigurationRequired");
     }
@@ -71,10 +70,9 @@ public class ServiceFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Configuration.ShouldBe(config);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Configuration.ShouldBe(config);
     }
 
     [Fact]
@@ -91,9 +89,9 @@ public class ServiceFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.Value.ShouldNotBeNull();
-        result.Value.Configuration.Id.ShouldBe(testId);
-        result.Value.Configuration.Name.ShouldBe("MyConfig");
+        result.ShouldHaveSucceeded().ShouldNotBeNull();
+        result.ShouldHaveSucceeded().Configuration.Id.ShouldBe(testId);
+        result.ShouldHaveSucceeded().Configuration.Name.ShouldBe("MyConfig");
     }
 
     // Skipped: These tests access protected ValidateConfiguration method
@@ -159,9 +157,7 @@ public class ServiceFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     [Fact]
@@ -176,7 +172,6 @@ public class ServiceFactoryTests
         var result = factory.Create(null!);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
     }
 
@@ -193,7 +188,6 @@ public class ServiceFactoryTests
         var result = factory.Create(wrongConfig);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
     }
 
@@ -210,10 +204,7 @@ public class ServiceFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeAssignableTo<IGenericService>();
+        result.ShouldHaveSucceeded().ShouldBeAssignableTo<IGenericService>();
     }
 
     [Fact]
@@ -228,7 +219,6 @@ public class ServiceFactoryTests
         var result = factory.Create(null!);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
     }
 
@@ -245,7 +235,6 @@ public class ServiceFactoryTests
         var result = factory.Create(wrongConfig);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
     }
 
@@ -262,7 +251,6 @@ public class ServiceFactoryTests
         var result = factory.Create<AnotherTestService>(config);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
         result.Code?.Name.ShouldBe("ServiceCastFailed");
     }
@@ -280,9 +268,8 @@ public class ServiceFactoryTests
         var result = factory.Create<IGenericService>(config);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -297,7 +284,6 @@ public class ServiceFactoryTests
         var result = factory.Create<IGenericService>(null!);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
     }
 
@@ -314,7 +300,6 @@ public class ServiceFactoryTests
         var result = factory.Create<IGenericService>(wrongConfig);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsFailure.ShouldBeTrue();
     }
 

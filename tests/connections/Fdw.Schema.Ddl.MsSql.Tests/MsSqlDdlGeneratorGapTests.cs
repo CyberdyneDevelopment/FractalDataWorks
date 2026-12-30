@@ -41,7 +41,7 @@ public sealed class MsSqlDdlGeneratorGapTests
         try
         {
             var result = _sut.GenerateCommands(schema.Object, Options);
-            result.IsSuccess.ShouldBeFalse();
+            result.HasSucceeded(out _).ShouldBeFalse();
         }
         catch (NullReferenceException)
         {
@@ -76,9 +76,9 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateCommands(schema.Object, options);
 
         // Assert - ConvertForeignKeys currently returns null
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        var createTable = result.Value[0].ShouldBeOfType<CreateTableCommand>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        var createTable = resultValue[0].ShouldBeOfType<CreateTableCommand>();
         createTable.ForeignKeys.ShouldBeNull();
     }
 
@@ -119,10 +119,10 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldNotContain("ON DELETE");
-        result.Value.ShouldContain("ON UPDATE SET NULL");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldNotContain("ON DELETE");
+        resultValue.ShouldContain("ON UPDATE SET NULL");
     }
 
     [Fact]
@@ -151,9 +151,9 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CONSTRAINT PK_UserRoles PRIMARY KEY (TenantId, UserId)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CONSTRAINT [PK_UserRoles] PRIMARY KEY ([TenantId], [UserId])");
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert - refused with PrimaryKeyNameMissing, no SQL produced
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -198,11 +198,11 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateScript(commands);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CREATE SCHEMA [test]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CREATE SCHEMA [test]");
         // Single command should not have leading empty line
-        result.Value.ShouldStartWith("IF NOT EXISTS");
+        resultValue.ShouldStartWith("IF NOT EXISTS");
     }
 
     [Fact]
@@ -222,11 +222,11 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateScript(commands);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CREATE SCHEMA [cfg]");
-        result.Value.ShouldContain("DROP SCHEMA [old]");
-        result.Value.ShouldContain("CREATE SCHEMA [etl]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CREATE SCHEMA [cfg]");
+        resultValue.ShouldContain("DROP SCHEMA [old]");
+        resultValue.ShouldContain("CREATE SCHEMA [etl]");
     }
 
     [Fact]
@@ -278,12 +278,12 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CONSTRAINT FK_Child_Parent");
-        result.Value.ShouldContain("CONSTRAINT FK_Child_Category");
-        result.Value.ShouldContain("ON DELETE CASCADE");
-        result.Value.ShouldContain("ON DELETE SET NULL");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CONSTRAINT [FK_Child_Parent]");
+        resultValue.ShouldContain("CONSTRAINT [FK_Child_Category]");
+        resultValue.ShouldContain("ON DELETE CASCADE");
+        resultValue.ShouldContain("ON DELETE SET NULL");
     }
 
     [Fact]
@@ -298,9 +298,9 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("DROP TABLE TempTable");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("DROP TABLE [TempTable]");
     }
 
     [Fact]
@@ -320,9 +320,9 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("DROP INDEX IX_Temp ON TempTable");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("DROP INDEX [IX_Temp] ON [TempTable]");
     }
 
     [Fact]
@@ -349,9 +349,9 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("ON PlainTable (Col1, Col2)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("ON [PlainTable] ([Col1], [Col2])");
     }
 
     [Fact]
@@ -380,9 +380,9 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("(TenantId, Status, CreatedDate)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("([TenantId], [Status], [CreatedDate])");
     }
 
     [Fact]
@@ -410,10 +410,10 @@ public sealed class MsSqlDdlGeneratorGapTests
         var result = _sut.GenerateSql(cmd);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldContain("CONSTRAINT PK_Users PRIMARY KEY (Id)");
-        result.Value.ShouldContain("CONSTRAINT UQ_Users_Email UNIQUE (Email)");
-        result.Value.ShouldContain("CONSTRAINT UQ_Users_Code UNIQUE (Code)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldContain("CONSTRAINT [PK_Users] PRIMARY KEY ([Id])");
+        resultValue.ShouldContain("CONSTRAINT [UQ_Users_Email] UNIQUE ([Email])");
+        resultValue.ShouldContain("CONSTRAINT [UQ_Users_Code] UNIQUE ([Code])");
     }
 }

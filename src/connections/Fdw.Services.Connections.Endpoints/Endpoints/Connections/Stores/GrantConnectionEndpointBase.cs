@@ -21,10 +21,10 @@ public abstract class GrantConnectionEndpointBase : Endpoint<ConnectionGrantRequ
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GrantConnectionEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GrantConnectionEndpointBase"/> class.</summary>
-    protected GrantConnectionEndpointBase(ILogger logger, IConnectionGrants grants, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
+    protected GrantConnectionEndpointBase(ILogger<GrantConnectionEndpointBase> logger, IConnectionGrants grants, IAdministrativeAudit audit, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _grants = grants;
@@ -47,24 +47,24 @@ public abstract class GrantConnectionEndpointBase : Endpoint<ConnectionGrantRequ
     {
         if (!_systemRoles.IsPlatformAdmin(User))
         {
-            ConnectionStoreEndpointLog.PlatformAdministratorRequired(EndpointLogger, req.TenantId);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionStoreEndpointLog.GrantConnectionForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            ConnectionStoreEndpointLog<GrantConnectionEndpointBase>.PlatformAdministratorRequired(EndpointLogger, req.TenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionStoreEndpointLog<GrantConnectionEndpointBase>.GrantConnectionForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var granted = await _grants.Grant(req.TenantId, req.ConnectionName, req.Purpose, req.Folder, req.MayRegisterOwn, ct).ConfigureAwait(false);
-        if (granted.IsFailure || granted.Value is null)
+        if (!granted.HasSucceeded(out var grantedValue) || grantedValue is null)
         {
-            await Send.ResultAsync(ConnectionStoreProblem.Of(granted, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ConnectionStoreProblem.Of(granted.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var grant = granted.Value;
+        var grant = grantedValue;
         var audited = await ConnectionStoreAudit.Grant(_audit, "ConnectionGranted", grant.TenantId, grant.ConnectionName, grant.Purpose, null,
-            ConnectionStoreAudit.Describe(grant.Id, grant.ConnectionName, grant.FolderPath, null), ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            ConnectionStoreAudit.Describe(grant.Id, grant.ConnectionName, grant.FolderPath, null)).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            ConnectionStoreEndpointLog.ChangeNotAudited(EndpointLogger, "grant", $"{grant.TenantId}:{grant.Purpose}:{grant.ConnectionName}", audited.CurrentMessage);
+            ConnectionStoreEndpointLog<GrantConnectionEndpointBase>.ChangeNotAudited(EndpointLogger, "grant", $"{grant.TenantId}:{grant.Purpose}:{grant.ConnectionName}", audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }

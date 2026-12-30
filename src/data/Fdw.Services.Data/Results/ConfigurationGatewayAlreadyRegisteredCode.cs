@@ -13,7 +13,7 @@ public sealed class ConfigurationGatewayAlreadyRegisteredCode : DataServiceResul
 {
     /// <summary>Initializes a new instance of the <see cref="ConfigurationGatewayAlreadyRegisteredCode"/> class.</summary>
     public ConfigurationGatewayAlreadyRegisteredCode()
-        : base(61017, "ConfigurationGatewayAlreadyRegistered", ResultSeverities.ByName("Error"),
+        : base(41763, "ConfigurationGatewayAlreadyRegistered", ResultSeverities.ByName("Error"),
             "A configuration gateway is already registered for connection '{ConnectionName}'.",
             isRetryable: false)
     {

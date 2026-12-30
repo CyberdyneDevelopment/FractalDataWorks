@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Transformations.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Data.Transformations;
 
@@ -11,12 +12,14 @@ internal sealed class BuiltTransformationTreeReading
         string owner,
         string output,
         int maxDepth,
-        ILookup<int, IBuiltFormulaNodeRow> childrenByParent)
+        ILookup<int, IBuiltFormulaNodeRow> childrenByParent,
+        ILogger logger)
     {
         Owner = owner;
         Output = output;
         MaxDepth = maxDepth;
         ChildrenByParent = childrenByParent;
+        Logger = logger;
     }
 
     public string Owner { get; }
@@ -26,6 +29,8 @@ internal sealed class BuiltTransformationTreeReading
     public int MaxDepth { get; }
 
     public ILookup<int, IBuiltFormulaNodeRow> ChildrenByParent { get; }
+
+    public ILogger Logger { get; }
 
     public int PiecesUsed { get; set; }
 

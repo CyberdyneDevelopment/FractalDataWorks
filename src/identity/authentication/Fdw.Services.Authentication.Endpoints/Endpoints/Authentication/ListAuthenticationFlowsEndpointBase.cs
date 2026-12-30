@@ -3,8 +3,11 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.Results;
+using Fdw.Services.Authentication.Flow;
 using Fdw.Services.Authentication.Abstractions.Steps;
 using Fdw.Web.RestEndpoints.ErrorMapping;
+using Fdw.Web.RestEndpoints.Pagination;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -19,16 +22,16 @@ namespace Fdw.Services.Authentication.Endpoints;
 /// </remarks>
 public abstract class ListAuthenticationFlowsEndpointBase : EndpointWithoutRequest<IReadOnlyList<AuthenticationFlowResponse>>
 {
-    private readonly IAuthenticationFlowAdministration _administration;
-    private readonly ILogger _logger;
+    private readonly IAuthenticationFlowSearch _flows;
+    private readonly ILogger<ListAuthenticationFlowsEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ListAuthenticationFlowsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
-    /// <param name="administration">Reads the flows.</param>
-    protected ListAuthenticationFlowsEndpointBase(ILogger logger, IAuthenticationFlowAdministration administration)
+    /// <param name="flows">Reads the flows a request selects, searched in the query that reads them (FDW-8147).</param>
+    protected ListAuthenticationFlowsEndpointBase(ILogger<ListAuthenticationFlowsEndpointBase> logger, IAuthenticationFlowSearch flows)
     {
         _logger = logger;
-        _administration = administration;
+        _flows = flows;
     }
 
     /// <summary>Gets the RBAC policy required by this endpoint. Defaults to "settings/server:read".</summary>
@@ -42,7 +45,9 @@ public abstract class ListAuthenticationFlowsEndpointBase : EndpointWithoutReque
         Summary(s =>
         {
             s.Summary = "List sign-in flows";
-            s.Description = "Every configured sign-in flow: whether it is switched on and served, the methods it proves, and the permission a user must hold to use it.";
+            s.Description = "Every configured sign-in flow: whether it is switched on and served, the methods it proves, and the permission a user must hold to use it. " +
+                "?q= finds text in the name and the description, as far as the DescriptionSearchReach setting reaches, in the one query that reads the flows; " +
+                "?match= says how the text is compared; ?id= keeps those ids.";
         });
         ConfigureEndpoint();
     }
@@ -55,15 +60,26 @@ public abstract class ListAuthenticationFlowsEndpointBase : EndpointWithoutReque
     /// <inheritdoc />
     public override async Task HandleAsync(CancellationToken ct)
     {
-        var flows = await _administration.Get(ct).ConfigureAwait(false);
-        if (flows.IsFailure || flows.Value is null)
+        var flows = await Selected(ct).ConfigureAwait(false);
+        if (!flows.HasSucceeded(out var flowsValue) || flowsValue is null)
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(flows, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        AuthenticationEndpointLog.FlowsListed(_logger, flows.Value.Count);
-        await Send.OkAsync([.. flows.Value.Select(AuthenticationFlowResponse.From)], ct).ConfigureAwait(false);
+        AuthenticationEndpointLog<ListAuthenticationFlowsEndpointBase>.FlowsListed(_logger, flowsValue.Count);
+        await Send.OkAsync([.. flowsValue.Select(AuthenticationFlowResponse.From)], ct).ConfigureAwait(false);
+    }
+
+    // The flows the request selects; a search the request states wrongly is refused before anything is read.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<AuthenticationFlowState>>> Selected(CancellationToken ct)
+    {
+        var search = ListSearch.Parse(HttpContext, _logger);
+        return !search.HasSucceeded(out var searchValue) || searchValue is not { } asked
+            ? search.PassUp<IReadOnlyList<AuthenticationFlowState>>()
+            : await _flows.Get(asked.Ids, asked.Search, ct).ConfigureAwait(false);
     }
 }

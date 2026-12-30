@@ -4,11 +4,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Authorization.Configuration;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Results;
+using Fdw.Tests.Workspaces;
 using Moq;
 using Shouldly;
 using Xunit;
@@ -32,7 +34,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = Policy(CallerId.ToString());
 
-        (await policy.MayRead(Workspace(owner: CallerId), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(owner: CallerId), "DataSet", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -41,7 +43,7 @@ public class WorkspaceAccessPolicyTests
         var policy = Policy(CallerId.ToString());
         var workspace = Workspace(Member("User", CallerId, "Consumer", "Active"));
 
-        (await policy.MayRead(workspace, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await policy.MayReadItems(workspace, "DataSet", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         (await policy.MayWrite(workspace, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
@@ -51,7 +53,7 @@ public class WorkspaceAccessPolicyTests
         var policy = Policy(CallerId.ToString());
         var workspace = Workspace(Member("User", CallerId, "Contributor", "Active"));
 
-        (await policy.MayRead(workspace, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await policy.MayReadItems(workspace, "DataSet", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         (await policy.MayWrite(workspace, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
@@ -63,7 +65,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = Policy(CallerId.ToString());
 
-        (await policy.MayRead(Workspace(Member("User", CallerId, "Consumer", state)), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(Member("User", CallerId, "Consumer", state)), "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -71,7 +73,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = Policy(CallerId.ToString());
 
-        (await policy.MayRead(Workspace(Member("User", Guid.NewGuid(), "Consumer", "Active")), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(Member("User", Guid.NewGuid(), "Consumer", "Active")), "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -79,7 +81,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = Policy(CallerId.ToString());
 
-        (await policy.MayRead(Workspace(Member("User", CallerId, "Auditor", "Active")), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(Member("User", CallerId, "Auditor", "Active")), "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -89,7 +91,7 @@ public class WorkspaceAccessPolicyTests
         var member = Member("User", CallerId, "Consumer", "Active");
         member.IsDeleted = true;
 
-        (await policy.MayRead(Workspace(member), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(member), "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -97,7 +99,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = Policy(CallerId.ToString(), "Analysts");
 
-        (await policy.MayRead(Workspace(Member("Role", AnalystsRoleId, "Consumer", "Active")), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(Member("Role", AnalystsRoleId, "Consumer", "Active")), "DataSet", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -105,15 +107,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = Policy(callerUserId: null);
 
-        (await policy.MayRead(Workspace(owner: CallerId), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void MayReadThrowsForANullWorkspaceBeforeAnyAwait()
-    {
-        var policy = Policy(CallerId.ToString());
-
-        Should.Throw<ArgumentNullException>(() => policy.MayRead(null!, TestContext.Current.CancellationToken));
+        (await policy.MayReadItems(Workspace(owner: CallerId), "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
     // ── FDW-936: additive access, visibility, per-workspace permissions, 404 vs 403 ──────────
@@ -135,7 +129,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = PolicyWith(permissions: ["workspaces:query"]);
 
-        (await policy.MayRead(Workspace(visibility: "Private"), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(visibility: "Private"), "DataSet", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -152,9 +146,9 @@ public class WorkspaceAccessPolicyTests
         var vendorShare = Workspace(visibility: "Private");
         var policy = PolicyWith(permissions: [WorkspacePermissionNames.For(vendorShare.Id, WorkspacePermissionNames.QueryAction)]);
 
-        (await policy.MayRead(vendorShare, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await policy.MayReadItems(vendorShare, "DataSet", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         (await policy.MayView(vendorShare, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await policy.MayRead(Workspace(visibility: "Private", name: "Other"), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(visibility: "Private", name: "Other"), "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -172,7 +166,7 @@ public class WorkspaceAccessPolicyTests
     {
         var policy = PolicyWith(permissions: ["*:*"]);
 
-        (await policy.MayRead(Workspace(visibility: "Private"), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await policy.MayReadItems(Workspace(visibility: "Private"), "DataSet", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -182,7 +176,7 @@ public class WorkspaceAccessPolicyTests
         var workspace = Workspace(visibility: "Open");
 
         (await policy.MayView(workspace, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await policy.MayRead(workspace, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await policy.MayReadItems(workspace, "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await policy.MayWrite(workspace, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
@@ -193,7 +187,7 @@ public class WorkspaceAccessPolicyTests
         var workspace = Workspace(Member("User", CallerId, "Observer", "Active"));
 
         (await policy.MayView(workspace, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await policy.MayRead(workspace, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await policy.MayReadItems(workspace, "DataSet", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await policy.MayWrite(workspace, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
@@ -261,8 +255,8 @@ public class WorkspaceAccessPolicyTests
         caller.SetupGet(c => c.Permissions).Returns(Array.Empty<string>());
         accessor.SetupGet(a => a.Current).Returns(caller.Object);
         var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success(null!));
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.NoValue());
         var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>().Object);
 
         var view = await policy.MayView(Workspace(visibility: "Open"), TestContext.Current.CancellationToken);
@@ -270,6 +264,28 @@ public class WorkspaceAccessPolicyTests
         view.IsFailure.ShouldBeTrue();
         WorkspaceAccessRefusals.IsUndetermined(view).ShouldBeTrue();
         WorkspaceAccessRefusals.Hides(view).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ACancelledRoleReadPassesUpAsCancelledNotAsAnUndeterminedDecision()
+    {
+        // FDW-6830: a cancel is neither an outage nor a refusal; the decision passes it up whole.
+        var accessor = new Mock<IAuthenticationContextAccessor>();
+        var caller = new Mock<IAuthenticationContext>();
+        caller.SetupGet(c => c.UserId).Returns(CallerId.ToString());
+        caller.SetupGet(c => c.Roles).Returns(Array.Empty<string>());
+        caller.SetupGet(c => c.Permissions).Returns(Array.Empty<string>());
+        accessor.SetupGet(a => a.Current).Returns(caller.Object);
+        var roles = new Mock<IRoleConfigurationProvider>();
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IReadOnlyList<IRoleImplementationConfiguration>>());
+        var policy = new WorkspaceAccessPolicy(accessor.Object, roles.Object, new Mock<IDataSetConfigurationProvider>().Object);
+
+        var view = await policy.MayView(Workspace(visibility: "Open"), TestContext.Current.CancellationToken);
+
+        view.IsFailure.ShouldBeFalse();
+        view.ResultCode().ShouldBe(CancelledResult.ResultCode);
+        WorkspaceAccessRefusals.IsRefusal(view).ShouldBeFalse();
     }
 
     [Fact]
@@ -335,6 +351,32 @@ public class WorkspaceAccessPolicyTests
             .IsFailure.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("Owner", "", true, true, true)]
+    [InlineData("Steward", "", true, true, true)]
+    [InlineData("Contributor", "", true, false, false)]
+    [InlineData("", "workspaces:write", true, false, false)]
+    [InlineData("", "workspaces:members", false, true, true)]
+    [InlineData("", "", false, false, false)]
+    public async Task TheRightsShownAreTheOnesTheRoutesApply(string role, string permission, bool changes, bool managesMembers, bool managesRoles)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var policy = PolicyWith(permission.Length == 0 ? [] : [permission]);
+        var workspace = new Mock<IWorkspaceImplementationConfiguration>();
+        workspace.SetupGet(d => d.Name).Returns("Vendor Share");
+        workspace.SetupGet(d => d.OwnerUserId).Returns(string.Equals(role, "Owner", StringComparison.Ordinal) ? CallerId : Guid.NewGuid());
+        workspace.SetupGet(d => d.Visibility).Returns("Open");
+        workspace.SetupGet(d => d.Members).Returns([.. role is "Steward" or "Contributor" ? new[] { Member("User", CallerId, role, "Active") } : []]);
+        var open = workspace.WithDataContents().Object;
+
+        var access = (await policy.ItemAccess(open, ct)).ShouldHaveSucceeded();
+
+        (access.MayChangeWorkspace, access.MayManageMembers, access.MayManageRoles).ShouldBe((changes, managesMembers, managesRoles));
+        (await policy.MayWrite(open, ct)).IsSuccess.ShouldBe(changes);
+        (await policy.MayManageMembers(open, ct)).IsSuccess.ShouldBe(managesMembers);
+        (await policy.MayManageRoles(open, ct)).IsSuccess.ShouldBe(managesRoles);
+    }
+
     private static WorkspaceAccessPolicy PolicyWith(string[] permissions)
         => Policy(CallerId.ToString(), permissions, []);
 
@@ -346,7 +388,7 @@ public class WorkspaceAccessPolicyTests
         workspace.SetupGet(d => d.OwnerUserId).Returns(Guid.NewGuid());
         workspace.SetupGet(d => d.Visibility).Returns(visibility);
         workspace.SetupGet(d => d.Members).Returns(new List<WorkspaceMemberConfiguration>());
-        return workspace.Object;
+        return workspace.WithDataContents().Object;
     }
 
     private static WorkspaceAccessPolicy Policy(string? callerUserId, params string[] callerRoles)
@@ -371,8 +413,8 @@ public class WorkspaceAccessPolicyTests
         analysts.SetupGet(r => r.IsDeleted).Returns(false);
 
         var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(r => r.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([analysts.Object]));
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([analysts.Object]));
 
         var sales = new Mock<IDataSetImplementationConfiguration>();
         sales.SetupGet(s => s.Id).Returns(VisibleSetId);
@@ -382,9 +424,9 @@ public class WorkspaceAccessPolicyTests
         // no value, exactly like one that does not exist.
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets.Setup(d => d.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
         dataSets.Setup(d => d.Get(VisibleSetId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(sales.Object));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(sales.Object));
 
         return new WorkspaceAccessPolicy(accessor.Object, roles.Object, dataSets.Object);
     }
@@ -398,7 +440,7 @@ public class WorkspaceAccessPolicyTests
         workspace.SetupGet(d => d.Name).Returns("Vendor Share");
         workspace.SetupGet(d => d.OwnerUserId).Returns(owner);
         workspace.SetupGet(d => d.Members).Returns(new List<WorkspaceMemberConfiguration>(members));
-        return workspace.Object;
+        return workspace.WithDataContents().Object;
     }
 
     private static WorkspaceMemberConfiguration Member(string subjectType, Guid subjectId, string role, string state)

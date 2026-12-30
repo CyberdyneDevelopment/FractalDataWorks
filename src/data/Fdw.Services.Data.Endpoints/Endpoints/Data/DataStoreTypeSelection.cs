@@ -14,33 +14,34 @@ namespace Fdw.Services.Data.Endpoints;
 public static class DataStoreTypeSelection
 {
     /// <summary>
-    /// Gets the data store type the new store has: the one the request names, or the kind's first when it names none.
+    /// Gets the data store type a store has on a connection: the one the request states, or the kind's first when it states none. Asked when a store is
+    /// created and when an abstract store is connected (FDW-8723).
     /// </summary>
-    /// <param name="request">The create request.</param>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    /// <param name="dataStoreName">The data store, for the refusal.</param>
+    /// <param name="storeType">The data store type the request states, if any.</param>
     /// <param name="connectionImplementation">The connection's implementation name, which names its kind.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>
     /// The type name, or a failure naming the types the kind does offer. A kind that is not registered keeps the
     /// earlier behaviour: the store takes the connection's implementation name.
     /// </returns>
-    public static IGenericResult<string> Select(CreateDataStoreRequest request, string connectionImplementation, ILogger logger)
+    [ReturnsResultCodes(21003)]
+    public static Result<string> Select<TOwner>(string dataStoreName, string? storeType, string connectionImplementation, ILogger<TOwner> logger)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(logger);
-
         var kind = ConnectionTypes.ByName(connectionImplementation);
         if (kind == ConnectionTypes.NotFound)
         {
-            return GenericResult<string>.Success(connectionImplementation);
+            return Result<string>.Succeeded(connectionImplementation);
         }
 
         var offered = kind.SupportedDataStoreTypes;
-        var named = string.IsNullOrWhiteSpace(request.StoreType)
+        var named = string.IsNullOrWhiteSpace(storeType)
             ? (offered.Count > 0 ? offered[0] : null)
-            : offered.FirstOrDefault(n => string.Equals(n, request.StoreType, StringComparison.OrdinalIgnoreCase));
+            : offered.FirstOrDefault(n => string.Equals(n, storeType, StringComparison.OrdinalIgnoreCase));
         return named is not null
-            ? GenericResult<string>.Success(named)
-            : GenericResult<string>.Failure(DataStoreEndpointLog.StoreTypeNotAvailable(
-                logger, request.Name, request.StoreType ?? LogPlaceholders.None, connectionImplementation, string.Join(", ", offered)));
+            ? Result<string>.Succeeded(named)
+            : Failure.From(DataStoreEndpointLog<TOwner>.StoreTypeNotAvailable(
+                logger, dataStoreName, storeType ?? LogPlaceholders.None, connectionImplementation, string.Join(", ", offered)));
     }
 }

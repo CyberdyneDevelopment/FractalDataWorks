@@ -1,6 +1,6 @@
 # Fdw.Messages
 
-Structured messages: `GenericMessage`, the message severities, and the collection types that carry a failure's reason chain alongside a result.
+Structured messages: the message severities, and the collection types that carry a failure's reason chain alongside a result. `GenericMessage`, `MessageSeverity` and `ClientMessage` keep the namespace `Fdw.Messages` and are declared in **Fdw.Abstractions** on the 2.0 line (FDW-8476), beside the result unions they are built into; this package reaches them through its reference to it.
 
 A TypeCollection and its options — an extensible enum. Members are discovered at compile time and reachable by `ByName` / `ById` / `All`; a lookup that finds nothing returns a `NotFound` sentinel rather than null, so a caller never has to null-check a lookup.
 

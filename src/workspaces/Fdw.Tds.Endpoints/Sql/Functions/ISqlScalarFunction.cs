@@ -14,5 +14,7 @@ public interface ISqlScalarFunction : ITypeOption<int, ISqlScalarFunction>
     /// <summary>Evaluates one call.</summary>
     /// <param name="call">The call.</param>
     /// <returns>The value (null for NULL), or the refusal.</returns>
-    IGenericResult<object?> Evaluate(SqlFunctionCall call);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<object?> Evaluate(SqlFunctionCall call);
 }

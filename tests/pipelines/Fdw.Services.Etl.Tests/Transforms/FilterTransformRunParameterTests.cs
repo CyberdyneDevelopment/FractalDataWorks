@@ -49,8 +49,8 @@ public sealed class FilterTransformRunParameterTests
         var result = await _sut.TransformBatch(inputs, Filter("Points >= {{MinPoints}}"), Context(("MinPoints", 2L)), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        Labels(result.Value!).ShouldBe(new[] { "edge", "high" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        Labels(resultValue!).ShouldBe(new[] { "edge", "high" });
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class FilterTransformRunParameterTests
         var result = await _sut.TransformBatch(inputs, Filter("Region == {{Region}}"), Context(("Region", "EU")), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "a", "c" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "a", "c" });
     }
 
     [Fact]
@@ -89,28 +89,32 @@ public sealed class FilterTransformRunParameterTests
             inputs, Filter("Modified > {{LastSuccessfulRun}}"), Context(("LastSuccessfulRun", watermark)), TestContext.Current.CancellationToken);
 
         // Assert: 00:30+02:00 is 22:30 the day before, so it is not after the watermark; 02:00+02:00 is exactly the watermark
-        Labels(result.Value!).ShouldBe(new[] { "after", "later" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "after", "later" });
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public async Task ADateTimeWithNoKindIsReadAsUtcWhenComparedToAPointInTime()
+    public async Task ADateTimeWithNoOffsetIsRefusedAgainstAPointInTimeAndComparesWithTheOneWrittenInItsZone()
     {
-        // Arrange
+        // Arrange: 12:00 UTC is 06:00 in Chicago on this day
         var watermark = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
         var inputs = new List<IDictionary<string, object?>>
         {
-            Row("older", ("Modified", new DateTime(2026, 3, 1, 11, 0, 0, DateTimeKind.Unspecified))),
-            Row("newer", ("Modified", new DateTime(2026, 3, 1, 13, 0, 0, DateTimeKind.Unspecified))),
+            Row("older", ("Modified", new DateTime(2026, 3, 1, 5, 0, 0, DateTimeKind.Unspecified))),
+            Row("newer", ("Modified", new DateTime(2026, 3, 1, 7, 0, 0, DateTimeKind.Unspecified))),
         };
 
         // Act
-        var result = await _sut.TransformBatch(
+        var refused = await _sut.TransformBatch(
             inputs, Filter("Modified >= {{LastSuccessfulRun}}"), Context(("LastSuccessfulRun", watermark)), TestContext.Current.CancellationToken);
+        var inZone = await _sut.TransformBatch(
+            inputs, Filter("Modified >= {{LastSuccessfulRun in America/Chicago}}"), Context(("LastSuccessfulRun", watermark)), TestContext.Current.CancellationToken);
 
-        // Assert
-        Labels(result.Value!).ShouldBe(new[] { "newer" });
+        // Assert (FDW-10370)
+        refused.IsFailure.ShouldBeTrue();
+        refused.CurrentMessage.ShouldNotBeNull().ShouldContain("Modified");
+        Labels(inZone.ShouldHaveSucceeded()!).ShouldBe(new[] { "newer" });
     }
 
     [Fact]
@@ -171,8 +175,8 @@ public sealed class FilterTransformRunParameterTests
         var refused = await _sut.Transform(Row("c", ("Points", 9)), Filter("Points >= {{Missing}}"), context, TestContext.Current.CancellationToken);
 
         // Assert
-        passes.Value.ShouldNotBeNull();
-        filtered.Value.ShouldBeNull();
+        passes.ShouldHaveSucceeded().ShouldNotBeNull();
+        filtered.ShouldHaveSucceeded().ShouldBeNull();
         refused.IsSuccess.ShouldBeFalse();
     }
 
@@ -188,6 +192,6 @@ public sealed class FilterTransformRunParameterTests
         var result = await _sut.TransformBatch(inputs, Filter("Points > 5"), Context(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "b" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "b" });
     }
 }

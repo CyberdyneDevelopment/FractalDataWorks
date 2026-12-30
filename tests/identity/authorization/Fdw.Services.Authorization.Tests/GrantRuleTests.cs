@@ -170,7 +170,7 @@ public sealed class GrantRuleTests
     {
         var grants = new Mock<IRoleGrants>();
         grants.Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Failure(new GenericMessage("the roles are unreadable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the roles are unreadable")));
         var rule = new GrantRule(grants.Object, Accessor(Caller(["*:*"])), NullLogger<GrantRule>.Instance);
 
         var result = await rule.CanGive(["Viewer"], Tenant, TestContext.Current.CancellationToken);
@@ -338,7 +338,7 @@ public sealed class GrantRuleTests
     {
         var grants = new Mock<IRoleGrants>();
         grants.Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(carried));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(carried));
         return new GrantRule(grants.Object, Accessor(caller), NullLogger<GrantRule>.Instance);
     }
 }

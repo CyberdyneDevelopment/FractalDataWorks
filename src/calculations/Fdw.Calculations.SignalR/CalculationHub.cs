@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -32,7 +33,7 @@ public class CalculationHub : RealTimeHubBase<ICalculationHubClient>
 
     /// <inheritdoc/>
     /// <remarks>Joins the connection to its per-user group; skips (logged) when unauthenticated.</remarks>
-    protected override Task OnJoin() => JoinAuthenticatedUserScope();
+    protected override Task OnJoin(CancellationToken cancellationToken = default) => JoinAuthenticatedUserScope(cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -61,5 +62,5 @@ public class CalculationHub : RealTimeHubBase<ICalculationHubClient>
     /// </summary>
     /// <returns>A task representing the subscription operation.</returns>
     [Authorize(Policy = "system:admin")]
-    public Task SubscribeToAllCalculations() => JoinScope("all-calculations");
+    public Task SubscribeToAllCalculations() => JoinScope("all-calculations", Context.ConnectionAborted);
 }

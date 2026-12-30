@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,66 +38,36 @@ public sealed class PermissionClaimsPreProcessor : IGlobalPreProcessor
         if (context.HttpContext.User?.Identity?.IsAuthenticated != true)
             return Task.CompletedTask;
 
-        var policyName = GetPolicyName(context.HttpContext);
-        if (string.IsNullOrEmpty(policyName))
-            return Task.CompletedTask;
-
-        if (!TryParsePermissions(policyName, out var permissions))
+        // What the route asks for is read once, by the reader the target check shares (FDW-9788).
+        var permissions = RoutePermissions.Of(context.HttpContext);
+        if (permissions.Count == 0)
             return Task.CompletedTask;
 
         var permClaims = context.HttpContext.User.FindAll("perm").ToList();
         if (permClaims.Count == 0)
             return Task.CompletedTask;
 
-        var requiredPermission = string.Join(PermissionPolicyName.Alternative, permissions.Select(p => $"{p.Resource}:{p.Action}"));
+        var requiredPermission = string.Join(PermissionPolicyName.Alternative, permissions);
 
         // The same rule every other check uses, so no grant is refused here and admitted by the policy handler,
         // or the other way round. A policy that lists several permissions is met by any one of them.
         var held = permClaims.Select(c => c.Value).ToList();
-        var hasPermission = permissions.Any(p => PermissionCoverage.Covers(held, $"{p.Resource}:{p.Action}"));
+        var hasPermission = permissions.Any(p => PermissionCoverage.Covers(held, p));
 
         if (!hasPermission)
         {
-            var logger = context.HttpContext.RequestServices.GetService(typeof(ILogger<PermissionClaimsPreProcessor>)) as ILogger
-                      ?? NullLogger.Instance;
+            var logger = context.HttpContext.RequestServices.GetService(typeof(ILogger<PermissionClaimsPreProcessor>)) as ILogger<PermissionClaimsPreProcessor>
+                      ?? NullLogger<PermissionClaimsPreProcessor>.Instance;
             // Why the refusal is built in PermissionRefusal: the authorization middleware refuses a policy before this runs, and answers through the same
             // builder (ProblemAuthorizationResultHandler), so a refusal reads the same wherever it is made: the status from the message's number
             // (101000 is band 10, a 403), the request's referenceId, the permission needed, and a journal line carrying the same referenceId.
             var (statusCode, problem) = PermissionRefusal.Of(context.HttpContext, logger, requiredPermission);
             // Through FastEndpoints' sender: that is what marks the response as sent, and a
             // pre-processor's sent response is what stops the handler from running at all.
-            return context.HttpContext.Response.SendResultAsync(TypedResults.Json(problem, statusCode: statusCode));
+            return context.HttpContext.Response.SendResultAsync(TypedResults.Json(problem, statusCode: statusCode)).WaitAsync(ct);
         }
 
         return Task.CompletedTask;
     }
 
-    private static string? GetPolicyName(HttpContext httpContext)
-    {
-        var endpoint = httpContext.GetEndpoint();
-        if (endpoint is null)
-            return null;
-
-        var authorizeData = endpoint.Metadata
-            .OfType<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
-            .FirstOrDefault();
-
-        return authorizeData?.Policy;
-    }
-
-    private static bool TryParsePermissions(string policyName, out IReadOnlyList<(string Resource, string Action)> permissions)
-    {
-        permissions = [];
-
-        if (policyName.StartsWith("epPolicy:", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        // The platform-admin policy is shaped like a permission but is not one: no token carries it as a perm
-        // claim, so treating it as one would refuse every caller. The policy provider answers it from the
-        // Admin role and the global-tenant claim.
-        if (string.Equals(policyName, AuthConstants.PlatformAdminPolicy, StringComparison.Ordinal))
-            return false;
-
-        return PermissionPolicyName.TryParse(policyName, out permissions);
-    }
 }

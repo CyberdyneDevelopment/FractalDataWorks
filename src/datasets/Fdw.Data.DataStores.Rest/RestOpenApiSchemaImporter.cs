@@ -14,6 +14,7 @@ using Fdw.Data.SchemaImporters.Abstractions;
 using Fdw.Data.SchemaImporters.Abstractions.Configuration;
 using Fdw.Results;
 using Fdw.Services.Connections;
+using Fdw.Services.Outbound;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.OpenApi.Models;
@@ -29,12 +30,13 @@ namespace Fdw.Data.DataStores.Rest;
 /// </summary>
 [TypeOption(typeof(SchemaImporters.Abstractions.SchemaImporters), "OpenApi")]
 [ExcludeFromCodeCoverage] // Excluded: requires HTTP connections
-public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfiguration>, ISchemaImporter<RestConfiguration>
+public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfiguration, DataStoreImplementationConfiguration>
 {
     /// <summary>The name a data store is given when the document describes none of its own.</summary>
     [PlatformDefault]
     private const string DefaultStoreName = "OpenAPI DataStore";
 
+    private readonly IOutboundAddressPolicy? _outboundPolicy;
     private readonly ILogger<RestOpenApiSchemaImporter> _logger;
 
     /// <summary>
@@ -51,11 +53,23 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
     /// </summary>
     /// <param name="logger">The logger instance.</param>
     public RestOpenApiSchemaImporter(ILogger<RestOpenApiSchemaImporter>? logger)
+        : this(null, logger)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RestOpenApiSchemaImporter"/> class that fetches an http address through the outbound address policy.
+    /// </summary>
+    /// <param name="outboundPolicy">The platform administrator's list of addresses the host may call; an importer built without it fetches no http address.</param>
+    /// <param name="logger">The logger instance.</param>
+    public RestOpenApiSchemaImporter(IOutboundAddressPolicy? outboundPolicy, ILogger<RestOpenApiSchemaImporter>? logger)
         : base(
             name: "OpenApi",
             description: "Imports schema from OpenAPI 3.0/Swagger specifications",
-            dataStoreType: "Rest")
+            dataStoreType: "Rest",
+            logger: logger)
     {
+        _outboundPolicy = outboundPolicy;
         _logger = logger ?? NullLogger<RestOpenApiSchemaImporter>.Instance;
     }
 
@@ -68,7 +82,11 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
     /// <param name="options">The import options; the caller states them.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the discovered DataStore configuration or failure information.</returns>
-    public override async Task<IGenericResult<DataStoreImplementationConfiguration>> Import(
+    [ReturnsResultCodeRange(20000, 30000)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(71000, 71001)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override async Task<Result<DataStoreImplementationConfiguration>> Import(
         string source,
         SchemaImporterOptions options,
         CancellationToken cancellationToken = default)
@@ -76,20 +94,19 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         try
         {
             if (string.IsNullOrWhiteSpace(source))
-                return GenericResult<DataStoreImplementationConfiguration>.Failure(
-                    RestDataStoreResultCodes.ByName("OpenApiSpecRequired"));
+                return Failure.From(RestDataStoreResultCodes.ByName("OpenApiSpecRequired"), _logger);
 
-            RestImporterLogger.OpenApiImportStarted(_logger, source);
+            RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiImportStarted(_logger, source);
 
             var specContentResult = await FetchSpec(source, cancellationToken).ConfigureAwait(false);
-            if (!specContentResult.IsSuccess)
-                return specContentResult.ToNewResult<DataStoreImplementationConfiguration>();
+            if (!specContentResult.HasSucceeded(out var specContent))
+                return specContentResult.PassUp<DataStoreImplementationConfiguration>();
 
-            var parseResult = ParseOpenApiSpec(specContentResult.Value!);
-            if (!parseResult.IsSuccess)
-                return parseResult.ToNewResult<DataStoreImplementationConfiguration>();
+            var parseResult = ParseOpenApiSpec(specContent!);
+            if (!parseResult.HasSucceeded(out var parse))
+                return parseResult.PassUp<DataStoreImplementationConfiguration>();
 
-            var openApiDocument = parseResult.Value!;
+            var openApiDocument = parse!;
             var baseUrl = openApiDocument.Servers?.FirstOrDefault()?.Url is { } serverUrl ? serverUrl : source;
             var storeName = openApiDocument.Info?.Title ?? DefaultStoreName;
 
@@ -99,21 +116,21 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
             };
 
             var endpointsResult = ImportEndpoints(openApiDocument, baseUrl, dataStore, options);
-            if (!endpointsResult.IsSuccess)
-                return endpointsResult.ToNewResult<DataStoreImplementationConfiguration>();
+            if (!endpointsResult.HasSucceeded(out var endpoints))
+                return endpointsResult.PassUp<DataStoreImplementationConfiguration>();
 
-            RestImporterLogger.OpenApiImportCompleted(_logger, storeName, endpointsResult.Value);
+            RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiImportCompleted(_logger, storeName, endpoints);
 
-            return GenericResult<DataStoreImplementationConfiguration>.Success(dataStore);
+            return Result<DataStoreImplementationConfiguration>.Succeeded(dataStore);
         }
         catch (Exception ex)
         {
-            return GenericResult<DataStoreImplementationConfiguration>.Failure(
-                RestImporterLogger.OpenApiImportFailed(_logger, ex));
+            return Failure.From(RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiImportFailed(_logger, ex));
         }
     }
 
-    private IGenericResult<OpenApiDocument> ParseOpenApiSpec(string specContent)
+    [ReturnsResultCodes(91001)]
+    private Result<OpenApiDocument> ParseOpenApiSpec(string specContent)
     {
         var reader = new OpenApiStringReader();
         var document = reader.Read(specContent, out var diagnostic);
@@ -121,14 +138,16 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         if (diagnostic.Errors.Count > 0)
         {
             var errors = string.Join("; ", diagnostic.Errors.Select(e => e.Message));
-            return GenericResult<OpenApiDocument>.Failure(
-                RestImporterLogger.OpenApiParsingFailed(_logger, errors));
+            return Failure.From(RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiParsingFailed(_logger, errors));
         }
 
-        return GenericResult<OpenApiDocument>.Success(document);
+        return Result<OpenApiDocument>.Succeeded(document);
     }
 
-    private IGenericResult<int> ImportEndpoints(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<int> ImportEndpoints(
         OpenApiDocument document,
         string baseUrl,
         DataStoreImplementationConfiguration dataStore,
@@ -146,26 +165,26 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
 
                 if (ShouldExclude(containerId, options))
                 {
-                    RestImporterLogger.OpenApiEndpointExcluded(_logger, containerId);
+                    RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiEndpointExcluded(_logger, containerId);
                     continue;
                 }
 
                 if (options?.MaxContainers.HasValue == true && totalEndpoints >= options.MaxContainers.Value)
                 {
-                    RestImporterLogger.OpenApiMaxEndpointsReached(_logger, options.MaxContainers.Value);
+                    RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiMaxEndpointsReached(_logger, options.MaxContainers.Value);
                     break;
                 }
 
                 var pathResult = CreateEndpointPath(baseUrl, pathTemplate, operation.Key, operation.Value, options);
-                if (!pathResult.IsSuccess)
-                    return pathResult.ToNewResult<int>();
+                if (!pathResult.HasSucceeded(out var path))
+                    return pathResult.PassUp<int>();
 
-                dataStore.Paths.Add(pathResult.Value!);
+                dataStore.Paths.Add(path!);
                 totalEndpoints++;
             }
         }
 
-        return GenericResult<int>.Success(totalEndpoints);
+        return Result<int>.Succeeded(totalEndpoints);
     }
 
     /// <summary>
@@ -174,39 +193,46 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
     /// <param name="source">The source URL or file path to validate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating whether the source is valid.</returns>
-    public override async Task<IGenericResult<bool>> Validate(
+    [ReturnsResultCodeRange(21000, 21001)]
+    [ReturnsResultCodes(21003, 91010)]
+    public override async Task<Result<bool>> Validate(
         string source,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(source))
-                return GenericResult<bool>.Failure(RestDataStoreResultCodes.ByName("OpenApiSpecRequired"));
+                return Failure.From(RestDataStoreResultCodes.ByName("OpenApiSpecRequired"), _logger);
 
             // Check if URL or file path
             if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && (string.Equals(uri.Scheme, "http", StringComparison.Ordinal) || string.Equals(uri.Scheme, "https", StringComparison.Ordinal)))
             {
                 // Validate HTTP URL is accessible
-                using var httpClient = new HttpClient();
-                httpClient.Timeout = SchemaImporters.Abstractions.SchemaImporters.SourceCheckTimeout;
+                var client = SchemaImporterHttpClient.Create(_outboundPolicy, SchemaImporters.Abstractions.SchemaImporters.SourceCheckTimeout, source, _logger);
+                if (!client.HasSucceeded(out var clientValue))
+                    return client.PassUp<bool>();
+
+                using var httpClient = clientValue!;
                 var response = await httpClient.SendAsync(
                     new HttpRequestMessage(HttpMethod.Head, source),
                     cancellationToken).ConfigureAwait(false);
 
-                return GenericResult<bool>.Success(response.IsSuccessStatusCode);
+                return Result<bool>.Succeeded(response.IsSuccessStatusCode);
             }
             else
             {
                 // Validate file path exists
                 var exists = File.Exists(source);
-                return GenericResult<bool>.Success(exists);
+                return Result<bool>.Succeeded(exists);
             }
+        }
+        catch (Exception failure) when (RequestNotSentException.RefusalIn(failure) is { } refusal)
+        {
+            return refusal.PassUp<bool>();
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                RestDataStoreResultCodes.ByName("InvalidOpenApiSource"),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            return Failure.From(RestDataStoreResultCodes.ByName("InvalidOpenApiSource"), _logger, ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 
@@ -214,7 +240,10 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
 
     #region Endpoint Path Creation
 
-    private IGenericResult<DataPathConfiguration> CreateEndpointPath(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<DataPathConfiguration> CreateEndpointPath(
         string baseUrl,
         string pathTemplate,
         OperationType operationType,
@@ -237,11 +266,11 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
 
             foreach (var fieldResult in BuildFieldsFromOperation(operation, $"{method} {pathTemplate}"))
             {
-                if (!fieldResult.IsSuccess)
-                    return fieldResult.ToNewResult<DataPathConfiguration>();
+                if (!fieldResult.HasSucceeded(out var fieldResultValue))
+                    return fieldResult.PassUp<DataPathConfiguration>();
 
-                fieldResult.Value!.Ordinal = container.Fields.Count;
-                container.Fields.Add(fieldResult.Value);
+                fieldResultValue!.Ordinal = container.Fields.Count;
+                container.Fields.Add(fieldResultValue);
             }
 
             // 2. Build the path config that holds the endpoint container
@@ -255,16 +284,14 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
             };
             path.Containers.Add(container);
 
-            RestImporterLogger.OpenApiEndpointParsed(_logger, $"{method} {pathTemplate}", container.Fields.Count);
+            RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiEndpointParsed(_logger, $"{method} {pathTemplate}", container.Fields.Count);
 
-            return GenericResult<DataPathConfiguration>.Success(path);
+            return Result<DataPathConfiguration>.Succeeded(path);
         }
         catch (Exception ex)
         {
             var method = operationType.ToString().ToUpperInvariant();
-            return GenericResult<DataPathConfiguration>.Failure(
-                RestDataStoreResultCodes.ByName("OpenApiEndpointPathFailed"),
-                ResultDetails.Create()
+            return Failure.From(RestDataStoreResultCodes.ByName("OpenApiEndpointPathFailed"), _logger, ResultDetails.Create()
                     .With("Method", method)
                     .With("PathTemplate", pathTemplate)
                     .With("ErrorMessage", ex.Message));
@@ -275,7 +302,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
 
     #region Schema Building
 
-    private static IEnumerable<IGenericResult<DataContainerFieldConfiguration>> BuildFieldsFromOperation(
+    private IEnumerable<Result<DataContainerFieldConfiguration>> BuildFieldsFromOperation(
         OpenApiOperation operation,
         string endpoint)
     {
@@ -307,7 +334,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
             yield return CreateFieldFromParameter(param, $"{endpoint} query parameter");
     }
 
-    private static IEnumerable<IGenericResult<DataContainerFieldConfiguration>> ParseSchema(
+    private IEnumerable<Result<DataContainerFieldConfiguration>> ParseSchema(
         OpenApiSchema schema,
         string prefix,
         string location)
@@ -333,14 +360,16 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         }
     }
 
-    private static IGenericResult<DataContainerFieldConfiguration> CreateFieldFromParameter(
+    [ReturnsResultCodes(21002, 91010)]
+    private Result<DataContainerFieldConfiguration> CreateFieldFromParameter(
         OpenApiParameter param,
         string location)
     {
         return CreateField(param.Name, location, param.Schema?.Type, param.Schema?.Format, !param.Required, param.Description);
     }
 
-    private static IGenericResult<DataContainerFieldConfiguration> CreateField(
+    [ReturnsResultCodes(21002, 91010)]
+    private Result<DataContainerFieldConfiguration> CreateField(
         string name,
         string location,
         string? jsonType,
@@ -349,20 +378,21 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         string? description)
     {
         var dataType = MapJsonSchemaType(name, location, jsonType, format);
-        if (!dataType.IsSuccess)
-            return dataType.ToNewResult<DataContainerFieldConfiguration>();
+        if (!dataType.HasSucceeded(out var dataTypeValue))
+            return dataType.PassUp<DataContainerFieldConfiguration>();
 
-        return GenericResult<DataContainerFieldConfiguration>.Success(new DataContainerFieldConfiguration
+        return Result<DataContainerFieldConfiguration>.Succeeded(new DataContainerFieldConfiguration
         {
             Id = Guid.NewGuid(),
             Name = name,
-            DataType = dataType.Value!.Name,
+            DataType = dataTypeValue!.Name,
             IsNullable = isNullable,
             Description = description
         });
     }
 
-    private static IGenericResult<Type> MapJsonSchemaType(string field, string location, string? jsonType, string? format)
+    [ReturnsResultCodes(21002)]
+    private Result<Type> MapJsonSchemaType(string field, string location, string? jsonType, string? format)
     {
         if (string.IsNullOrEmpty(jsonType))
             return FieldTypeUnknown(field, location, "(no type declared)");
@@ -384,13 +414,13 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
 
         return converter == JsonSchemaConverters.NotFound
             ? FieldTypeUnknown(field, location, compositeKey)
-            : GenericResult<Type>.Success(converter.TargetClrType);
+            : Result<Type>.Succeeded(converter.TargetClrType);
     }
 
-    private static IGenericResult<Type> FieldTypeUnknown(string field, string location, string sourceType)
+    [ReturnsResultCodes(21002)]
+    private Result<Type> FieldTypeUnknown(string field, string location, string sourceType)
     {
-        return GenericResult<Type>.Failure(
-            RestDataStoreResultCodes.ByName("OpenApiFieldTypeUnknown"),
+        return Failure.From(RestDataStoreResultCodes.ByName("OpenApiFieldTypeUnknown"), _logger,
             ResultDetails.Create()
                 .With("Field", field)
                 .With("Location", location)
@@ -435,7 +465,8 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
 
     #region Helper Methods
 
-    private async Task<IGenericResult<string>> FetchSpec(string source, CancellationToken cancellationToken)
+    [ReturnsResultCodes(30000, 71001, 21003, 91010)]
+    private async Task<Result<string>> FetchSpec(string source, CancellationToken cancellationToken)
     {
         try
         {
@@ -443,30 +474,33 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
             if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && (string.Equals(uri.Scheme, "http", StringComparison.Ordinal) || string.Equals(uri.Scheme, "https", StringComparison.Ordinal)))
             {
                 // Fetch from HTTP
-                using var httpClient = new HttpClient();
-                httpClient.Timeout = SchemaImporters.Abstractions.SchemaImporters.SourceFetchTimeout;
+                var client = SchemaImporterHttpClient.Create(_outboundPolicy, SchemaImporters.Abstractions.SchemaImporters.SourceFetchTimeout, source, _logger);
+                if (!client.HasSucceeded(out var clientValue))
+                    return client.PassUp<string>();
+
+                using var httpClient = clientValue!;
                 var content = await httpClient.GetStringAsync(source, cancellationToken).ConfigureAwait(false);
-                RestImporterLogger.OpenApiFetched(_logger, source, content.Length);
-                return GenericResult<string>.Success(content);
+                RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiFetched(_logger, source, content.Length);
+                return Result<string>.Succeeded(content);
             }
             else
             {
                 // Read from file
                 if (!File.Exists(source))
-                    return GenericResult<string>.Failure(
-                        RestDataStoreResultCodes.ByName("OpenApiFileNotFound"),
-                        ResultDetails.Create().With("FilePath", source));
+                    return Failure.From(RestDataStoreResultCodes.ByName("OpenApiFileNotFound"), _logger, ResultDetails.Create().With("FilePath", source));
 
                 var content = await File.ReadAllTextAsync(source, cancellationToken).ConfigureAwait(false);
-                RestImporterLogger.OpenApiFetched(_logger, source, content.Length);
-                return GenericResult<string>.Success(content);
+                RestImporterLogger<RestOpenApiSchemaImporter>.OpenApiFetched(_logger, source, content.Length);
+                return Result<string>.Succeeded(content);
             }
+        }
+        catch (Exception failure) when (RequestNotSentException.RefusalIn(failure) is { } refusal)
+        {
+            return refusal.PassUp<string>();
         }
         catch (Exception ex)
         {
-            return GenericResult<string>.Failure(
-                RestDataStoreResultCodes.ByName("OpenApiSpecFetchFailed"),
-                ResultDetails.Create()
+            return Failure.From(RestDataStoreResultCodes.ByName("OpenApiSpecFetchFailed"), _logger, ResultDetails.Create()
                     .With("Source", source)
                     .With("ErrorMessage", ex.Message));
         }
@@ -475,7 +509,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
     private static bool ShouldExclude(string containerName, SchemaImporterOptions? options)
     {
         // Check include schemas (treat as include patterns for REST)
-        if (options?.IncludeSchemas != null && options.IncludeSchemas.Any())
+        if (options?.IncludeSchemas != null && options.IncludeSchemas.Count > 0)
         {
             var matches = options.IncludeSchemas.Any(pattern =>
                 containerName.Contains(pattern, StringComparison.OrdinalIgnoreCase));
@@ -484,7 +518,7 @@ public sealed class RestOpenApiSchemaImporter : SchemaImporterBase<RestConfigura
         }
 
         // Check exclude schemas (treat as exclude patterns for REST)
-        if (options?.ExcludeSchemas != null && options.ExcludeSchemas.Any())
+        if (options?.ExcludeSchemas != null && options.ExcludeSchemas.Count > 0)
         {
             var matches = options.ExcludeSchemas.Any(pattern =>
                 containerName.Contains(pattern, StringComparison.OrdinalIgnoreCase));

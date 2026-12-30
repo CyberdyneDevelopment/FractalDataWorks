@@ -14,7 +14,7 @@ public abstract class DeleteThemeEndpointBase : Endpoint<DeleteThemeRequest>
 {
     private readonly IThemeConfigurationProvider _provider;
 
-    /// <inheritdoc />
+    /// <summary>Initializes a new instance of the <see cref="DeleteThemeEndpointBase"/> class.</summary>
     protected DeleteThemeEndpointBase(IThemeConfigurationProvider provider)
     {
         _provider = provider;
@@ -46,7 +46,7 @@ public abstract class DeleteThemeEndpointBase : Endpoint<DeleteThemeRequest>
     public override async Task HandleAsync(DeleteThemeRequest req, CancellationToken ct)
     {
         var removed = await _provider.Remove(req.Name, ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
             return;

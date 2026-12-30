@@ -4,6 +4,7 @@ using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions;
 using Fdw.Services.Calculations.Abstractions.Runtime;
 using Fdw.Services.Calculations.Abstractions.TreeResultCodes;
+using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Calculations.Compilation;
 
@@ -22,19 +23,22 @@ public sealed class CompiledCalculation : ICompiledCalculation
     private readonly Action<IReadOnlyDictionary<string, object?>, CalculationRunState, decimal[]> _evaluate;
     private readonly List<string> _resultNames;
     private readonly List<string> _nodeLabels;
+    private readonly ILogger _logger;
 
     internal CompiledCalculation(
         Action<IReadOnlyDictionary<string, object?>, CalculationRunState, decimal[]> evaluate,
         List<string> emittedNames,
         List<ICalculationValueKind> emittedKinds,
         List<string> resultNames,
-        List<string> nodeLabels)
+        List<string> nodeLabels,
+        ILogger logger)
     {
         _evaluate = evaluate;
         EmittedNames = emittedNames;
         EmittedKinds = emittedKinds;
         _resultNames = resultNames;
         _nodeLabels = nodeLabels;
+        _logger = logger;
     }
 
     /// <summary>Gets the names of the results the run writes out, in the order they are written to the results array.</summary>
@@ -59,18 +63,21 @@ public sealed class CompiledCalculation : ICompiledCalculation
     /// <param name="record">The record's fields.</param>
     /// <param name="results">The array the emitted results are written to.</param>
     /// <returns>Success, or the coded failure naming the result, the node and the reason.</returns>
-    public IGenericResult Evaluate(IReadOnlyDictionary<string, object?> record, decimal[] results)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result Evaluate(IReadOnlyDictionary<string, object?> record, decimal[] results)
     {
         var state = new CalculationRunState();
-        return TryEvaluate(record, results, state) ? GenericResult.Success() : Describe(state);
+        return TryEvaluate(record, results, state) ? Result.Succeeded() : Describe(state);
     }
 
     /// <summary>Turns the failure a state holds into a coded failed result.</summary>
     /// <param name="state">A state that holds a failure.</param>
     /// <returns>The failed result.</returns>
-    public IGenericResult Describe(CalculationRunState state) =>
-        GenericResult.Failure(
-            CalculationTreeResultCodes.ById(state.Code),
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result Describe(CalculationRunState state) =>
+        Failure.From(CalculationTreeResultCodes.ById(state.Code), _logger,
             ResultDetails.Create(
                 "result", _resultNames[state.FailedResult],
                 "node", state.Node >= 0 && state.Node < _nodeLabels.Count ? _nodeLabels[state.Node] : OverflowNode,

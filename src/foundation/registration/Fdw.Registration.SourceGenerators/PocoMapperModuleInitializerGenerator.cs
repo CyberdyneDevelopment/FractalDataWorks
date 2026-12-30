@@ -43,13 +43,13 @@ public sealed class PocoMapperModuleInitializerGenerator : IIncrementalGenerator
         var (mappersFromReferences, diagnosticInfo) = DiscoverMappersInReferencedAssemblies(compilation);
 
         // Always generate a diagnostic file so we can see what happened
-        var diagCode = GenerateDiagnosticFile(compilation.AssemblyName ?? "Unknown", diagnosticInfo, mappersFromReferences.Count);
+        var diagCode = GenerateDiagnosticFile(compilation.AssemblyName ?? string.Empty, diagnosticInfo, mappersFromReferences.Count);
         context.AddSource("PocoMapperModuleInitializer.Diagnostics.g.cs", SourceText.From(diagCode, Encoding.UTF8));
 
         if (mappersFromReferences.Count == 0)
             return;
 
-        var code = GenerateModuleInitializer(mappersFromReferences, compilation.AssemblyName ?? "Unknown");
+        var code = GenerateModuleInitializer(mappersFromReferences, compilation.AssemblyName ?? string.Empty);
         context.AddSource(
             "PocoMapperModuleInitializer.g.cs",
             SourceText.From(code, Encoding.UTF8));

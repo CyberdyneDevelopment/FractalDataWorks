@@ -20,6 +20,7 @@ public sealed class DatumTypeAxesTests
     [Theory]
     [InlineData("DbKey")]
     [InlineData("Descriptive")]
+    [InlineData("Privileged")]
     public void ATypeThatCannotBeGroupedOrPlottedSitsOnNoAxis(string datumType)
         => DatumTypes.ByName(datumType).Axes.ShouldBeEmpty();
 

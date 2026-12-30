@@ -70,7 +70,7 @@ public sealed class FilterCalculationTests
 
         var filter = await Translated(node, calculations);
 
-        var group = filter.Value!.Root.ShouldBeOfType<FilterGroup>();
+        var group = filter.ShouldHaveSucceeded()!.Root.ShouldBeOfType<FilterGroup>();
         group.Nodes.Cast<FilterCondition>().Select(condition => condition.Value).ShouldBe(
             new object[] { Yesterday, new DateTimeOffset(2026, 10, 30, 0, 0, 0, TimeSpan.Zero) });
     }
@@ -83,7 +83,7 @@ public sealed class FilterCalculationTests
 
         var filter = await Translated(node, calculations);
 
-        var group = filter.Value!.Root.ShouldBeOfType<FilterGroup>();
+        var group = filter.ShouldHaveSucceeded()!.Root.ShouldBeOfType<FilterGroup>();
         group.Nodes.Cast<FilterCondition>().Select(condition => condition.Value).ShouldBe(new object[] { 3m, 10m });
     }
 
@@ -103,7 +103,7 @@ public sealed class FilterCalculationTests
 
         var filter = await Translated(node, calculations);
 
-        filter.IsSuccess.ShouldBeTrue();
+        filter.HasSucceeded(out _).ShouldBeTrue();
         calculations.Calls.Select(call => call.Name).ShouldBe(new[] { "Five", "Yesterday" });
     }
 
@@ -116,6 +116,21 @@ public sealed class FilterCalculationTests
         await Translated(node, calculations);
 
         FilterCalculationReference.IsReference(node.Value!.Value).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ADateCalculationIsNotComparedWithAMomentField()
+    {
+        var refusals = new Refusals();
+        var calculations = new FakeCalculations().Yields("Due", typeof(DateOnly), new DateOnly(2026, 10, 21));
+
+        var filter = await Translated(Leaf("createdAt", "Equal", "{\"calculation\":\"Due\"}"), calculations, refusals);
+
+        filter.IsFailure.ShouldBeTrue();
+        var reason = refusals.Reasons.ShouldHaveSingleItem();
+        reason.ShouldContain("'Due'");
+        reason.ShouldContain("a date");
+        reason.ShouldContain("DateTimeOffset");
     }
 
     [Fact]
@@ -169,6 +184,9 @@ public sealed class FilterCalculationTests
         reason.ShouldContain("'Yesterday'");
         reason.ShouldContain("'createdAt'");
         reason.ShouldContain("no clock");
+
+        // The calculation's own failure stays in the refusal (FDW-10708).
+        filter.Messages.Select(message => message.Message).ShouldContain("no clock");
     }
 
     [Fact]
@@ -222,19 +240,19 @@ public sealed class FilterCalculationTests
         calculations.Calls.ShouldBeEmpty();
     }
 
-    private static async Task<IGenericResult<IFilterExpression?>> Translated(
+    private static async Task<Result<IFilterExpression?>> Translated(
         QueryFilterNode node, FakeCalculations? calculations, Refusals? refusals = null)
     {
         var translator = Translator(refusals);
         var resolved = await translator.ResolveCalculations(node, calculations);
-        return resolved.IsFailure ? resolved.ToNewResult<IFilterExpression?>() : translator.Filter(resolved.Value);
+        return !resolved.HasSucceeded(out var resolvedNode) ? resolved.PassUp<IFilterExpression?>() : translator.Filter(resolvedNode!);
     }
 
-    private static object? ValueOf(IGenericResult<IFilterExpression?> filter)
-        => filter.Value!.Root.ShouldBeOfType<FilterCondition>().Value;
+    private static object? ValueOf(Result<IFilterExpression?> filter)
+        => filter.ShouldHaveSucceeded()!.Root.ShouldBeOfType<FilterCondition>().Value;
 
     private static QueryTranslator Translator(Refusals? refusals = null)
-        => QueryTranslator.Create(Fields(), "users", refusals ?? new Refusals()).Value!;
+        => QueryTranslator.Create(Fields(), "users", refusals ?? new Refusals()).ShouldHaveSucceeded()!;
 
     private static QueryableField[] Fields() =>
     [
@@ -257,23 +275,23 @@ public sealed class FilterCalculationTests
 
     private sealed class FakeCalculations : IFilterCalculations
     {
-        private readonly Dictionary<string, IGenericResult<FilterCalculationValue>> _answers = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Result<FilterCalculationValue>> _answers = new(StringComparer.Ordinal);
 
         public List<Call> Calls { get; } = [];
 
         public FakeCalculations Yields(string name, Type type, object value)
         {
-            _answers[name] = GenericResult<FilterCalculationValue>.Success(new FilterCalculationValue(type, value));
+            _answers[name] = Result<FilterCalculationValue>.Succeeded(new FilterCalculationValue(type, value));
             return this;
         }
 
         public FakeCalculations Fails(string name, string reason)
         {
-            _answers[name] = GenericResult<FilterCalculationValue>.Failure(new GenericMessage(reason));
+            _answers[name] = Failure.From(new GenericMessage(reason));
             return this;
         }
 
-        public Task<IGenericResult<FilterCalculationValue>> Evaluate(
+        public Task<Result<FilterCalculationValue>> Evaluate(
             string calculation, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken = default)
         {
             Calls.Add(new Call(calculation, inputs));
@@ -285,10 +303,16 @@ public sealed class FilterCalculationTests
     {
         public List<string> Reasons { get; } = [];
 
-        public IGenericResult<T> Invalid<T>(string reason)
+        public Result<T> Invalid<T>(string reason)
         {
             Reasons.Add(reason);
-            return GenericResult<T>.Failure(new GenericMessage(reason));
+            return Failure.From(new GenericMessage(reason));
+        }
+
+        public Result<T> Invalid<T>(string reason, Result cause)
+        {
+            Reasons.Add(reason);
+            return cause.Caused(new GenericMessage(reason)).PassUp<T>();
         }
     }
 }

@@ -42,13 +42,6 @@ public sealed class DataSet : IDataSet
         IReadOnlyList<IContainerKey> keys,
         ILogger<DataSet>? logger = null)
     {
-        ArgumentNullException.ThrowIfNull(name);
-        ArgumentNullException.ThrowIfNull(composition);
-        ArgumentNullException.ThrowIfNull(sources);
-        ArgumentNullException.ThrowIfNull(joins);
-        ArgumentNullException.ThrowIfNull(fields);
-        ArgumentNullException.ThrowIfNull(keys);
-
         Name = name;
         Description = description;
         Composition = composition;
@@ -78,18 +71,16 @@ public sealed class DataSet : IDataSet
     public IReadOnlyList<IDataNode> Nodes => _fields;
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name)
+    [ReturnsResultCodes(31015)]
+    public Result<IDataNode> Node(string name)
     {
-        ArgumentNullException.ThrowIfNull(name);
-
         var field = _fields.FirstOrDefault(f =>
             string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
 
         if (field is null)
-            return GenericResult<IDataNode>.Failure(
-                DataSetProviderLog.FieldNotFoundInDataSet(_logger, name, Name));
+            return Failure.From(DataSetProviderLog<DataSet>.FieldNotFoundInDataSet(_logger, name, Name));
 
-        return GenericResult<IDataNode>.Success(field);
+        return Result<IDataNode>.Succeeded(field);
     }
 
     /// <summary>Gets the fields declared on this dataset (async contract retained for resolvers).</summary>
@@ -100,19 +91,17 @@ public sealed class DataSet : IDataSet
     public IReadOnlyList<IContainerKey> Keys { get; }
 
     /// <inheritdoc />
-    public IGenericResult<IDataField> Field(string name)
+    [ReturnsResultCodes(31015)]
+    public Result<IDataField> Field(string name)
     {
-        ArgumentNullException.ThrowIfNull(name);
-
         var field = _fields.FirstOrDefault(f =>
             string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
 
         if (field is null)
         {
-            return GenericResult<IDataField>.Failure(
-                DataSetProviderLog.FieldNotFoundInDataSet(_logger, name, Name));
+            return Failure.From(DataSetProviderLog<DataSet>.FieldNotFoundInDataSet(_logger, name, Name));
         }
 
-        return GenericResult<IDataField>.Success(field);
+        return Result<IDataField>.Succeeded(field);
     }
 }

@@ -34,6 +34,10 @@ public interface IDataSetImplementationConfiguration : IImplementationConfigurat
     /// </summary>
     Guid? OwnerUserId { get; set; }
 
+    /// <summary>Gets or sets the organization that owns the data set; null when a user or a workspace owns it, or it has no owner (FDW-9999).</summary>
+    /// <remarks>Kept on the data set's domain row, so a list is narrowed by it. <see cref="DataSetOwners"/> writes it with the owner, and nothing else does; a variation has none.</remarks>
+    Guid? OrganizationId { get; set; }
+
     /// <summary>Gets or sets the data set's Fields.</summary>
     IList<DataSetFieldConfiguration> Fields { get; set; }
 

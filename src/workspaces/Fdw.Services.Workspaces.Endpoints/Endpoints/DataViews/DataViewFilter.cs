@@ -36,38 +36,42 @@ internal static class DataViewFilter
     /// the wrong type for its field refuses the save, as it would refuse the query. The stored text is not changed: the view keeps
     /// the calculation's name and inputs and is evaluated again each time it is queried.
     /// </remarks>
-    public static async Task<IGenericResult<IFilterExpression?>> Translate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IFilterExpression?>> Translate(
         string? filters,
         IReadOnlyList<DataSetFieldConfiguration> fields,
         IQueryRefusals refusals,
         IFilterCalculations? calculations,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(filters)) return GenericResult<IFilterExpression?>.Success(null);
+        if (string.IsNullOrWhiteSpace(filters)) return Result<IFilterExpression?>.NoValue();
 
         var node = Read(filters, refusals);
-        if (node.IsFailure) return node.ToNewResult<IFilterExpression?>();
+        if (!node.HasSucceeded(out var nodeValue)) return node.PassUp<IFilterExpression?>();
 
         var translator = QueryTranslator.Create(
             fields.Select(f => new QueryableField(f.Name, f.Name, DataSetFieldTypes.Resolve(f.TypeName), f.IsCalculated)),
             "the subject data set",
             refusals);
-        if (translator.IsFailure) return translator.ToNewResult<IFilterExpression?>();
+        if (!translator.HasSucceeded(out var translatorValue)) return translator.PassUp<IFilterExpression?>();
 
-        var resolved = await translator.Value!.ResolveCalculations(node.Value, calculations, cancellationToken).ConfigureAwait(false);
-        return resolved.IsFailure
-            ? resolved.ToNewResult<IFilterExpression?>()
-            : translator.Value!.Filter(resolved.Value);
+        var resolved = await translatorValue!.ResolveCalculations(nodeValue, calculations, cancellationToken).ConfigureAwait(false);
+        return !resolved.HasSucceeded(out var resolvedValue)
+            ? resolved.PassUp<IFilterExpression?>()
+            : translatorValue!.Filter(resolvedValue);
     }
 
-    private static IGenericResult<QueryFilterNode> Read(string filters, IQueryRefusals refusals)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<QueryFilterNode> Read(string filters, IQueryRefusals refusals)
     {
         try
         {
             var node = JsonSerializer.Deserialize<QueryFilterNode>(filters, Options);
             return node is null
                 ? refusals.Invalid<QueryFilterNode>("Filters must be a filter tree, not null")
-                : GenericResult<QueryFilterNode>.Success(node);
+                : Result<QueryFilterNode>.Succeeded(node);
         }
         catch (JsonException ex)
         {

@@ -23,6 +23,8 @@ public interface IDevelopmentCommandTranslator : ITypeOption<int, DevelopmentCom
 /// <typeparam name="TCommand">The type of command.</typeparam>
 /// <typeparam name="TContext">The type of context (e.g., Solution for Roslyn).</typeparam>
 /// <typeparam name="TResult">The type of result.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDevelopmentCommandTranslator<in TCommand, in TContext, TResult> : IDevelopmentCommandTranslator
     where TCommand : IDevelopmentCommand
     where TResult : IDevelopmentCommandResult
@@ -34,7 +36,7 @@ public interface IDevelopmentCommandTranslator<in TCommand, in TContext, TResult
     /// <param name="context">The context to operate on.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result of command execution.</returns>
-    Task<IGenericResult<TResult>> Execute(
+    Task<Result<TResult>> Execute(
         TCommand command,
         TContext context,
         CancellationToken cancellationToken = default);
