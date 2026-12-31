@@ -238,6 +238,7 @@ class BuildSetTests(unittest.TestCase):
         self.assertLess(cmds.index(builds[0]), cmds.index(packs[0]))
         self.assertTrue(all("-p:Version=1.4.9" in c for c in packs))
         self.assertTrue(all(any(a.startswith("-p:CustomAfterMicrosoftCommonTargets=") for a in c) for c in packs))
+        self.assertTrue(all(any(a.startswith("-p:CustomAfterMicrosoftCommonCrossTargetingTargets=") for a in c) for c in packs))
         self.assertIn(["dotnet", "test", "tests/B.Tests/B.Tests.csproj", "-c", "Release"], cmds)
 
     def test_without_tests_only_build_and_pack_remain(self):
